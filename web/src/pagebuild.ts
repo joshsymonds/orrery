@@ -1,9 +1,9 @@
-// ORRERY_PAGE_BUILD is the build scripts/build-web.sh bundles the page with, the build.txt it writes beside it. A bundle
+// VADA_PAGE_BUILD is the build scripts/build-web.sh bundles the page with, the build.txt it writes beside it. A bundle
 // made any other way, a test's or the catalog's, defines none.
-declare const ORRERY_PAGE_BUILD: string | undefined;
+declare const VADA_PAGE_BUILD: string | undefined;
 
 // bundledBuild is the build this page was bundled with, or "" when it was bundled with none.
-export const bundledBuild: string = typeof ORRERY_PAGE_BUILD === "string" ? ORRERY_PAGE_BUILD : "";
+export const bundledBuild: string = typeof VADA_PAGE_BUILD === "string" ? VADA_PAGE_BUILD : "";
 
 // PageBuildWatch is what the page tells the watch: each build serve reports, and each moment the page may be ready to
 // reload, so a reload a stale page waits on happens at the first moment it can.

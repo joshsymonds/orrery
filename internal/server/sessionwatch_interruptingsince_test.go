@@ -4,7 +4,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
 	"github.com/joshsymonds/vada/internal/store"
 )
 
@@ -19,7 +19,7 @@ const (
 // turn running, on a session that is working. The first delta carries the mark with the interrupt's time.
 func TestSessionWatchInterruptingSinceServesInterruptTime(t *testing.T) {
 	t.Parallel()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openEventStore(t, path)
 	addEngine(t, s)
 	applyEngineOps(t, s, interruptMarkSetState("working"))
@@ -27,11 +27,11 @@ func TestSessionWatchInterruptingSinceServesInterruptTime(t *testing.T) {
 	client := sessionsWatchClient(t, sessionsHandler(t, store.NewReader(path), nil, nil, 0))
 
 	stream := openSessionStream(t, client, sessionReq(eventEngine, 0, 0))
-	wantStreamMessage(t, stream.next(t), &orreryv1.SessionsWatchConversationResponse{
+	wantStreamMessage(t, stream.next(t), &vadav1.SessionsWatchConversationResponse{
 		Transcript: eventEngine,
 		Seq:        3,
 		Reset_:     true,
-		State: &orreryv1.ConversationState{
+		State: &vadav1.ConversationState{
 			Session: engineSession("working"), Interrupting: true, InterruptingSince: interruptingSinceAt,
 			TurnSince: eventAt,
 		},
@@ -42,7 +42,7 @@ func TestSessionWatchInterruptingSinceServesInterruptTime(t *testing.T) {
 // running, then the turn's end at interruptingLaterAt. The delta that follows clears the mark and its time.
 func TestSessionWatchInterruptingSinceClearsAtTurnEnd(t *testing.T) {
 	t.Parallel()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openEventStore(t, path)
 	addEngine(t, s)
 	applyEngineOps(t, s, interruptMarkSetState("working"))
@@ -52,10 +52,10 @@ func TestSessionWatchInterruptingSinceClearsAtTurnEnd(t *testing.T) {
 	stream.next(t)
 
 	applyEngineOpsAt(t, s, interruptingLaterAt, interruptMarkTurnEnd(false))
-	wantStreamMessage(t, stream.nextDelta(t), &orreryv1.SessionsWatchConversationResponse{
+	wantStreamMessage(t, stream.nextDelta(t), &vadav1.SessionsWatchConversationResponse{
 		Transcript: eventEngine,
 		Seq:        4,
-		State:      &orreryv1.ConversationState{Session: engineSession("working"), TurnSince: eventAt},
+		State:      &vadav1.ConversationState{Session: engineSession("working"), TurnSince: eventAt},
 	})
 }
 
@@ -64,7 +64,7 @@ func TestSessionWatchInterruptingSinceClearsAtTurnEnd(t *testing.T) {
 // clears the mark and its time.
 func TestSessionWatchInterruptingSinceClearsWhenStateLeavesWorking(t *testing.T) {
 	t.Parallel()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openEventStore(t, path)
 	addEngine(t, s)
 	applyEngineOps(t, s, interruptMarkSetState("working"))
@@ -76,10 +76,10 @@ func TestSessionWatchInterruptingSinceClearsWhenStateLeavesWorking(t *testing.T)
 	applyEngineOpsAt(t, s, interruptingLaterAt, interruptMarkSetState("idle"))
 	idle := engineSession("idle")
 	idle.Changed = interruptingLaterAt
-	wantStreamMessage(t, stream.nextDelta(t), &orreryv1.SessionsWatchConversationResponse{
+	wantStreamMessage(t, stream.nextDelta(t), &vadav1.SessionsWatchConversationResponse{
 		Transcript: eventEngine,
 		Seq:        4,
-		State:      &orreryv1.ConversationState{Session: idle},
+		State:      &vadav1.ConversationState{Session: idle},
 	})
 }
 
@@ -87,17 +87,17 @@ func TestSessionWatchInterruptingSinceClearsWhenStateLeavesWorking(t *testing.T)
 // reached. The first delta carries no mark and an interrupting_since of 0.
 func TestSessionWatchInterruptingSinceZeroWhenNeverInterrupted(t *testing.T) {
 	t.Parallel()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openEventStore(t, path)
 	addEngine(t, s)
 	applyEngineOps(t, s, interruptMarkSetState("working"))
 	client := sessionsWatchClient(t, sessionsHandler(t, store.NewReader(path), nil, nil, 0))
 
 	stream := openSessionStream(t, client, sessionReq(eventEngine, 0, 0))
-	wantStreamMessage(t, stream.next(t), &orreryv1.SessionsWatchConversationResponse{
+	wantStreamMessage(t, stream.next(t), &vadav1.SessionsWatchConversationResponse{
 		Transcript: eventEngine,
 		Seq:        2,
 		Reset_:     true,
-		State:      &orreryv1.ConversationState{Session: engineSession("working"), TurnSince: eventAt},
+		State:      &vadav1.ConversationState{Session: engineSession("working"), TurnSince: eventAt},
 	})
 }

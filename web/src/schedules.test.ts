@@ -6,7 +6,7 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 
 import { schedulesServe } from "./fixtures/schedules";
-import { Schedules } from "./gen/orrery/v1/schedules_pb";
+import { Schedules } from "./gen/vada/v1/schedules_pb";
 import { type ScheduleClient, useSchedules } from "./schedules";
 import { installTestDom, removeTestDom, teardownOnce } from "./testdom";
 import { until } from "./testwait";

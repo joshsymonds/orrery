@@ -1,4 +1,4 @@
-import type { BackgroundTask, BlockingCall } from "./gen/orrery/v1/orrery_pb";
+import type { BackgroundTask, BlockingCall } from "./gen/vada/v1/vada_pb";
 import { isShell, toolName, toolSummary } from "./shell";
 
 export interface WorkConversation {

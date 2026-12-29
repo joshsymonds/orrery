@@ -12,8 +12,8 @@ import (
 	"github.com/joshsymonds/vada/internal/clientsend"
 	"github.com/joshsymonds/vada/internal/deskstream"
 	"github.com/joshsymonds/vada/internal/fleetctl"
-	fleetv1 "github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1"
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
+	fleetv1 "github.com/joshsymonds/vada/internal/gen/vada/fleet/v1"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
 	"github.com/joshsymonds/vada/internal/notice"
 	"github.com/joshsymonds/vada/internal/protocol"
 	"github.com/joshsymonds/vada/internal/store"
@@ -83,8 +83,8 @@ type PaneWork interface {
 	Watch(
 		ctx context.Context,
 		host string,
-		req *orreryv1.WatchConversationRequest,
-		send func(*orreryv1.WatchConversationResponse) error,
+		req *vadav1.WatchConversationRequest,
+		send func(*vadav1.WatchConversationResponse) error,
 	) error
 }
 
@@ -116,7 +116,7 @@ type hostsService struct {
 }
 
 // ReportSeen records that the caller's host saw the pane at the request's seen time. The caller's host is the one in
-// the Orrery-Host header: the relay sets it to the host it admitted, and the local socket sets it to the controller's
+// the Vada-Host header: the relay sets it to the host it admitted, and the local socket sets it to the controller's
 // name.
 func (s *fleetService) ReportSeen(
 	ctx context.Context,
@@ -134,7 +134,7 @@ func (s *fleetService) ReportSeen(
 }
 
 // ReportRead records that the caller's host read the pane at the request's read time. The caller's host is the one in
-// the Orrery-Host header, as ReportSeen takes it.
+// the Vada-Host header, as ReportSeen takes it.
 func (s *fleetService) ReportRead(
 	ctx context.Context,
 	req *connect.Request[fleetv1.ReportReadRequest],
@@ -151,7 +151,7 @@ func (s *fleetService) ReportRead(
 }
 
 // ReportInput records that the caller's host had input at the request's input time, with the view key the request names.
-// The caller's host is the one in the Orrery-Host header, as ReportSeen takes it.
+// The caller's host is the one in the Vada-Host header, as ReportSeen takes it.
 func (s *fleetService) ReportInput(
 	ctx context.Context,
 	req *connect.Request[fleetv1.ReportInputRequest],
@@ -172,7 +172,7 @@ func (s *fleetService) ReportInput(
 }
 
 // PaneSends answers the sends the caller's host recorded to the pane in the request's range, oldest first. The caller's
-// host is the one in the Orrery-Host header, as ReportSeen takes it. A store that cannot be read is unavailable, whatever
+// host is the one in the Vada-Host header, as ReportSeen takes it. A store that cannot be read is unavailable, whatever
 // the cause, since the sends only mark echoes and a node marks none on an unavailable answer. A cause other than a
 // busy or missing store, such as a file that is not the store, is logged at error, since only a fix to the controller
 // clears it.
@@ -204,7 +204,7 @@ func (s *fleetService) PaneSends(
 }
 
 // Take streams the work the keeper queues for the caller's host, one Work to each message, until the caller goes. The
-// caller's host is the one in the Orrery-Host header, as ReportSeen takes it.
+// caller's host is the one in the Vada-Host header, as ReportSeen takes it.
 func (s *fleetService) Take(
 	ctx context.Context,
 	req *connect.Request[fleetv1.TakeRequest],
@@ -224,7 +224,7 @@ func (s *fleetService) Take(
 }
 
 // Report records one report of the caller's host with the keeper: its heartbeat, a pane report, or the Result of one
-// Work. The caller's host is the one in the Orrery-Host header, as ReportSeen takes it.
+// Work. The caller's host is the one in the Vada-Host header, as ReportSeen takes it.
 func (s *fleetService) Report(
 	ctx context.Context,
 	req *connect.Request[fleetv1.ReportRequest],
@@ -396,7 +396,7 @@ func (s *hostsService) Watch(
 		return refuse(connect.CodeUnavailable, keeperUnavailableMessage)
 	}
 	host := req.Msg.GetHost()
-	send := func(delta *orreryv1.WatchConversationResponse) error {
+	send := func(delta *vadav1.WatchConversationResponse) error {
 		return stream.Send(&fleetv1.HostsWatchResponse{Delta: delta})
 	}
 	if err := s.fleet.Work.Watch(ctx, host, req.Msg.GetRequest(), send); err != nil {

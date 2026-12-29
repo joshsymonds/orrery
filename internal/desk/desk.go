@@ -45,7 +45,7 @@ func (SystemClock) After(d time.Duration) <-chan time.Time {
 	return time.After(d)
 }
 
-// SSHCommand runs notices over ssh with the orrery alias for hosts running older releases.
+// SSHCommand runs notices over ssh with the vada alias for hosts running older releases.
 // The connection is batch-only, never shares a ControlMaster, and sends its own keepalive,
 // so a dead network ends the stream within about 45 seconds.
 func SSHCommand(host string) []string {
@@ -56,7 +56,7 @@ func SSHCommand(host string) []string {
 		"-o", "ControlPath=none",
 		"-o", "ServerAliveInterval=15",
 		"-o", "ServerAliveCountMax=3",
-		"--", host, "orrery", noticesArg,
+		"--", host, "vada", noticesArg,
 	}
 }
 

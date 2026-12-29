@@ -11,8 +11,8 @@ import (
 
 	"connectrpc.com/connect"
 
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
-	"github.com/joshsymonds/vada/internal/gen/orrery/v1/orreryv1connect"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
+	"github.com/joshsymonds/vada/internal/gen/vada/v1/vadav1connect"
 	"github.com/joshsymonds/vada/internal/server"
 	"github.com/joshsymonds/vada/internal/waittest"
 )
@@ -48,7 +48,7 @@ func startPushHost(t *testing.T, newTimer func(time.Duration) (<-chan time.Time,
 
 // pushController returns the Panes client of a controller that serves routingHost through the rig's Hosts client. Its
 // serve shuts down when shutdown closes. Its own tmux server runs one session, so the server is up while the test runs.
-func pushController(t *testing.T, rig *paneWorkRig, shutdown <-chan struct{}) orreryv1connect.PanesClient {
+func pushController(t *testing.T, rig *paneWorkRig, shutdown <-chan struct{}) vadav1connect.PanesClient {
 	t.Helper()
 	tmux := newTmuxServer(t)
 	startSession(t, tmux, "c", longCommand)
@@ -58,18 +58,18 @@ func pushController(t *testing.T, rig *paneWorkRig, shutdown <-chan struct{}) or
 }
 
 // pushRequest is the WatchConversation request that watches routingPane on routingHost from its newest items.
-func pushRequest() *orreryv1.WatchConversationRequest {
-	return &orreryv1.WatchConversationRequest{Pane: routingPane, Host: routingHost, Limit: pushLimit}
+func pushRequest() *vadav1.WatchConversationRequest {
+	return &vadav1.WatchConversationRequest{Pane: routingPane, Host: routingHost, Limit: pushLimit}
 }
 
 // openPushWatch starts WatchConversation with req on its own goroutine, as openConversation does, and returns the
 // stream and the function that cancels the call. The call is waited for at cleanup.
 func openPushWatch(
-	t *testing.T, client orreryv1connect.PanesClient, req *orreryv1.WatchConversationRequest,
+	t *testing.T, client vadav1connect.PanesClient, req *vadav1.WatchConversationRequest,
 ) (*convStream, context.CancelFunc) {
 	t.Helper()
 	ctx, cancel := context.WithCancel(t.Context())
-	s := &convStream{msgs: make(chan *orreryv1.WatchConversationResponse), done: make(chan struct{})}
+	s := &convStream{msgs: make(chan *vadav1.WatchConversationResponse), done: make(chan struct{})}
 	go s.run(ctx, client, req)
 	t.Cleanup(func() {
 		cancel()
@@ -80,7 +80,7 @@ func openPushWatch(
 
 // itemDelta returns the next delta of stream that carries items. A delta with no items, such as a state change, is
 // passed over.
-func itemDelta(t *testing.T, stream *convStream) *orreryv1.WatchConversationResponse {
+func itemDelta(t *testing.T, stream *convStream) *vadav1.WatchConversationResponse {
 	t.Helper()
 	for {
 		if msg := stream.nextDelta(t); len(msg.GetItems()) > 0 {
@@ -94,7 +94,7 @@ func itemDelta(t *testing.T, stream *convStream) *orreryv1.WatchConversationResp
 // the timer that the next fire needs.
 func fireKeepalive(
 	t *testing.T, armed <-chan chan time.Time, stream *convStream,
-) *orreryv1.WatchConversationResponse {
+) *vadav1.WatchConversationResponse {
 	t.Helper()
 	for {
 		fire := <-armed
@@ -181,7 +181,7 @@ func TestPaneWatchPushResetAndResume(t *testing.T) {
 	held := watch.next(t).GetSeq()
 	appendTranscript(t, path, replyLine(3))
 
-	resumed, _ := openPushWatch(t, client, &orreryv1.WatchConversationRequest{
+	resumed, _ := openPushWatch(t, client, &vadav1.WatchConversationRequest{
 		Pane: routingPane, Host: routingHost, Limit: pushLimit, Transcript: id, After: held,
 	})
 	resume := resumed.next(t)
@@ -194,7 +194,7 @@ func TestPaneWatchPushResetAndResume(t *testing.T) {
 		t.Fatal("resume carries no state, want the whole state on its first delta")
 	}
 
-	refused, _ := openPushWatch(t, client, &orreryv1.WatchConversationRequest{
+	refused, _ := openPushWatch(t, client, &vadav1.WatchConversationRequest{
 		Pane: routingPane, Host: routingHost, Limit: pushLimit, Transcript: id, After: held + 1,
 	})
 	reset := refused.next(t)

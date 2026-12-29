@@ -11,7 +11,7 @@ import {
   SessionsWatchConversationResponseSchema,
   type ConversationState,
   type SessionsWatchConversationResponse,
-} from "../gen/orrery/v1/orrery_pb";
+} from "../gen/vada/v1/vada_pb";
 import { at } from "./clock";
 import { call, type ItemInit } from "./panes";
 import { sampleSlices, type Slices } from "./slices";

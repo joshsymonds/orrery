@@ -13,7 +13,7 @@ import (
 
 	"google.golang.org/protobuf/encoding/protojson"
 
-	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
+	v1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
 	"github.com/joshsymonds/vada/internal/waittest"
 )
 
@@ -103,7 +103,7 @@ func TestSchedulingRecoversByOperation(t *testing.T) {
 	p := newDeliveryProject(t)
 	p.capacity(t, 0)
 	hold, held := p.gateway(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	p.fleet(t, fields{"operationId": "local", "enroll": fields{"name": testHost, "cpus": 8, "memoryMib": 16384}})
 	p.agree(t)
@@ -138,10 +138,10 @@ func TestSchedulingRecoversByOperation(t *testing.T) {
 	e.finish(t, "blocked", "Waiting for scheduled evidence")
 	p.returned(t, e.Session)
 
-	killOrreryd(t, daemon)
+	killVadad(t, daemon)
 	first.Close()
 	second.Close()
-	daemon = p.startOrreryd(t, true)
+	daemon = p.startVadad(t, true)
 	reader := p.next(t, "Director", "")
 	if reader.Session != d.Session {
 		t.Fatalf("Director changed from %s to %s after restart", d.Session, reader.Session)
@@ -190,7 +190,7 @@ func (p *deliveryProject) fleet(t *testing.T, input fields) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got := runCommand(t, "orrery", string(raw), p.env, "delivery", "fleet")
+	got := runCommand(t, "vada", string(raw), p.env, "delivery", "fleet")
 	wantExit(t, got, 0)
 }
 func (p *deliveryProject) capacity(t *testing.T, busy int) {
@@ -198,11 +198,11 @@ func (p *deliveryProject) capacity(t *testing.T, busy int) {
 	dir := filepath.Join(p.root, "proc")
 	stepReadoptWrite(t, filepath.Join(dir, "meminfo"), "MemTotal: 33554432 kB\nMemAvailable: 33554432 kB\n")
 	stepReadoptWrite(t, filepath.Join(dir, "stat"), fmt.Sprintf("cpu  %d 0 0 1000 0 0 0 0 0 0\n", 100*busy))
-	p.env = append(p.env, "ORRERY_PROC="+p.root)
+	p.env = append(p.env, "VADA_PROC="+p.root)
 }
 func (p *deliveryProject) readFleet(t *testing.T) *v1.FleetResponse {
 	t.Helper()
-	got := runCommand(t, "orrery", "{}", p.env, "delivery", "fleet")
+	got := runCommand(t, "vada", "{}", p.env, "delivery", "fleet")
 	wantExit(t, got, 0)
 	r := new(v1.FleetResponse)
 	if err := protojson.Unmarshal([]byte(got.stdout), r); err != nil {
@@ -265,7 +265,7 @@ func TestSchedulingSharesOneLaunch(t *testing.T) {
 	p.capacity(t, 0)
 	p.namedShell(t)
 	hold, held := p.gateway(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	p.fleet(
 		t,
@@ -463,7 +463,7 @@ func TestSchedulingUsesATransientWorker(t *testing.T) {
 	p := newDeliveryProject(t)
 	p.capacity(t, 0)
 	hold, held := p.gateway(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	e := p.direct(t, "")
 	argv := p.launching("burst", hold+"; ./list 3")
@@ -566,7 +566,7 @@ func TestSchedulingReportsAContaminatedQuietRun(t *testing.T) {
 	p := newDeliveryProject(t)
 	p.capacity(t, 0)
 	hold, held := p.gateway(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	p.fleet(t, fields{"operationId": "steady", "enroll": fields{"name": testHost, "cpus": 8, "memoryMib": 16384}})
 	e := p.direct(t, "")
@@ -664,7 +664,7 @@ exec %s "$@"
 // registering the project, creating a Design or mapping a controller path.
 func TestSchedulingOrdinaryCheckouts(t *testing.T) {
 	p := newDeliveryProject(t)
-	p.git(t, "config", "--local", "--unset", "orrery.environment")
+	p.git(t, "config", "--local", "--unset", "vada.environment")
 	remote, head := p.destinationCheckout(t)
 	p.capacity(t, 0)
 	secret := p.destination(t)
@@ -686,7 +686,7 @@ func TestSchedulingOrdinaryCheckouts(t *testing.T) {
 		{testHost, p.repo, p.base},
 		{"destination", remote, head},
 	} {
-		out := p.orrery(t, "session", "start", "--host", source.host, source.dir, "Check the workspace")
+		out := p.vada(t, "session", "start", "--host", source.host, source.dir, "Check the workspace")
 		wantExit(t, out, 0)
 		peer := p.startedConversation(t, strings.TrimSpace(out.stdout))
 		got := peer.runMCPCommand(

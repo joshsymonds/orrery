@@ -24,9 +24,9 @@ import (
 )
 
 const (
-	binDirEnv    = "ORRERY_TMUXCONF_BIN_DIR"
+	binDirEnv    = "VADA_TMUXCONF_BIN_DIR"
 	goldenPath   = "testdata/plugin.golden"
-	goldenOrrery = "/synthetic/bin/orrery"
+	goldenVada = "/synthetic/bin/vada"
 	noConfig     = "/dev/null"
 	testCommand  = "sleep 300"
 	synthetic    = "synthetic"
@@ -42,20 +42,20 @@ func TestMain(m *testing.M) {
 	if _, err := tmuxtest.DefaultReaper().Reap(); err != nil {
 		fmt.Fprintf(os.Stderr, "reap test tmux servers: %v\n", err)
 	}
-	os.Exit(runWithOrrery(m))
+	os.Exit(runWithVada(m))
 }
 
-// runWithOrrery builds cmd/vada into a fresh directory, points the tests at it, and runs them.
-func runWithOrrery(m *testing.M) int {
-	dir, err := os.MkdirTemp("", "orrery-tmuxconf-")
+// runWithVada builds cmd/vada into a fresh directory, points the tests at it, and runs them.
+func runWithVada(m *testing.M) int {
+	dir, err := os.MkdirTemp("", "vada-tmuxconf-")
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "make binary directory: %v\n", err)
 		return 1
 	}
 	defer os.RemoveAll(dir)
-	out, err := exec.Command("go", "build", "-o", filepath.Join(dir, "orrery"), "../../cmd/vada").CombinedOutput()
+	out, err := exec.Command("go", "build", "-o", filepath.Join(dir, "vada"), "../../cmd/vada").CombinedOutput()
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "build orrery: %v\n%s", err, out)
+		fmt.Fprintf(os.Stderr, "build vada: %v\n%s", err, out)
 		return 1
 	}
 	if err = os.Setenv(binDirEnv, dir); err != nil {
@@ -65,14 +65,14 @@ func runWithOrrery(m *testing.M) int {
 	return m.Run()
 }
 
-// builtOrrery returns the path of the orrery binary built by TestMain.
-func builtOrrery() string {
-	return filepath.Join(os.Getenv(binDirEnv), "orrery")
+// builtVada returns the path of the vada binary built by TestMain.
+func builtVada() string {
+	return filepath.Join(os.Getenv(binDirEnv), "vada")
 }
 
 func TestPrintGolden(t *testing.T) {
 	var buf bytes.Buffer
-	if err := tmuxconf.Print(&buf, goldenOrrery); err != nil {
+	if err := tmuxconf.Print(&buf, goldenVada); err != nil {
 		t.Fatalf("Print: %v", err)
 	}
 	golden, err := os.ReadFile(goldenPath)
@@ -87,9 +87,9 @@ func TestPrintGolden(t *testing.T) {
 // TestPrefixBindingsFollowKeymap checks that the bind-key lines Print writes bind the keys of the keymap's tmux
 // bindings, in keymap order, each to the command for its action.
 func TestPrefixBindingsFollowKeymap(t *testing.T) {
-	treeCommand := `run-shell -b "tmux display-popup -c #{q:client_tty} -E \"` + goldenOrrery +
+	treeCommand := `run-shell -b "tmux display-popup -c #{q:client_tty} -E \"` + goldenVada +
 		` tree --client #{q:client_tty}\""`
-	shellCommand := `run-shell -b "` + goldenOrrery + ` shell --dir #{q:pane_current_path} --client #{q:client_tty}"`
+	shellCommand := `run-shell -b "` + goldenVada + ` shell --dir #{q:pane_current_path} --client #{q:client_tty}"`
 	var want []string
 	for _, b := range keymap.For(keymap.Tmux) {
 		var command string
@@ -107,7 +107,7 @@ func TestPrefixBindingsFollowKeymap(t *testing.T) {
 	}
 
 	var buf bytes.Buffer
-	if err := tmuxconf.Print(&buf, goldenOrrery); err != nil {
+	if err := tmuxconf.Print(&buf, goldenVada); err != nil {
 		t.Fatalf("Print: %v", err)
 	}
 	var got []string
@@ -121,8 +121,8 @@ func TestPrefixBindingsFollowKeymap(t *testing.T) {
 	}
 }
 
-func TestPrintRefusesUnsafeOrreryPath(t *testing.T) {
-	for _, orrery := range []string{
+func TestPrintRefusesUnsafeVadaPath(t *testing.T) {
+	for _, vada := range []string{
 		"",
 		"/synthetic/bin/or rery",
 		`/synthetic/bin/or"rery`,
@@ -130,13 +130,13 @@ func TestPrintRefusesUnsafeOrreryPath(t *testing.T) {
 		"/synthetic/bin/or#rery",
 		"/synthetic/bin/or;rery",
 	} {
-		t.Run(fmt.Sprintf("%q", orrery), func(t *testing.T) {
+		t.Run(fmt.Sprintf("%q", vada), func(t *testing.T) {
 			var buf bytes.Buffer
-			if err := tmuxconf.Print(&buf, orrery); err == nil {
-				t.Fatalf("Print(%q) returned nil error", orrery)
+			if err := tmuxconf.Print(&buf, vada); err == nil {
+				t.Fatalf("Print(%q) returned nil error", vada)
 			}
 			if buf.Len() != 0 {
-				t.Fatalf("Print(%q) wrote %d bytes on error", orrery, buf.Len())
+				t.Fatalf("Print(%q) wrote %d bytes on error", vada, buf.Len())
 			}
 		})
 	}
@@ -151,16 +151,16 @@ type testServer struct {
 
 // startServer starts a private tmux server with -f /dev/null and one session named work, whose pane runs
 // testCommand. Its global environment names a daemon socket under the test's temp dir, so no run-shell job of the
-// server, a focus hook's included, can reach the owner's orreryd. The test's temp dirs are made before the server's
+// server, a focus hook's included, can reach the owner's vadad. The test's temp dirs are made before the server's
 // stop is registered, so the cleanups run in the other order: the server and every job it ran, a focus hook's fake
-// orrery included, are gone before the temp dirs are removed.
+// vada included, are gone before the temp dirs are removed.
 func startServer(t *testing.T) testServer {
 	t.Helper()
 	var suffix [8]byte
 	if _, err := rand.Read(suffix[:]); err != nil {
 		t.Fatalf("random server name: %v", err)
 	}
-	name := fmt.Sprintf("orrery-tmuxconf-%d-%x", os.Getpid(), suffix)
+	name := fmt.Sprintf("vada-tmuxconf-%d-%x", os.Getpid(), suffix)
 	client, err := tmuxctl.New(tmuxctl.Server{Name: name})
 	if err != nil {
 		t.Fatalf("New(%s): %v", name, err)
@@ -172,7 +172,7 @@ func startServer(t *testing.T) testServer {
 		}
 	})
 	s.must(t, "-f", noConfig, "new-session", "-d", "-s", "work", "-c", s.tempDir, testCommand)
-	s.must(t, "set-environment", "-g", protocol.EnvSocket, filepath.Join(s.tempDir, "orreryd.sock"))
+	s.must(t, "set-environment", "-g", protocol.EnvSocket, filepath.Join(s.tempDir, "vadad.sock"))
 	return s
 }
 
@@ -192,21 +192,21 @@ func (s testServer) panes(t *testing.T, target string) []string {
 	return strings.Fields(s.must(t, "list-panes", "-t", target, "-F", "#{pane_id}"))
 }
 
-// sourcePlugin writes the plugin for the orrery binary at orrery to a file and sources it on the server.
-func (s testServer) sourcePlugin(t *testing.T, orrery string) {
+// sourcePlugin writes the plugin for the vada binary at vada to a file and sources it on the server.
+func (s testServer) sourcePlugin(t *testing.T, vada string) {
 	t.Helper()
 	var buf bytes.Buffer
-	if err := tmuxconf.Print(&buf, orrery); err != nil {
+	if err := tmuxconf.Print(&buf, vada); err != nil {
 		t.Fatalf("Print: %v", err)
 	}
-	path := filepath.Join(t.TempDir(), "orrery.conf")
+	path := filepath.Join(t.TempDir(), "vada.conf")
 	if err := os.WriteFile(path, buf.Bytes(), 0o600); err != nil {
 		t.Fatalf("write plugin: %v", err)
 	}
 	s.must(t, "source-file", path)
 }
 
-// setPane sets the state and @orrery_changed of pane to changedAt, and @orrery_seen to seen unless seen is empty.
+// setPane sets the state and @vada_changed of pane to changedAt, and @vada_seen to seen unless seen is empty.
 func (s testServer) setPane(t *testing.T, pane, state, seen string) {
 	t.Helper()
 	ctx := t.Context()
@@ -250,7 +250,7 @@ func quiet() {
 
 func TestPluginSourcesCleanly(t *testing.T) {
 	s := startServer(t)
-	s.sourcePlugin(t, builtOrrery())
+	s.sourcePlugin(t, builtVada())
 	if got := s.must(t, "show-options", "-g", "-v", "pane-border-status"); strings.TrimSpace(got) != "top" {
 		t.Fatalf("pane-border-status = %q, want top", got)
 	}
@@ -266,27 +266,27 @@ func TestPluginSourcesCleanly(t *testing.T) {
 // counts once.
 func TestPluginSourcedAgainReplacesItsHooksAndStatus(t *testing.T) {
 	s := startServer(t)
-	s.sourcePlugin(t, "/old/bin/orrery")
-	s.sourcePlugin(t, "/new/bin/orrery")
+	s.sourcePlugin(t, "/old/bin/vada")
+	s.sourcePlugin(t, "/new/bin/vada")
 	for _, hook := range []string{"window-pane-changed", "session-window-changed", "client-session-changed"} {
 		hooks := strings.TrimSpace(s.must(t, "show-hooks", "-g", hook))
 		if lines := strings.Split(hooks, "\n"); len(lines) != 1 {
 			t.Fatalf("%s holds %d hooks after a second source, want 1: %s", hook, len(lines), hooks)
 		}
-		if strings.Contains(hooks, "/old/bin/orrery") || !strings.Contains(hooks, "/new/bin/orrery seen --pane") {
+		if strings.Contains(hooks, "/old/bin/vada") || !strings.Contains(hooks, "/new/bin/vada seen --pane") {
 			t.Fatalf("%s after a second source = %s, want only the new binary's seen command", hook, hooks)
 		}
 	}
 	status := s.must(t, "show-options", "-g", "-v", "status-right")
-	if n := strings.Count(status, " orrery "); n != 1 {
-		t.Fatalf("status-right holds the orrery counts %d times after a second source, want once: %q", n, status)
+	if n := strings.Count(status, " vada "); n != 1 {
+		t.Fatalf("status-right holds the vada counts %d times after a second source, want once: %q", n, status)
 	}
 }
 
-// TestServerRunShellHasOrreryDaemonSocket checks that run-shell jobs of a test server, the focus hooks' jobs
-// included, see ORRERY_SOCKET under the test's temp dir, so an orrery command a test runs cannot reach the owner's
-// orreryd.
-func TestServerRunShellHasOrreryDaemonSocket(t *testing.T) {
+// TestServerRunShellHasVadaDaemonSocket checks that run-shell jobs of a test server, the focus hooks' jobs
+// included, see VADA_SOCKET under the test's temp dir, so an vada command a test runs cannot reach the owner's
+// vadad.
+func TestServerRunShellHasVadaDaemonSocket(t *testing.T) {
 	s := startServer(t)
 	record := filepath.Join(s.tempDir, "socket")
 	script := fmt.Sprintf(`printf '%%s' "$%s" > '%s.tmp' && mv '%s.tmp' '%s'`,
@@ -303,19 +303,19 @@ func TestServerRunShellHasOrreryDaemonSocket(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read recorded socket: %v", err)
 	}
-	if want := filepath.Join(s.tempDir, "orreryd.sock"); string(got) != want {
+	if want := filepath.Join(s.tempDir, "vadad.sock"); string(got) != want {
 		t.Fatalf("run-shell %s = %q, want %q", protocol.EnvSocket, got, want)
 	}
 }
 
 // heldWriterScript is a run-shell job that writes into the test's temp dir only once its server is gone, as a focus
-// hook's fake orrery can still be writing when the test returns. Its %[1]s is a directory that outlives the test, %[2]s
+// hook's fake vada can still be writing when the test returns. Its %[1]s is a directory that outlives the test, %[2]s
 // the test's temp dir and %[3]s the server's name. It ignores the SIGTERM tmux sends a job's shell as the server exits,
 // writes started, waits on wait-for, which returns once the server is gone, and then writes late into the temp dir
 // and, only when that write landed, wrote.
 const heldWriterScript = `trap '' TERM
 : > '%[1]s/started'
-tmux -L '%[3]s' wait-for orrery-never
+tmux -L '%[3]s' wait-for vada-never
 : > '%[2]s/late' && : > '%[1]s/wrote'`
 
 // TestServerJobsEndBeforeTempDirRemoval holds a server's job past the test body: the job writes into the test's temp
@@ -359,14 +359,14 @@ func attachClient(t *testing.T, s testServer, session string) testServer {
 
 func TestSelectPaneSetsSeenOnlyWhenAttached(t *testing.T) {
 	s := startServer(t)
-	s.sourcePlugin(t, builtOrrery())
+	s.sourcePlugin(t, builtVada())
 	s.must(t, "split-window", "-d", "-t", "work", testCommand)
 	attached := s.panes(t, "work")
 
 	attachClient(t, s, "work")
 
 	s.must(t, "select-pane", "-t", attached[1])
-	waitFor(t, "@orrery_seen set on the pane selected in an attached session", func() (bool, error) {
+	waitFor(t, "@vada_seen set on the pane selected in an attached session", func() (bool, error) {
 		_, ok, err := s.client.PaneOption(t.Context(), attached[1], protocol.OptionSeen)
 		return ok, err
 	})
@@ -377,13 +377,13 @@ func TestSelectPaneSetsSeenOnlyWhenAttached(t *testing.T) {
 	s.must(t, "select-pane", "-t", idle[1])
 	quiet()
 	if _, ok, err := s.client.PaneOption(t.Context(), idle[1], protocol.OptionSeen); err != nil || ok {
-		t.Fatalf("@orrery_seen on the pane selected in a detached session: set=%v err=%v, want unset", ok, err)
+		t.Fatalf("@vada_seen on the pane selected in a detached session: set=%v err=%v, want unset", ok, err)
 	}
 }
 
 func TestStatusRightCountsWaitingAndNew(t *testing.T) {
 	s := startServer(t)
-	s.sourcePlugin(t, builtOrrery())
+	s.sourcePlugin(t, builtVada())
 	s.must(t, "split-window", "-d", "-t", "work", testCommand)
 	s.must(t, "split-window", "-d", "-t", "work", testCommand)
 	panes := s.panes(t, "work")
@@ -398,8 +398,8 @@ func TestStatusRightCountsWaitingAndNew(t *testing.T) {
 	s.setPane(t, shell[0], string(protocol.StateWaiting), "")
 
 	out := s.must(t, "display", "-p", "-t", "work", "#{E:status-right}")
-	if plain := styleSpan.ReplaceAllString(out, ""); !strings.Contains(plain, "orrery 1 waiting 1 new") {
-		t.Fatalf("expanded status-right without styles = %q, want it to contain %q", plain, "orrery 1 waiting 1 new")
+	if plain := styleSpan.ReplaceAllString(out, ""); !strings.Contains(plain, "vada 1 waiting 1 new") {
+		t.Fatalf("expanded status-right without styles = %q, want it to contain %q", plain, "vada 1 waiting 1 new")
 	}
 	for _, want := range []string{"#[fg=#ff925c]1#[default]", "#[fg=#b59aff]1#[default]"} {
 		if !strings.Contains(out, want) {
@@ -415,7 +415,7 @@ var styleSpan = regexp.MustCompile(`#\[[^\]]*\]`)
 // in Text and the summary in Overlay0, and that the popup options are the Mocha lavender border on the base background.
 func TestPaneBorderAndPopupStyle(t *testing.T) {
 	s := startServer(t)
-	s.sourcePlugin(t, builtOrrery())
+	s.sourcePlugin(t, builtVada())
 	s.must(t, "split-window", "-d", "-t", "work", testCommand)
 	s.must(t, "split-window", "-d", "-t", "work", testCommand)
 	panes := s.panes(t, "work")
@@ -455,11 +455,11 @@ func TestPaneBorderAndPopupStyle(t *testing.T) {
 	}
 }
 
-// fakeOrrery writes a shell script named orrery into a fresh directory and returns its path. Each run writes its
+// fakeVada writes a shell script named vada into a fresh directory and returns its path. Each run writes its
 // arguments, one per line, to a file beside it named after its subcommand, so each subcommand has its own record.
-func fakeOrrery(t *testing.T) string {
+func fakeVada(t *testing.T) string {
 	t.Helper()
-	path := filepath.Join(t.TempDir(), "orrery")
+	path := filepath.Join(t.TempDir(), "vada")
 	script := `#!/bin/sh
 d=$(dirname "$0")
 printf '%s\n' "$@" > "$d/$1.tmp" && mv "$d/$1.tmp" "$d/$1"
@@ -468,12 +468,12 @@ printf '%s\n' "$@" > "$d/$1.tmp" && mv "$d/$1.tmp" "$d/$1"
 	return path
 }
 
-// awaitArgs waits until the fake orrery at orrery has recorded a run of subcommand, and returns that run's arguments.
-func awaitArgs(t *testing.T, orrery, subcommand string) []string {
+// awaitArgs waits until the fake vada at vada has recorded a run of subcommand, and returns that run's arguments.
+func awaitArgs(t *testing.T, vada, subcommand string) []string {
 	t.Helper()
-	record := filepath.Join(filepath.Dir(orrery), subcommand)
+	record := filepath.Join(filepath.Dir(vada), subcommand)
 	var args []string
-	waitFor(t, "the fake orrery to record its arguments", func() (bool, error) {
+	waitFor(t, "the fake vada to record its arguments", func() (bool, error) {
 		data, err := os.ReadFile(record)
 		if errors.Is(err, os.ErrNotExist) {
 			return false, nil
@@ -489,15 +489,15 @@ func awaitArgs(t *testing.T, orrery, subcommand string) []string {
 
 func TestPrefixSpaceOpensTreeOnInvokingClient(t *testing.T) {
 	s := startServer(t)
-	orrery := fakeOrrery(t)
-	s.sourcePlugin(t, orrery)
+	vada := fakeVada(t)
+	s.sourcePlugin(t, vada)
 	viewer := attachClient(t, s, "work")
 
 	tty := strings.TrimSpace(s.must(t, "list-clients", "-F", "#{client_tty}"))
 	viewer.must(t, "send-keys", "-t", viewer.panes(t, "viewer")[0], "C-b", "Space")
 	want := []string{"tree", "--client", tty}
-	if got := awaitArgs(t, orrery, "tree"); !slices.Equal(got, want) {
-		t.Fatalf("fake orrery arguments = %q, want %q", got, want)
+	if got := awaitArgs(t, vada, "tree"); !slices.Equal(got, want) {
+		t.Fatalf("fake vada arguments = %q, want %q", got, want)
 	}
 }
 
@@ -533,8 +533,8 @@ func TestPrefixSRunsShellWithPaneAndClient(t *testing.T) {
 	for i, name := range projectNames() {
 		t.Run(fmt.Sprintf("dir%d", i), func(t *testing.T) {
 			s := startServer(t)
-			orrery := fakeOrrery(t)
-			s.sourcePlugin(t, orrery)
+			vada := fakeVada(t)
+			s.sourcePlugin(t, vada)
 			s.startInDir(t, projectDir(t, name))
 			viewer := attachClient(t, s, "project")
 
@@ -542,8 +542,8 @@ func TestPrefixSRunsShellWithPaneAndClient(t *testing.T) {
 			tty := strings.TrimSpace(s.must(t, "list-clients", "-F", "#{client_tty}"))
 			viewer.must(t, "send-keys", "-t", viewer.panes(t, "viewer")[0], "C-b", "s")
 			want := []string{"shell", "--dir", path, "--client", tty}
-			if got := awaitArgs(t, orrery, "shell"); !slices.Equal(got, want) {
-				t.Fatalf("fake orrery arguments = %q, want %q", got, want)
+			if got := awaitArgs(t, vada, "shell"); !slices.Equal(got, want) {
+				t.Fatalf("fake vada arguments = %q, want %q", got, want)
 			}
 		})
 	}
@@ -553,7 +553,7 @@ func TestPrefixSOpensProjectShellSession(t *testing.T) {
 	for i, name := range projectNames() {
 		t.Run(fmt.Sprintf("dir%d", i), func(t *testing.T) {
 			s := startServer(t)
-			s.sourcePlugin(t, builtOrrery())
+			s.sourcePlugin(t, builtVada())
 			s.startInDir(t, projectDir(t, name))
 			viewer := attachClient(t, s, "project")
 

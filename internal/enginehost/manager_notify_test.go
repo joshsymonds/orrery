@@ -463,7 +463,7 @@ func (f *fakeRouteLog) got() []route.Line {
 	return append([]route.Line(nil), f.lines...)
 }
 
-const sessionTestHost = "orrery-host"
+const sessionTestHost = "vada-host"
 
 // notifyEndpoint is the push endpoint the notice tests' relay is subscribed to, so each alert the router raises is
 // pushed to the relay.

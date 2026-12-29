@@ -15,10 +15,10 @@ import (
 // discardable is the lock reason of a worktree that holds nothing to keep: one whose checkout has not finished, or one
 // that Remove found safe and began to delete. Git writes the reason before it writes any file and it stays through a
 // crash, so whoever comes next knows the directory can be cleared.
-const discardable = "orrery: incomplete workspace, safe to discard"
+const discardable = "vada: incomplete workspace, safe to discard"
 
 // lockFile, in a repository's common directory, is locked while Checkout or Remove decides about a worktree and acts.
-const lockFile = "orrery-workspaces.lock"
+const lockFile = "vada-workspaces.lock"
 
 // place is a directory of a repository's that holds, or could hold, a worktree.
 type place struct {

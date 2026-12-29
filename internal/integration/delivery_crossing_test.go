@@ -6,12 +6,12 @@ import (
 
 	"github.com/joshsymonds/vada/internal/store"
 
-	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
+	v1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
 )
 
 func TestDeliveryCrossingAskPair(t *testing.T) {
 	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	e := p.direct(t, "")
 	e.act(
@@ -43,7 +43,7 @@ func TestDeliveryCrossingAskPair(t *testing.T) {
 
 func TestDeliveryCrossingSameEvent(t *testing.T) {
 	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	e := p.direct(t, "")
 	for _, id := range []string{"one", "two"} {
@@ -70,7 +70,7 @@ func TestDeliveryCrossingSameEvent(t *testing.T) {
 
 func TestDeliveryCrossingPauseAssignment(t *testing.T) {
 	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	e := p.direct(t, "")
 	e.act(
@@ -96,7 +96,7 @@ func TestDeliveryCrossingPauseAssignment(t *testing.T) {
 
 func TestDeliveryCrossingOmittedWait(t *testing.T) {
 	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	p.repair(t)
 	p.accept(t)
@@ -135,7 +135,7 @@ func TestDeliveryCrossingOmittedWait(t *testing.T) {
 
 func TestDeliveryCrossingSignalText(t *testing.T) {
 	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	e := p.direct(t, "")
 	e.act(t, "wait", "wait", fields{"event": "device", "detail": "need device"})
@@ -155,7 +155,7 @@ func TestDeliveryCrossingSignalText(t *testing.T) {
 
 func TestDeliveryCrossingStopAfterRelease(t *testing.T) {
 	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	p.repair(t)
 	p.accept(t)
@@ -206,7 +206,7 @@ func TestDeliveryCrossingStopAfterRelease(t *testing.T) {
 
 func TestDeliveryCrossingCorrectionDisposition(t *testing.T) {
 	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	p.repair(t)
 	r := p.next(t, "Reviewer", "candidate")
@@ -252,7 +252,7 @@ func TestDeliveryCrossingCorrectionDisposition(t *testing.T) {
 
 func TestDeliveryCrossingContributor(t *testing.T) {
 	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	p.agree(t)
 	d := p.next(t, "Director", "agreement")
@@ -314,7 +314,7 @@ func TestDeliveryCrossingContributor(t *testing.T) {
 
 func TestDeliveryCrossingDirectorLoss(t *testing.T) {
 	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	p.agree(t)
 	d := p.next(t, "Director", "agreement")
@@ -332,7 +332,7 @@ func TestDeliveryCrossingDirectorLoss(t *testing.T) {
 
 func TestDeliveryCrossingSignalBeforeWait(t *testing.T) {
 	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	e := p.direct(t, "")
 	p.control(t, "signal", "signal", fields{"event": "device", "detail": "available"})
@@ -347,7 +347,7 @@ func TestDeliveryCrossingSignalBeforeWait(t *testing.T) {
 
 func TestDeliveryCrossingClarify(t *testing.T) {
 	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	a := p.agreement()
 	a["authorizeWork"] = false

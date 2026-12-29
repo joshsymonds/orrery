@@ -32,12 +32,12 @@ class ConcurrencyTest(Cluster):
 
         def general_write():
             with writer.transaction():
-                writer.execute("SELECT orrery_internal.begin_write()")
-                writer.execute("SELECT orrery_internal.finish_write()")
+                writer.execute("SELECT vada_internal.begin_write()")
+                writer.execute("SELECT vada_internal.finish_write()")
 
         with ThreadPoolExecutor() as pool:
             with prompt.transaction():
-                prompt.execute("SELECT orrery_internal.begin_write('prompt')")
+                prompt.execute("SELECT vada_internal.begin_write('prompt')")
                 prompt.execute("""
                     INSERT INTO events (session_id,kind,at,payload,write_id)
                     VALUES ('test','engine_prompt',1,'{"promptId":"msg"}','msg')""")
@@ -47,14 +47,14 @@ class ConcurrencyTest(Cluster):
                                  .fetchone(), ([prompt.info.backend_pid],))
                 with receipt.transaction():
                     receipt.execute("SET LOCAL lock_timeout = '250ms'")
-                    receipt.execute("SELECT orrery_internal.begin_write('receipt')")
+                    receipt.execute("SELECT vada_internal.begin_write('receipt')")
                     receipt.execute("""
                         INSERT INTO client_messages
                           (id,device,device_seq,kind,target,body,received,state,state_at)
                         VALUES ('msg','web',1,'say','session:test','',1,'sent',1)
                         ON CONFLICT DO NOTHING""")
-                    receipt.execute("SELECT orrery_internal.finish_write()")
-                delta = prompt.execute("SELECT orrery_internal.finish_write()").fetchone()[0]
+                    receipt.execute("SELECT vada_internal.finish_write()")
+                delta = prompt.execute("SELECT vada_internal.finish_write()").fetchone()[0]
                 self.assertEqual(delta, {"sessions": ["test"], "seq": 1})
                 self.assertEqual(prompt.execute("SELECT count(*) FROM client_messages").fetchone(), (1,))
                 self.assertEqual(prompt.execute("SELECT pg_blocking_pids(%s)", (writer.info.backend_pid,))
@@ -68,9 +68,9 @@ class ConcurrencyTest(Cluster):
             with conn.transaction():
                 conn.execute("SET LOCAL deadlock_timeout = '100ms'")
                 ready.wait()
-                conn.execute("SELECT orrery_internal.lock_streams(%s::text[])", (streams,))
+                conn.execute("SELECT vada_internal.lock_streams(%s::text[])", (streams,))
                 for stream in streams:
-                    conn.execute("SELECT orrery_internal.next_cursor(%s)", (stream,))
+                    conn.execute("SELECT vada_internal.next_cursor(%s)", (stream,))
 
         with ThreadPoolExecutor() as pool:
             streams = ["device_inbox", "prompt_states"]
@@ -79,7 +79,7 @@ class ConcurrencyTest(Cluster):
             first.result()
             second.result()
         self.assertEqual(self.sql("""
-            SELECT stream,high FROM orrery_internal.stream_heads
+            SELECT stream,high FROM vada_internal.stream_heads
             WHERE stream IN ('device_inbox','prompt_states') ORDER BY stream"""),
             ["device_inbox|2", "prompt_states|2"])
 

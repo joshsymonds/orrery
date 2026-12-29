@@ -11,16 +11,16 @@ import io.github.joshsymonds.vada.api.VadaClient
 import io.github.joshsymonds.vada.api.Reply
 import io.github.joshsymonds.vada.api.StreamEnd
 import io.github.joshsymonds.vada.awaitExactlyOne
-import io.github.joshsymonds.orrery.gen.orrery.v1.ConversationResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.ConversationState
-import io.github.joshsymonds.orrery.gen.orrery.v1.ConversationItem as ConversationItemProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.HeadlessSession
-import io.github.joshsymonds.orrery.gen.orrery.v1.HostEntry as HostEntryProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.HostStatusResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.MarkSeenResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.Pane as PaneProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.PanesListResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.SessionsWatchConversationResponse
+import io.github.joshsymonds.vada.gen.vada.v1.ConversationResponse
+import io.github.joshsymonds.vada.gen.vada.v1.ConversationState
+import io.github.joshsymonds.vada.gen.vada.v1.ConversationItem as ConversationItemProto
+import io.github.joshsymonds.vada.gen.vada.v1.HeadlessSession
+import io.github.joshsymonds.vada.gen.vada.v1.HostEntry as HostEntryProto
+import io.github.joshsymonds.vada.gen.vada.v1.HostStatusResponse
+import io.github.joshsymonds.vada.gen.vada.v1.MarkSeenResponse
+import io.github.joshsymonds.vada.gen.vada.v1.Pane as PaneProto
+import io.github.joshsymonds.vada.gen.vada.v1.PanesListResponse
+import io.github.joshsymonds.vada.gen.vada.v1.SessionsWatchConversationResponse
 import io.github.joshsymonds.vada.mainThreadAndroidComposeRule
 import java.util.concurrent.atomic.AtomicInteger
 import org.junit.Rule
@@ -38,12 +38,12 @@ import org.robolectric.annotation.GraphicsMode
 class HostsDroidOfflineHeadTest {
     private companion object {
         const val NOW = 1_700_000_000L
-        const val HOST_STATUS = "/orrery.v1.Host/Status"
-        const val PANES_LIST = "/orrery.v1.Panes/List"
-        const val PANE_STREAM = "/orrery.v1.Panes/WatchConversation"
-        const val PANE_CONVERSATION = "/orrery.v1.Panes/Conversation"
-        const val PANE_SEEN = "/orrery.v1.Panes/MarkSeen"
-        const val SESSION_STREAM = "/orrery.v1.Sessions/WatchConversation"
+        const val HOST_STATUS = "/vada.v1.Host/Status"
+        const val PANES_LIST = "/vada.v1.Panes/List"
+        const val PANE_STREAM = "/vada.v1.Panes/WatchConversation"
+        const val PANE_CONVERSATION = "/vada.v1.Panes/Conversation"
+        const val PANE_SEEN = "/vada.v1.Panes/MarkSeen"
+        const val SESSION_STREAM = "/vada.v1.Sessions/WatchConversation"
         const val PANE_ID = "%9"
         const val SESSION_ID = "0123456789abcdef0123456789abcdef"
         const val HEAD = "head"

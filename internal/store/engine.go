@@ -98,7 +98,7 @@ const (
 
 // EnginePrompt appends engine_prompt for a prompt sent to a session. PromptID is the client-chosen id of the
 // prompt, stored only when non-empty. Sender and Round are stored only when non-empty and non-zero. Client is the
-// X-Orrery-Client of the request that sent the prompt, stored only when non-empty. WriteID is the prompt's write id,
+// X-Vada-Client of the request that sent the prompt, stored only when non-empty. WriteID is the prompt's write id,
 // stored in the event's write_id column and left out of the payload.
 type EnginePrompt struct {
 	OwnerVerified bool

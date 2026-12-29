@@ -12,7 +12,7 @@ import (
 	"syscall"
 
 	"github.com/joshsymonds/vada/internal/delivery/capture"
-	wire "github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1"
+	wire "github.com/joshsymonds/vada/internal/gen/vada/fleet/v1"
 	"github.com/joshsymonds/vada/internal/hostexec"
 )
 

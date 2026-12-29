@@ -11,7 +11,7 @@ import (
 
 // CodexMetadataEnv is a launch-only offer, ignored by older holder binaries.
 // No controller, including a remote one, ever sends an account request.
-const CodexMetadataEnv = "ORRERY_HOLDER_CODEX_METADATA"
+const CodexMetadataEnv = "VADA_HOLDER_CODEX_METADATA"
 
 // CodexMetadata is installed by the holder command only on native launches.
 // Initialize sees the first stdin frame. Filter sees complete stdout frames

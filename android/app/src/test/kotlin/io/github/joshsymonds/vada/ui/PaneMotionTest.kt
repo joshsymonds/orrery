@@ -17,11 +17,11 @@ import io.github.joshsymonds.vada.api.VadaClient
 import io.github.joshsymonds.vada.api.Reply
 import io.github.joshsymonds.vada.api.StreamEnd
 import io.github.joshsymonds.vada.awaitUntil
-import io.github.joshsymonds.orrery.gen.orrery.v1.BackgroundTask as BackgroundTaskProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.ConversationState
-import io.github.joshsymonds.orrery.gen.orrery.v1.Pane as PaneProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.PanesListResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.WatchConversationResponse
+import io.github.joshsymonds.vada.gen.vada.v1.BackgroundTask as BackgroundTaskProto
+import io.github.joshsymonds.vada.gen.vada.v1.ConversationState
+import io.github.joshsymonds.vada.gen.vada.v1.Pane as PaneProto
+import io.github.joshsymonds.vada.gen.vada.v1.PanesListResponse
+import io.github.joshsymonds.vada.gen.vada.v1.WatchConversationResponse
 import io.github.joshsymonds.vada.mainThreadComposeRule
 import io.github.joshsymonds.vada.ui.theme.Move
 import io.github.joshsymonds.vada.ui.theme.VadaTokens
@@ -53,8 +53,8 @@ class PaneMotionTest {
         const val OTHER_LINE_TAG = "activity:$OTHER_TASK_ID"
         const val OTHER_BODY_TAG = "sheet-body:$OTHER_TASK_ID"
         const val REPOSITORY = "/home/user/lighthouse"
-        const val PANE_WATCH_PATH = "/orrery.v1.Panes/WatchConversation"
-        const val PANES_PATH = "/orrery.v1.Panes/List"
+        const val PANE_WATCH_PATH = "/vada.v1.Panes/WatchConversation"
+        const val PANES_PATH = "/vada.v1.Panes/List"
     }
 
     @get:Rule

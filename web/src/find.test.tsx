@@ -8,7 +8,7 @@ import { act } from "preact/test-utils";
 import { App } from "./app";
 import { createClients, createTransport } from "./client";
 import { FindBar, findMatches } from "./find";
-import { ConversationItemSchema, type ConversationItem, EngineTextSchema, type EngineText } from "./gen/orrery/v1/orrery_pb";
+import { ConversationItemSchema, type ConversationItem, EngineTextSchema, type EngineText } from "./gen/vada/v1/vada_pb";
 import type { Row } from "./rows";
 import { assertNone, assertSame, installTestDom, removeTestDom, teardownOnce } from "./testdom";
 import { turn, until as waitUntil } from "./testwait";
@@ -100,7 +100,7 @@ test("Find: a step end's brief lines are searched, and its More line and its age
     item({
       kind: "prompt",
       sender: "event",
-      text: '<orrery-event kind="step_end" id="step:s1" agent="builder" end="done" status="passed">\nShip the export.\nMore: step_result id s1\n</orrery-event>',
+      text: '<vada-event kind="step_end" id="step:s1" agent="builder" end="done" status="passed">\nShip the export.\nMore: step_result id s1\n</vada-event>',
     }),
   ];
   assert.deepEqual(findMatches(items, "export"), [{ item: 0, start: 9 }]);
@@ -271,9 +271,9 @@ test("Find: Escape calls close and does not reach a document keydown listener", 
 // session's transcript. Each test's name carries the token Find.
 
 const now = 1000;
-const sessionWatchPath = "/orrery.v1.Sessions/WatchConversation";
-const withdrawPath = "/orrery.v1.Control/Withdraw";
-const interruptPath = "/orrery.v1.Control/Interrupt";
+const sessionWatchPath = "/vada.v1.Sessions/WatchConversation";
+const withdrawPath = "/vada.v1.Control/Withdraw";
+const interruptPath = "/vada.v1.Control/Interrupt";
 
 // One request the fake server received. A stream call has a controller until it ends.
 interface Call {

@@ -21,12 +21,12 @@ func TestRootsPath(t *testing.T) {
 		{
 			name: "XDG_CONFIG_HOME set",
 			env:  map[string]string{"XDG_CONFIG_HOME": "/xdg/config", "HOME": "/made/up/home"},
-			want: "/xdg/config/orrery/roots",
+			want: "/xdg/config/vada/roots",
 		},
 		{
 			name: "HOME only",
 			env:  map[string]string{"HOME": "/made/up/home"},
-			want: "/made/up/home/.config/orrery/roots",
+			want: "/made/up/home/.config/vada/roots",
 		},
 		{
 			name: "neither set",

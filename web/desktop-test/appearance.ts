@@ -79,7 +79,7 @@ const scenario: Scenario = {
         })),
       })),
     }};
-    await page.route("**/orrery.v1.Usage/Readings", route => route.fulfill({
+    await page.route("**/vada.v1.Usage/Readings", route => route.fulfill({
       json:readings,
     }));
     await page.reload({waitUntil:"domcontentloaded"});
@@ -188,13 +188,13 @@ const scenario: Scenario = {
     await page.screenshot({ path:join(process.env.ARTIFACTS!, "retained-inbox.png") });
     await page.getByRole("tab", {name:/Inbox/}).click();
     // Start through the real form. The service publishes the new session after Control.Start answers.
-    const foldersRPC = "**/orrery.v1.Host/Status";
+    const foldersRPC = "**/vada.v1.Host/Status";
     const projects = ["/work/vada", "/archive/vada", "/work/"+ "long-name-".repeat(12),
       ...Array.from({length:12},(_,i) => "/work/project-"+i)];
     await page.route(foldersRPC, route => route.fulfill({json:{
       host:"capture", hosts:[{name:"capture",reachable:true,folders:projects}],
     }}));
-    await page.route("**/orrery.v1.Control/Start", route => route.fulfill({json:{id:"fresh"}}));
+    await page.route("**/vada.v1.Control/Start", route => route.fulfill({json:{id:"fresh"}}));
     await page.locator('.inbox-head:visible button[title="Start a session, or find one"]').click();
     const results = page.locator(".starter-list");
     await results.locator(".pick-row").last().waitFor({state:"attached"});

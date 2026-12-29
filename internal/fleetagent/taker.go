@@ -9,8 +9,8 @@ import (
 
 	"connectrpc.com/connect"
 
-	fleetv1 "github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1"
-	"github.com/joshsymonds/vada/internal/gen/orrery/v1/orreryv1connect"
+	fleetv1 "github.com/joshsymonds/vada/internal/gen/vada/fleet/v1"
+	"github.com/joshsymonds/vada/internal/gen/vada/v1/vadav1connect"
 	"github.com/joshsymonds/vada/internal/rpcretry"
 )
 
@@ -300,20 +300,20 @@ func carryOut(ctx context.Context, cfg Config, run *runner, work *fleetv1.Work) 
 	case *fleetv1.Work_CheckFolder:
 		return checkFolderResult(id, cfg.Build, cfg.Roots, kind.CheckFolder.GetDir())
 	case *fleetv1.Work_Screen:
-		return callPane(ctx, cfg, run, id, kind.Screen, orreryv1connect.PanesClient.Screen, setScreen)
+		return callPane(ctx, cfg, run, id, kind.Screen, vadav1connect.PanesClient.Screen, setScreen)
 	case *fleetv1.Work_Conversation:
-		return callPane(ctx, cfg, run, id, kind.Conversation, orreryv1connect.PanesClient.Conversation,
+		return callPane(ctx, cfg, run, id, kind.Conversation, vadav1connect.PanesClient.Conversation,
 			setConversation)
 	case *fleetv1.Work_SendText:
-		return callPane(ctx, cfg, run, id, kind.SendText, orreryv1connect.PanesClient.SendText, setSendText)
+		return callPane(ctx, cfg, run, id, kind.SendText, vadav1connect.PanesClient.SendText, setSendText)
 	case *fleetv1.Work_SendKeys:
-		return callPane(ctx, cfg, run, id, kind.SendKeys, orreryv1connect.PanesClient.SendKeys, setSendKeys)
+		return callPane(ctx, cfg, run, id, kind.SendKeys, vadav1connect.PanesClient.SendKeys, setSendKeys)
 	case *fleetv1.Work_MarkSeen:
-		return callPane(ctx, cfg, run, id, kind.MarkSeen, orreryv1connect.PanesClient.MarkSeen, setMarkSeen)
+		return callPane(ctx, cfg, run, id, kind.MarkSeen, vadav1connect.PanesClient.MarkSeen, setMarkSeen)
 	case *fleetv1.Work_Rename:
-		return callPane(ctx, cfg, run, id, kind.Rename, orreryv1connect.PanesClient.Rename, setRename)
+		return callPane(ctx, cfg, run, id, kind.Rename, vadav1connect.PanesClient.Rename, setRename)
 	case *fleetv1.Work_PullQueued:
-		return callPane(ctx, cfg, run, id, kind.PullQueued, orreryv1connect.PanesClient.PullQueued, setPullQueued)
+		return callPane(ctx, cfg, run, id, kind.PullQueued, vadav1connect.PanesClient.PullQueued, setPullQueued)
 	case *fleetv1.Work_Older:
 		return run.older(ctx, cfg, id, work.GetOlder())
 	default:

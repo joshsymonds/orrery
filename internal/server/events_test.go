@@ -15,9 +15,9 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"github.com/joshsymonds/vada/internal/enginehost"
-	enginev1connect "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1/enginev1connect"
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
-	"github.com/joshsymonds/vada/internal/gen/orrery/v1/orreryv1connect"
+	enginev1connect "github.com/joshsymonds/vada/internal/gen/vada/engine/v1/enginev1connect"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
+	"github.com/joshsymonds/vada/internal/gen/vada/v1/vadav1connect"
 	"github.com/joshsymonds/vada/internal/protocol"
 	"github.com/joshsymonds/vada/internal/server"
 	"github.com/joshsymonds/vada/internal/store"
@@ -27,7 +27,7 @@ import (
 
 const (
 	// eventsWatchPath is the Connect path of Events.Watch.
-	eventsWatchPath = "/" + orreryv1connect.EventsName + "/Watch"
+	eventsWatchPath = "/" + vadav1connect.EventsName + "/Watch"
 	// eventAt is the unix second every test event is stored at.
 	eventAt = 1_700_000_000
 	// eventPoll is the interval of the tests' own tickers and sleeps. Watch does not poll.
@@ -151,18 +151,18 @@ func openFilledEventStore(
 // the server sends a message or ends the stream, so the call itself runs on that goroutine, and a test waits on the
 // stream with a deadline.
 type watch struct {
-	stream *connect.ServerStreamForClient[orreryv1.WatchResponse]
-	msgs   chan *orreryv1.WatchResponse
+	stream *connect.ServerStreamForClient[vadav1.WatchResponse]
+	msgs   chan *vadav1.WatchResponse
 	done   chan struct{}
 	err    error
 }
 
 // openWatch starts Watch after the cursor. The stream's context is canceled at cleanup, and the stream is closed
 // once its reader has exited.
-func openWatch(t *testing.T, events orreryv1connect.EventsClient, after int64) *watch {
+func openWatch(t *testing.T, events vadav1connect.EventsClient, after int64) *watch {
 	t.Helper()
 	ctx, cancel := context.WithCancel(t.Context())
-	w := &watch{msgs: make(chan *orreryv1.WatchResponse), done: make(chan struct{})}
+	w := &watch{msgs: make(chan *vadav1.WatchResponse), done: make(chan struct{})}
 	go w.run(ctx, events, after)
 	t.Cleanup(func() {
 		cancel()
@@ -179,10 +179,10 @@ func openWatch(t *testing.T, events orreryv1connect.EventsClient, after int64) *
 
 // run calls Watch after the cursor, then forwards each received message to msgs until the stream ends or ctx is
 // canceled. It records the error the call or the stream ended with.
-func (w *watch) run(ctx context.Context, events orreryv1connect.EventsClient, after int64) {
+func (w *watch) run(ctx context.Context, events vadav1connect.EventsClient, after int64) {
 	defer close(w.done)
 	defer close(w.msgs)
-	stream, err := events.Watch(ctx, connect.NewRequest(&orreryv1.WatchRequest{After: after}))
+	stream, err := events.Watch(ctx, connect.NewRequest(&vadav1.WatchRequest{After: after}))
 	if err != nil {
 		w.err = err
 		return
@@ -199,7 +199,7 @@ func (w *watch) run(ctx context.Context, events orreryv1connect.EventsClient, af
 }
 
 // next returns the next message, failing the test when the stream ends first. Only the package deadline guards the wait.
-func (w *watch) next(t *testing.T) *orreryv1.WatchResponse {
+func (w *watch) next(t *testing.T) *vadav1.WatchResponse {
 	t.Helper()
 	guard, stop := waittest.Guard(t)
 	defer stop()
@@ -240,10 +240,10 @@ func optional(value string) *string {
 
 func TestWatchReplaysMoreThanOnePageThenFollows(t *testing.T) {
 	t.Parallel()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openFilledEventStore(t, path, "state", replayCount, writeStateEvents)
 	feed, changes := startChanges(t, s)
-	events := orreryv1connect.NewEventsClient(guardedHTTPClient(), startServer(t, path, changes))
+	events := vadav1connect.NewEventsClient(guardedHTTPClient(), startServer(t, path, changes))
 
 	w := openWatch(t, events, 0)
 	for i := range replayCount + 1 {
@@ -273,11 +273,11 @@ func TestWatchReplaysMoreThanOnePageThenFollows(t *testing.T) {
 
 func TestWatchAfterCursorResumesAtNextSeq(t *testing.T) {
 	t.Parallel()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openEventStore(t, path)
 	seedEvents(t, s, 5)
 	_, changes := startChanges(t, s)
-	events := orreryv1connect.NewEventsClient(guardedHTTPClient(), startServer(t, path, changes))
+	events := vadav1connect.NewEventsClient(guardedHTTPClient(), startServer(t, path, changes))
 
 	w := openWatch(t, events, 3)
 	for _, want := range []int64{4, 5, 6} {
@@ -295,23 +295,23 @@ func TestWatchAfterCursorResumesAtNextSeq(t *testing.T) {
 
 func (w *watch) wantRefresh(t *testing.T, cursor int64) {
 	t.Helper()
-	wantMessage(t, w.next(t), &orreryv1.WatchResponse{
+	wantMessage(t, w.next(t), &vadav1.WatchResponse{
 		Seq: cursor, SessionId: protocol.ServiceID("scheduler"),
-		Event: &orreryv1.WatchResponse_EngineChanged{EngineChanged: &orreryv1.EngineChanged{}},
+		Event: &vadav1.WatchResponse_EngineChanged{EngineChanged: &vadav1.EngineChanged{}},
 	})
 }
 
 func TestWatchAfterListReceivesOnlyLaterWrites(t *testing.T) {
 	t.Parallel()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openEventStore(t, path)
 	seedEvents(t, s, 3)
 	feed, changes := startChanges(t, s)
 	url := startServer(t, path, changes)
-	sessions := orreryv1connect.NewSessionsClient(guardedHTTPClient(), url)
-	events := orreryv1connect.NewEventsClient(guardedHTTPClient(), url)
+	sessions := vadav1connect.NewSessionsClient(guardedHTTPClient(), url)
+	events := vadav1connect.NewEventsClient(guardedHTTPClient(), url)
 
-	list, err := sessions.List(t.Context(), connect.NewRequest(&orreryv1.ListRequest{}))
+	list, err := sessions.List(t.Context(), connect.NewRequest(&vadav1.ListRequest{}))
 	if err != nil {
 		t.Fatalf("List: %v", err)
 	}
@@ -336,10 +336,10 @@ func TestWatchAfterListReceivesOnlyLaterWrites(t *testing.T) {
 
 func TestWatchRefusesCursorPastEnd(t *testing.T) {
 	t.Parallel()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openEventStore(t, path)
 	seedEvents(t, s, 2)
-	events := orreryv1connect.NewEventsClient(guardedHTTPClient(), startServer(t, path, nil))
+	events := vadav1connect.NewEventsClient(guardedHTTPClient(), startServer(t, path, nil))
 
 	w := openWatch(t, events, 4)
 	wantCode(t, w.finish(t), connect.CodeOutOfRange)
@@ -347,7 +347,7 @@ func TestWatchRefusesCursorPastEnd(t *testing.T) {
 
 func TestWatchRefusesCursorOlderThanPrunedLog(t *testing.T) {
 	t.Parallel()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openEventStore(t, path)
 	seedEvents(t, s, 3)
 	// A sync a retention period and an hour later, then its prune, removes every event written at eventAt.
@@ -359,7 +359,7 @@ func TestWatchRefusesCursorOlderThanPrunedLog(t *testing.T) {
 	if err := s.Prune(t.Context(), later); err != nil {
 		t.Fatalf("Prune after retention: %v", err)
 	}
-	events := orreryv1connect.NewEventsClient(guardedHTTPClient(), startServer(t, path, nil))
+	events := vadav1connect.NewEventsClient(guardedHTTPClient(), startServer(t, path, nil))
 
 	w := openWatch(t, events, 0)
 	wantCode(t, w.finish(t), connect.CodeOutOfRange)
@@ -367,7 +367,7 @@ func TestWatchRefusesCursorOlderThanPrunedLog(t *testing.T) {
 
 func TestWatchDecodesEachKind(t *testing.T) {
 	t.Parallel()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openEventStore(t, path)
 	ctx := t.Context()
 	at := time.Unix(eventAt, 0)
@@ -392,23 +392,23 @@ func TestWatchDecodesEachKind(t *testing.T) {
 	if err := s.SyncServer(ctx, "", "-L a", nil, at); err != nil {
 		t.Fatalf("SyncServer removed: %v", err)
 	}
-	events := orreryv1connect.NewEventsClient(guardedHTTPClient(), startServer(t, path, nil))
+	events := vadav1connect.NewEventsClient(guardedHTTPClient(), startServer(t, path, nil))
 
-	want := []*orreryv1.WatchResponse{
-		{Seq: 1, SessionId: eventPane, At: eventAt, Event: &orreryv1.WatchResponse_SessionAdded{
-			SessionAdded: &orreryv1.SessionAdded{Server: "-L a", Pane: "%1"},
+	want := []*vadav1.WatchResponse{
+		{Seq: 1, SessionId: eventPane, At: eventAt, Event: &vadav1.WatchResponse_SessionAdded{
+			SessionAdded: &vadav1.SessionAdded{Server: "-L a", Pane: "%1"},
 		}},
-		{Seq: 2, SessionId: eventPane, At: eventAt, Event: &orreryv1.WatchResponse_SessionChanged{
-			SessionChanged: &orreryv1.SessionChanged{State: optional("working"), Label: optional("one")},
+		{Seq: 2, SessionId: eventPane, At: eventAt, Event: &vadav1.WatchResponse_SessionChanged{
+			SessionChanged: &vadav1.SessionChanged{State: optional("working"), Label: optional("one")},
 		}},
-		{Seq: 3, SessionId: eventPane, At: eventAt, Event: &orreryv1.WatchResponse_SessionChanged{
-			SessionChanged: &orreryv1.SessionChanged{State: optional("idle")},
+		{Seq: 3, SessionId: eventPane, At: eventAt, Event: &vadav1.WatchResponse_SessionChanged{
+			SessionChanged: &vadav1.SessionChanged{State: optional("idle")},
 		}},
-		{Seq: 4, SessionId: eventPane, At: eventAt, Event: &orreryv1.WatchResponse_SessionChanged{
-			SessionChanged: &orreryv1.SessionChanged{Label: optional("")},
+		{Seq: 4, SessionId: eventPane, At: eventAt, Event: &vadav1.WatchResponse_SessionChanged{
+			SessionChanged: &vadav1.SessionChanged{Label: optional("")},
 		}},
-		{Seq: 5, SessionId: eventPane, At: eventAt, Event: &orreryv1.WatchResponse_SessionRemoved{
-			SessionRemoved: &orreryv1.SessionRemoved{},
+		{Seq: 5, SessionId: eventPane, At: eventAt, Event: &vadav1.WatchResponse_SessionRemoved{
+			SessionRemoved: &vadav1.SessionRemoved{},
 		}},
 	}
 	w := openWatch(t, events, 0)
@@ -442,53 +442,53 @@ func promptEngine(t *testing.T, s *store.Store, count int) {
 
 func TestWatchSendsEngineEventsBetweenPaneEvents(t *testing.T) {
 	t.Parallel()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openEventStore(t, path)
 	seedEvents(t, s, 0)
 	addEngine(t, s)
 	writeState(t, s, 1)
 	promptEngine(t, s, 2)
 	writeState(t, s, 2)
-	events := orreryv1connect.NewEventsClient(guardedHTTPClient(), startServer(t, path, nil))
+	events := vadav1connect.NewEventsClient(guardedHTTPClient(), startServer(t, path, nil))
 
 	at := int64(eventAt)
-	paneAdded := &orreryv1.WatchResponse{
+	paneAdded := &vadav1.WatchResponse{
 		Seq:       1,
 		SessionId: eventPane,
 		At:        at,
-		Event: &orreryv1.WatchResponse_SessionAdded{
-			SessionAdded: &orreryv1.SessionAdded{Server: "-L a", Pane: "%1"},
+		Event: &vadav1.WatchResponse_SessionAdded{
+			SessionAdded: &vadav1.SessionAdded{Server: "-L a", Pane: "%1"},
 		},
 	}
-	engineAdded := &orreryv1.WatchResponse{
+	engineAdded := &vadav1.WatchResponse{
 		Seq:       2,
 		SessionId: eventEngine,
 		At:        at,
-		Event: &orreryv1.WatchResponse_EngineAdded{
-			EngineAdded: &orreryv1.EngineAdded{Dir: "/a", State: "idle"},
+		Event: &vadav1.WatchResponse_EngineAdded{
+			EngineAdded: &vadav1.EngineAdded{Dir: "/a", State: "idle"},
 		},
 	}
-	paneState := func(seq int64, state string) *orreryv1.WatchResponse {
-		return &orreryv1.WatchResponse{
+	paneState := func(seq int64, state string) *vadav1.WatchResponse {
+		return &vadav1.WatchResponse{
 			Seq:       seq,
 			SessionId: eventPane,
 			At:        at,
-			Event: &orreryv1.WatchResponse_SessionChanged{
-				SessionChanged: &orreryv1.SessionChanged{State: optional(state)},
+			Event: &vadav1.WatchResponse_SessionChanged{
+				SessionChanged: &vadav1.SessionChanged{State: optional(state)},
 			},
 		}
 	}
-	prompt := func(seq int64) *orreryv1.WatchResponse {
-		return &orreryv1.WatchResponse{
+	prompt := func(seq int64) *vadav1.WatchResponse {
+		return &vadav1.WatchResponse{
 			Seq:       seq,
 			SessionId: eventEngine,
 			At:        at,
-			Event: &orreryv1.WatchResponse_EnginePrompt{
-				EnginePrompt: &orreryv1.EnginePrompt{Text: "hi"},
+			Event: &vadav1.WatchResponse_EnginePrompt{
+				EnginePrompt: &vadav1.EnginePrompt{Text: "hi"},
 			},
 		}
 	}
-	want := []*orreryv1.WatchResponse{
+	want := []*vadav1.WatchResponse{
 		paneAdded,
 		engineAdded,
 		paneState(3, "state-1"),
@@ -505,14 +505,14 @@ func TestWatchSendsEngineEventsBetweenPaneEvents(t *testing.T) {
 
 func TestWatchReachesPaneEventsAfterMoreThanOnePageOfEngineEvents(t *testing.T) {
 	t.Parallel()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openEventStore(t, path)
 	seedEvents(t, s, 0)
 	addEngine(t, s)
 	promptEngine(t, s, replayCount)
 	writeState(t, s, 1)
 	_, changes := startChanges(t, s)
-	events := orreryv1connect.NewEventsClient(guardedHTTPClient(), startServer(t, path, changes))
+	events := vadav1connect.NewEventsClient(guardedHTTPClient(), startServer(t, path, changes))
 
 	w := openWatch(t, events, 0)
 	if got := w.next(t).GetSeq(); got != 1 {
@@ -537,8 +537,8 @@ func TestWatchReachesPaneEventsAfterMoreThanOnePageOfEngineEvents(t *testing.T) 
 
 func TestWatchUnavailableWhenStoreIsMissing(t *testing.T) {
 	t.Parallel()
-	path := filepath.Join(t.TempDir(), "absent", "orrery.db")
-	events := orreryv1connect.NewEventsClient(guardedHTTPClient(), startServer(t, path, nil))
+	path := filepath.Join(t.TempDir(), "absent", "vada.db")
+	events := vadav1connect.NewEventsClient(guardedHTTPClient(), startServer(t, path, nil))
 
 	w := openWatch(t, events, 0)
 	wantCode(t, w.finish(t), connect.CodeUnavailable)
@@ -546,10 +546,10 @@ func TestWatchUnavailableWhenStoreIsMissing(t *testing.T) {
 
 func TestWatchUnavailableWhenStoreIsRemoved(t *testing.T) {
 	t.Parallel()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	seq := seedSessionStore(t, path)
 	feed, changes := startChanges(t, nil)
-	events := orreryv1connect.NewEventsClient(guardedHTTPClient(), startServer(t, path, changes))
+	events := vadav1connect.NewEventsClient(guardedHTTPClient(), startServer(t, path, changes))
 
 	w := openWatch(t, events, 0)
 	for range seq {
@@ -567,7 +567,7 @@ func TestWatchUnavailableWhenStoreIsRemoved(t *testing.T) {
 
 func TestWatchRequiresGuard(t *testing.T) {
 	t.Parallel()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	seedSessionStore(t, path)
 	handler := guardedHandler(t, path, nil)
 
@@ -606,7 +606,7 @@ func TestWatchRequiresGuard(t *testing.T) {
 func TestWatchRefusesGapAfterRetainedServiceTurn(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openEventStore(t, path)
 	at := time.Unix(eventAt, 0)
 	if err := s.ApplyEngine(ctx, []store.EngineOp{
@@ -630,7 +630,7 @@ func TestWatchRefusesGapAfterRetainedServiceTurn(t *testing.T) {
 	if err := s.Prune(ctx, later); err != nil {
 		t.Fatal(err)
 	}
-	events := orreryv1connect.NewEventsClient(guardedHTTPClient(), startServer(t, path, nil))
+	events := vadav1connect.NewEventsClient(guardedHTTPClient(), startServer(t, path, nil))
 	if got := openWatch(t, events, 5).next(t).GetSeq(); got != 6 {
 		t.Fatalf("resume at gap boundary got %d, want 6", got)
 	}

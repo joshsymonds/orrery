@@ -16,9 +16,9 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"github.com/joshsymonds/vada/internal/fleetagent"
-	fleetv1 "github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1"
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
-	"github.com/joshsymonds/vada/internal/gen/orrery/v1/orreryv1connect"
+	fleetv1 "github.com/joshsymonds/vada/internal/gen/vada/fleet/v1"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
+	"github.com/joshsymonds/vada/internal/gen/vada/v1/vadav1connect"
 	"github.com/joshsymonds/vada/internal/node"
 	"github.com/joshsymonds/vada/internal/waittest"
 )
@@ -26,58 +26,58 @@ import (
 // The answers that the fake Panes handler gives each pane call. Each returns a new message, so no test shares one.
 
 // screenAnswer is the answer of a screen call.
-func screenAnswer() *orreryv1.ScreenResponse {
-	return &orreryv1.ScreenResponse{Screen: []byte("screen text")}
+func screenAnswer() *vadav1.ScreenResponse {
+	return &vadav1.ScreenResponse{Screen: []byte("screen text")}
 }
 
 // conversationAnswer is the answer of a conversation call.
-func conversationAnswer() *orreryv1.ConversationResponse {
-	return &orreryv1.ConversationResponse{Origin: "origin"}
+func conversationAnswer() *vadav1.ConversationResponse {
+	return &vadav1.ConversationResponse{Origin: "origin"}
 }
 
 // sendTextAnswer is the answer of a send_text call.
-func sendTextAnswer() *orreryv1.SendTextResponse {
-	return &orreryv1.SendTextResponse{Queued: true}
+func sendTextAnswer() *vadav1.SendTextResponse {
+	return &vadav1.SendTextResponse{Queued: true}
 }
 
 // sendKeysAnswer is the answer of a send_keys call.
-func sendKeysAnswer() *orreryv1.SendKeysResponse {
-	return &orreryv1.SendKeysResponse{Queued: true}
+func sendKeysAnswer() *vadav1.SendKeysResponse {
+	return &vadav1.SendKeysResponse{Queued: true}
 }
 
 // markSeenAnswer is the answer of a mark_seen call.
-func markSeenAnswer() *orreryv1.MarkSeenResponse {
-	return &orreryv1.MarkSeenResponse{Queued: true}
+func markSeenAnswer() *vadav1.MarkSeenResponse {
+	return &vadav1.MarkSeenResponse{Queued: true}
 }
 
 // renameAnswer is the answer of a rename call.
-func renameAnswer() *orreryv1.PanesRenameResponse {
-	return &orreryv1.PanesRenameResponse{Queued: true}
+func renameAnswer() *vadav1.PanesRenameResponse {
+	return &vadav1.PanesRenameResponse{Queued: true}
 }
 
 // pullQueuedAnswer is the answer of a pull_queued call.
-func pullQueuedAnswer() *orreryv1.PullQueuedResponse {
-	return &orreryv1.PullQueuedResponse{Text: "pulled text"}
+func pullQueuedAnswer() *vadav1.PullQueuedResponse {
+	return &vadav1.PullQueuedResponse{Text: "pulled text"}
 }
 
 // olderAnswer is the answer of an older call.
-func olderAnswer() *orreryv1.OlderResponse {
-	return &orreryv1.OlderResponse{Oldest: 4, More: true}
+func olderAnswer() *vadav1.OlderResponse {
+	return &vadav1.OlderResponse{Oldest: 4, More: true}
 }
 
-// panesService is the fake orrery.v1.Panes that a host's handler serves. Each call counts once and records the request
+// panesService is the fake vada.v1.Panes that a host's handler serves. Each call counts once and records the request
 // it was sent, and it answers with its canned answer, or with the error the test set for its method. WatchConversation
 // sends the deltas the test set, and then ends, or holds until its ctx ends when hold is set. It sends on started as a
 // watch begins, and on stopped as it returns.
 type panesService struct {
-	orreryv1connect.UnimplementedPanesHandler
+	vadav1connect.UnimplementedPanesHandler
 
 	mu       sync.Mutex
 	calls    map[string]int
 	requests map[string]proto.Message
 	errs     map[string]error
 
-	deltas  []*orreryv1.WatchConversationResponse
+	deltas  []*vadav1.WatchConversationResponse
 	hold    bool
 	started chan struct{}
 	stopped chan struct{}
@@ -126,57 +126,57 @@ func answer[Resp any](s *panesService, method string, req proto.Message, ans *Re
 }
 
 // Screen answers a screen call with screenAnswer.
-func (s *panesService) Screen(_ context.Context, req *connect.Request[orreryv1.ScreenRequest]) (
-	*connect.Response[orreryv1.ScreenResponse], error,
+func (s *panesService) Screen(_ context.Context, req *connect.Request[vadav1.ScreenRequest]) (
+	*connect.Response[vadav1.ScreenResponse], error,
 ) {
 	return answer(s, "Screen", req.Msg, screenAnswer())
 }
 
 // Conversation answers a conversation call with conversationAnswer.
-func (s *panesService) Conversation(_ context.Context, req *connect.Request[orreryv1.ConversationRequest]) (
-	*connect.Response[orreryv1.ConversationResponse], error,
+func (s *panesService) Conversation(_ context.Context, req *connect.Request[vadav1.ConversationRequest]) (
+	*connect.Response[vadav1.ConversationResponse], error,
 ) {
 	return answer(s, "Conversation", req.Msg, conversationAnswer())
 }
 
 // SendText answers a send_text call with sendTextAnswer.
-func (s *panesService) SendText(_ context.Context, req *connect.Request[orreryv1.SendTextRequest]) (
-	*connect.Response[orreryv1.SendTextResponse], error,
+func (s *panesService) SendText(_ context.Context, req *connect.Request[vadav1.SendTextRequest]) (
+	*connect.Response[vadav1.SendTextResponse], error,
 ) {
 	return answer(s, "SendText", req.Msg, sendTextAnswer())
 }
 
 // SendKeys answers a send_keys call with sendKeysAnswer.
-func (s *panesService) SendKeys(_ context.Context, req *connect.Request[orreryv1.SendKeysRequest]) (
-	*connect.Response[orreryv1.SendKeysResponse], error,
+func (s *panesService) SendKeys(_ context.Context, req *connect.Request[vadav1.SendKeysRequest]) (
+	*connect.Response[vadav1.SendKeysResponse], error,
 ) {
 	return answer(s, "SendKeys", req.Msg, sendKeysAnswer())
 }
 
 // MarkSeen answers a mark_seen call with markSeenAnswer.
-func (s *panesService) MarkSeen(_ context.Context, req *connect.Request[orreryv1.MarkSeenRequest]) (
-	*connect.Response[orreryv1.MarkSeenResponse], error,
+func (s *panesService) MarkSeen(_ context.Context, req *connect.Request[vadav1.MarkSeenRequest]) (
+	*connect.Response[vadav1.MarkSeenResponse], error,
 ) {
 	return answer(s, "MarkSeen", req.Msg, markSeenAnswer())
 }
 
 // Rename answers a rename call with renameAnswer.
-func (s *panesService) Rename(_ context.Context, req *connect.Request[orreryv1.PanesRenameRequest]) (
-	*connect.Response[orreryv1.PanesRenameResponse], error,
+func (s *panesService) Rename(_ context.Context, req *connect.Request[vadav1.PanesRenameRequest]) (
+	*connect.Response[vadav1.PanesRenameResponse], error,
 ) {
 	return answer(s, "Rename", req.Msg, renameAnswer())
 }
 
 // PullQueued answers a pull_queued call with pullQueuedAnswer.
-func (s *panesService) PullQueued(_ context.Context, req *connect.Request[orreryv1.PullQueuedRequest]) (
-	*connect.Response[orreryv1.PullQueuedResponse], error,
+func (s *panesService) PullQueued(_ context.Context, req *connect.Request[vadav1.PullQueuedRequest]) (
+	*connect.Response[vadav1.PullQueuedResponse], error,
 ) {
 	return answer(s, "PullQueued", req.Msg, pullQueuedAnswer())
 }
 
 // Older answers an older call with olderAnswer.
-func (s *panesService) Older(_ context.Context, req *connect.Request[orreryv1.OlderRequest]) (
-	*connect.Response[orreryv1.OlderResponse], error,
+func (s *panesService) Older(_ context.Context, req *connect.Request[vadav1.OlderRequest]) (
+	*connect.Response[vadav1.OlderResponse], error,
 ) {
 	return answer(s, "Older", req.Msg, olderAnswer())
 }
@@ -184,8 +184,8 @@ func (s *panesService) Older(_ context.Context, req *connect.Request[orreryv1.Ol
 // WatchConversation sends the deltas the test set, then ends, or holds until ctx ends when hold is set.
 func (s *panesService) WatchConversation(
 	ctx context.Context,
-	req *connect.Request[orreryv1.WatchConversationRequest],
-	stream *connect.ServerStream[orreryv1.WatchConversationResponse],
+	req *connect.Request[vadav1.WatchConversationRequest],
+	stream *connect.ServerStream[vadav1.WatchConversationResponse],
 ) error {
 	if err := s.record("WatchConversation", req.Msg); err != nil {
 		return err
@@ -204,8 +204,8 @@ func (s *panesService) WatchConversation(
 }
 
 // newPanesHost returns the HostPanes of a host whose Panes handler serves svc.
-func newPanesHost(svc orreryv1connect.PanesHandler) *fakePanes {
-	path, handler := orreryv1connect.NewPanesHandler(svc)
+func newPanesHost(svc vadav1connect.PanesHandler) *fakePanes {
+	path, handler := vadav1connect.NewPanesHandler(svc)
 	mux := http.NewServeMux()
 	mux.Handle(path, handler)
 	return &fakePanes{handler: mux, delivered: make(chan struct{})}
@@ -278,20 +278,20 @@ func endPaneHost(t *testing.T, cancel context.CancelFunc, done <-chan error) {
 
 // screenWork is the screen Work with id, which asks for the screen of pane %3.
 func screenWork(id string) *fleetv1.Work {
-	return &fleetv1.Work{Id: id, Kind: &fleetv1.Work_Screen{Screen: &orreryv1.ScreenRequest{Pane: "%3"}}}
+	return &fleetv1.Work{Id: id, Kind: &fleetv1.Work_Screen{Screen: &vadav1.ScreenRequest{Pane: "%3"}}}
 }
 
 // sendTextWork is the send_text Work with id, which sends hello to pane %3.
 func sendTextWork(id string) *fleetv1.Work {
 	return &fleetv1.Work{Id: id, Kind: &fleetv1.Work_SendText{
-		SendText: &orreryv1.SendTextRequest{Pane: "%3", Text: "hello"},
+		SendText: &vadav1.SendTextRequest{Pane: "%3", Text: "hello"},
 	}}
 }
 
 // watchWork is the watch_conversation Work with id 5, which watches pane %3.
 func watchWork() *fleetv1.Work {
 	return &fleetv1.Work{Id: "5", Kind: &fleetv1.Work_WatchConversation{
-		WatchConversation: &orreryv1.WatchConversationRequest{Pane: "%3"},
+		WatchConversation: &vadav1.WatchConversationRequest{Pane: "%3"},
 	}}
 }
 
@@ -301,12 +301,12 @@ func checkFolderWork(id, dir string) *fleetv1.Work {
 }
 
 // watchDelta is the delta of a watch with sequence number seq.
-func watchDelta(seq int64) *orreryv1.WatchConversationResponse {
-	return &orreryv1.WatchConversationResponse{Transcript: "/t.jsonl", Seq: seq}
+func watchDelta(seq int64) *vadav1.WatchConversationResponse {
+	return &vadav1.WatchConversationResponse{Transcript: "/t.jsonl", Seq: seq}
 }
 
 // pushOf is the report that pushes delta to the controller as the delta numbered seq of the watch 5.
-func pushOf(seq uint64, delta *orreryv1.WatchConversationResponse) *fleetv1.ReportRequest {
+func pushOf(seq uint64, delta *vadav1.WatchConversationResponse) *fleetv1.ReportRequest {
 	return &fleetv1.ReportRequest{Body: &fleetv1.ReportRequest_PaneDelta{
 		PaneDelta: &fleetv1.PaneDelta{Watch: "5", Seq: seq, Delta: delta},
 	}}
@@ -316,12 +316,12 @@ func pushOf(seq uint64, delta *orreryv1.WatchConversationResponse) *fleetv1.Repo
 // request, and that the handler's answer comes back in the Result, named by the Work's id and the host's build.
 func TestPaneWorkHostAnswersEachCallKind(t *testing.T) {
 	t.Parallel()
-	conversation := &orreryv1.ConversationRequest{Pane: "%3", Limit: 20}
-	sendKeys := &orreryv1.SendKeysRequest{Pane: "%3", Keys: []string{"Enter"}}
-	markSeen := &orreryv1.MarkSeenRequest{Pane: "%3"}
-	rename := &orreryv1.PanesRenameRequest{Pane: "%3", Title: "api work"}
-	pullQueued := &orreryv1.PullQueuedRequest{Pane: "%3"}
-	older := &orreryv1.OlderRequest{Pane: "%3", Transcript: "/t.jsonl", Before: 7, Limit: 5}
+	conversation := &vadav1.ConversationRequest{Pane: "%3", Limit: 20}
+	sendKeys := &vadav1.SendKeysRequest{Pane: "%3", Keys: []string{"Enter"}}
+	markSeen := &vadav1.MarkSeenRequest{Pane: "%3"}
+	rename := &vadav1.PanesRenameRequest{Pane: "%3", Title: "api work"}
+	pullQueued := &vadav1.PullQueuedRequest{Pane: "%3"}
+	older := &vadav1.OlderRequest{Pane: "%3", Transcript: "/t.jsonl", Before: 7, Limit: 5}
 	cases := []struct {
 		name   string
 		work   *fleetv1.Work
@@ -333,7 +333,7 @@ func TestPaneWorkHostAnswersEachCallKind(t *testing.T) {
 			name:   "screen",
 			work:   screenWork("1"),
 			method: "Screen",
-			req:    &orreryv1.ScreenRequest{Pane: "%3"},
+			req:    &vadav1.ScreenRequest{Pane: "%3"},
 			want: &fleetv1.Result{
 				Id: "1", Ok: true, Build: testBuild, Answer: &fleetv1.Result_Screen{Screen: screenAnswer()},
 			},
@@ -352,7 +352,7 @@ func TestPaneWorkHostAnswersEachCallKind(t *testing.T) {
 			name:   "send_text",
 			work:   sendTextWork("1"),
 			method: "SendText",
-			req:    &orreryv1.SendTextRequest{Pane: "%3", Text: "hello"},
+			req:    &vadav1.SendTextRequest{Pane: "%3", Text: "hello"},
 			want: &fleetv1.Result{
 				Id: "1", Ok: true, Build: testBuild, Answer: &fleetv1.Result_SendText{SendText: sendTextAnswer()},
 			},
@@ -538,7 +538,7 @@ func TestPaneWorkHostCarriesAReadOutAgainWhenItIsDeliveredAgain(t *testing.T) {
 func TestPaneWatchPushHostPushesEachDeltaInOrder(t *testing.T) {
 	t.Parallel()
 	panes := newPanesService()
-	panes.deltas = []*orreryv1.WatchConversationResponse{watchDelta(1), watchDelta(2), watchDelta(3)}
+	panes.deltas = []*vadav1.WatchConversationResponse{watchDelta(1), watchDelta(2), watchDelta(3)}
 	controller := newPaneController(nil, takeStream{works: []*fleetv1.Work{watchWork()}, hold: true})
 	_, cancel, done := startPaneHost(t, newPanesHost(panes), nil, t.TempDir(), controller)
 	for i, delta := range panes.deltas {
@@ -559,7 +559,7 @@ func TestPaneWatchPushHostPushesEachDeltaInOrder(t *testing.T) {
 func TestPaneWatchPushHostEndsTheWatchOnceAPushIsRefused(t *testing.T) {
 	t.Parallel()
 	panes := newPanesService()
-	panes.deltas = []*orreryv1.WatchConversationResponse{watchDelta(1), watchDelta(2)}
+	panes.deltas = []*vadav1.WatchConversationResponse{watchDelta(1), watchDelta(2)}
 	panes.hold = true
 	pushed := make(chan *fleetv1.ReportRequest, 4)
 	refuse := func(req *fleetv1.ReportRequest) error {

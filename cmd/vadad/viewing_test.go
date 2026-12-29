@@ -100,7 +100,7 @@ func TestViewingHoldsSessionNoticeOnEverySurface(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			f := newInboxFixtureAt(t, openPaneStore(t, filepath.Join(t.TempDir(), "orrery.db")), viewStart)
+			f := newInboxFixtureAt(t, openPaneStore(t, filepath.Join(t.TempDir(), "vada.db")), viewStart)
 			f.subscribe()
 			r := f.router(f.clock, nil)
 			held := viewLine(tc.key, viewStart, route.None, reasonWatching)
@@ -169,7 +169,7 @@ func TestViewingReportForAnotherKeyDoesNotHold(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			f := newInboxFixtureAt(t, openPaneStore(t, filepath.Join(t.TempDir(), "orrery.db")), viewStart)
+			f := newInboxFixtureAt(t, openPaneStore(t, filepath.Join(t.TempDir(), "vada.db")), viewStart)
 			f.subscribe()
 			r := f.router(f.clock, nil)
 
@@ -196,7 +196,7 @@ func TestViewingReportForAnotherKeyDoesNotHold(t *testing.T) {
 // name a pane instead. The notice is raised at the next recheck, as it is once the page stops viewing it.
 func TestViewingReportNamingAnotherKeyRoutesAtNextRecheck(t *testing.T) {
 	t.Parallel()
-	f := newInboxFixtureAt(t, openPaneStore(t, filepath.Join(t.TempDir(), "orrery.db")), viewStart)
+	f := newInboxFixtureAt(t, openPaneStore(t, filepath.Join(t.TempDir(), "vada.db")), viewStart)
 	f.subscribe()
 	r := f.router(f.clock, nil)
 	key := notice.Key{Session: viewSession}

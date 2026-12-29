@@ -10,7 +10,7 @@ import (
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/proto"
 
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
 	"github.com/joshsymonds/vada/internal/ledger"
 	"github.com/joshsymonds/vada/internal/server"
 )
@@ -168,7 +168,7 @@ func TestUsageDirectoryTotals(t *testing.T) {
 	usage := usageClient(t, server.Config{Ledger: ledger.NewReader(path)})
 
 	t.Run("directories over the half-open window", func(t *testing.T) {
-		got, err := usage.DirectoryTotals(ctx, connect.NewRequest(&orreryv1.UsageDirectoryTotalsRequest{
+		got, err := usage.DirectoryTotals(ctx, connect.NewRequest(&vadav1.UsageDirectoryTotalsRequest{
 			From: directoryFrom, To: directoryTo,
 		}))
 		if err != nil {
@@ -177,7 +177,7 @@ func TestUsageDirectoryTotals(t *testing.T) {
 		for _, total := range got.Msg.GetDirectories() {
 			t.Logf("directory %q: %v", total.GetDirectory(), total)
 		}
-		want := []*orreryv1.UsageDirectoryTotal{
+		want := []*vadav1.UsageDirectoryTotal{
 			{
 				Directory: "", Requests: 1, InputTokens: 40, OutputTokens: 4, CacheReadTokens: 400,
 				CacheWriteTokens: 4000, BilledCostNanoUsd: 8, UnknownCostRequests: 0,
@@ -191,7 +191,7 @@ func TestUsageDirectoryTotals(t *testing.T) {
 				CacheWriteTokens: 11000, BilledCostNanoUsd: 9, UnknownCostRequests: 1,
 			},
 		}
-		if !slices.EqualFunc(got.Msg.GetDirectories(), want, func(a, b *orreryv1.UsageDirectoryTotal) bool {
+		if !slices.EqualFunc(got.Msg.GetDirectories(), want, func(a, b *vadav1.UsageDirectoryTotal) bool {
 			return proto.Equal(a, b)
 		}) {
 			t.Errorf("directories = %v, want %v", got.Msg.GetDirectories(), want)
@@ -204,7 +204,7 @@ func TestUsageDirectoryTotals(t *testing.T) {
 	})
 
 	t.Run("window ending before it starts", func(t *testing.T) {
-		_, err := usage.DirectoryTotals(ctx, connect.NewRequest(&orreryv1.UsageDirectoryTotalsRequest{
+		_, err := usage.DirectoryTotals(ctx, connect.NewRequest(&vadav1.UsageDirectoryTotalsRequest{
 			From: directoryTo, To: directoryFrom,
 		}))
 		if code := connect.CodeOf(err); code != connect.CodeInvalidArgument {
@@ -215,7 +215,7 @@ func TestUsageDirectoryTotals(t *testing.T) {
 
 	t.Run("absent ledger reads empty", func(t *testing.T) {
 		absent := usageClient(t, server.Config{Ledger: ledger.NewReader(filepath.Join(t.TempDir(), "absent.db"))})
-		got, err := absent.DirectoryTotals(ctx, connect.NewRequest(&orreryv1.UsageDirectoryTotalsRequest{
+		got, err := absent.DirectoryTotals(ctx, connect.NewRequest(&vadav1.UsageDirectoryTotalsRequest{
 			From: directoryFrom, To: directoryTo,
 		}))
 		if err != nil {
@@ -228,7 +228,7 @@ func TestUsageDirectoryTotals(t *testing.T) {
 
 	t.Run("no ledger", func(t *testing.T) {
 		unavailable := usageClient(t, server.Config{})
-		_, err := unavailable.DirectoryTotals(ctx, connect.NewRequest(&orreryv1.UsageDirectoryTotalsRequest{
+		_, err := unavailable.DirectoryTotals(ctx, connect.NewRequest(&vadav1.UsageDirectoryTotalsRequest{
 			From: directoryFrom, To: directoryTo,
 		}))
 		if code := connect.CodeOf(err); code != connect.CodeUnavailable {

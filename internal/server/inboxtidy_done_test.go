@@ -4,7 +4,7 @@ import (
 	"testing"
 	"time"
 
-	orreryv1connect "github.com/joshsymonds/vada/internal/gen/orrery/v1/orreryv1connect"
+	vadav1connect "github.com/joshsymonds/vada/internal/gen/vada/v1/vadav1connect"
 	"github.com/joshsymonds/vada/internal/store"
 )
 
@@ -21,7 +21,7 @@ type doneKind struct {
 	mark   string
 	write  func(t *testing.T, path, id string, changed, seen time.Time)
 	change func(t *testing.T, path, id string, at time.Time)
-	list   func(t *testing.T, client orreryv1connect.SessionsClient) map[string]bool
+	list   func(t *testing.T, client vadav1connect.SessionsClient) map[string]bool
 }
 
 // inboxTidyPane is a pane session row, listed by Sessions.List.
@@ -34,7 +34,7 @@ func inboxTidyPane() doneKind {
 			t.Helper()
 			writeDonePane(t, path, id, at, time.Time{})
 		},
-		list: func(t *testing.T, client orreryv1connect.SessionsClient) map[string]bool {
+		list: func(t *testing.T, client vadav1connect.SessionsClient) map[string]bool {
 			t.Helper()
 			return archivedByID(listSessionRows(t, client))
 		},
@@ -53,7 +53,7 @@ func inboxTidyHeadless() doneKind {
 				ID: id, Changes: store.EngineChanges{State: optionalString("done")},
 			})
 		},
-		list: func(t *testing.T, client orreryv1connect.SessionsClient) map[string]bool {
+		list: func(t *testing.T, client vadav1connect.SessionsClient) map[string]bool {
 			t.Helper()
 			return archivedByID(listHeadlessRows(t, client))
 		},

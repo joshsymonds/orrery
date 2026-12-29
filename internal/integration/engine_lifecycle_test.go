@@ -12,8 +12,8 @@ import (
 	"connectrpc.com/connect"
 
 	"github.com/joshsymonds/vada/internal/cli"
-	enginev1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
-	"github.com/joshsymonds/vada/internal/gen/orrery/engine/v1/enginev1connect"
+	enginev1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
+	"github.com/joshsymonds/vada/internal/gen/vada/engine/v1/enginev1connect"
 	"github.com/joshsymonds/vada/internal/protocol"
 	"github.com/joshsymonds/vada/internal/store"
 	"github.com/joshsymonds/vada/internal/store/sqlcgen"
@@ -50,7 +50,7 @@ func (f *engineFixture) waitForUnfinishedText(t *testing.T, id string) {
 
 // openChanges subscribes to the change stream on the session socket and returns once the stream has opened, so every
 // change after that reaches the stream. The caller ends the stream with the returned func when its wait is over: an
-// open stream holds orreryd's graceful shutdown until the shutdown's timeout, and the test's cleanup ends it too.
+// open stream holds vadad's graceful shutdown until the shutdown's timeout, and the test's cleanup ends it too.
 func (f *engineFixture) openChanges(
 	t *testing.T,
 ) (*connect.ServerStreamForClient[enginev1.ChangesWatchResponse], context.CancelFunc) {
@@ -95,15 +95,15 @@ func sessionReason(t *testing.T, dbPath, id string) string {
 	return reason
 }
 
-// TestEngineSigtermInterruptsStalledTurn proves that stopping orreryd during a turn leaves the turn's fake claude running
+// TestEngineSigtermInterruptsStalledTurn proves that stopping vadad during a turn leaves the turn's fake claude running
 // under the controller's node, since the controller's sessions are a host's sessions and the stop detaches them. A
-// restarted orreryd re-adopts the session, and say reaches it by its id.
+// restarted vadad re-adopts the session, and say reaches it by its id.
 func TestEngineSigtermInterruptsStalledTurn(t *testing.T) {
 	t.Parallel()
 	f := newEngineFixture(t)
 	f.nodeClock = newClockDriver(t)
 
-	daemon := f.startOrreryd(t, true)
+	daemon := f.startVadad(t, true)
 	f.waitHostReport(t, time.Time{})
 	dir := f.sessionDir(t, "sigterm")
 	id := f.start(t, dir, stallPrompt)
@@ -114,8 +114,8 @@ func TestEngineSigtermInterruptsStalledTurn(t *testing.T) {
 	requireProcessRunning(t, pid)
 	prior := f.priorHostReport(t)
 
-	// The restarted orreryd re-adopts the stalled turn, which takes say's prompt behind the stall, so the say is accepted.
-	restarted := f.startOrreryd(t, true)
+	// The restarted vadad re-adopts the stalled turn, which takes say's prompt behind the stall, so the say is accepted.
+	restarted := f.startVadad(t, true)
 	f.waitHostReport(t, prior)
 	wantExit(t, f.untilHeld(t, "session", "say", id, "again"), 0)
 
@@ -124,29 +124,29 @@ func TestEngineSigtermInterruptsStalledTurn(t *testing.T) {
 	wantExit(t, restarted.stop(t), 0)
 }
 
-// TestEngineSigkillReconcilesOnRestart proves that a restart after orreryd is killed mid-turn settles the session. The
-// fake is killed while orreryd is down, so its holder ends with an exit record of that death, and the restart drains it
+// TestEngineSigkillReconcilesOnRestart proves that a restart after vadad is killed mid-turn settles the session. The
+// fake is killed while vadad is down, so its holder ends with an exit record of that death, and the restart drains it
 // into the row: failed with the signal, and no unfinished text.
 func TestEngineSigkillReconcilesOnRestart(t *testing.T) {
 	t.Parallel()
 	f := newEngineFixture(t)
-	daemon := f.startOrreryd(t, true)
+	daemon := f.startVadad(t, true)
 	dir := f.sessionDir(t, "sigkill")
 	id := f.start(t, dir, stallPrompt)
 	f.waitForUnfinishedText(t, id)
 	pid := fakeClaudePID(t, dir)
 
-	killOrreryd(t, daemon)
+	killVadad(t, daemon)
 	// The orphaned fake may already have exited at its stdin's EOF, so a kill that finds no process is not an error.
 	if err := syscall.Kill(pid, syscall.SIGKILL); err != nil && !errors.Is(err, syscall.ESRCH) {
 		t.Fatalf("kill orphaned fake claude %d: %v", pid, err)
 	}
 	waitGone(t, pid)
 	// The restart must find the holder ended, with its exit record written and its lock free. A holder that still runs
-	// when orreryd starts is re-adopted as live, and the row stays working until its end is streamed.
+	// when vadad starts is re-adopted as live, and the row stays working until its end is streamed.
 	waitHolderEnded(t, filepath.Join(filepath.Dir(f.dbPath), "holders", id))
 
-	restarted := f.startOrreryd(t, true)
+	restarted := f.startVadad(t, true)
 	// The restart reconciles the row once its controller's node is heard, so the row settles after the daemon listens.
 	f.waitForHistory(t, id, func(h store.EngineHistory) bool { return h.State == "failed" })
 	if n := engineTextRows(t, f.dbPath, id); n != 0 {
@@ -163,7 +163,7 @@ func TestEngineSigkillReconcilesOnRestart(t *testing.T) {
 func TestEngineKilledSessionFailsWhileOthersReply(t *testing.T) {
 	t.Parallel()
 	f := newEngineFixture(t)
-	daemon := f.startOrreryd(t, true)
+	daemon := f.startVadad(t, true)
 	dirA := f.sessionDir(t, "killed")
 	dirB := f.sessionDir(t, "survivor")
 
@@ -182,7 +182,7 @@ func TestEngineKilledSessionFailsWhileOthersReply(t *testing.T) {
 		t.Fatalf("failed session %s has no reason", idA)
 	}
 
-	wantExit(t, f.orrery(t, "session", "say", idB, "again"), 0)
+	wantExit(t, f.vada(t, "session", "say", idB, "again"), 0)
 	f.waitForBlock(t, idB, "fake reply 2")
 
 	client, err := tmuxctl.New(tmuxctl.Server{Name: f.server})

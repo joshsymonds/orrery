@@ -16,10 +16,10 @@ import (
 
 	"github.com/joshsymonds/vada/internal/conversation"
 	"github.com/joshsymonds/vada/internal/exectest"
-	fleetv1 "github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1"
-	fleetv1connect "github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1/fleetv1connect"
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
-	orreryv1connect "github.com/joshsymonds/vada/internal/gen/orrery/v1/orreryv1connect"
+	fleetv1 "github.com/joshsymonds/vada/internal/gen/vada/fleet/v1"
+	fleetv1connect "github.com/joshsymonds/vada/internal/gen/vada/fleet/v1/fleetv1connect"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
+	vadav1connect "github.com/joshsymonds/vada/internal/gen/vada/v1/vadav1connect"
 	"github.com/joshsymonds/vada/internal/protocol"
 	"github.com/joshsymonds/vada/internal/store"
 	"github.com/joshsymonds/vada/internal/tmuxctl"
@@ -176,13 +176,13 @@ func TestControllerPanesThroughNodeEchoNodeMarksFromFleet(t *testing.T) {
 		}
 		panes := httptest.NewServer(host.Handler())
 		t.Cleanup(panes.Close)
-		client := orreryv1connect.NewPanesClient(panes.Client(), panes.URL)
-		resp, err := client.Conversation(t.Context(), connect.NewRequest(&orreryv1.ConversationRequest{Pane: pane}))
+		client := vadav1connect.NewPanesClient(panes.Client(), panes.URL)
+		resp, err := client.Conversation(t.Context(), connect.NewRequest(&vadav1.ConversationRequest{Pane: pane}))
 		if err != nil {
 			t.Fatalf("Panes.Conversation: %v", err)
 		}
 
-		var prompt *orreryv1.ConversationItem
+		var prompt *vadav1.ConversationItem
 		for _, item := range resp.Msg.GetItems() {
 			if item.GetKind() == "prompt" {
 				prompt = item

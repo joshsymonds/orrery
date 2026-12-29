@@ -115,7 +115,7 @@ func countJudgeTimers(f *fake) int {
 func TestRestartResumesEachPhase(t *testing.T) {
 	t.Run("deciding is decided at once", func(t *testing.T) {
 		ctx := t.Context()
-		path := filepath.Join(t.TempDir(), "orrery.db")
+		path := filepath.Join(t.TempDir(), "vada.db")
 		s := openStore(t, path)
 		// The row a Notify wrote before the restart, with no decision after it.
 		row := withAlert(rowFor(1, testPane, stateWaiting, clockStart, rowDeciding, clockStart*1000))
@@ -140,7 +140,7 @@ func TestRestartResumesEachPhase(t *testing.T) {
 
 	t.Run("held writes no second watching line and holds again", func(t *testing.T) {
 		ctx := t.Context()
-		path := filepath.Join(t.TempDir(), "orrery.db")
+		path := filepath.Join(t.TempDir(), "vada.db")
 		s := openStore(t, path)
 		first := newFake()
 		first.setWatching(true, nil)
@@ -175,7 +175,7 @@ func TestRestartResumesEachPhase(t *testing.T) {
 
 	t.Run("held after its delay is decided at once", func(t *testing.T) {
 		ctx := t.Context()
-		path := filepath.Join(t.TempDir(), "orrery.db")
+		path := filepath.Join(t.TempDir(), "vada.db")
 		s := openStore(t, path)
 		first := newFake()
 		first.setWatching(true, nil)
@@ -207,7 +207,7 @@ func TestRestartResumesEachPhase(t *testing.T) {
 
 	t.Run("held after its judge delay is judged at once with no second delay", func(t *testing.T) {
 		ctx := t.Context()
-		path := filepath.Join(t.TempDir(), "orrery.db")
+		path := filepath.Join(t.TempDir(), "vada.db")
 		s := openStore(t, path)
 		first := newFake()
 		c := &canned{verdict: route.Verdict{Needed: true}}
@@ -251,7 +251,7 @@ func TestRestartResumesEachPhase(t *testing.T) {
 
 	t.Run("delayed waits out the rest of its due and never serves the judge delay again", func(t *testing.T) {
 		ctx := t.Context()
-		path := filepath.Join(t.TempDir(), "orrery.db")
+		path := filepath.Join(t.TempDir(), "vada.db")
 		s := openStore(t, path)
 		first := newFake()
 		c := &canned{verdict: route.Verdict{Needed: true}}
@@ -295,7 +295,7 @@ func TestRestartResumesEachPhase(t *testing.T) {
 
 	t.Run("delayed past its due is judged at once without a second judge delay", func(t *testing.T) {
 		ctx := t.Context()
-		path := filepath.Join(t.TempDir(), "orrery.db")
+		path := filepath.Join(t.TempDir(), "vada.db")
 		s := openStore(t, path)
 		first := newFake()
 		c := &canned{verdict: route.Verdict{Needed: true}}
@@ -329,7 +329,7 @@ func TestRestartResumesEachPhase(t *testing.T) {
 
 	t.Run("a desk row from before the Inbox is raised again without a line or a post", func(t *testing.T) {
 		ctx := t.Context()
-		path := filepath.Join(t.TempDir(), "orrery.db")
+		path := filepath.Join(t.TempDir(), "vada.db")
 		s := openStore(t, path)
 		desk := withAlert(rowFor(1, testPane, stateWaiting, clockStart, rowDesk, 0))
 		if err := s.PutNotice(ctx, desk); err != nil {
@@ -353,7 +353,7 @@ func TestRestartResumesEachPhase(t *testing.T) {
 
 	t.Run("a notice made before Attach is restored after a restart", func(t *testing.T) {
 		ctx := t.Context()
-		path := filepath.Join(t.TempDir(), "orrery.db")
+		path := filepath.Join(t.TempDir(), "vada.db")
 		s := openStore(t, path)
 		first := newFake()
 		r1 := newRestoreRouter(first, &fakeInbox{}, nil, nil)
@@ -383,7 +383,7 @@ func TestRestartResumesEachPhase(t *testing.T) {
 func TestNewerBeatsRestored(t *testing.T) {
 	t.Run("a newer notice recorded before Attach ends the restored one as changed", func(t *testing.T) {
 		ctx := t.Context()
-		path := filepath.Join(t.TempDir(), "orrery.db")
+		path := filepath.Join(t.TempDir(), "vada.db")
 		s := openStore(t, path)
 		first := newFake()
 		r1 := newRestoreRouter(first, &fakeInbox{}, nil, nil)
@@ -414,7 +414,7 @@ func TestNewerBeatsRestored(t *testing.T) {
 
 	t.Run("a newer notice recorded after Attach ends the restored one as changed", func(t *testing.T) {
 		ctx := t.Context()
-		path := filepath.Join(t.TempDir(), "orrery.db")
+		path := filepath.Join(t.TempDir(), "vada.db")
 		s := openStore(t, path)
 		first := newFake()
 		r1 := newRestoreRouter(first, &fakeInbox{}, nil, nil)
@@ -445,7 +445,7 @@ func TestNewerBeatsRestored(t *testing.T) {
 
 	t.Run("of two rows for one key the lower id ends as changed and the higher resumes", func(t *testing.T) {
 		ctx := t.Context()
-		path := filepath.Join(t.TempDir(), "orrery.db")
+		path := filepath.Join(t.TempDir(), "vada.db")
 		s := openStore(t, path)
 		if err := s.PutNotice(ctx, withAlert(rowFor(1, testPane, stateWaiting, clockStart, rowDesk, 0))); err != nil {
 			t.Fatalf("put lower row: %v", err)
@@ -471,7 +471,7 @@ func TestNewerBeatsRestored(t *testing.T) {
 
 func TestNotRestoredLine(t *testing.T) {
 	ctx := t.Context()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openStore(t, path)
 	unknownKind := rowFor(1, testPane, stateWaiting, clockStart, rowDesk, 0)
 	unknownKind.SourceKind = otherSourceKind
@@ -522,7 +522,7 @@ func TestRebuildEndsRestoredNotice(t *testing.T) {
 	for _, end := range ends {
 		t.Run(end.name, func(t *testing.T) {
 			ctx := t.Context()
-			path := filepath.Join(t.TempDir(), "orrery.db")
+			path := filepath.Join(t.TempDir(), "vada.db")
 			s := openStore(t, path)
 			row := rowFor(1, testPane, stateWaiting, clockStart, rowDesk, 0)
 			if err := s.PutNotice(ctx, row); err != nil {
@@ -553,7 +553,7 @@ func TestRebuildEndsRestoredNotice(t *testing.T) {
 
 func TestFailedNoticesReadRestoresNothing(t *testing.T) {
 	ctx := t.Context()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openStore(t, path)
 	row := rowFor(1, testPane, stateWaiting, clockStart, rowDesk, 0)
 	if err := s.PutNotice(ctx, row); err != nil {

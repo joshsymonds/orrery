@@ -13,7 +13,7 @@ import (
 
 	"google.golang.org/protobuf/proto"
 
-	holderv1 "github.com/joshsymonds/vada/internal/gen/orrery/holder/v1"
+	holderv1 "github.com/joshsymonds/vada/internal/gen/vada/holder/v1"
 )
 
 // PidsName is the record a holder writes once its child has started.

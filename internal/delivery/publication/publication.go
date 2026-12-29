@@ -69,7 +69,7 @@ func (t Target) Inspect(ctx context.Context) (Receipt, error) {
 // gets mode 0755, and a replaced file's access is kept, with whoever could read it able to run it. Ending ctx stops the
 // call only before the replacement.
 //
-// The content is written beside the destination first, in a file that gets a name starting ".orrery-publication-" only
+// The content is written beside the destination first, in a file that gets a name starting ".vada-publication-" only
 // once it is complete. The next Install of the destination removes it if a crash leaves it, and never removes or
 // replaces another's file with such a name. The directory's file system must support unnamed files (O_TMPFILE) and
 // renames that replace nothing (RENAME_NOREPLACE).

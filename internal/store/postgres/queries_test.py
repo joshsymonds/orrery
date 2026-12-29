@@ -49,13 +49,13 @@ class QueriesTest(Cluster):
         pg = self.connect()
         payload = r'{"kind":"tool_call","content":"a\u0000b","toolUseId":"literal\\u0000"}'
         with pg.transaction(force_rollback=True):
-            pg.execute("SELECT orrery_internal.begin_write()")
+            pg.execute("SELECT vada_internal.begin_write()")
             pg.execute(self.queries["InsertEvent"], ("tool", "engine_block", 1, payload))
             self.assertEqual(pg.execute(self.queries["HasStepWork"], ("tool",)).fetchone(), (1,))
             calls = pg.execute(self.queries["ListTurnCallBlocks"], ("tool",)).fetchall()
             self.assertEqual(calls, [(r"literal\u0000", 1)])
             self.assertEqual(pg.execute("SELECT payload FROM events WHERE session_id='tool'").fetchone(), (payload,))
-            projected = pg.execute("SELECT orrery_internal.project_json($1)->>'content'", (payload,)).fetchone()
+            projected = pg.execute("SELECT vada_internal.project_json($1)->>'content'", (payload,)).fetchone()
             self.assertEqual(projected, ("a\ufffdb",))
 
     def test_standalone_step(self):
@@ -66,7 +66,7 @@ class QueriesTest(Cluster):
             return [dict(zip((c.name for c in cursor.description), row)) for row in cursor]
 
         with pg.transaction(force_rollback=True):
-            pg.execute("SELECT orrery_internal.begin_write()")
+            pg.execute("SELECT vada_internal.begin_write()")
             pg.execute("""
                 INSERT INTO sessions (id,server,pane,kind,harness,model)
                 VALUES ('s','','','step','claude','opus')""")
@@ -107,7 +107,7 @@ class QueriesTest(Cluster):
     def test_recovery_skips_history_without_queued_writes(self):
         pg = self.connect()
         with pg.transaction(force_rollback=True):
-            pg.execute("SELECT orrery_internal.begin_write()")
+            pg.execute("SELECT vada_internal.begin_write()")
             pg.execute("""
                 INSERT INTO events(session_id,kind,at,payload,write_id)
                 SELECT 'long','engine_prompt',i,'{"sender":"owner"}',i::text
@@ -144,28 +144,28 @@ class QueriesTest(Cluster):
         client.execute("SET lock_timeout='250ms'")
         # A receipt commits while a prompt transaction is still open.
         with blocker.transaction(force_rollback=True):
-            blocker.execute("SELECT orrery_internal.begin_write('prompt')")
+            blocker.execute("SELECT vada_internal.begin_write('prompt')")
             with client.transaction():
-                client.execute("SELECT orrery_internal.begin_write('receipt')")
+                client.execute("SELECT vada_internal.begin_write('receipt')")
                 for seq, key in enumerate(("z", "a"), 1):
                     run("InsertClientMessage", key, "device", seq, "say", "session:s",
                         b"\x00\xff", 1, "sent", 1, "", "", None, 0, 1)
-                client.execute("SELECT orrery_internal.finish_write()")
+                client.execute("SELECT vada_internal.finish_write()")
         pending = run("ListPendingClientMessages")
         rows = [dict(zip((c.name for c in pending.description), row)) for row in pending]
         self.assertEqual([(r["id"], r["body"], r["result"]) for r in rows],
                          [("z", b"\x00\xff", None), ("a", b"\x00\xff", None)])
         with client.transaction():
-            client.execute("SELECT orrery_internal.begin_write('prompt')")
+            client.execute("SELECT vada_internal.begin_write('prompt')")
             run("InsertEnginePromptEvent", "s", 1, '{"text":"hello","promptId":"z","sender":"owner"}', "w")
             run("InsertPromptState", "s", "w", "queued")
-            delta = client.execute("SELECT orrery_internal.finish_write()").fetchone()[0]
+            delta = client.execute("SELECT vada_internal.finish_write()").fetchone()[0]
         self.assertEqual(delta, {"seq": 1, "sessions": ["s"]})
         self.assertEqual(run("ListOwedPrompts", "s").fetchall(), [("w", "z", "hello")])
         with client.transaction():
-            client.execute("SELECT orrery_internal.begin_write('prompt')")
+            client.execute("SELECT vada_internal.begin_write('prompt')")
             run("InsertEngineTurnEndedEvent", "s", 2, "{}", '["w"]')
-            client.execute("SELECT orrery_internal.finish_write()")
+            client.execute("SELECT vada_internal.finish_write()")
         self.assertEqual(run("ListOwedPrompts", "s").fetchall(), [])
 
 

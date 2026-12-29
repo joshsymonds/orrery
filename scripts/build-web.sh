@@ -16,11 +16,11 @@ out=$1
 rm -rf "$out"
 mkdir -p "$out"
 cp web/src/index.html "$out/index.html"
-cp web/diagram/* "$ORRERY_MERMAID"/* "$out/"
+cp web/diagram/* "$VADA_MERMAID"/* "$out/"
 bundle() {
     esbuild web/src/main.tsx web/src/style.css \
         --bundle --minify --format=esm --outbase=web/src --outdir="$out" \
-        "--loader:.ttf=file" "--asset-names=[name]" --log-level=warning "--define:ORRERY_PAGE_BUILD=\"$1\""
+        "--loader:.ttf=file" "--asset-names=[name]" --log-level=warning "--define:VADA_PAGE_BUILD=\"$1\""
 }
 bundle ""
 build=$(cat "$out"/main.js "$out"/diagram.{html,js} "$out"/mermaid.min.js "$out"/math.{html,js} "$out"/katex.min.{js,css} | sha256sum | cut -d' ' -f1)

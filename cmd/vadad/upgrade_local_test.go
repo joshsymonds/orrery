@@ -115,7 +115,7 @@ func startUpgradeController(
 	t.Helper()
 	opts, err := parseFlags([]string{
 		"--sessions", "--session-shell", testShell(t), "--claude", testClaude(t),
-		"--socket", filepath.Join(root, "orreryd.sock"), "--host", upgradeHost, "--holder-scope", scope,
+		"--socket", filepath.Join(root, "vadad.sock"), "--host", upgradeHost, "--holder-scope", scope,
 	}, getenv)
 	if err != nil {
 		t.Fatalf("parseFlags: %v", err)

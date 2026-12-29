@@ -29,7 +29,7 @@ func (o journeyObserver) Return(e session.TurnEnded)  { o.returned <- e }
 func (o journeyObserver) Exited(reason string)        { o.exited <- reason }
 
 func TestInferenceUsageJourney(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	st := openEventStore(t, path)
 	dir := t.TempDir()
 	sample := `{"inputTokens":40,"cachedInputTokens":15,"outputTokens":8,"reasoningOutputTokens":3}`
@@ -143,7 +143,7 @@ func runUsageStep(t *testing.T, st *store.Store, path, dir, id, agent, reports s
 		roles.Role{Name: agent, Harness: roles.HarnessClaude, Model: "chatgpt/test", Effort: "high", Prompt: "Check."},
 	)
 	if err = os.WriteFile(
-		filepath.Join(config, "orrery", "routing.toml"),
+		filepath.Join(config, "vada", "routing.toml"),
 		[]byte("[models]\n\"chatgpt/test\" = \"gpt-6.3-astra\"\n"),
 		0600,
 	); err != nil {
@@ -153,7 +153,7 @@ func runUsageStep(t *testing.T, st *store.Store, path, dir, id, agent, reports s
 		"HOME=" + home,
 		"PATH=" + os.Getenv("PATH"),
 		"XDG_CONFIG_HOME=" + config,
-		"ORRERY_SOCKET=" + filepath.Join(home, "socket"),
+		"VADA_SOCKET=" + filepath.Join(home, "socket"),
 	}
 	state, err := journeyRoot()
 	if err != nil {

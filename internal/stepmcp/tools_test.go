@@ -19,8 +19,8 @@ import (
 
 	"github.com/joshsymonds/vada/internal/cli"
 	"github.com/joshsymonds/vada/internal/enginehost"
-	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
-	"github.com/joshsymonds/vada/internal/gen/orrery/engine/v1/enginev1connect"
+	v1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
+	"github.com/joshsymonds/vada/internal/gen/vada/engine/v1/enginev1connect"
 	"github.com/joshsymonds/vada/internal/protocol"
 	"github.com/joshsymonds/vada/internal/roles"
 	"github.com/joshsymonds/vada/internal/store"
@@ -334,7 +334,7 @@ func TestToolsListNamesEveryStepAndCronTool(t *testing.T) {
 func TestStepStartSubscriptionWorkers(t *testing.T) {
 	fake := &fakeSteps{startID: "0123456789abcdef0123456789abcdef"}
 	p := newPeer(t, startDaemon(t, fake))
-	t.Setenv("ORRERY_MODEL_CATALOG", `{"antigravity":[{"id":"gemini-4-neon-low"}],"muse":[{"id":"muse-ember-1.1"}]}`)
+	t.Setenv("VADA_MODEL_CATALOG", `{"antigravity":[{"id":"gemini-4-neon-low"}],"muse":[{"id":"muse-ember-1.1"}]}`)
 	catalog := p.tool("model_list", `{}`)
 	if catalog.isError || !strings.Contains(catalog.text, "gemini-4-neon-low") ||
 		!strings.Contains(catalog.text, "muse-ember-1.1") {

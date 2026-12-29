@@ -289,7 +289,7 @@ func (h *host) pass(ctx context.Context, args []string, stdin io.Reader, stdout,
 func (h *host) launch(ctx context.Context, command, id string) error {
 	argv := []string{}
 	for _, word := range h.Launch {
-		argv = append(argv, strings.ReplaceAll(word, "{unit}", "orrery-fleet-"+command+"-"+id))
+		argv = append(argv, strings.ReplaceAll(word, "{unit}", "vada-fleet-"+command+"-"+id))
 	}
 	if len(argv) == 0 {
 		return refuse("host %s has no launch command for a supervisor that survives Vada", h.name)

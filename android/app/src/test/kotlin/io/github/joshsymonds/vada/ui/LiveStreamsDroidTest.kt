@@ -25,21 +25,21 @@ import io.github.joshsymonds.vada.api.Quiescence
 import io.github.joshsymonds.vada.api.Reply
 import io.github.joshsymonds.vada.awaitUntil
 import io.github.joshsymonds.vada.awaitUntilAfterIdle
-import io.github.joshsymonds.orrery.gen.orrery.v1.Alert
-import io.github.joshsymonds.orrery.gen.orrery.v1.HostEntry as HostEntryProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.HostStatusResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.InboxTakeRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.HeadlessSession
-import io.github.joshsymonds.orrery.gen.orrery.v1.SchedulerHostStatus
-import io.github.joshsymonds.orrery.gen.orrery.v1.ListHeadlessResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.ListResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.Pane as PaneProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.PanesListResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.Session as SessionProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.EngineChanged
-import io.github.joshsymonds.orrery.gen.orrery.v1.SessionChanged
-import io.github.joshsymonds.orrery.gen.orrery.v1.WatchRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.WatchResponse
+import io.github.joshsymonds.vada.gen.vada.v1.Alert
+import io.github.joshsymonds.vada.gen.vada.v1.HostEntry as HostEntryProto
+import io.github.joshsymonds.vada.gen.vada.v1.HostStatusResponse
+import io.github.joshsymonds.vada.gen.vada.v1.InboxTakeRequest
+import io.github.joshsymonds.vada.gen.vada.v1.HeadlessSession
+import io.github.joshsymonds.vada.gen.vada.v1.SchedulerHostStatus
+import io.github.joshsymonds.vada.gen.vada.v1.ListHeadlessResponse
+import io.github.joshsymonds.vada.gen.vada.v1.ListResponse
+import io.github.joshsymonds.vada.gen.vada.v1.Pane as PaneProto
+import io.github.joshsymonds.vada.gen.vada.v1.PanesListResponse
+import io.github.joshsymonds.vada.gen.vada.v1.Session as SessionProto
+import io.github.joshsymonds.vada.gen.vada.v1.EngineChanged
+import io.github.joshsymonds.vada.gen.vada.v1.SessionChanged
+import io.github.joshsymonds.vada.gen.vada.v1.WatchRequest
+import io.github.joshsymonds.vada.gen.vada.v1.WatchResponse
 import io.github.joshsymonds.vada.mainThreadComposeRule
 import io.github.joshsymonds.vada.push.PushNotifier
 import java.nio.ByteBuffer
@@ -72,18 +72,18 @@ class LiveStreamsDroidTest {
         const val CURSOR_SEQ = 40L
         const val ALERT_KEY = "%3"
         const val ALERT_ID = "alert-synthetic"
-        const val DEVICE_PREFERENCES = "orrery-device"
-        const val ALERT_PREFERENCES = "orrery-alerts"
+        const val DEVICE_PREFERENCES = "vada-device"
+        const val ALERT_PREFERENCES = "vada-alerts"
         const val QUIET_TICKS = 4
         const val ACK_BATCH_MILLIS = 1_000L
         const val SILENCE_MILLIS = 15_000L
-        const val PANES_LIST = "/orrery.v1.Panes/List"
-        const val SESSIONS_LIST = "/orrery.v1.Sessions/List"
-        const val LIST_HEADLESS = "/orrery.v1.Sessions/ListHeadless"
-        const val HOST_STATUS = "/orrery.v1.Host/Status"
-        const val NOTICES_PREFIX = "/orrery.v1.Notices/"
-        const val TAKE_PATH = "/orrery.v1.Inbox/Take"
-        const val WATCH_PATH = "/orrery.v1.Events/Watch"
+        const val PANES_LIST = "/vada.v1.Panes/List"
+        const val SESSIONS_LIST = "/vada.v1.Sessions/List"
+        const val LIST_HEADLESS = "/vada.v1.Sessions/ListHeadless"
+        const val HOST_STATUS = "/vada.v1.Host/Status"
+        const val NOTICES_PREFIX = "/vada.v1.Notices/"
+        const val TAKE_PATH = "/vada.v1.Inbox/Take"
+        const val WATCH_PATH = "/vada.v1.Events/Watch"
         val ROW_LISTS = listOf(PANES_LIST, LIST_HEADLESS, SESSIONS_LIST)
     }
 
@@ -262,7 +262,7 @@ class LiveStreamsDroidTest {
         .setQuestion("")
         .setQuestionHash("")
         .setNewestReply(NOW - 60)
-        .setOrreryId(PANE_ID)
+        .setVadaId(PANE_ID)
         .setClaudeSession("synthetic-claude")
         .build()
 

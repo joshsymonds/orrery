@@ -1,7 +1,7 @@
 import type { JSX } from "preact";
 import { useEffect, useRef } from "preact/hooks";
 
-import type { ConversationItem, EngineText } from "./gen/orrery/v1/orrery_pb";
+import type { ConversationItem, EngineText } from "./gen/vada/v1/vada_pb";
 import { Icon } from "./glyphs";
 import { drawnText } from "./markdown";
 import { stepEventOf } from "./stepcard";

@@ -20,7 +20,7 @@ func readText(t *testing.T, s *Store, query string) string {
 func TestEngineReconcilePromptPersistsOnlyTheAcceptedCarry(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openWriterAt(t, path)
 	owedSetup(ctx, t, s,
 		owedMessage("a"), owedStateOf("a", PromptQueued),

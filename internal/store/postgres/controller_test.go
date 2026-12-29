@@ -32,8 +32,8 @@ func TestProvisionedController(t *testing.T) {
 	data := filepath.Join(stage, "pgdata")
 	run("pg_ctl", "-D", data, "-w", "-o", "-k "+root, "-l", filepath.Join(root, "log"), "start")
 	t.Cleanup(func() { run("pg_ctl", "-D", data, "-w", "-m", "fast", "stop") })
-	for role, readOnly := range map[string]bool{"orrery_reader": true, "orrery_writer": false} {
-		cfg := Config{Socket: root, Database: "orrery", Role: role, Connections: 1}
+	for role, readOnly := range map[string]bool{"vada_reader": true, "vada_writer": false} {
+		cfg := Config{Socket: root, Database: "vada", Role: role, Connections: 1}
 		pool, openErr := cfg.OpenController(ctx, readOnly)
 		if openErr != nil {
 			t.Fatalf("open as %s: %v", role, openErr)
@@ -101,10 +101,10 @@ func TestControllerBoundary(t *testing.T) {
 	if err = tx.QueryRowContext(ctx, "SELECT count(*) FROM events").Scan(&count); err != nil || count != 0 {
 		t.Fatalf("reader lost its snapshot, got %d, %v", count, err)
 	}
-	if _, err = tx.ExecContext(ctx, "UPDATE orrery_internal.controller_schema SET version=7"); err == nil {
+	if _, err = tx.ExecContext(ctx, "UPDATE vada_internal.controller_schema SET version=7"); err == nil {
 		t.Fatal("read connection allowed a write")
 	}
-	if _, err = admin.ExecContext(ctx, "UPDATE orrery_internal.controller_schema SET version=version+1"); err != nil {
+	if _, err = admin.ExecContext(ctx, "UPDATE vada_internal.controller_schema SET version=version+1"); err != nil {
 		t.Fatal(err)
 	}
 	checkRefused()

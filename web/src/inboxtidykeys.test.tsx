@@ -11,8 +11,8 @@ import { assertNone, installTestDom, removeTestDom } from "./testdom";
 import { turn, until as waitUntil } from "./testwait";
 
 const now = 1000;
-const archivePath = "/orrery.v1.Control/Archive";
-const unarchivePath = "/orrery.v1.Control/Unarchive";
+const archivePath = "/vada.v1.Control/Archive";
+const unarchivePath = "/vada.v1.Control/Unarchive";
 // The turns a test lets a key's write run to its end before it reads that nothing was sent.
 const flushRounds = 10;
 

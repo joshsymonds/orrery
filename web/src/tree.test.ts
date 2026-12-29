@@ -1,10 +1,10 @@
 import { create } from "@bufbuild/protobuf";
-import { HeadlessSessionSchema, PaneSchema } from "./gen/orrery/v1/orrery_pb";
+import { HeadlessSessionSchema, PaneSchema } from "./gen/vada/v1/vada_pb";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { buildTree, projectCheckout, projectOf, scheduleRoutes, type Project, type View } from "./tree";
-import { ScheduleSchema } from "./gen/orrery/v1/schedules_pb";
+import { ScheduleSchema } from "./gen/vada/v1/schedules_pb";
 import { scheduleProject } from "./schedules";
 import { rowsFrom, type Row } from "./rows";
 

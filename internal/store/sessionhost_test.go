@@ -10,7 +10,7 @@ import (
 func TestStoreSessionHostReadsStoredHost(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openWriterAt(t, path)
 	now := time.Unix(1_700_000_000, 0)
 
@@ -35,7 +35,7 @@ func TestStoreSessionHostReadsStoredHost(t *testing.T) {
 func TestStoreSessionHostUnknownSession(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openWriterAt(t, path)
 
 	got, ok, err := s.SessionHost(ctx, "missing")
@@ -50,7 +50,7 @@ func TestStoreSessionHostUnknownSession(t *testing.T) {
 func TestStoreSessionPlaceReadsDirAndHostOfAnyKind(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openWriterAt(t, path)
 	now := time.Unix(1_700_000_000, 0)
 

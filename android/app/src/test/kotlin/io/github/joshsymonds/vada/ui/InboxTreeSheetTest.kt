@@ -14,19 +14,19 @@ import io.github.joshsymonds.vada.api.FakeVadaServer
 import io.github.joshsymonds.vada.api.VadaClient
 import io.github.joshsymonds.vada.api.Pane
 import io.github.joshsymonds.vada.awaitUntil
-import io.github.joshsymonds.orrery.gen.orrery.v1.ArchiveRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.ArchiveResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.UnarchiveRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.UnarchiveResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.HeadlessSession
-import io.github.joshsymonds.orrery.gen.orrery.v1.HostStatusResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.ListHeadlessResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.MarkSeenRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.MarkSeenResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.Pane as PaneProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.PanesListResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.SeenRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.SeenResponse
+import io.github.joshsymonds.vada.gen.vada.v1.ArchiveRequest
+import io.github.joshsymonds.vada.gen.vada.v1.ArchiveResponse
+import io.github.joshsymonds.vada.gen.vada.v1.UnarchiveRequest
+import io.github.joshsymonds.vada.gen.vada.v1.UnarchiveResponse
+import io.github.joshsymonds.vada.gen.vada.v1.HeadlessSession
+import io.github.joshsymonds.vada.gen.vada.v1.HostStatusResponse
+import io.github.joshsymonds.vada.gen.vada.v1.ListHeadlessResponse
+import io.github.joshsymonds.vada.gen.vada.v1.MarkSeenRequest
+import io.github.joshsymonds.vada.gen.vada.v1.MarkSeenResponse
+import io.github.joshsymonds.vada.gen.vada.v1.Pane as PaneProto
+import io.github.joshsymonds.vada.gen.vada.v1.PanesListResponse
+import io.github.joshsymonds.vada.gen.vada.v1.SeenRequest
+import io.github.joshsymonds.vada.gen.vada.v1.SeenResponse
 import io.github.joshsymonds.vada.mainThreadComposeRule
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -50,13 +50,13 @@ class InboxTreeSheetTest {
         const val TMUX_SESSION = "00000000000000000000000000000001"
         const val OTHER_SESSION = "00000000000000000000000000000002"
         const val HEADLESS_SESSION = "00000000000000000000000000000005"
-        const val PANES_LIST = "/orrery.v1.Panes/List"
-        const val LIST_HEADLESS = "/orrery.v1.Sessions/ListHeadless"
-        const val HOST_STATUS = "/orrery.v1.Host/Status"
-        const val MARK_SEEN = "/orrery.v1.Panes/MarkSeen"
-        const val CONTROL_SEEN = "/orrery.v1.Control/Seen"
-        const val CONTROL_ARCHIVE = "/orrery.v1.Control/Archive"
-        const val CONTROL_UNARCHIVE = "/orrery.v1.Control/Unarchive"
+        const val PANES_LIST = "/vada.v1.Panes/List"
+        const val LIST_HEADLESS = "/vada.v1.Sessions/ListHeadless"
+        const val HOST_STATUS = "/vada.v1.Host/Status"
+        const val MARK_SEEN = "/vada.v1.Panes/MarkSeen"
+        const val CONTROL_SEEN = "/vada.v1.Control/Seen"
+        const val CONTROL_ARCHIVE = "/vada.v1.Control/Archive"
+        const val CONTROL_UNARCHIVE = "/vada.v1.Control/Unarchive"
         const val MARK_SEEN_FAILED = "could not mark seen"
         const val ARCHIVE_FAILED = "could not change archive"
     }
@@ -120,7 +120,7 @@ class InboxTreeSheetTest {
         .setQuestion("")
         .setQuestionHash("")
         .setNewestReply(newestReply)
-        .setOrreryId(vadaId)
+        .setVadaId(vadaId)
         .build()
 
     private fun headless(id: String, changed: Long, seen: Long): HeadlessSession = HeadlessSession.newBuilder()

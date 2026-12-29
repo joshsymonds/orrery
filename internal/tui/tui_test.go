@@ -40,7 +40,7 @@ const treePanes = `[
  {"id":"%2","host":"","session":"s2","window":0,"pane":0,"cwd":"/home/user/src/alpha","command":"claude","state":"done","summary":"ran 14 tests","label":"alpha-tests","changed":1699999970,"seen":1699999700,"question":"","context":""},
  {"id":"%3","host":"","session":"s3","window":0,"pane":0,"cwd":"/home/user/src/beta","command":"claude","state":"working","summary":"compiling","label":"beta-build","changed":1699996400,"seen":1699999000,"question":"","context":""},
  {"id":"%4","host":"","session":"s4","window":0,"pane":0,"cwd":"/home/user/src/beta","command":"zsh","state":"","summary":"","label":"beta-notes","changed":0,"seen":0,"question":"","context":""},
- {"id":"%5","host":"","session":"_orrery-shell-1","window":0,"pane":0,"cwd":"/home/user/src/alpha","command":"zsh","state":"working","summary":"","label":"shell-label","changed":1699999990,"seen":0,"question":"","context":""}
+ {"id":"%5","host":"","session":"_vada-shell-1","window":0,"pane":0,"cwd":"/home/user/src/alpha","command":"zsh","state":"working","summary":"","label":"shell-label","changed":1699999990,"seen":0,"question":"","context":""}
 ]`
 
 // settle delivers each command's message to m and repeats until no command remains.
@@ -140,7 +140,7 @@ func tuiServer(t *testing.T) *tmuxctl.Client {
 	if _, err := rand.Read(suffix[:]); err != nil {
 		t.Fatalf("random server name: %v", err)
 	}
-	name := fmt.Sprintf("orrery-test-tui-%d-%x", os.Getpid(), suffix)
+	name := fmt.Sprintf("vada-test-tui-%d-%x", os.Getpid(), suffix)
 	client, err := tmuxctl.New(tmuxctl.Server{Name: name})
 	if err != nil {
 		t.Fatalf("New(Name=%q): %v", name, err)

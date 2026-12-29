@@ -1,5 +1,5 @@
 import { type DeviceStorage, deviceStorageKey } from "./device";
-import { type MessageReceipt, ReceiptState } from "./gen/orrery/v1/inbox_pb";
+import { type MessageReceipt, ReceiptState } from "./gen/vada/v1/inbox_pb";
 
 // One entry per message so simultaneous windows never replace each other's sends.
 // The desktop already saves the draft. Keep only its digest, with no text, until
@@ -32,7 +32,7 @@ export function pendingSays(storage: DeviceStorage | null) {
   } catch {
     // Without a durable device identity the draft stays on this page.
   }
-  const prefix = "orrery.say." + JSON.stringify(device) + ".";
+  const prefix = "vada.say." + JSON.stringify(device) + ".";
   function read(id: string): PendingSay | undefined {
     if (!device || !storage) return;
     try {

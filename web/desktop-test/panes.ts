@@ -22,7 +22,7 @@ function verifyTarget(c: Capture, win: InstalledWindow) {
   c.assert("Pinned niri and matched rule", process.env.NIRI_REV === revision &&
     version.includes(revision.slice(0, 7)) && matched?.app_id === appId &&
     !!process.env.NIRI_SOCKET?.startsWith(process.env.XDG_RUNTIME_DIR + "/") &&
-    /window-rule\s*\{[^}]*match app-id=r#"\^io\\\.github\\\.joshsymonds\\\.Orrery\$"#[^}]*clip-fullscreen-backdrop-to-window true/.test(rule));
+    /window-rule\s*\{[^}]*match app-id=r#"\^io\\\.github\\\.joshsymonds\\\.Vada\$"#[^}]*clip-fullscreen-backdrop-to-window true/.test(rule));
   console.log("Matched", appId, "clip-fullscreen-backdrop-to-window true");
   c.trace("match", { matched: matched?.app_id === appId });
 }

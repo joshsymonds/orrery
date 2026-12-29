@@ -1,4 +1,4 @@
-import type { WatchResponse } from "./gen/orrery/v1/orrery_pb";
+import type { WatchResponse } from "./gen/vada/v1/vada_pb";
 
 // changesRows is whether an Events.Watch event can change the rows loadRows reads: the panes, the pane sessions and the
 // headless sessions.

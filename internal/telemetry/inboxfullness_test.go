@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	fleetv1 "github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1"
+	fleetv1 "github.com/joshsymonds/vada/internal/gen/vada/fleet/v1"
 	"github.com/joshsymonds/vada/internal/store"
 	"github.com/joshsymonds/vada/internal/storetest"
 	"github.com/joshsymonds/vada/internal/telemetry"
@@ -21,7 +21,7 @@ const inboxNowUnix = 1_700_000_000
 func TestInboxFullnessGaugePerHeardHost(t *testing.T) {
 	t.Parallel()
 	now := time.Unix(inboxNowUnix, 0)
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	storetest.Seed(t, path)
 	s, err := store.Open(t.Context(), path, storetest.NoSync())
 	if err != nil {
@@ -75,14 +75,14 @@ func TestInboxFullnessGaugePerHeardHost(t *testing.T) {
 	}
 
 	families := scrape(t, p)
-	family, ok := families["orrery_host_inbox_oldest_age_seconds"]
+	family, ok := families["vada_host_inbox_oldest_age_seconds"]
 	if !ok {
-		t.Fatal("scrape has no orrery_host_inbox_oldest_age_seconds family")
+		t.Fatal("scrape has no vada_host_inbox_oldest_age_seconds family")
 	}
 	if got := len(family.GetMetric()); got != 2 {
-		t.Fatalf("orrery_host_inbox_oldest_age_seconds series = %d, want 2: one per online host", got)
+		t.Fatalf("vada_host_inbox_oldest_age_seconds series = %d, want 2: one per online host", got)
 	}
-	const name = "orrery_host_inbox_oldest_age_seconds"
+	const name = "vada_host_inbox_oldest_age_seconds"
 	if got := sample(t, families, name, map[string]string{"host": "gnomon"}); got != 120 {
 		t.Fatalf("%s{host=gnomon} = %v, want 120", name, got)
 	}

@@ -52,5 +52,5 @@ const addTags = `
  git cat-file blob "$2" > "$tmp/tags"
  comm -23 "$tmp/tags" "$tmp/current" > "$tmp/missing"
  git update-ref --no-deref --stdin < "$tmp/missing"
- mv -fT -- "$tmp/tags" .git/orrery-tags
+ mv -fT -- "$tmp/tags" .git/vada-tags
 `

@@ -7,7 +7,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"github.com/joshsymonds/vada/internal/accountroute"
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
 )
 
 func TestUsageRetentionRouteViews(t *testing.T) {
@@ -64,9 +64,9 @@ func retentionQuestionViews(t *testing.T) {
 	t.Helper()
 	s := newLimitTestSetup(t)
 	fixture := failoverSetup{t: t, ctx: s.ctx, ledger: s.ledger}
-	check := func(label string, choices ...*orreryv1.LimitChoice) {
+	check := func(label string, choices ...*vadav1.LimitChoice) {
 		t.Helper()
-		listed, err := s.accounts.LimitQuestions(s.ctx, connect.NewRequest(&orreryv1.AccountsLimitQuestionsRequest{}))
+		listed, err := s.accounts.LimitQuestions(s.ctx, connect.NewRequest(&vadav1.AccountsLimitQuestionsRequest{}))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -78,14 +78,14 @@ func retentionQuestionViews(t *testing.T) {
 			}
 			return
 		}
-		want := &orreryv1.LimitQuestion{Account: "work-1", Claim: "5h", Reset_: limitTestReset, Choices: choices}
+		want := &vadav1.LimitQuestion{Account: "work-1", Claim: "5h", Reset_: limitTestReset, Choices: choices}
 		if len(got) != 1 || !proto.Equal(got[0], want) {
 			t.Fatalf("want %v", want)
 		}
 	}
-	billed := &orreryv1.LimitChoice{Id: "billed", Account: "billed", Billed: true}
-	other := &orreryv1.LimitChoice{Id: "other", Account: "other"}
-	wait := &orreryv1.LimitChoice{Wait: true}
+	billed := &vadav1.LimitChoice{Id: "billed", Account: "billed", Billed: true}
+	other := &vadav1.LimitChoice{Id: "other", Account: "other"}
+	wait := &vadav1.LimitChoice{Wait: true}
 	s.recordLimitReading("work-1", "rejected", 1, limitTestReset)
 	s.recordLimitReading("work-2", "allowed", 0, limitTestNow)
 	outside := failoverFiveHourReading("allowed", 0.21)
@@ -97,7 +97,7 @@ func retentionQuestionViews(t *testing.T) {
 	check("outside repaired with 21% and known reset", billed, other, wait)
 	fixture.writeRequest("work-2", "work-2", "", limitTestNow-70, failoverFiveHourReading("allowed", 0))
 	check("group repair withdraws")
-	_, err := s.accounts.AnswerLimit(s.ctx, connect.NewRequest(&orreryv1.AccountsAnswerLimitRequest{
+	_, err := s.accounts.AnswerLimit(s.ctx, connect.NewRequest(&vadav1.AccountsAnswerLimitRequest{
 		Account: "work-1", Reset_: limitTestReset, Choice: "other",
 	}))
 	t.Logf("answer after group repair: %v", err)

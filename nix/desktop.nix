@@ -1,6 +1,6 @@
 { pkgs, rev }:
 let
-  id = "io.github.joshsymonds.Orrery";
+  id = "io.github.joshsymonds.Vada";
 in
 pkgs.stdenvNoCC.mkDerivation {
   pname = "vada-desktop";
@@ -22,7 +22,6 @@ pkgs.stdenvNoCC.mkDerivation {
     exec ${pkgs.electron}/bin/electron --ozone-platform=wayland --wayland-app-id=${id} --class=${id} --name=${id} --disable-logging "$out/lib" "\$@"
     EOF_WRAPPER
     chmod +x "$out/bin/vada-desktop"
-    ln -s vada-desktop "$out/bin/orrery-desktop"
     runHook postInstall
   '';
   meta.mainProgram = "vada-desktop";

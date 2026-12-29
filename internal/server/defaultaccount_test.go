@@ -6,14 +6,14 @@ import (
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/proto"
 
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
 )
 
 // pinTestState is what serve answers of the accounts, the pins and the default account. The tests compare it before and
 // after each refused write, which must leave it as it was.
 type pinTestState struct {
-	accounts       *orreryv1.AccountsListResponse
-	pins           *orreryv1.PinsListResponse
+	accounts       *vadav1.AccountsListResponse
+	pins           *vadav1.PinsListResponse
 	defaultAccount string
 }
 
@@ -21,7 +21,7 @@ type pinTestState struct {
 // each answers.
 func readPinTestState(t *testing.T, h pinsTestHarness) pinTestState {
 	t.Helper()
-	accounts, err := h.Accounts.List(t.Context(), connect.NewRequest(&orreryv1.AccountsListRequest{}))
+	accounts, err := h.Accounts.List(t.Context(), connect.NewRequest(&vadav1.AccountsListRequest{}))
 	if err != nil {
 		t.Fatalf("Accounts.List: %v", err)
 	}
@@ -51,7 +51,7 @@ func assertPinTestStateUnchanged(t *testing.T, h pinsTestHarness, before pinTest
 // login, and fails t unless serve accepts it.
 func setPinTestDefault(t *testing.T, h pinsTestHarness, account string) {
 	t.Helper()
-	if _, err := h.Accounts.SetDefault(t.Context(), connect.NewRequest(&orreryv1.AccountsSetDefaultRequest{
+	if _, err := h.Accounts.SetDefault(t.Context(), connect.NewRequest(&vadav1.AccountsSetDefaultRequest{
 		Account: account,
 	})); err != nil {
 		t.Fatalf("SetDefault %q: %v", account, err)
@@ -88,7 +88,7 @@ func TestDefaultAccountRefusesUnknownThroughServe(t *testing.T) {
 	setPinTestDefault(t, h, alpha)
 	before := readPinTestState(t, h)
 
-	_, err := h.Accounts.SetDefault(t.Context(), connect.NewRequest(&orreryv1.AccountsSetDefaultRequest{
+	_, err := h.Accounts.SetDefault(t.Context(), connect.NewRequest(&vadav1.AccountsSetDefaultRequest{
 		Account: "acct-missing",
 	}))
 	assertConnectError(t, err, connect.CodeNotFound, "account: unknown id")
@@ -102,14 +102,14 @@ func TestDefaultAccountRemoveRefusesDefaultThroughServe(t *testing.T) {
 	setPinTestDefault(t, h, alpha)
 	before := readPinTestState(t, h)
 
-	_, err := h.Accounts.Remove(t.Context(), connect.NewRequest(&orreryv1.AccountsRemoveRequest{Id: alpha}))
+	_, err := h.Accounts.Remove(t.Context(), connect.NewRequest(&vadav1.AccountsRemoveRequest{Id: alpha}))
 	assertConnectError(t, err, connect.CodeFailedPrecondition,
 		"account: is the default account. Unset or move the default first.")
 	assertPinTestStateUnchanged(t, h, before)
 
 	// Once the default is unset, the same account is removed.
 	setPinTestDefault(t, h, "")
-	if _, err = h.Accounts.Remove(t.Context(), connect.NewRequest(&orreryv1.AccountsRemoveRequest{
+	if _, err = h.Accounts.Remove(t.Context(), connect.NewRequest(&vadav1.AccountsRemoveRequest{
 		Id: alpha,
 	})); err != nil {
 		t.Fatalf("Remove after unsetting the default: %v", err)
@@ -125,20 +125,20 @@ func TestDefaultAccountRemoveRefusesPinnedThroughServe(t *testing.T) {
 	alpha := addPinTestAccount(t, h, "alpha")
 	beta := addPinTestAccount(t, h, "beta")
 	const pinned = "/home/ada/work/acme"
-	if _, err := h.Pins.Put(t.Context(), connect.NewRequest(&orreryv1.PinsPutRequest{
+	if _, err := h.Pins.Put(t.Context(), connect.NewRequest(&vadav1.PinsPutRequest{
 		Dir: pinned, Account: beta,
 	})); err != nil {
 		t.Fatalf("Put %s: %v", pinned, err)
 	}
 	before := readPinTestState(t, h)
 
-	_, err := h.Accounts.Remove(t.Context(), connect.NewRequest(&orreryv1.AccountsRemoveRequest{Id: beta}))
+	_, err := h.Accounts.Remove(t.Context(), connect.NewRequest(&vadav1.AccountsRemoveRequest{Id: beta}))
 	assertConnectError(t, err, connect.CodeFailedPrecondition,
 		"account: is named by the pin on "+pinned+". Move or remove that pin first.")
 	assertPinTestStateUnchanged(t, h, before)
 
 	// An account that neither the default nor a pin names is removed.
-	if _, err = h.Accounts.Remove(t.Context(), connect.NewRequest(&orreryv1.AccountsRemoveRequest{
+	if _, err = h.Accounts.Remove(t.Context(), connect.NewRequest(&vadav1.AccountsRemoveRequest{
 		Id: alpha,
 	})); err != nil {
 		t.Fatalf("Remove of an unpinned account: %v", err)

@@ -1,15 +1,15 @@
 bind-key Space run-shell -b "tmux display-popup -c #{q:client_tty} -E \"/synthetic/bin/vada tree --client #{q:client_tty}\""
 bind-key s run-shell -b "/synthetic/bin/vada shell --dir #{q:pane_current_path} --client #{q:client_tty}"
-%if "#{?#{m/r: Vada (#[[]fg=.*@orrery_state.* waiting ),#{status-right}},0,1}"
-%if "#{m/r: orrery (#[[]fg=.*@orrery_state.* waiting ),#{status-right}}"
-set -gF status-right '#{s| orrery (#[[]fg=.*@orrery_state.* waiting )| Vada \1|:status-right}'
+%if "#{?#{m/r: Vada (#[[]fg=.*@vada_state.* waiting ),#{status-right}},0,1}"
+%if "#{m/r: vada (#[[]fg=.*@vada_state.* waiting ),#{status-right}}"
+set -gF status-right '#{s| vada (#[[]fg=.*@vada_state.* waiting )| Vada \1|:status-right}'
 %else
-set -ga status-right " Vada #[fg=#ff925c]#{n:#{S:#{?#{m:_orrery-shell-*,#{session_name}},,#{W:#{P:#{?#{==:#{@orrery_state},waiting},w,}}}}}}#[default] waiting #[fg=#b59aff]#{n:#{S:#{?#{m:_orrery-shell-*,#{session_name}},,#{W:#{P:#{?#{==:#{@orrery_state},waiting},,#{?#{@orrery_state},#{?#{e|>|:#{@orrery_changed},#{@orrery_seen}},n,},}}}}}}}#[default] new "
+set -ga status-right " Vada #[fg=#ff925c]#{n:#{S:#{?#{m:_vada-shell-*,#{session_name}},,#{W:#{P:#{?#{==:#{@vada_state},waiting},w,}}}}}}#[default] waiting #[fg=#b59aff]#{n:#{S:#{?#{m:_vada-shell-*,#{session_name}},,#{W:#{P:#{?#{==:#{@vada_state},waiting},,#{?#{@vada_state},#{?#{e|>|:#{@vada_changed},#{@vada_seen}},n,},}}}}}}}#[default] new "
 %endif
-set -ga status-right "#{?0, orrery ,}"
+set -ga status-right "#{?0, vada ,}"
 %endif
 set -g pane-border-status top
-set -g pane-border-format "#{?#{@orrery_state},#{?#{==:#{@orrery_state},working},#[fg=#ffca52],}#{?#{==:#{@orrery_state},waiting},#[fg=#ff925c],}#{?#{==:#{@orrery_state},done},#[fg=#63e6a6],}#{@orrery_state}#[default] #[fg=#faf8ef]#{@orrery_label}#[default] #[fg=#747c8c]#{@orrery_summary}#[default],}"
+set -g pane-border-format "#{?#{@vada_state},#{?#{==:#{@vada_state},working},#[fg=#ffca52],}#{?#{==:#{@vada_state},waiting},#[fg=#ff925c],}#{?#{==:#{@vada_state},done},#[fg=#63e6a6],}#{@vada_state}#[default] #[fg=#faf8ef]#{@vada_label}#[default] #[fg=#747c8c]#{@vada_summary}#[default],}"
 set -g popup-border-lines rounded
 set -g popup-border-style "fg=#c1b5ff"
 set -g popup-style "bg=#121419"

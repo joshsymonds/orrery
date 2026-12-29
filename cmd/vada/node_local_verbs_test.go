@@ -21,8 +21,8 @@ import (
 
 	"github.com/joshsymonds/vada/internal/deskstream"
 	"github.com/joshsymonds/vada/internal/enginehost"
-	"github.com/joshsymonds/vada/internal/gen/orrery/engine/v1/enginev1connect"
-	"github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1/fleetv1connect"
+	"github.com/joshsymonds/vada/internal/gen/vada/engine/v1/enginev1connect"
+	"github.com/joshsymonds/vada/internal/gen/vada/fleet/v1/fleetv1connect"
 	"github.com/joshsymonds/vada/internal/hostrelay"
 	"github.com/joshsymonds/vada/internal/hosts"
 	"github.com/joshsymonds/vada/internal/notice"
@@ -153,7 +153,7 @@ type localController struct {
 func startLocalController(t *testing.T) *localController {
 	t.Helper()
 	whois := &relayWhoIs{
-		relay: nodeAnswer(&tailcfg.Node{ComputedName: "orreryd-box"}),
+		relay: nodeAnswer(&tailcfg.Node{ComputedName: "vadad-box"}),
 		peer:  nodeAnswer(&tailcfg.Node{Name: "b.tail1234.ts.net.", ComputedName: "b"}),
 	}
 	watch := &watchSignal{signal: make(chan struct{})}
@@ -370,9 +370,9 @@ func TestNodeLocalVerbsDeskNamesController(t *testing.T) {
 	t.Parallel()
 	ctrl := startLocalController(t)
 	daemonSocket := startNodeForwardAgent(t, ctrl.relayAddr)
-	executable, err := exec.LookPath("orrery")
+	executable, err := exec.LookPath("vada")
 	if err != nil {
-		t.Fatalf("find orrery on PATH: %v", err)
+		t.Fatalf("find vada on PATH: %v", err)
 	}
 	cmd := exec.CommandContext(t.Context(), executable, "--socket", daemonSocket, "desk",
 		"--sound", filepath.Join(t.TempDir(), "sound.wav"), "--host", localControllerName)

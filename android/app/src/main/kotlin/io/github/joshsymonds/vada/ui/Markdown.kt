@@ -10,7 +10,7 @@ import androidx.compose.ui.text.style.TextDecoration
 import io.github.joshsymonds.vada.ui.theme.VadaMono
 import io.github.joshsymonds.vada.ui.theme.VadaTokens
 
-internal const val MATH_TAG = "orrery.math"
+internal const val MATH_TAG = "vada.math"
 private val texNotation = Regex("""\\[a-zA-Z]+|\^|_\{""")
 private val inlineFormula = Regex("""\\\((.+?)\\\)|\$(?![\s$])((?:\\.|[^$\\\n])+?)(?<!\s)\$(?![\d$])""")
 

@@ -279,7 +279,7 @@ func TestRouterInboxQuietDeskNoticeRaisesAQuietAlert(t *testing.T) {
 func TestRouterInboxMintedIDIsStoredAndReusedAfterARestart(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openStore(t, path)
 	f := newFake()
 	f.setWatching(true, nil)
@@ -317,7 +317,7 @@ func TestRouterInboxMintedIDIsStoredAndReusedAfterARestart(t *testing.T) {
 func TestRouterInboxKeepsTheNoticeAlertIDInItsRow(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	s := openStore(t, filepath.Join(t.TempDir(), "orrery.db"))
+	s := openStore(t, filepath.Join(t.TempDir(), "vada.db"))
 	f := newFake()
 	inbox := &fakeInbox{}
 	r := newInboxRouter(t, f, inbox, nil)
@@ -338,7 +338,7 @@ func TestRouterInboxKeepsTheNoticeAlertIDInItsRow(t *testing.T) {
 func TestRouterInboxSettledDeletesTheRaisedRow(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	s := openStore(t, filepath.Join(t.TempDir(), "orrery.db"))
+	s := openStore(t, filepath.Join(t.TempDir(), "vada.db"))
 	f := newFake()
 	inbox := &fakeInbox{}
 	r := newInboxRouter(t, f, inbox, nil)
@@ -359,7 +359,7 @@ func TestRouterInboxSettledDeletesTheRaisedRow(t *testing.T) {
 func TestRouterInboxRaisedRowIsRaisedAgainWithItsIDAfterAttach(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openStore(t, path)
 	f := newFake()
 	rebuilds := map[string]route.Rebuild{testSourceKind: rebuildAs(f.notice(testPane, stateWaiting, false))}
@@ -397,7 +397,7 @@ func TestRouterInboxRaisedRowIsRaisedAgainWithItsIDAfterAttach(t *testing.T) {
 func TestRouterInboxOldDeskRowIsRaisedWithAMintedID(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	s := openStore(t, filepath.Join(t.TempDir(), "orrery.db"))
+	s := openStore(t, filepath.Join(t.TempDir(), "vada.db"))
 	if err := s.PutNotice(ctx, rowFor(1, testPane, stateWaiting, clockStart, rowDesk, 0)); err != nil {
 		t.Fatalf("put row: %v", err)
 	}

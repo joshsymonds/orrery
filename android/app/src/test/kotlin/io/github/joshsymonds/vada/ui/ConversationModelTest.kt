@@ -232,7 +232,7 @@ class ConversationModelTest {
 
     @Test
     fun recordedAndroidClientStillMarksPhonePrompts() {
-        val prompt = item("prompt", text = "from phone", sender = "owner").copy(client = "orrery-android")
+        val prompt = item("prompt", text = "from phone", sender = "owner").copy(client = "vada-android")
         assertEquals(listOf(ConvoEntry.Prompt("from phone", phone = true)), fold(listOf(prompt)))
     }
 

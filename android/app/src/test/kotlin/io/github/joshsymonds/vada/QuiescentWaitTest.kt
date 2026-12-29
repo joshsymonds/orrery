@@ -23,9 +23,9 @@ import io.github.joshsymonds.vada.api.STREAM_ENDS
 import io.github.joshsymonds.vada.api.STREAM_HOLDS
 import io.github.joshsymonds.vada.api.StreamEnd
 import io.github.joshsymonds.vada.api.eventListenerFactory
-import io.github.joshsymonds.orrery.gen.orrery.v1.Pane as PaneProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.PanesListResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.RegisterResponse
+import io.github.joshsymonds.vada.gen.vada.v1.Pane as PaneProto
+import io.github.joshsymonds.vada.gen.vada.v1.PanesListResponse
+import io.github.joshsymonds.vada.gen.vada.v1.RegisterResponse
 import io.github.joshsymonds.vada.push.PushPreferences
 import io.github.joshsymonds.vada.push.PushRegistration
 import io.github.joshsymonds.vada.ui.PaneScreen
@@ -52,15 +52,15 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import java.util.concurrent.atomic.AtomicReference
 
-private const val PANES_PATH = "/orrery.v1.Panes/List"
-private const val STREAM_PATH = "/orrery.v1.Panes/WatchConversation"
+private const val PANES_PATH = "/vada.v1.Panes/List"
+private const val STREAM_PATH = "/vada.v1.Panes/WatchConversation"
 private const val PANE_ID = "%3"
 private const val SLOW_ANSWER_MILLIS = 300L
 private const val RETRY_SLEEP_MILLIS = 100L
 private const val NOW = 1_700_000_000L
 private const val LATE_START_MILLIS = 300L
 private const val LATE_TEXT_MILLIS = 1_000L
-private const val REGISTER_PATH = "/orrery.v1.Push/Register"
+private const val REGISTER_PATH = "/vada.v1.Push/Register"
 
 /**
  * The waits end when their condition holds and fail as soon as nothing can make it hold, with no clock deadline:

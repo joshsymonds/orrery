@@ -63,7 +63,7 @@ func callMCPCronList(t *testing.T, getenv func(string) string) http.Header {
 }
 
 // TestMCPSendsSessionHeader runs `vada mcp` in a session that Vada started and checks that the Crons service
-// receives the session as Orrery-Session.
+// receives the session as Vada-Session.
 func TestMCPSendsSessionHeader(t *testing.T) {
 	t.Parallel()
 	header := callMCPCronList(t, envFrom(map[string]string{protocol.EnvSession: "session-7"}))
@@ -73,13 +73,13 @@ func TestMCPSendsSessionHeader(t *testing.T) {
 }
 
 // TestMCPSendsTmuxHeaders runs `vada mcp` in a session in tmux and checks that the Crons service receives the TMUX
-// and TMUX_PANE of the session as Orrery-Tmux and Orrery-Tmux-Pane.
+// and TMUX_PANE of the session as Vada-Tmux and Vada-Tmux-Pane.
 func TestMCPSendsTmuxHeaders(t *testing.T) {
 	t.Parallel()
 	header := callMCPCronList(t, envFrom(map[string]string{
-		"TMUX": "/tmp/tmux-1000/orrery-test,4242,0", "TMUX_PANE": "%3",
+		"TMUX": "/tmp/tmux-1000/vada-test,4242,0", "TMUX_PANE": "%3",
 	}))
-	if got := header.Get(protocol.HeaderTmux); got != "/tmp/tmux-1000/orrery-test,4242,0" {
+	if got := header.Get(protocol.HeaderTmux); got != "/tmp/tmux-1000/vada-test,4242,0" {
 		t.Fatalf("%s = %q, want the TMUX of the session", protocol.HeaderTmux, got)
 	}
 	if got := header.Get(protocol.HeaderTmuxPane); got != "%3" {

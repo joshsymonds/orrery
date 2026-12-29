@@ -34,7 +34,7 @@ func lastTurnEndsOf(t *testing.T, path string) map[string]int64 {
 func TestLastTurnEndsAnswersTheNewestDoneAfterAFlip(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openWriterAt(t, path)
 
 	// The first done, then working, then done again. The label change last leaves state at done, so its event
@@ -63,7 +63,7 @@ func TestLastTurnEndsAnswersTheNewestDoneAfterAFlip(t *testing.T) {
 func TestLastTurnEndsOmitsSessionsThatNeverWentDone(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openWriterAt(t, path)
 
 	if err := s.SyncPane(ctx, "-L a", turnPane("vada-1", Fields{State: "working"}), turnTime(0)); err != nil {
@@ -86,7 +86,7 @@ func TestLastTurnEndsOmitsSessionsThatNeverWentDone(t *testing.T) {
 func TestLastTurnEndsAnswersEachSessionIndependently(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openWriterAt(t, path)
 
 	steps := []struct {
@@ -116,7 +116,7 @@ func TestLastTurnEndsAnswersEachSessionIndependently(t *testing.T) {
 func TestLastTurnEndsReturnsUnavailableWhenStoreIsMissing(t *testing.T) {
 	t.Parallel()
 	dir := filepath.Join(t.TempDir(), "absent")
-	path := filepath.Join(dir, "orrery.db")
+	path := filepath.Join(dir, "vada.db")
 
 	_, err := NewReader(path).LastTurnEnds(context.Background())
 	if !errors.Is(err, ErrUnavailable) {
@@ -133,7 +133,7 @@ func TestLastTurnEndsReturnsUnavailableWhenStoreIsMissing(t *testing.T) {
 func TestLastTurnEndsReadsThroughTurnEndIndex(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openWriterAt(t, path)
 
 	// vada-1 is done at 0 and 20, and its label change at 30 leaves state at done, so its newest done is 20.

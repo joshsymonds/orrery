@@ -19,7 +19,7 @@ export interface StepEvent {
 // blockPattern matches a step's end as store.StepEndBlock writes it: the opening tag with its kind and id first and any
 // further attributes after them, the body on lines of its own, and the closing tag. A value holds no raw double quote,
 // since the daemon escapes it.
-const blockPattern = /^<orrery-event kind="step_end" id="step:([^"]*)"((?: [a-z_]+="[^"]*")*)>\n([\s\S]*)\n<\/orrery-event>$/;
+const blockPattern = /^<vada-event kind="step_end" id="step:([^"]*)"((?: [a-z_]+="[^"]*")*)>\n([\s\S]*)\n<\/vada-event>$/;
 // attributePattern matches one attribute after the id in an opening tag.
 const attributePattern = / ([a-z_]+)="([^"]*)"/g;
 // entities are the escapes the daemon writes into an attribute value and a body.

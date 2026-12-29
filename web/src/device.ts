@@ -1,9 +1,9 @@
 import type { Client } from "@connectrpc/connect";
 
-import { DeviceKind, Devices } from "./gen/orrery/v1/inbox_pb";
+import { DeviceKind, Devices } from "./gen/vada/v1/inbox_pb";
 
 // The local storage key the page keeps its device id under.
-export const deviceStorageKey = "orrery.device";
+export const deviceStorageKey = "vada.device";
 
 // The storage a device id is kept in: the part of local storage the page reads and writes.
 export type DeviceStorage = Pick<Storage, "getItem" | "setItem"> & Partial<Pick<Storage, "key" | "length" | "removeItem">>;

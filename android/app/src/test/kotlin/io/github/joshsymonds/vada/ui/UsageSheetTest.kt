@@ -21,17 +21,17 @@ import io.github.joshsymonds.vada.api.Reply
 import io.github.joshsymonds.vada.api.StreamEnd
 import io.github.joshsymonds.vada.awaitExactlyOne
 import io.github.joshsymonds.vada.awaitUntil
-import io.github.joshsymonds.orrery.gen.orrery.v1.ConversationContext as ConversationContextProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.ConversationResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.ConversationState
-import io.github.joshsymonds.orrery.gen.orrery.v1.HeadlessSession
-import io.github.joshsymonds.orrery.gen.orrery.v1.MarkSeenResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.Pane as PaneProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.PanesListResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.SessionsWatchConversationResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.UsageSessionTotal as UsageSessionTotalProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.UsageSessionTotalsRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.UsageSessionTotalsResponse
+import io.github.joshsymonds.vada.gen.vada.v1.ConversationContext as ConversationContextProto
+import io.github.joshsymonds.vada.gen.vada.v1.ConversationResponse
+import io.github.joshsymonds.vada.gen.vada.v1.ConversationState
+import io.github.joshsymonds.vada.gen.vada.v1.HeadlessSession
+import io.github.joshsymonds.vada.gen.vada.v1.MarkSeenResponse
+import io.github.joshsymonds.vada.gen.vada.v1.Pane as PaneProto
+import io.github.joshsymonds.vada.gen.vada.v1.PanesListResponse
+import io.github.joshsymonds.vada.gen.vada.v1.SessionsWatchConversationResponse
+import io.github.joshsymonds.vada.gen.vada.v1.UsageSessionTotal as UsageSessionTotalProto
+import io.github.joshsymonds.vada.gen.vada.v1.UsageSessionTotalsRequest
+import io.github.joshsymonds.vada.gen.vada.v1.UsageSessionTotalsResponse
 import io.github.joshsymonds.vada.mainThreadAndroidComposeRule
 import io.github.joshsymonds.vada.ui.theme.inLabelCase
 import java.util.concurrent.atomic.AtomicBoolean
@@ -46,12 +46,12 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-private const val USAGE_PATH = "/orrery.v1.Usage/SessionTotals"
-private const val PANES_PATH = "/orrery.v1.Panes/List"
-private const val PANE_CONVERSATION_PATH = "/orrery.v1.Panes/Conversation"
-private const val PANE_SEEN_PATH = "/orrery.v1.Panes/MarkSeen"
-private const val PANE_STREAM_PATH = "/orrery.v1.Panes/WatchConversation"
-private const val SESSION_STREAM_PATH = "/orrery.v1.Sessions/WatchConversation"
+private const val USAGE_PATH = "/vada.v1.Usage/SessionTotals"
+private const val PANES_PATH = "/vada.v1.Panes/List"
+private const val PANE_CONVERSATION_PATH = "/vada.v1.Panes/Conversation"
+private const val PANE_SEEN_PATH = "/vada.v1.Panes/MarkSeen"
+private const val PANE_STREAM_PATH = "/vada.v1.Panes/WatchConversation"
+private const val SESSION_STREAM_PATH = "/vada.v1.Sessions/WatchConversation"
 private const val PANE_ID = "%3"
 private const val PANE_VADA_ID = "0123456789abcdef0123456789abcdef"
 private const val SESSION_ID = "fedcba9876543210fedcba9876543210"
@@ -268,7 +268,7 @@ class UsageSheetTest {
                 .setLabel("example-label")
                 .setChanged(FIXTURE_CHANGED)
                 .setSeen(FIXTURE_SEEN)
-                .setOrreryId(vadaId),
+                .setVadaId(vadaId),
         )
         .build()
 

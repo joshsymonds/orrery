@@ -7,9 +7,9 @@ import (
 
 	"connectrpc.com/connect"
 
-	fleetv1 "github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1"
-	"github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1/fleetv1connect"
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
+	fleetv1 "github.com/joshsymonds/vada/internal/gen/vada/fleet/v1"
+	"github.com/joshsymonds/vada/internal/gen/vada/fleet/v1/fleetv1connect"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
 )
 
 // TestControlZeroTimeoutIsTheDefault checks that a Control service given no timeout bounds each forward by
@@ -46,7 +46,7 @@ func TestStartBoundsRemoteFolderCheck(t *testing.T) {
 	fleet := new(startDeadlineFleet)
 	c := controlServer{fleet: fleet, hosts: map[string]struct{}{"remote": {}}, timeout: time.Second}
 	before := time.Now()
-	_, err := c.Start(context.Background(), connect.NewRequest(&orreryv1.StartRequest{Host: "remote", Dir: "/repo"}))
+	_, err := c.Start(context.Background(), connect.NewRequest(&vadav1.StartRequest{Host: "remote", Dir: "/repo"}))
 	if fleet.deadline.Before(before.Add(c.timeout)) || fleet.deadline.After(time.Now().Add(c.timeout)) {
 		t.Fatalf("folder check deadline %v, want the configured Start deadline", fleet.deadline)
 	}

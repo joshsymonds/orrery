@@ -4,12 +4,12 @@ import (
 	"strings"
 	"testing"
 
-	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
+	v1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
 )
 
 func TestDeliveryJ6CorrectionBeforeExit(t *testing.T) {
 	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	p.repair(t)
 	r := p.next(t, "Reviewer", "candidate")
 	r.act(t, "gap", "finding", fields{"text": "Omitted input case"})
@@ -29,7 +29,7 @@ func TestDeliveryJ6CorrectionBeforeExit(t *testing.T) {
 
 func TestDeliveryJ2ContributorCorrection(t *testing.T) {
 	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	p.agree(t)
 	d := p.next(t, "Director", "agreement")
 	d.act(
@@ -91,7 +91,7 @@ func TestDeliveryJ2ContributorCorrection(t *testing.T) {
 
 func TestDeliveryJ6AssemblyResponsibility(t *testing.T) {
 	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	p.agree(t)
 	d := p.next(t, "Director", "agreement")
 	d.act(

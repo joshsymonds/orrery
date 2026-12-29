@@ -14,7 +14,7 @@ import (
 
 	"github.com/joshsymonds/vada/internal/clientinbox"
 	"github.com/joshsymonds/vada/internal/clientinbox/clientinboxtest"
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
 	"github.com/joshsymonds/vada/internal/store"
 	"github.com/joshsymonds/vada/internal/storetest"
 )
@@ -40,7 +40,7 @@ type registryFixture struct {
 // newRegistryFixture opens a store at a path of its own, and closes it, and the registry, when the test ends.
 func newRegistryFixture(t *testing.T) registryFixture {
 	t.Helper()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	storetest.Seed(t, path)
 	st, err := store.Open(t.Context(), path, storetest.NoSync())
 	if err != nil {
@@ -80,7 +80,7 @@ func (f registryFixture) rowCount(t *testing.T, query string, args ...any) int64
 // register registers the device id of alice, as a web page named laptop, and fails the test on an error.
 func (f registryFixture) register(t *testing.T, id string) {
 	t.Helper()
-	req := &orreryv1.DevicesRegisterRequest{Id: id, Kind: orreryv1.DeviceKind_DEVICE_KIND_WEB, Name: laptop}
+	req := &vadav1.DevicesRegisterRequest{Id: id, Kind: vadav1.DeviceKind_DEVICE_KIND_WEB, Name: laptop}
 	if _, err := f.registry.Register(t.Context(), clientinbox.Caller{Login: alice}, req); err != nil {
 		t.Fatalf("Register %s: %v", id, err)
 	}
@@ -91,7 +91,7 @@ func (f registryFixture) register(t *testing.T, id string) {
 func (f registryFixture) report(t *testing.T, foreground bool) {
 	t.Helper()
 	caller := clientinbox.Caller{Login: alice, Device: webDevice}
-	req := &orreryv1.PresenceReportRequest{Foreground: foreground}
+	req := &vadav1.PresenceReportRequest{Foreground: foreground}
 	if err := f.registry.Report(t.Context(), caller, req); err != nil {
 		t.Fatalf("Report %s: %v", webDevice, err)
 	}
@@ -156,14 +156,14 @@ func TestDeviceRegister(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
 	f := newRegistryFixture(t)
-	req := &orreryv1.DevicesRegisterRequest{Id: webDevice, Kind: orreryv1.DeviceKind_DEVICE_KIND_WEB, Name: laptop}
+	req := &vadav1.DevicesRegisterRequest{Id: webDevice, Kind: vadav1.DeviceKind_DEVICE_KIND_WEB, Name: laptop}
 
 	first, err := f.registry.Register(ctx, clientinbox.Caller{Login: alice}, req)
 	if err != nil {
 		t.Fatalf("Register: %v", err)
 	}
-	want := &orreryv1.Device{
-		Id: webDevice, User: alice, Kind: orreryv1.DeviceKind_DEVICE_KIND_WEB, Name: laptop,
+	want := &vadav1.Device{
+		Id: webDevice, User: alice, Kind: vadav1.DeviceKind_DEVICE_KIND_WEB, Name: laptop,
 		Created: registryAt, LastSeen: registryAt,
 	}
 	if got := first.GetDevice(); got.GetId() != want.GetId() || got.GetUser() != want.GetUser() ||
@@ -180,7 +180,7 @@ func TestDeviceRegister(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Devices: %v", err)
 	}
-	web := orreryv1.DeviceKind_DEVICE_KIND_WEB
+	web := vadav1.DeviceKind_DEVICE_KIND_WEB
 	if len(devices) != 1 || devices[0].GetKind() != web || devices[0].GetName() != laptop {
 		t.Fatalf("Devices after a repeat = %+v, want one web device named %s", devices, laptop)
 	}
@@ -200,10 +200,10 @@ func TestDeviceRegister(t *testing.T) {
 		t.Errorf("Foreground of an unknown device = %v, want ErrNoDevice", err)
 	}
 
-	noID := &orreryv1.DevicesRegisterRequest{Kind: orreryv1.DeviceKind_DEVICE_KIND_WEB, Name: laptop}
+	noID := &vadav1.DevicesRegisterRequest{Kind: vadav1.DeviceKind_DEVICE_KIND_WEB, Name: laptop}
 	_, err = f.registry.Register(ctx, clientinbox.Caller{Login: alice}, noID)
 	assertCode(t, err, connect.CodeInvalidArgument)
-	noKind := &orreryv1.DevicesRegisterRequest{Id: "web-2", Name: laptop}
+	noKind := &vadav1.DevicesRegisterRequest{Id: "web-2", Name: laptop}
 	_, err = f.registry.Register(ctx, clientinbox.Caller{Login: alice}, noKind)
 	assertCode(t, err, connect.CodeInvalidArgument)
 }
@@ -220,8 +220,8 @@ func TestDeviceOfAnotherLoginRegisterRefused(t *testing.T) {
 	t.Cleanup(ended)
 	events := listenEvents(t, f.registry)
 
-	stolen := &orreryv1.DevicesRegisterRequest{
-		Id: webDevice, Kind: orreryv1.DeviceKind_DEVICE_KIND_ANDROID, Name: "Phone",
+	stolen := &vadav1.DevicesRegisterRequest{
+		Id: webDevice, Kind: vadav1.DeviceKind_DEVICE_KIND_ANDROID, Name: "Phone",
 	}
 	_, err := f.registry.Register(ctx, clientinbox.Caller{Login: bob}, stolen)
 	assertCode(t, err, connect.CodePermissionDenied)
@@ -242,7 +242,7 @@ func TestDeviceOfAnotherLoginRegisterRefused(t *testing.T) {
 	}
 
 	err = f.registry.Report(ctx, clientinbox.Caller{Login: bob, Device: webDevice},
-		&orreryv1.PresenceReportRequest{Foreground: true})
+		&vadav1.PresenceReportRequest{Foreground: true})
 	assertCode(t, err, connect.CodePermissionDenied)
 	assertForeground(t, f, false)
 	assertNoEvent(t, events)
@@ -263,7 +263,7 @@ func TestDeviceLastSeenCoalesced(t *testing.T) {
 		if _, err := f.registry.Foreground(ctx, webDevice); err != nil {
 			t.Fatalf("Foreground: %v", err)
 		}
-		if err := f.registry.Report(ctx, caller, &orreryv1.PresenceReportRequest{Foreground: true}); err != nil {
+		if err := f.registry.Report(ctx, caller, &vadav1.PresenceReportRequest{Foreground: true}); err != nil {
 			t.Fatalf("Report: %v", err)
 		}
 	}

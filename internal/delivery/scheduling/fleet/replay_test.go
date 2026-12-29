@@ -51,7 +51,7 @@ func backlog(seed uint64) world {
 	local.BytesPerSecond, small.BytesPerSecond = 50<<20, 50<<20
 	w := world{freshFor: 10 * time.Minute, joins: 40 * time.Minute, dies: 75 * time.Minute}
 	w.hosts = []fleet.Host{local, small, {
-		ID: "elastic", Platform: "linux/amd64", Capacity: size(8, 16, 0), Projects: []string{"orrery"},
+		ID: "elastic", Platform: "linux/amd64", Capacity: size(8, 16, 0), Projects: []string{"vada"},
 		BytesPerSecond: 50 << 20, MicrosPerHour: 340_000, BudgetMicros: replayBudget, Transient: true,
 		ExpiresAt: epoch().Add(160 * time.Minute), InterruptPPM: 50_000,
 	}}

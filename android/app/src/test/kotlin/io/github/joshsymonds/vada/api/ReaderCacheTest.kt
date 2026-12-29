@@ -1,15 +1,15 @@
 package io.github.joshsymonds.vada.api
 
 import com.connectrpc.Code
-import io.github.joshsymonds.orrery.gen.orrery.v1.ConversationItem as Item
-import io.github.joshsymonds.orrery.gen.orrery.v1.HeadlessSession
-import io.github.joshsymonds.orrery.gen.orrery.v1.ListHeadlessResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.ListResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.OlderRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.OlderResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.Pane as PaneProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.PanesListResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.SessionsWatchConversationResponse
+import io.github.joshsymonds.vada.gen.vada.v1.ConversationItem as Item
+import io.github.joshsymonds.vada.gen.vada.v1.HeadlessSession
+import io.github.joshsymonds.vada.gen.vada.v1.ListHeadlessResponse
+import io.github.joshsymonds.vada.gen.vada.v1.ListResponse
+import io.github.joshsymonds.vada.gen.vada.v1.OlderRequest
+import io.github.joshsymonds.vada.gen.vada.v1.OlderResponse
+import io.github.joshsymonds.vada.gen.vada.v1.Pane as PaneProto
+import io.github.joshsymonds.vada.gen.vada.v1.PanesListResponse
+import io.github.joshsymonds.vada.gen.vada.v1.SessionsWatchConversationResponse
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -25,12 +25,12 @@ class ReaderCacheTest {
     @Test
     fun onlyCompleteInboxesSurviveAColdStartAndOnlyForTheirController() {
         FakeVadaServer().use { server ->
-            val headless = "/orrery.v1.Sessions/ListHeadless"
-            server.respond("/orrery.v1.Panes/List", PanesListResponse.newBuilder()
+            val headless = "/vada.v1.Sessions/ListHeadless"
+            server.respond("/vada.v1.Panes/List", PanesListResponse.newBuilder()
                 .addPanes(PaneProto.newBuilder().setId("%3")).build())
             server.respond(headless, ListHeadlessResponse.newBuilder()
                 .addSessions(HeadlessSession.newBuilder().setId("abc")).build())
-            server.respond("/orrery.v1.Sessions/List", ListResponse.newBuilder().setSeq(42).build())
+            server.respond("/vada.v1.Sessions/List", ListResponse.newBuilder().setSeq(42).build())
             fun client() = VadaClient(server.baseUrl, cacheDir = temp.root)
             runBlocking { client().inboxRows() }
             server.fail(headless, Code.UNAVAILABLE, "offline")
@@ -48,7 +48,7 @@ class ReaderCacheTest {
     @Test
     fun coldPreviewReplacesOnResetAndAppendsOnResume() = runBlocking {
         FakeVadaServer().use { server ->
-            val path = "/orrery.v1.Sessions/WatchConversation"
+            val path = "/vada.v1.Sessions/WatchConversation"
             fun client() = VadaClient(server.baseUrl, cacheDir = temp.root)
             suspend fun deliver(after: Long, text: String) {
                 val response = SessionsWatchConversationResponse.newBuilder().setReset(after == 0L)
@@ -67,7 +67,7 @@ class ReaderCacheTest {
     @Test
     fun panePagingUsesTheHostAndTranscriptOfTheWatch() {
         FakeVadaServer().use { server ->
-            val path = "/orrery.v1.Panes/Older"
+            val path = "/vada.v1.Panes/Older"
             server.respond(path, OlderResponse.newBuilder().setOldest(42).setMore(true)
                 .addItems(Item.newBuilder().setKind("reply").setText("older")).build())
             val page = VadaClient(server.baseUrl).paneOlder("%3", "remote", "t", 67)

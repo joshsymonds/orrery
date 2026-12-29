@@ -26,7 +26,7 @@ func TestSessionHeadlineLoopHeadlineIsWhatListHeadlessCarries(t *testing.T) {
 	t.Parallel()
 	// promptOnlyID has only a first prompt, so its headline is the prompt's first words.
 	const promptOnlyID = "cccccccccccccccccccccccccccccccc"
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openHeadlessStore(t, path)
 	now := time.Date(2026, time.March, 1, 12, 0, 0, 0, time.UTC)
 	applyHeadless(t, s, now.Add(-time.Hour), store.EngineAdd{ID: headlessAlphaID, Dir: "/work/gamma", State: "idle"})

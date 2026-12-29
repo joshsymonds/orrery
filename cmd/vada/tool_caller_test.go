@@ -37,7 +37,7 @@ func requireCallerHeaders(t *testing.T, calls []toolCall, want map[string]string
 }
 
 // TestCallerHeadersEverywhereSendsTheSessionHeader calls every tool in a session that Vada started, over vada mcp
-// and as vada tool NAME. Each RPC carries the session as Orrery-Session, and no tmux header.
+// and as vada tool NAME. Each RPC carries the session as Vada-Session, and no tmux header.
 func TestCallerHeadersEverywhereSendsTheSessionHeader(t *testing.T) {
 	t.Parallel()
 	getenv := envFrom(map[string]string{protocol.EnvSession: "session-11"})
@@ -45,13 +45,13 @@ func TestCallerHeadersEverywhereSendsTheSessionHeader(t *testing.T) {
 }
 
 // TestCallerHeadersEverywhereSendsTheTmuxHeaders calls every tool in a session in tmux, over vada mcp and as vada
-// tool NAME. Each RPC carries the TMUX and TMUX_PANE of the session as Orrery-Tmux and Orrery-Tmux-Pane, and no session
+// tool NAME. Each RPC carries the TMUX and TMUX_PANE of the session as Vada-Tmux and Vada-Tmux-Pane, and no session
 // header.
 func TestCallerHeadersEverywhereSendsTheTmuxHeaders(t *testing.T) {
 	t.Parallel()
-	getenv := envFrom(map[string]string{"TMUX": "/tmp/tmux-1000/orrery-test,4242,0", "TMUX_PANE": "%3"})
+	getenv := envFrom(map[string]string{"TMUX": "/tmp/tmux-1000/vada-test,4242,0", "TMUX_PANE": "%3"})
 	requireCallerHeaders(t, callEveryTool(t, getenv), map[string]string{
-		protocol.HeaderTmux:     "/tmp/tmux-1000/orrery-test,4242,0",
+		protocol.HeaderTmux:     "/tmp/tmux-1000/vada-test,4242,0",
 		protocol.HeaderTmuxPane: "%3",
 	})
 }

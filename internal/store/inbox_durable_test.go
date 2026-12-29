@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	fleetv1 "github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1"
+	fleetv1 "github.com/joshsymonds/vada/internal/gen/vada/fleet/v1"
 )
 
 // queuedKindOf names the id and kind of an inbox item, for comparing what the store reads back.
@@ -21,7 +21,7 @@ type queuedKindOf struct {
 func TestFleetWorkDurableStoreKeepsKind(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	s := openWriterAt(t, filepath.Join(t.TempDir(), "orrery.db"))
+	s := openWriterAt(t, filepath.Join(t.TempDir(), "vada.db"))
 	queued := time.Unix(1700005000, 0)
 
 	screen, err := s.QueueWork(ctx, "b", fleetv1.WorkKind_WORK_KIND_SCREEN, []byte("w1"), queued)
@@ -56,7 +56,7 @@ func TestFleetWorkDurableStoreKeepsKind(t *testing.T) {
 func TestFleetWorkDurableStoreSurvivesReopen(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	seedMigrated(t, path)
 	s, err := Open(ctx, path, noSync())
 	if err != nil {
@@ -102,7 +102,7 @@ func TestFleetWorkDurableStoreSurvivesReopen(t *testing.T) {
 func TestFleetWorkDurableStorePrunesSettledByAge(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	s := openWriterAt(t, filepath.Join(t.TempDir(), "orrery.db"))
+	s := openWriterAt(t, filepath.Join(t.TempDir(), "vada.db"))
 	now := time.Unix(1700900000, 0)
 	old := now.Add(-EventRetention - time.Hour)
 	recent := now.Add(-time.Hour)

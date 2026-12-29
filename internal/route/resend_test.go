@@ -34,7 +34,7 @@ func checkRaisedAnyOrder(t *testing.T, i *fakeInbox, want ...raisedAlert) {
 func TestRestartRaisesSending(t *testing.T) {
 	t.Run("loud", func(t *testing.T) {
 		ctx := t.Context()
-		path := filepath.Join(t.TempDir(), "orrery.db")
+		path := filepath.Join(t.TempDir(), "vada.db")
 		s := openStore(t, path)
 		// The row of a sending push from before the Inbox, not yet settled.
 		if err := s.PutNotice(
@@ -62,7 +62,7 @@ func TestRestartRaisesSending(t *testing.T) {
 
 	t.Run("silent", func(t *testing.T) {
 		ctx := t.Context()
-		path := filepath.Join(t.TempDir(), "orrery.db")
+		path := filepath.Join(t.TempDir(), "vada.db")
 		s := openStore(t, path)
 		// The row of a silent sending push from before the Inbox, not yet settled.
 		if err := s.PutNotice(
@@ -90,7 +90,7 @@ func TestRestartRaisesSending(t *testing.T) {
 
 	t.Run("a desk row beside it is raised again with no post", func(t *testing.T) {
 		ctx := t.Context()
-		path := filepath.Join(t.TempDir(), "orrery.db")
+		path := filepath.Join(t.TempDir(), "vada.db")
 		s := openStore(t, path)
 		if err := s.PutNotice(
 			ctx,
@@ -136,7 +136,7 @@ func TestRestartRaisesSending(t *testing.T) {
 
 	t.Run("a row whose key saw a Notify before Attach ends changed with no alert", func(t *testing.T) {
 		ctx := t.Context()
-		path := filepath.Join(t.TempDir(), "orrery.db")
+		path := filepath.Join(t.TempDir(), "vada.db")
 		s := openStore(t, path)
 		if err := s.PutNotice(ctx, rowFor(1, testPane, stateWaiting, clockStart, rowSending, 0)); err != nil {
 			t.Fatalf("put row: %v", err)

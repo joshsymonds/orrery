@@ -429,7 +429,7 @@ func TestCronFireWaitingCollapses(t *testing.T) {
 func TestCronFireAfterRestart(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	storetest.Seed(t, path)
 	first, err := store.Open(ctx, path, storetest.NoSync())
 	if err != nil {

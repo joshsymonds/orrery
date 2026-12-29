@@ -10,7 +10,7 @@ import { useEffect, useState } from "preact/hooks";
 
 import { couldNotTell, nothingChanged, runWrite } from "./accountswrite";
 import type { createClients } from "./client";
-import type { Account, RouteRegistry } from "./gen/orrery/v1/accounts_pb";
+import type { Account, RouteRegistry } from "./gen/vada/v1/accounts_pb";
 import { Icon } from "./glyphs";
 
 export interface AccountAddProps {

@@ -34,7 +34,7 @@ const deliveryRefusedReason = "no further prompt was sent: the delivery executio
 
 // deliveryDoneMark opens the done value stored with a delivery execution. It is how a restart tells the execution from
 // an ordinary step, and no other start may carry it (see checkDelivery).
-const deliveryDoneMark = "orrery-delivery:"
+const deliveryDoneMark = "vada-delivery:"
 
 // deliverySummaryField is the second of the two fields a delivery return holds, after its status.
 const deliverySummaryField = "summary"

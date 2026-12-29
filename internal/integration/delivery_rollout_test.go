@@ -15,7 +15,7 @@ import (
 	"testing"
 	"time"
 
-	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
+	v1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
 )
 
 // rolloutSite is a project that replaces its own two hosts. The hosts run real processes of the probe's fleet, and the
@@ -51,7 +51,7 @@ func newRolloutSite(t *testing.T) *rolloutSite {
 	site := newFleetSiteOf(t, probeCanary, testHost)
 	r := &rolloutSite{newProbeFleet(t), site}
 	r.record = filepath.Join(r.root, "records")
-	for _, dir := range []string{r.record, filepath.Join(r.repo, ".orrery", "helpers", "fleet")} {
+	for _, dir := range []string{r.record, filepath.Join(r.repo, ".vada", "helpers", "fleet")} {
 		if err := os.MkdirAll(dir, 0o700); err != nil {
 			t.Fatal(err)
 		}
@@ -64,8 +64,8 @@ func newRolloutSite(t *testing.T) *rolloutSite {
 		return fields{"name": name, "pid": []string{"cat", filepath.Join(r.root, pid+".pid")}, "exe": "bin/" + exe}
 	}
 	for host, services := range map[string][]fields{
-		probeCanary: {service("node", "canary", "orrery")},
-		testHost:    {service("orreryd", "orreryd", "orreryd"), service("node", "node", "orrery")},
+		probeCanary: {service("node", "canary", "vada")},
+		testHost:    {service("vadad", "vadad", "vadad"), service("node", "node", "vada")},
 	} {
 		command := shellWords(supervise.Args) + ` "$@"`
 		if host == probeCanary {
@@ -81,11 +81,11 @@ func newRolloutSite(t *testing.T) *rolloutSite {
 	}
 	site.configure(t)
 
-	helper, err := os.ReadFile(filepath.Join("..", "..", ".orrery", "helpers", "fleet", "orrery-rollout"))
+	helper, err := os.ReadFile(filepath.Join("..", "..", ".vada", "helpers", "fleet", "vada-rollout"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	writeFile(t, filepath.Join(r.repo, ".orrery", "helpers", "fleet", "orrery-rollout"), string(helper), 0o700)
+	writeFile(t, filepath.Join(r.repo, ".vada", "helpers", "fleet", "vada-rollout"), string(helper), 0o700)
 	fleet := site.command(t, testHost, site.tool, "--config", site.config, "--host", testHost)
 	plan := filepath.Join(r.root, "plan.json")
 	bindings, err := json.Marshal(fields{
@@ -113,11 +113,11 @@ func newRolloutSite(t *testing.T) *rolloutSite {
 func (r *rolloutSite) packs(t *testing.T, version, revision string) {
 	t.Helper()
 	r.site.add(t, version)
-	name := "orrery-" + version
+	name := "vada-" + version
 	dir := r.site.path("store", name)
-	r.site.write(t, revision, "store", name, "share/orrery/commit")
-	r.site.remove(t, "store", name, "bin/orreryd")
-	for program, source := range map[string]string{"orrery": "orrery", "orreryd": r.relay} {
+	r.site.write(t, revision, "store", name, "share/vada/commit")
+	r.site.remove(t, "store", name, "bin/vadad")
+	for program, source := range map[string]string{"vada": "vada", "vadad": r.relay} {
 		if err := os.Link(filepath.Join(os.Getenv(binDirEnv), source), filepath.Join(dir, "bin", program)); err != nil {
 			t.Fatal(err)
 		}
@@ -145,7 +145,7 @@ func (r *rolloutSite) ships(t *testing.T, revision string) {
 
 func (r *rolloutSite) adapter(words ...string) []string {
 	return append([]string{
-		".orrery/helpers/fleet/orrery-rollout", "--bindings", r.site.path("bindings.json"),
+		".vada/helpers/fleet/vada-rollout", "--bindings", r.site.path("bindings.json"),
 	}, words...)
 }
 
@@ -163,7 +163,7 @@ func (r *rolloutSite) governs(t *testing.T) {
 		"base":   "refs/heads/main",
 		"stages": []fields{stage("canary", host(probeCanary)), stage("controller", host(testHost))},
 		"bindings": []fields{
-			writes("distribute", fields{"kind": "cache", "id": "orrery", "action": "publish"}),
+			writes("distribute", fields{"kind": "cache", "id": "vada", "action": "publish"}),
 			writes("switch", fields{"kind": "service", "id": "*", "action": "switch"}),
 			writes("restore", fields{"kind": "service", "id": "*", "action": "restore"}),
 			{"id": "read", "command": r.adapter("read")},
@@ -179,7 +179,7 @@ func (r *rolloutSite) distributes(to string) fields {
 		"id": "distribute", "reason": "Both hosts take one build", "deadlineSeconds": 60,
 		"apply": fields{"binding": "distribute", "args": []string{fleetConfig("2")}},
 		"changes": []fields{{
-			"kind": "cache", "id": "orrery", "action": "publish", "expect": "absent", "desired": to,
+			"kind": "cache", "id": "vada", "action": "publish", "expect": "absent", "desired": to,
 			"read": fields{"binding": "read", "args": []string{"cache", fleetConfig("2")}},
 		}},
 	}
@@ -285,11 +285,11 @@ func (r *rolloutSite) permits(t *testing.T, id string, effects ...fields) {
 // goes permits the build and both switches.
 func (r *rolloutSite) goes(t *testing.T) {
 	t.Helper()
-	r.permits(t, "go", fields{"action": "publish", "kind": "cache", "id": "orrery"},
+	r.permits(t, "go", fields{"action": "publish", "kind": "cache", "id": "vada"},
 		fields{"action": "switch", "kind": "service", "id": "*"})
 }
 
-// Orrery ships itself. The Shipper of the running controller proposes one build for both hosts, then a canary, then the
+// Vada ships itself. The Shipper of the running controller proposes one build for both hosts, then a canary, then the
 // controller's own replacement. A supervisor outside the controller carries each switch out and asks the real probe,
 // and Shipping reads only the verdict on that very operation. Work that ran before the switch ends once. A session that
 // is lost afterwards contradicts the health, although remote commands still work.
@@ -496,7 +496,7 @@ func TestRolloutAdapterRefusals(t *testing.T) {
 		t.Fatal(err)
 	}
 	s.write(t, string(bindings), "bindings.json")
-	adapter, err := filepath.Abs("../../.orrery/helpers/fleet/orrery-rollout")
+	adapter, err := filepath.Abs("../../.vada/helpers/fleet/vada-rollout")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -513,10 +513,10 @@ func TestRolloutAdapterRefusals(t *testing.T) {
 		if operation != "" {
 			cmd.Env = append(
 				cmd.Env,
-				"ORRERY_OPERATION="+operation,
-				"ORRERY_INCIDENT="+operation+incident,
-				"ORRERY_CHANGES=["+change+"]",
-				"ORRERY_START_BY="+strconv.FormatInt(by.Unix(), 10),
+				"VADA_OPERATION="+operation,
+				"VADA_INCIDENT="+operation+incident,
+				"VADA_CHANGES=["+change+"]",
+				"VADA_START_BY="+strconv.FormatInt(by.Unix(), 10),
 			)
 		}
 		out, runErr := cmd.CombinedOutput()
@@ -540,7 +540,7 @@ func TestRolloutAdapterRefusals(t *testing.T) {
 			t.Errorf("%v: exit %d with %q, want %q", words, code, out, want)
 		}
 	}
-	build, canary := change("cache", "orrery", "absent", next), change("service", fleetCanary, old, next)
+	build, canary := change("cache", "vada", "absent", next), change("service", fleetCanary, old, next)
 
 	reads("absent", "read", "cache", config)
 	// A proposal may not replace the approved bindings, in either spelling.
@@ -656,7 +656,7 @@ func TestRolloutAdapterRefusals(t *testing.T) {
 func TestRolloutHealthAndTold(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
-	adapter, err := filepath.Abs("../../.orrery/helpers/fleet/orrery-rollout")
+	adapter, err := filepath.Abs("../../.vada/helpers/fleet/vada-rollout")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -705,7 +705,7 @@ esac
 		cmd := exec.CommandContext(t.Context(), adapter, append([]string{"--bindings", bindingsPath}, words...)...)
 		cmd.Env = []string{"PATH=" + os.Getenv("PATH")}
 		if incident != "" {
-			cmd.Env = append(cmd.Env, "ORRERY_INCIDENT="+incident)
+			cmd.Env = append(cmd.Env, "VADA_INCIDENT="+incident)
 		}
 		out, runErr := cmd.CombinedOutput()
 		if runErr != nil && cmd.ProcessState == nil {
@@ -789,8 +789,8 @@ esac
 	tells("")
 	cmd := exec.CommandContext(t.Context(), adapter, "--bindings", good, "switch", "r", "config")
 	cmd.Env = []string{
-		"PATH=" + os.Getenv("PATH"), "ORRERY_OPERATION=op-1", "ORRERY_INCIDENT=op-1/stopped/1", "ORRERY_START_BY=1",
-		`ORRERY_CHANGES=[{"kind":"service","id":"canary","expect":"a","desired":"b"}]`,
+		"PATH=" + os.Getenv("PATH"), "VADA_OPERATION=op-1", "VADA_INCIDENT=op-1/stopped/1", "VADA_START_BY=1",
+		`VADA_CHANGES=[{"kind":"service","id":"canary","expect":"a","desired":"b"}]`,
 	}
 	if out, runErr := cmd.CombinedOutput(); runErr != nil {
 		t.Fatalf("the operation was not found again: %v %s", runErr, out)
@@ -821,7 +821,7 @@ esac
 func TestRolloutRetriesRefusedRestoration(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
-	adapter, err := filepath.Abs("../../.orrery/helpers/fleet/orrery-rollout")
+	adapter, err := filepath.Abs("../../.vada/helpers/fleet/vada-rollout")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -856,10 +856,10 @@ esac
 		cmd.Dir = dir
 		cmd.Env = []string{
 			"PATH=" + os.Getenv("PATH"),
-			"ORRERY_OPERATION=" + operation,
-			"ORRERY_INCIDENT=" + operation + "/stopped/0",
-			`ORRERY_CHANGES=[{"kind":"service","id":"canary","expect":"B","desired":"A"}]`,
-			"ORRERY_START_BY=" + strconv.FormatInt(time.Now().Add(time.Minute).Unix(), 10),
+			"VADA_OPERATION=" + operation,
+			"VADA_INCIDENT=" + operation + "/stopped/0",
+			`VADA_CHANGES=[{"kind":"service","id":"canary","expect":"B","desired":"A"}]`,
+			"VADA_START_BY=" + strconv.FormatInt(time.Now().Add(time.Minute).Unix(), 10),
 		}
 		if out, runErr := cmd.CombinedOutput(); runErr != nil || !strings.Contains(string(out), "restored") {
 			t.Fatalf("restore: %v: %s", runErr, out)
@@ -906,7 +906,7 @@ esac
 func TestRolloutFindsASwitchWhoseReplyWasLost(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
-	adapter, err := filepath.Abs("../../.orrery/helpers/fleet/orrery-rollout")
+	adapter, err := filepath.Abs("../../.vada/helpers/fleet/vada-rollout")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -935,9 +935,9 @@ esac
 		cmd := exec.CommandContext(t.Context(), adapter, "--bindings", bindings, "switch", "r", "config")
 		cmd.Dir = dir
 		cmd.Env = []string{
-			"PATH=" + os.Getenv("PATH"), "ORRERY_OPERATION=op-1", "ORRERY_INCIDENT=op-1/stopped/0",
-			`ORRERY_CHANGES=[{"kind":"service","id":"canary","expect":"A","desired":"B"}]`,
-			"ORRERY_START_BY=" + strconv.FormatInt(time.Now().Add(time.Minute).Unix(), 10),
+			"PATH=" + os.Getenv("PATH"), "VADA_OPERATION=op-1", "VADA_INCIDENT=op-1/stopped/0",
+			`VADA_CHANGES=[{"kind":"service","id":"canary","expect":"A","desired":"B"}]`,
+			"VADA_START_BY=" + strconv.FormatInt(time.Now().Add(time.Minute).Unix(), 10),
 		}
 		if out, runErr := cmd.CombinedOutput(); runErr != nil || !strings.Contains(string(out), "healthy") {
 			t.Fatalf("want the healthy operation after a lost answer: %v %s", runErr, out)
@@ -952,7 +952,7 @@ esac
 // through its wait, leaving the caller enough time to read its actual exit.
 func TestRolloutLostRefresh(t *testing.T) {
 	t.Parallel()
-	adapter, err := filepath.Abs("../../.orrery/helpers/fleet/orrery-rollout")
+	adapter, err := filepath.Abs("../../.vada/helpers/fleet/vada-rollout")
 	if err != nil {
 		t.Fatal(err)
 	}

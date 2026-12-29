@@ -2,7 +2,7 @@ import type {
   UsageAccountSnapshot_Identity,
   UsageAccountSnapshot_Row,
   UsageReadingsResponse,
-} from "./gen/orrery/v1/usage_pb";
+} from "./gen/vada/v1/usage_pb";
 
 // Local cache key only. Opaque keys and providers can themselves contain separators.
 export type QuotaKey = string & { readonly quotaKey: unique symbol };

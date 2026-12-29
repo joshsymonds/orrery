@@ -15,8 +15,8 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"github.com/joshsymonds/vada/internal/clientinbox"
-	fleetv1 "github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1"
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
+	fleetv1 "github.com/joshsymonds/vada/internal/gen/vada/fleet/v1"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
 	"github.com/joshsymonds/vada/internal/store"
 )
 
@@ -72,8 +72,8 @@ func (s *Sender) Part() clientinbox.SendPart {
 	return func(
 		ctx context.Context,
 		caller clientinbox.Caller,
-		req *orreryv1.InboxSendRequest,
-	) (*orreryv1.InboxSendResponse, error) {
+		req *vadav1.InboxSendRequest,
+	) (*vadav1.InboxSendResponse, error) {
 		return s.send(ctx, caller, req.GetMessage())
 	}
 }
@@ -84,8 +84,8 @@ func (s *Sender) Part() clientinbox.SendPart {
 func (s *Sender) send(
 	ctx context.Context,
 	caller clientinbox.Caller,
-	msg *orreryv1.ClientMessage,
-) (*orreryv1.InboxSendResponse, error) {
+	msg *vadav1.ClientMessage,
+) (*vadav1.InboxSendResponse, error) {
 	if err := s.checkDevice(ctx, caller); err != nil {
 		return nil, err
 	}
@@ -141,7 +141,7 @@ func (s *Sender) send(
 	if err != nil {
 		return nil, s.internal(ctx, err)
 	}
-	return &orreryv1.InboxSendResponse{Receipt: receipt}, nil
+	return &vadav1.InboxSendResponse{Receipt: receipt}, nil
 }
 
 // serviceTarget preserves engine and step sessions created before the prefix was
@@ -250,7 +250,7 @@ func sameServiceSay(stored, row store.ClientMessage) bool {
 	if stored.Kind != row.Kind || stored.Target != row.Target {
 		return false
 	}
-	a, b := new(orreryv1.ClientMessage), new(orreryv1.ClientMessage)
+	a, b := new(vadav1.ClientMessage), new(vadav1.ClientMessage)
 	return proto.Unmarshal(stored.Body, a) == nil && proto.Unmarshal(row.Body, b) == nil &&
 		a.GetSay() != nil && proto.Equal(a.GetSay(), b.GetSay())
 }
@@ -298,7 +298,7 @@ func (s *Sender) resume(ctx context.Context, msg store.ClientMessage) error {
 		return nil
 	}
 	return s.settle(ctx, msg, Outcome{
-		State:  orreryv1.ReceiptState_RECEIPT_STATE_FAILED,
+		State:  vadav1.ReceiptState_RECEIPT_STATE_FAILED,
 		Code:   abortedCode,
 		Reason: abortedReason,
 	})
@@ -321,9 +321,9 @@ func (s *Sender) Settled(ctx context.Context, work int64, out Outcome) error {
 func (s *Sender) settle(ctx context.Context, msg store.ClientMessage, out Outcome) error {
 	var state string
 	switch out.State {
-	case orreryv1.ReceiptState_RECEIPT_STATE_DELIVERED:
+	case vadav1.ReceiptState_RECEIPT_STATE_DELIVERED:
 		state = stateDelivered
-	case orreryv1.ReceiptState_RECEIPT_STATE_FAILED:
+	case vadav1.ReceiptState_RECEIPT_STATE_FAILED:
 		state = stateFailed
 	default:
 		return nil
@@ -338,7 +338,7 @@ func (s *Sender) settle(ctx context.Context, msg store.ClientMessage, out Outcom
 		return nil
 	}
 	code, reason := "", ""
-	if out.State == orreryv1.ReceiptState_RECEIPT_STATE_FAILED {
+	if out.State == vadav1.ReceiptState_RECEIPT_STATE_FAILED {
 		code, reason = out.Code, out.Reason
 	}
 	if err = s.cfg.Store.ChangeClientMessage(ctx, id, state, code, reason, s.cfg.Now().Unix()); err != nil {
@@ -367,8 +367,8 @@ func (s *Sender) queueReceiptLocked(ctx context.Context, msg store.ClientMessage
 
 // ReceiptRenderer reads the latest state at delivery, including for receipts queued before a restart.
 // A device can only receive the receipts of its own messages.
-func ReceiptRenderer(st Store) func(context.Context, clientinbox.Item) (*orreryv1.InboxTakeResponse, error) {
-	return func(ctx context.Context, item clientinbox.Item) (*orreryv1.InboxTakeResponse, error) {
+func ReceiptRenderer(st Store) func(context.Context, clientinbox.Item) (*vadav1.InboxTakeResponse, error) {
+	return func(ctx context.Context, item clientinbox.Item) (*vadav1.InboxTakeResponse, error) {
 		msg, err := st.ClientMessage(ctx, item.Item)
 		if err != nil {
 			return nil, fmt.Errorf("read receipt message: %w", err)
@@ -380,12 +380,12 @@ func ReceiptRenderer(st Store) func(context.Context, clientinbox.Item) (*orreryv
 		if err != nil {
 			return nil, err
 		}
-		return &orreryv1.InboxTakeResponse{Item: &orreryv1.InboxTakeResponse_Receipt{Receipt: receipt}}, nil
+		return &vadav1.InboxTakeResponse{Item: &vadav1.InboxTakeResponse_Receipt{Receipt: receipt}}, nil
 	}
 }
 
 // Receipt returns the current receipt of the client message id.
-func (s *Sender) Receipt(ctx context.Context, id string) (*orreryv1.MessageReceipt, error) {
+func (s *Sender) Receipt(ctx context.Context, id string) (*vadav1.MessageReceipt, error) {
 	msg, err := s.cfg.Store.ClientMessage(ctx, id)
 	if err != nil {
 		return nil, fmt.Errorf("read message %s: %w", id, err)
@@ -417,12 +417,12 @@ func refusal(code connect.Code, err error) *connect.Error {
 }
 
 // receiptOf renders the receipt of msg as it is stored.
-func receiptOf(msg store.ClientMessage) (*orreryv1.MessageReceipt, error) {
+func receiptOf(msg store.ClientMessage) (*vadav1.MessageReceipt, error) {
 	state, ok := receiptStateOf(msg.State)
 	if !ok {
 		return nil, fmt.Errorf("message %s is in unknown state %q", msg.ID, msg.State)
 	}
-	return &orreryv1.MessageReceipt{
+	return &vadav1.MessageReceipt{
 		Id:     msg.ID,
 		State:  state,
 		At:     msg.StateAt,
@@ -433,16 +433,16 @@ func receiptOf(msg store.ClientMessage) (*orreryv1.MessageReceipt, error) {
 }
 
 // receiptStateOf returns the receipt state that the stored state names, and whether it names one.
-func receiptStateOf(state string) (orreryv1.ReceiptState, bool) {
+func receiptStateOf(state string) (vadav1.ReceiptState, bool) {
 	switch state {
 	case stateSent:
-		return orreryv1.ReceiptState_RECEIPT_STATE_SENT, true
+		return vadav1.ReceiptState_RECEIPT_STATE_SENT, true
 	case stateDelivered:
-		return orreryv1.ReceiptState_RECEIPT_STATE_DELIVERED, true
+		return vadav1.ReceiptState_RECEIPT_STATE_DELIVERED, true
 	case stateFailed:
-		return orreryv1.ReceiptState_RECEIPT_STATE_FAILED, true
+		return vadav1.ReceiptState_RECEIPT_STATE_FAILED, true
 	default:
-		return orreryv1.ReceiptState_RECEIPT_STATE_UNSPECIFIED, false
+		return vadav1.ReceiptState_RECEIPT_STATE_UNSPECIFIED, false
 	}
 }
 
@@ -462,10 +462,10 @@ func outcomeOfResult(raw []byte) (Outcome, error) {
 // unknown. The live carry and the restart of a stored Result both use it, so a Result gives the same Outcome either way.
 func ResultOutcome(result *fleetv1.Result) Outcome {
 	if result.GetOk() {
-		return Outcome{State: orreryv1.ReceiptState_RECEIPT_STATE_DELIVERED}
+		return Outcome{State: vadav1.ReceiptState_RECEIPT_STATE_DELIVERED}
 	}
 	return Outcome{
-		State:  orreryv1.ReceiptState_RECEIPT_STATE_FAILED,
+		State:  vadav1.ReceiptState_RECEIPT_STATE_FAILED,
 		Code:   connectCodeOf(result.GetResultCode()).String(),
 		Reason: result.GetDetail(),
 	}

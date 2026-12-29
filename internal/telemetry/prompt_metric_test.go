@@ -14,7 +14,7 @@ import (
 )
 
 // TestPromptMetricAbsentBeforeObservation registers the daemon series and scrapes them before any prompt is observed:
-// no orrery_prompt_* family may appear, since the prompt labels are open.
+// no vada_prompt_* family may appear, since the prompt labels are open.
 func TestPromptMetricAbsentBeforeObservation(t *testing.T) {
 	t.Parallel()
 
@@ -27,8 +27,8 @@ func TestPromptMetricAbsentBeforeObservation(t *testing.T) {
 	}
 
 	for name := range scrape(t, p) {
-		if strings.HasPrefix(name, "orrery_prompt_") {
-			t.Fatalf("scrape has %s before any prompt was observed, want no orrery_prompt_* family", name)
+		if strings.HasPrefix(name, "vada_prompt_") {
+			t.Fatalf("scrape has %s before any prompt was observed, want no vada_prompt_* family", name)
 		}
 	}
 }
@@ -50,20 +50,20 @@ func TestPromptMetricPromptSentRecordsBytesHistogram(t *testing.T) {
 	d.PromptSent(t.Context(), "step", "system", size)
 
 	families := scrape(t, p)
-	family, ok := families["orrery_prompt_bytes"]
+	family, ok := families["vada_prompt_bytes"]
 	if !ok {
-		t.Fatal("scrape has no orrery_prompt_bytes family")
+		t.Fatal("scrape has no vada_prompt_bytes family")
 	}
 	if got := family.GetType(); got != dto.MetricType_HISTOGRAM {
-		t.Fatalf("orrery_prompt_bytes type = %v, want %v", got, dto.MetricType_HISTOGRAM)
+		t.Fatalf("vada_prompt_bytes type = %v, want %v", got, dto.MetricType_HISTOGRAM)
 	}
 	series := promptSeries(t, family, map[string]string{"role": "step", "section": "system"})
 	histogram := series.GetHistogram()
 	if got := histogram.GetSampleCount(); got != 1 {
-		t.Fatalf("orrery_prompt_bytes_count = %d, want 1", got)
+		t.Fatalf("vada_prompt_bytes_count = %d, want 1", got)
 	}
 	if got := histogram.GetSampleSum(); got != size {
-		t.Fatalf("orrery_prompt_bytes_sum = %v, want %d", got, size)
+		t.Fatalf("vada_prompt_bytes_sum = %v, want %d", got, size)
 	}
 	var bucket *dto.Bucket
 	for _, b := range histogram.GetBucket() {
@@ -72,10 +72,10 @@ func TestPromptMetricPromptSentRecordsBytesHistogram(t *testing.T) {
 		}
 	}
 	if bucket == nil {
-		t.Fatal("orrery_prompt_bytes has no le=\"262144\" bucket")
+		t.Fatal("vada_prompt_bytes has no le=\"262144\" bucket")
 	}
 	if got := bucket.GetCumulativeCount(); got != 1 {
-		t.Fatalf("orrery_prompt_bytes{le=\"262144\"} = %d, want 1", got)
+		t.Fatalf("vada_prompt_bytes{le=\"262144\"} = %d, want 1", got)
 	}
 }
 
@@ -95,13 +95,13 @@ func TestPromptMetricPromptRefusedCountsByLabels(t *testing.T) {
 	d.PromptRefused(t.Context(), "step", "system", "too_long")
 
 	families := scrape(t, p)
-	got := sample(t, families, "orrery_prompt_refused_total", map[string]string{
+	got := sample(t, families, "vada_prompt_refused_total", map[string]string{
 		"role":    "step",
 		"section": "system",
 		"reason":  "too_long",
 	})
 	if got != 1 {
-		t.Fatalf("orrery_prompt_refused_total = %v, want 1", got)
+		t.Fatalf("vada_prompt_refused_total = %v, want 1", got)
 	}
 }
 
@@ -116,7 +116,7 @@ func TestPromptMetricNilDaemonDoesNothing(t *testing.T) {
 
 // TestPromptMetricScrapeServesACutMultibyteSection measures a prompt whose heading's é straddles byte 80 of its name,
 // then observes that prompt's Heading through PromptSent and PromptRefused. The name is cut before é, so the scrape
-// answers 200 and holds orrery_prompt_bytes; with an invalid name the exporter would answer 500.
+// answers 200 and holds vada_prompt_bytes; with an invalid name the exporter would answer 500.
 func TestPromptMetricScrapeServesACutMultibyteSection(t *testing.T) {
 	t.Parallel()
 
@@ -138,8 +138,8 @@ func TestPromptMetricScrapeServesACutMultibyteSection(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("GET /metrics status = %d, want %d", rec.Code, http.StatusOK)
 	}
-	if !strings.Contains(rec.Body.String(), "orrery_prompt_bytes") {
-		t.Fatal("GET /metrics body has no orrery_prompt_bytes family")
+	if !strings.Contains(rec.Body.String(), "vada_prompt_bytes") {
+		t.Fatal("GET /metrics body has no vada_prompt_bytes family")
 	}
 }
 

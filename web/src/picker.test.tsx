@@ -11,8 +11,8 @@ import { assertNone, assertSame, installTestDom, removeTestDom, teardownOnce } f
 import { mockTimers } from "./testclock";
 import { turn, until } from "./testwait";
 
-const askPath = "/orrery.v1.Picker/Ask";
-const runPath = "/orrery.v1.Picker/Run";
+const askPath = "/vada.v1.Picker/Ask";
+const runPath = "/vada.v1.Picker/Run";
 
 // Synthetic rows only: made-up tokens, panes, directories and words. A jump row carries its pane's label; a folder row
 // carries no label, as the server sends it.

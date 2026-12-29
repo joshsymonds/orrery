@@ -12,7 +12,7 @@ import (
 )
 
 // stepEndTestOpen is the opening tag of a step_end block of step s1 by the implementer agent, ended done and passed.
-const stepEndTestOpen = `<orrery-event kind="step_end" id="step:s1" agent="implementer" end="done" status="passed">`
+const stepEndTestOpen = `<vada-event kind="step_end" id="step:s1" agent="implementer" end="done" status="passed">`
 
 // stepEndTestMore is the More line of step s1 when no check failed.
 const stepEndTestMore = "More: step_result id s1"
@@ -22,7 +22,7 @@ const stepEndTestCheckMore = "More: step_result id s1; step_check id s1 check ch
 
 // stepEndTestBlock returns the block of the opening tag open with the body lines, and its closing tag.
 func stepEndTestBlock(open string, lines ...string) string {
-	return open + "\n" + strings.Join(lines, "\n") + "\n</orrery-event>"
+	return open + "\n" + strings.Join(lines, "\n") + "\n</vada-event>"
 }
 
 // stepEndTestFailed returns n failed checks of round 1, named check-00 to check-(n-1).
@@ -73,7 +73,7 @@ func TestStepEventBriefTagBlock(t *testing.T) {
 	t.Parallel()
 	step := store.StepRow{ID: "s1", Agent: "reviewer", End: "done", Status: "passed", Result: "all green"}
 	want := stepEndTestBlock(
-		`<orrery-event kind="step_end" id="step:s1" agent="reviewer" end="done" status="passed">`,
+		`<vada-event kind="step_end" id="step:s1" agent="reviewer" end="done" status="passed">`,
 		"Return: all green", "Not shown: none", stepEndTestMore,
 	)
 	if got := store.StepEndBlock(step); got != want {
@@ -104,7 +104,7 @@ func TestStepEventBriefTagEscapesEveryValue(t *testing.T) {
 			name: "field and reason",
 			step: withField,
 			want: stepEndTestBlock(
-				`<orrery-event kind="step_end" id="step:s1" agent="a`+esc+`" end="done" status="passed">`,
+				`<vada-event kind="step_end" id="step:s1" agent="a`+esc+`" end="done" status="passed">`,
 				"note: n"+esc, "Not shown: none", "Reason: r"+esc, stepEndTestMore,
 			),
 		},
@@ -112,7 +112,7 @@ func TestStepEventBriefTagEscapesEveryValue(t *testing.T) {
 			name: "schema-less return",
 			step: withReturn,
 			want: stepEndTestBlock(
-				`<orrery-event kind="step_end" id="step:s1" agent="a`+esc+`" end="done" status="passed">`,
+				`<vada-event kind="step_end" id="step:s1" agent="a`+esc+`" end="done" status="passed">`,
 				"Return: r"+esc, "Not shown: none", "Reason: looks good", stepEndTestMore,
 			),
 		},
@@ -123,7 +123,7 @@ func TestStepEventBriefTagEscapesEveryValue(t *testing.T) {
 			if got != tc.want {
 				t.Fatalf("StepEndBlock = %q, want %q", got, tc.want)
 			}
-			if n := strings.Count(got, "</orrery-event>"); n != 1 || !strings.HasSuffix(got, "\n</orrery-event>") {
+			if n := strings.Count(got, "</vada-event>"); n != 1 || !strings.HasSuffix(got, "\n</vada-event>") {
 				t.Fatalf("closing tags = %d, block ends %q; want one, at its end", n, got[max(0, len(got)-20):])
 			}
 		})

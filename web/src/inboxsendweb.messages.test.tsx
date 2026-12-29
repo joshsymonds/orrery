@@ -19,8 +19,8 @@ import {
   type InboxSendResponse,
   MessageReceiptSchema,
   ReceiptState,
-} from "./gen/orrery/v1/inbox_pb";
-import { Events, Panes, Sessions } from "./gen/orrery/v1/orrery_pb";
+} from "./gen/vada/v1/inbox_pb";
+import { Events, Panes, Sessions } from "./gen/vada/v1/vada_pb";
 import type { Row } from "./rows";
 import { installTestDom, removeTestDom, teardownOnce } from "./testdom";
 import { turn, until as waitUntil } from "./testwait";
@@ -30,7 +30,7 @@ import { turn, until as waitUntil } from "./testwait";
 
 const now = 1000;
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-const oldCalls = ["orrery.v1.Control/Say", "orrery.v1.Panes/SendText"];
+const oldCalls = ["vada.v1.Control/Say", "vada.v1.Panes/SendText"];
 
 // Served is the fake server a test mounts the App over: the clients it makes its calls through, the messages the inbox
 // received, and each Connect procedure the page called, in order.

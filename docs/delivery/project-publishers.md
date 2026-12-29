@@ -51,7 +51,7 @@ future hosts current or maintain production indefinitely is a separate ongoing r
 
 > Learn how we deploy this project to production. Show me what you found and what you still need.
 
-Use the ordinary Director conversation and the [delivery setup skill](../../skills/orrery-delivery-setup/SKILL.md).
+Use the ordinary Director conversation and the [delivery setup skill](../../skills/vada-delivery-setup/SKILL.md).
 The skill teaches discovery. The resulting guide holds the project's answers. Setup can happen
 before the first Design, during a delivery request or when an existing procedure changes. A
 project with adequate instructions can use them immediately.
@@ -64,7 +64,7 @@ a production request includes a database migration and an external announcement.
 answer about this particular release separate from a standing instruction.
 
 Leave a short, reviewable project guide. Prefer a link to an existing maintained runbook when
-one suffices. The proposed default is [`.orrery/delivery.md`](../../.orrery/delivery.md).
+one suffices. The proposed default is [`.vada/delivery.md`](../../.vada/delivery.md).
 A read-only Director can propose a patch for an authorized writer. Record the source revision,
 remaining gaps and a rehearsal of one representative request and interruption. A guide can be
 useful even when a required capability or permission is missing. Expose that gap to the owner.
@@ -259,7 +259,7 @@ establish a fact, including an attributable owner report for behavior only the o
 
 For v0.96.0, the operator published signed merge `e6cd82b9f` and its tag, advanced `nix-config`
 to `d93ee93c`, distributed one package and switched two different systems. The following two-host
-example describes that request. For current releases follow the [delivery guide](../../.orrery/delivery.md).
+example describes that request. For current releases follow the [delivery guide](../../.vada/delivery.md).
 Ultraviolet has the project's signing access. The first online workstation in rollout order takes the builder,
 canary and watch roles that Vermissian fills in this example.
 
@@ -285,7 +285,7 @@ choice, retain the signed objects and never silently increment or overwrite a co
    Read back main, tag object and peeled commit. Start the existing hosted check for that revision
    immediately. **Hosted CI never gates deployment.** A late failure goes to the responsible Engineer
    while authorized. After Delivered, retain it as historical evidence without reopening the Design.
-3. **Advance the fleet pin.** In a separate clean checkout, update only the `orrery` flake input and lock
+3. **Advance the fleet pin.** In a separate clean checkout, update only the `vada` flake input and lock
    entry. Resolve the tag to the confirmed commit, verify the diff and sign the configuration commit.
    Publish against the expected configuration head and read it back. If that head moved, reassess
    the pin on the new base. Keep the source release intact. Record which hosts can pick up

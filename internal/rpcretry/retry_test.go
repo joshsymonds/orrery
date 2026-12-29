@@ -19,7 +19,7 @@ import (
 	"github.com/joshsymonds/vada/internal/rpcretry"
 )
 
-const procedure = "/orrery.test.Ping/Ping"
+const procedure = "/vada.test.Ping/Ping"
 
 // pingClient returns a Connect client whose every connection dials the unix socket at socketPath.
 func pingClient(socketPath string) *connect.Client[emptypb.Empty, emptypb.Empty] {
@@ -30,7 +30,7 @@ func pingClient(socketPath string) *connect.Client[emptypb.Empty, emptypb.Empty]
 		},
 	}
 	return connect.NewClient[emptypb.Empty, emptypb.Empty](
-		&http.Client{Transport: transport}, "http://orrery"+procedure)
+		&http.Client{Transport: transport}, "http://vada"+procedure)
 }
 
 // ping makes one Ping call over the unix socket at socketPath.
@@ -42,7 +42,7 @@ func ping(ctx context.Context, socketPath string) error {
 // serve listens on a unix socket in a new directory and serves handler until the test ends. It returns the socket path.
 func serve(t *testing.T, handler http.Handler) string {
 	t.Helper()
-	path := filepath.Join(t.TempDir(), "orreryd.sock")
+	path := filepath.Join(t.TempDir(), "vadad.sock")
 	listener, err := net.Listen("unix", path)
 	if err != nil {
 		t.Fatalf("listen: %v", err)

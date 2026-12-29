@@ -8,10 +8,10 @@ import (
 
 	"connectrpc.com/connect"
 
-	enginev1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
-	enginev1connect "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1/enginev1connect"
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
-	orreryv1connect "github.com/joshsymonds/vada/internal/gen/orrery/v1/orreryv1connect"
+	enginev1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
+	enginev1connect "github.com/joshsymonds/vada/internal/gen/vada/engine/v1/enginev1connect"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
+	vadav1connect "github.com/joshsymonds/vada/internal/gen/vada/v1/vadav1connect"
 )
 
 // loginHeader names the header Tailscale serve sets to the signed-in login of a request. It is server.HeaderLogin, which
@@ -28,34 +28,34 @@ type Caller struct {
 type RegisterPart func(
 	ctx context.Context,
 	caller Caller,
-	req *orreryv1.DevicesRegisterRequest,
-) (*orreryv1.DevicesRegisterResponse, error)
+	req *vadav1.DevicesRegisterRequest,
+) (*vadav1.DevicesRegisterResponse, error)
 
 // ReportPart records a device's presence report for its caller.
-type ReportPart func(ctx context.Context, caller Caller, req *orreryv1.PresenceReportRequest) error
+type ReportPart func(ctx context.Context, caller Caller, req *vadav1.PresenceReportRequest) error
 
 // TakePart streams the inbox items after req's sequence number to send, in sequence order, until it returns.
 type TakePart func(
 	ctx context.Context,
 	caller Caller,
-	req *orreryv1.InboxTakeRequest,
-	send func(*orreryv1.InboxTakeResponse) error,
+	req *vadav1.InboxTakeRequest,
+	send func(*vadav1.InboxTakeResponse) error,
 ) error
 
 // ListPart returns the open alerts for its caller.
-type ListPart func(ctx context.Context, caller Caller, req *orreryv1.InboxListRequest) (*orreryv1.InboxListResponse, error)
+type ListPart func(ctx context.Context, caller Caller, req *vadav1.InboxListRequest) (*vadav1.InboxListResponse, error)
 
 // SendPart sends one client message for its caller and returns its receipt.
-type SendPart func(ctx context.Context, caller Caller, req *orreryv1.InboxSendRequest) (*orreryv1.InboxSendResponse, error)
+type SendPart func(ctx context.Context, caller Caller, req *vadav1.InboxSendRequest) (*vadav1.InboxSendResponse, error)
 
 // AckThrough records the caller's acknowledgement of the inbox items up to through.
 type AckThrough func(ctx context.Context, caller Caller, through int64) error
 
 // AckAlerts records the caller's acks of alerts.
-type AckAlerts func(ctx context.Context, caller Caller, acks []*orreryv1.AlertAck) error
+type AckAlerts func(ctx context.Context, caller Caller, acks []*vadav1.AlertAck) error
 
 // AckConversations records the caller's acks of its place in conversations.
-type AckConversations func(ctx context.Context, caller Caller, acks []*orreryv1.ConversationAck) error
+type AckConversations func(ctx context.Context, caller Caller, acks []*vadav1.ConversationAck) error
 
 // parts is the set of parts a Handlers holds. A nil part is not set.
 type parts struct {
@@ -151,8 +151,8 @@ type ServeSide struct {
 }
 
 var (
-	_ orreryv1connect.DevicesHandler = (*ServeSide)(nil)
-	_ orreryv1connect.InboxHandler   = (*ServeSide)(nil)
+	_ vadav1connect.DevicesHandler = (*ServeSide)(nil)
+	_ vadav1connect.InboxHandler   = (*ServeSide)(nil)
 )
 
 // Serve returns the handlers that vada serve mounts.
@@ -163,8 +163,8 @@ func (h *Handlers) Serve() *ServeSide {
 // Register calls the RegisterPart.
 func (s *ServeSide) Register(
 	ctx context.Context,
-	req *connect.Request[orreryv1.DevicesRegisterRequest],
-) (*connect.Response[orreryv1.DevicesRegisterResponse], error) {
+	req *connect.Request[vadav1.DevicesRegisterRequest],
+) (*connect.Response[vadav1.DevicesRegisterResponse], error) {
 	part := s.h.current().register
 	if part == nil {
 		return nil, unimplemented("Register")
@@ -179,8 +179,8 @@ func (s *ServeSide) Register(
 // Take calls the TakePart, which sends its items on the stream.
 func (s *ServeSide) Take(
 	ctx context.Context,
-	req *connect.Request[orreryv1.InboxTakeRequest],
-	stream *connect.ServerStream[orreryv1.InboxTakeResponse],
+	req *connect.Request[vadav1.InboxTakeRequest],
+	stream *connect.ServerStream[vadav1.InboxTakeResponse],
 ) error {
 	part := s.h.current().take
 	if part == nil {
@@ -192,19 +192,19 @@ func (s *ServeSide) Take(
 // Ack hands the request's fields to their consumers.
 func (s *ServeSide) Ack(
 	ctx context.Context,
-	req *connect.Request[orreryv1.InboxAckRequest],
-) (*connect.Response[orreryv1.InboxAckResponse], error) {
+	req *connect.Request[vadav1.InboxAckRequest],
+) (*connect.Response[vadav1.InboxAckResponse], error) {
 	if err := ack(ctx, s.h.current(), headerCaller(req.Header()), req.Msg); err != nil {
 		return nil, err
 	}
-	return connect.NewResponse(&orreryv1.InboxAckResponse{}), nil
+	return connect.NewResponse(&vadav1.InboxAckResponse{}), nil
 }
 
 // Send calls the SendPart.
 func (s *ServeSide) Send(
 	ctx context.Context,
-	req *connect.Request[orreryv1.InboxSendRequest],
-) (*connect.Response[orreryv1.InboxSendResponse], error) {
+	req *connect.Request[vadav1.InboxSendRequest],
+) (*connect.Response[vadav1.InboxSendResponse], error) {
 	part := s.h.current().send
 	if part == nil {
 		return nil, unimplemented("Send")
@@ -219,8 +219,8 @@ func (s *ServeSide) Send(
 // List calls the ListPart.
 func (s *ServeSide) List(
 	ctx context.Context,
-	req *connect.Request[orreryv1.InboxListRequest],
-) (*connect.Response[orreryv1.InboxListResponse], error) {
+	req *connect.Request[vadav1.InboxListRequest],
+) (*connect.Response[vadav1.InboxListResponse], error) {
 	part := s.h.current().list
 	if part == nil {
 		return nil, unimplemented("List")
@@ -290,7 +290,7 @@ func (s *SessionsSide) Take(
 	if part == nil {
 		return unimplemented("Take")
 	}
-	send := func(resp *orreryv1.InboxTakeResponse) error {
+	send := func(resp *vadav1.InboxTakeResponse) error {
 		return stream.Send(&enginev1.InboxTakeResponse{Response: resp})
 	}
 	return part(ctx, engineCaller(req.Msg.GetLogin(), req.Msg.GetDevice()), orEmpty(req.Msg.GetRequest()), send)
@@ -305,7 +305,7 @@ func (s *SessionsSide) Ack(
 	if err := ack(ctx, s.h.current(), caller, orEmpty(req.Msg.GetRequest())); err != nil {
 		return nil, err
 	}
-	return connect.NewResponse(&enginev1.InboxAckResponse{Response: &orreryv1.InboxAckResponse{}}), nil
+	return connect.NewResponse(&enginev1.InboxAckResponse{Response: &vadav1.InboxAckResponse{}}), nil
 }
 
 // Send calls the SendPart with the embedded request.
@@ -342,7 +342,7 @@ func (s *SessionsSide) List(
 
 // ack hands an Ack's fields to their consumers: through when it is above 0, and the alerts and the conversations when
 // each is nonempty. When a field it carries has no consumer set, it answers unimplemented before it calls any consumer.
-func ack(ctx context.Context, set parts, caller Caller, req *orreryv1.InboxAckRequest) error {
+func ack(ctx context.Context, set parts, caller Caller, req *vadav1.InboxAckRequest) error {
 	through, alerts, conversations := req.GetThrough(), req.GetAlerts(), req.GetConversations()
 	switch {
 	case through > 0 && set.ackThrough == nil:

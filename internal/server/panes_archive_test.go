@@ -2,7 +2,7 @@ package server_test
 
 import "testing"
 
-// archiveTaggedSession is the synthetic @orrery_id value of the pane the archive fixture tags.
+// archiveTaggedSession is the synthetic @vada_id value of the pane the archive fixture tags.
 const archiveTaggedSession = "vada-archive-tagged"
 
 func TestServePanesArchivePaneRow(t *testing.T) {
@@ -18,12 +18,12 @@ func TestServePanesArchivePaneRow(t *testing.T) {
 	}
 	ids := make(map[string]string, len(listed))
 	for _, pane := range listed {
-		ids[pane.GetId()] = pane.GetOrreryId()
+		ids[pane.GetId()] = pane.GetVadaId()
 	}
 	if got := ids[taggedPane]; got != archiveTaggedSession {
-		t.Errorf("tagged pane orrery_id = %q, want %q", got, archiveTaggedSession)
+		t.Errorf("tagged pane vada_id = %q, want %q", got, archiveTaggedSession)
 	}
 	if got := ids[plainPane]; got != "" {
-		t.Errorf("pane without @orrery_id orrery_id = %q, want empty", got)
+		t.Errorf("pane without @vada_id vada_id = %q, want empty", got)
 	}
 }

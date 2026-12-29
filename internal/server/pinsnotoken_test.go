@@ -21,10 +21,10 @@ import (
 
 	"github.com/joshsymonds/vada/internal/enginehost"
 	"github.com/joshsymonds/vada/internal/gateway"
-	enginev1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
-	"github.com/joshsymonds/vada/internal/gen/orrery/engine/v1/enginev1connect"
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
-	"github.com/joshsymonds/vada/internal/gen/orrery/v1/orreryv1connect"
+	enginev1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
+	"github.com/joshsymonds/vada/internal/gen/vada/engine/v1/enginev1connect"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
+	"github.com/joshsymonds/vada/internal/gen/vada/v1/vadav1connect"
 	"github.com/joshsymonds/vada/internal/ledger"
 	"github.com/joshsymonds/vada/internal/llmroutes"
 	"github.com/joshsymonds/vada/internal/notice"
@@ -99,10 +99,10 @@ const (
 
 // pinsNoTokenSurface is one serve's clients: the Accounts, Pins, Routes and Usage services it answers.
 type pinsNoTokenSurface struct {
-	accounts orreryv1connect.AccountsClient
-	pins     orreryv1connect.PinsClient
-	routes   orreryv1connect.RoutesClient
-	usage    orreryv1connect.UsageClient
+	accounts vadav1connect.AccountsClient
+	pins     vadav1connect.PinsClient
+	routes   vadav1connect.RoutesClient
+	usage    vadav1connect.UsageClient
 }
 
 // pinsNoTokenFixture is the world every call is sent into: one store and the ledger beside it, vadad's Accounts
@@ -162,7 +162,7 @@ func pinsNoTokenNoTimer(time.Duration) (<-chan time.Time, func() bool) {
 // both serves and gateway started. The gateway is loaded once the route registry is stored.
 func newPinsNoTokenFixture(t *testing.T) *pinsNoTokenFixture {
 	t.Helper()
-	storePath := filepath.Join(t.TempDir(), "orrery.db")
+	storePath := filepath.Join(t.TempDir(), "vada.db")
 	storetest.Seed(t, storePath)
 	ledgerPath := ledger.Path(storePath)
 	logs := &noTokenLogs{}
@@ -300,10 +300,10 @@ func pinsNoTokenSurfaceOf(t *testing.T, cfg server.Config) pinsNoTokenSurface {
 	t.Cleanup(srv.Close)
 	client := &http.Client{Transport: headerTransport{base: http.DefaultTransport, login: allowedLogin}}
 	return pinsNoTokenSurface{
-		accounts: orreryv1connect.NewAccountsClient(client, srv.URL),
-		pins:     orreryv1connect.NewPinsClient(client, srv.URL),
-		routes:   orreryv1connect.NewRoutesClient(client, srv.URL),
-		usage:    orreryv1connect.NewUsageClient(client, srv.URL),
+		accounts: vadav1connect.NewAccountsClient(client, srv.URL),
+		pins:     vadav1connect.NewPinsClient(client, srv.URL),
+		routes:   vadav1connect.NewRoutesClient(client, srv.URL),
+		usage:    vadav1connect.NewUsageClient(client, srv.URL),
 	}
 }
 
@@ -457,12 +457,12 @@ func (fx *pinsNoTokenFixture) addRoutesAndWork() {
 	fx.t.Helper()
 	ctx := fx.t.Context()
 
-	replaced, err := fx.serve.routes.Replace(ctx, connect.NewRequest(&orreryv1.RoutesReplaceRequest{
+	replaced, err := fx.serve.routes.Replace(ctx, connect.NewRequest(&vadav1.RoutesReplaceRequest{
 		Registry: llmroutes.ToProto(pinsNoTokenRegistry(fx.upstreamURL)),
 	}))
 	pinsNoTokenAccepted(fx, "serve Routes.Replace", replaced, err)
 
-	added, err := fx.serve.accounts.Add(ctx, connect.NewRequest(&orreryv1.AccountsAddRequest{
+	added, err := fx.serve.accounts.Add(ctx, connect.NewRequest(&vadav1.AccountsAddRequest{
 		Name: "Marker work", Provider: pinsNoTokenProvider, Plan: pinsNoTokenPlan, Token: pinsNoTokenToken,
 	}))
 	fx.work = pinsNoTokenAccepted(fx, "serve Add work", added, err).GetAccount().GetId()
@@ -503,22 +503,22 @@ func (fx *pinsNoTokenFixture) addBilled() {
 	}))
 	fx.billedEngine = pinsNoTokenAccepted(fx, "engine AddAccount billed", engineBilled, err).GetAccount().GetId()
 
-	_, err = fx.serve.accounts.Add(ctx, connect.NewRequest(&orreryv1.AccountsAddRequest{
+	_, err = fx.serve.accounts.Add(ctx, connect.NewRequest(&vadav1.AccountsAddRequest{
 		Name: "Marker billed serve", Provider: pinsNoTokenProvider, Token: pinsNoTokenToken, Seat: pinsNoTokenServeSeat,
 	}))
 	fx.refuse("serve Add billed holding a token", err, connect.CodeInvalidArgument,
 		`seat "seat-pins-serve": a billed account holds no token`)
-	_, err = fx.serve.accounts.Add(ctx, connect.NewRequest(&orreryv1.AccountsAddRequest{
+	_, err = fx.serve.accounts.Add(ctx, connect.NewRequest(&vadav1.AccountsAddRequest{
 		Name: "Marker billed twice", Provider: pinsNoTokenProvider, Seat: pinsNoTokenEngineSeat,
 	}))
 	fx.refuse("serve Add billed on a seat already named", err, connect.CodeInvalidArgument,
 		`seat "seat-pins-engine": already named by another billed account`)
-	_, err = fx.serve.accounts.Add(ctx, connect.NewRequest(&orreryv1.AccountsAddRequest{
+	_, err = fx.serve.accounts.Add(ctx, connect.NewRequest(&vadav1.AccountsAddRequest{
 		Name: "Marker billed missing", Provider: pinsNoTokenProvider, Seat: pinsNoTokenMissingSeat,
 	}))
 	fx.refuse("serve Add billed on a seat the registry lacks", err, connect.CodeInvalidArgument,
 		`seat "seat-pins-missing": the route registry has no such seat`)
-	billedServe, err := fx.serve.accounts.Add(ctx, connect.NewRequest(&orreryv1.AccountsAddRequest{
+	billedServe, err := fx.serve.accounts.Add(ctx, connect.NewRequest(&vadav1.AccountsAddRequest{
 		Name: "Marker billed serve", Provider: pinsNoTokenProvider, Plan: pinsNoTokenPlan, Seat: pinsNoTokenServeSeat,
 	}))
 	fx.billedServe = pinsNoTokenAccepted(fx, "serve Add billed", billedServe, err).GetAccount().GetId()
@@ -549,44 +549,44 @@ func (fx *pinsNoTokenFixture) groupsServe() {
 	ctx := fx.t.Context()
 	accounts := fx.serve.accounts
 
-	work, err := accounts.AddGroup(ctx, connect.NewRequest(&orreryv1.AccountsAddGroupRequest{
+	work, err := accounts.AddGroup(ctx, connect.NewRequest(&vadav1.AccountsAddGroupRequest{
 		Name: "Marker work", Colour: "blue",
 	}))
 	fx.groupWork = pinsNoTokenAccepted(fx, "serve AddGroup work", work, err).GetGroup().GetId()
-	other, err := accounts.AddGroup(ctx, connect.NewRequest(&orreryv1.AccountsAddGroupRequest{
+	other, err := accounts.AddGroup(ctx, connect.NewRequest(&vadav1.AccountsAddGroupRequest{
 		Name: "Marker other", Colour: "teal",
 	}))
 	fx.groupOther = pinsNoTokenAccepted(fx, "serve AddGroup other", other, err).GetGroup().GetId()
-	scratch, err := accounts.AddGroup(ctx, connect.NewRequest(&orreryv1.AccountsAddGroupRequest{
+	scratch, err := accounts.AddGroup(ctx, connect.NewRequest(&vadav1.AccountsAddGroupRequest{
 		Name: "Marker scratch", Colour: pinsNoTokenGreen,
 	}))
 	fx.groupScratch = pinsNoTokenAccepted(fx, "serve AddGroup scratch", scratch, err).GetGroup().GetId()
-	_, err = accounts.AddGroup(ctx, connect.NewRequest(&orreryv1.AccountsAddGroupRequest{Colour: pinsNoTokenGreen}))
+	_, err = accounts.AddGroup(ctx, connect.NewRequest(&vadav1.AccountsAddGroupRequest{Colour: pinsNoTokenGreen}))
 	fx.refuse("serve AddGroup without a name", err, connect.CodeInvalidArgument, pinsNoTokenNameEmpty)
 
-	renamed, err := accounts.RenameGroup(ctx, connect.NewRequest(&orreryv1.AccountsRenameGroupRequest{
+	renamed, err := accounts.RenameGroup(ctx, connect.NewRequest(&vadav1.AccountsRenameGroupRequest{
 		Id: fx.groupScratch, Name: "Marker scratch renamed",
 	}))
 	pinsNoTokenAccepted(fx, "serve RenameGroup", renamed, err)
-	_, err = accounts.RenameGroup(ctx, connect.NewRequest(&orreryv1.AccountsRenameGroupRequest{
+	_, err = accounts.RenameGroup(ctx, connect.NewRequest(&vadav1.AccountsRenameGroupRequest{
 		Id: pinsNoTokenUnknownGroup, Name: "Marker renamed",
 	}))
 	fx.refuse("serve RenameGroup of an unknown group", err, connect.CodeNotFound, pinsNoTokenGroupUnknown)
 
-	recoloured, err := accounts.RecolourGroup(ctx, connect.NewRequest(&orreryv1.AccountsRecolourGroupRequest{
+	recoloured, err := accounts.RecolourGroup(ctx, connect.NewRequest(&vadav1.AccountsRecolourGroupRequest{
 		Id: fx.groupScratch, Colour: pinsNoTokenLavender,
 	}))
 	pinsNoTokenAccepted(fx, "serve RecolourGroup", recoloured, err)
-	_, err = accounts.RecolourGroup(ctx, connect.NewRequest(&orreryv1.AccountsRecolourGroupRequest{
+	_, err = accounts.RecolourGroup(ctx, connect.NewRequest(&vadav1.AccountsRecolourGroupRequest{
 		Id: pinsNoTokenUnknownGroup, Colour: pinsNoTokenLavender,
 	}))
 	fx.refuse("serve RecolourGroup of an unknown group", err, connect.CodeNotFound, pinsNoTokenGroupUnknown)
 
-	ordered, err := accounts.OrderGroups(ctx, connect.NewRequest(&orreryv1.AccountsOrderGroupsRequest{
+	ordered, err := accounts.OrderGroups(ctx, connect.NewRequest(&vadav1.AccountsOrderGroupsRequest{
 		Ids: []string{fx.groupOther, fx.groupWork, fx.groupScratch},
 	}))
 	pinsNoTokenAccepted(fx, "serve OrderGroups", ordered, err)
-	_, err = accounts.OrderGroups(ctx, connect.NewRequest(&orreryv1.AccountsOrderGroupsRequest{
+	_, err = accounts.OrderGroups(ctx, connect.NewRequest(&vadav1.AccountsOrderGroupsRequest{
 		Ids: []string{fx.groupWork, fx.groupOther},
 	}))
 	fx.refuse("serve OrderGroups missing a group", err, connect.CodeInvalidArgument, groupOrderRefusal)
@@ -599,24 +599,24 @@ func (fx *pinsNoTokenFixture) groupsServeMembers() {
 	ctx := fx.t.Context()
 	accounts := fx.serve.accounts
 
-	setGroup, err := accounts.SetGroup(ctx, connect.NewRequest(&orreryv1.AccountsSetGroupRequest{
+	setGroup, err := accounts.SetGroup(ctx, connect.NewRequest(&vadav1.AccountsSetGroupRequest{
 		Account: fx.work, Group: fx.groupWork,
 	}))
 	pinsNoTokenAccepted(fx, "serve SetGroup", setGroup, err)
-	_, err = accounts.SetGroup(ctx, connect.NewRequest(&orreryv1.AccountsSetGroupRequest{
+	_, err = accounts.SetGroup(ctx, connect.NewRequest(&vadav1.AccountsSetGroupRequest{
 		Account: pinsNoTokenUnknownAcct, Group: fx.groupWork,
 	}))
 	fx.refuse("serve SetGroup of an unknown account", err, connect.CodeNotFound, pinsNoTokenAccountUnknown)
-	_, err = accounts.SetGroup(ctx, connect.NewRequest(&orreryv1.AccountsSetGroupRequest{
+	_, err = accounts.SetGroup(ctx, connect.NewRequest(&vadav1.AccountsSetGroupRequest{
 		Account: fx.work, Group: pinsNoTokenUnknownGroup,
 	}))
 	fx.refuse("serve SetGroup into an unknown group", err, connect.CodeNotFound, pinsNoTokenGroupUnknown)
 
-	removed, err := accounts.RemoveGroup(ctx, connect.NewRequest(&orreryv1.AccountsRemoveGroupRequest{
+	removed, err := accounts.RemoveGroup(ctx, connect.NewRequest(&vadav1.AccountsRemoveGroupRequest{
 		Id: fx.groupScratch,
 	}))
 	pinsNoTokenAccepted(fx, "serve RemoveGroup", removed, err)
-	_, err = accounts.RemoveGroup(ctx, connect.NewRequest(&orreryv1.AccountsRemoveGroupRequest{
+	_, err = accounts.RemoveGroup(ctx, connect.NewRequest(&vadav1.AccountsRemoveGroupRequest{
 		Id: fx.groupScratch,
 	}))
 	fx.refuse("serve RemoveGroup of a group already removed", err, connect.CodeNotFound, pinsNoTokenGroupUnknown)
@@ -699,15 +699,15 @@ func (fx *pinsNoTokenFixture) pins() {
 	fx.t.Helper()
 	ctx := fx.t.Context()
 
-	put, err := fx.serve.pins.Put(ctx, connect.NewRequest(&orreryv1.PinsPutRequest{
+	put, err := fx.serve.pins.Put(ctx, connect.NewRequest(&vadav1.PinsPutRequest{
 		Dir: pinsNoTokenWorkDir, Account: fx.work,
 	}))
 	pinsNoTokenAccepted(fx, "serve Pins.Put", put, err)
-	_, err = fx.serve.pins.Put(ctx, connect.NewRequest(&orreryv1.PinsPutRequest{
+	_, err = fx.serve.pins.Put(ctx, connect.NewRequest(&vadav1.PinsPutRequest{
 		Dir: pinsNoTokenRelative, Account: fx.work,
 	}))
 	fx.refuse("serve Pins.Put of a relative directory", err, connect.CodeInvalidArgument, pinsNoTokenRelativeDir)
-	_, err = fx.serve.pins.Put(ctx, connect.NewRequest(&orreryv1.PinsPutRequest{
+	_, err = fx.serve.pins.Put(ctx, connect.NewRequest(&vadav1.PinsPutRequest{
 		Dir: pinsNoTokenScratchDir, Account: pinsNoTokenUnknownAcct,
 	}))
 	fx.refuse("serve Pins.Put to an unknown account", err, connect.CodeNotFound, pinsNoTokenAccountUnknown)
@@ -725,7 +725,7 @@ func (fx *pinsNoTokenFixture) pins() {
 	}))
 	fx.refuse("engine PutPin to an unknown account", err, connect.CodeNotFound, pinsNoTokenAccountUnknown)
 
-	scratch, err := fx.serve.pins.Put(ctx, connect.NewRequest(&orreryv1.PinsPutRequest{
+	scratch, err := fx.serve.pins.Put(ctx, connect.NewRequest(&vadav1.PinsPutRequest{
 		Dir: pinsNoTokenScratchDir, Account: fx.other,
 	}))
 	pinsNoTokenAccepted(fx, "serve Pins.Put scratch", scratch, err)
@@ -737,11 +737,11 @@ func (fx *pinsNoTokenFixture) defaults() {
 	fx.t.Helper()
 	ctx := fx.t.Context()
 
-	set, err := fx.serve.accounts.SetDefault(ctx, connect.NewRequest(&orreryv1.AccountsSetDefaultRequest{
+	set, err := fx.serve.accounts.SetDefault(ctx, connect.NewRequest(&vadav1.AccountsSetDefaultRequest{
 		Account: fx.other,
 	}))
 	pinsNoTokenAccepted(fx, "serve SetDefault", set, err)
-	_, err = fx.serve.accounts.SetDefault(ctx, connect.NewRequest(&orreryv1.AccountsSetDefaultRequest{
+	_, err = fx.serve.accounts.SetDefault(ctx, connect.NewRequest(&vadav1.AccountsSetDefaultRequest{
 		Account: pinsNoTokenUnknownAcct,
 	}))
 	fx.refuse("serve SetDefault to an unknown account", err, connect.CodeNotFound, pinsNoTokenAccountUnknown)
@@ -769,13 +769,13 @@ func (fx *pinsNoTokenFixture) limits() {
 		fx.t.Fatalf("ApplyEngine: %v", err)
 	}
 
-	listed, err := fx.serve.accounts.LimitQuestions(ctx, connect.NewRequest(&orreryv1.AccountsLimitQuestionsRequest{}))
+	listed, err := fx.serve.accounts.LimitQuestions(ctx, connect.NewRequest(&vadav1.AccountsLimitQuestionsRequest{}))
 	questions := pinsNoTokenAccepted(fx, "serve LimitQuestions", listed, err).GetQuestions()
 	if len(questions) != 1 || questions[0].GetAccount() != fx.work || questions[0].GetReset_() != pinsNoTokenReset {
 		fx.t.Fatalf("LimitQuestions = %v, want the one question about the work account's limit", questions)
 	}
 
-	_, err = fx.serve.accounts.AnswerLimit(ctx, connect.NewRequest(&orreryv1.AccountsAnswerLimitRequest{
+	_, err = fx.serve.accounts.AnswerLimit(ctx, connect.NewRequest(&vadav1.AccountsAnswerLimitRequest{
 		Account: fx.work, Reset_: pinsNoTokenReset + pinsNoTokenLate, Choice: fx.other,
 	}))
 	fx.refuseNaming("serve AnswerLimit to a limit that has lifted", err, pinsNoTokenLifted)
@@ -790,7 +790,7 @@ func (fx *pinsNoTokenFixture) limits() {
 	fx.expectNoQuestions("serve LimitQuestions after the answer")
 
 	fx.reading(fx.work, pinsNoTokenWorkDir, "rejected", pinsNoTokenFull, pinsNoTokenReset2)
-	waited, err := fx.serve.accounts.AnswerLimit(ctx, connect.NewRequest(&orreryv1.AccountsAnswerLimitRequest{
+	waited, err := fx.serve.accounts.AnswerLimit(ctx, connect.NewRequest(&vadav1.AccountsAnswerLimitRequest{
 		Account: fx.work, Reset_: pinsNoTokenReset2,
 	}))
 	pinsNoTokenAccepted(fx, "serve AnswerLimit to wait", waited, err)
@@ -800,7 +800,7 @@ func (fx *pinsNoTokenFixture) limits() {
 	fx.refuseNaming("engine AnswerLimit a second time", err, pinsNoTokenAnswered)
 	fx.expectNoQuestions("serve LimitQuestions after the wait")
 
-	_, err = fx.bare.accounts.LimitQuestions(ctx, connect.NewRequest(&orreryv1.AccountsLimitQuestionsRequest{}))
+	_, err = fx.bare.accounts.LimitQuestions(ctx, connect.NewRequest(&vadav1.AccountsLimitQuestionsRequest{}))
 	fx.refuse("bare LimitQuestions", err, connect.CodeUnavailable, pinsNoTokenStoreUnavailable)
 }
 
@@ -808,7 +808,7 @@ func (fx *pinsNoTokenFixture) limits() {
 func (fx *pinsNoTokenFixture) expectNoQuestions(where string) {
 	fx.t.Helper()
 	listed, err := fx.serve.accounts.LimitQuestions(fx.t.Context(),
-		connect.NewRequest(&orreryv1.AccountsLimitQuestionsRequest{}))
+		connect.NewRequest(&vadav1.AccountsLimitQuestionsRequest{}))
 	if questions := pinsNoTokenAccepted(fx, where, listed, err).GetQuestions(); len(questions) != 0 {
 		fx.t.Fatalf("%s = %v, want none", where, questions)
 	}
@@ -821,38 +821,38 @@ func (fx *pinsNoTokenFixture) usage() {
 	ctx := fx.t.Context()
 	from := pinsNoTokenNow - pinsNoTokenDay
 
-	spend, err := fx.serve.usage.AccountSpend(ctx, connect.NewRequest(&orreryv1.UsageAccountSpendRequest{
+	spend, err := fx.serve.usage.AccountSpend(ctx, connect.NewRequest(&vadav1.UsageAccountSpendRequest{
 		To: pinsNoTokenNow,
 	}))
 	pinsNoTokenAccepted(fx, "serve AccountSpend", spend, err)
-	_, err = fx.bare.usage.AccountSpend(ctx, connect.NewRequest(&orreryv1.UsageAccountSpendRequest{
+	_, err = fx.bare.usage.AccountSpend(ctx, connect.NewRequest(&vadav1.UsageAccountSpendRequest{
 		To: pinsNoTokenNow,
 	}))
 	fx.refuse("bare AccountSpend", err, connect.CodeUnavailable, pinsNoTokenUsageUnavailable)
 
-	use, err := fx.serve.usage.AccountUse(ctx, connect.NewRequest(&orreryv1.UsageAccountUseRequest{
+	use, err := fx.serve.usage.AccountUse(ctx, connect.NewRequest(&vadav1.UsageAccountUseRequest{
 		From: from, To: pinsNoTokenNow,
 	}))
 	pinsNoTokenAccepted(fx, "serve AccountUse", use, err)
-	_, err = fx.serve.usage.AccountUse(ctx, connect.NewRequest(&orreryv1.UsageAccountUseRequest{
+	_, err = fx.serve.usage.AccountUse(ctx, connect.NewRequest(&vadav1.UsageAccountUseRequest{
 		From: pinsNoTokenNow, To: pinsNoTokenNow - pinsNoTokenAgo,
 	}))
 	fx.refuse("serve AccountUse over a reversed window", err, connect.CodeInvalidArgument, pinsNoTokenAccountWindow)
-	_, err = fx.bare.usage.AccountUse(ctx, connect.NewRequest(&orreryv1.UsageAccountUseRequest{
+	_, err = fx.bare.usage.AccountUse(ctx, connect.NewRequest(&vadav1.UsageAccountUseRequest{
 		From: from, To: pinsNoTokenNow,
 	}))
 	fx.refuse("bare AccountUse", err, connect.CodeUnavailable, pinsNoTokenUsageUnavailable)
 
-	totals, err := fx.serve.usage.DirectoryTotals(ctx, connect.NewRequest(&orreryv1.UsageDirectoryTotalsRequest{
+	totals, err := fx.serve.usage.DirectoryTotals(ctx, connect.NewRequest(&vadav1.UsageDirectoryTotalsRequest{
 		From: from, To: pinsNoTokenNow,
 	}))
 	pinsNoTokenAccepted(fx, "serve DirectoryTotals", totals, err)
-	_, err = fx.serve.usage.DirectoryTotals(ctx, connect.NewRequest(&orreryv1.UsageDirectoryTotalsRequest{
+	_, err = fx.serve.usage.DirectoryTotals(ctx, connect.NewRequest(&vadav1.UsageDirectoryTotalsRequest{
 		From: pinsNoTokenNow, To: pinsNoTokenNow - pinsNoTokenAgo,
 	}))
 	fx.refuse("serve DirectoryTotals over a reversed window", err, connect.CodeInvalidArgument,
 		pinsNoTokenDirectoryWindow)
-	_, err = fx.bare.usage.DirectoryTotals(ctx, connect.NewRequest(&orreryv1.UsageDirectoryTotalsRequest{
+	_, err = fx.bare.usage.DirectoryTotals(ctx, connect.NewRequest(&vadav1.UsageDirectoryTotalsRequest{
 		From: from, To: pinsNoTokenNow,
 	}))
 	fx.refuse("bare DirectoryTotals", err, connect.CodeUnavailable, pinsNoTokenUsageUnavailable)
@@ -864,15 +864,15 @@ func (fx *pinsNoTokenFixture) removals() {
 	fx.t.Helper()
 	ctx := fx.t.Context()
 
-	scratch, err := fx.serve.accounts.Add(ctx, connect.NewRequest(&orreryv1.AccountsAddRequest{
+	scratch, err := fx.serve.accounts.Add(ctx, connect.NewRequest(&vadav1.AccountsAddRequest{
 		Name: "Marker scratch", Provider: pinsNoTokenProvider, Token: pinsNoTokenToken + "-scratch",
 	}))
 	fx.scratchServe = pinsNoTokenAccepted(fx, "serve Add scratch", scratch, err).GetAccount().GetId()
-	removed, err := fx.serve.accounts.Remove(ctx, connect.NewRequest(&orreryv1.AccountsRemoveRequest{
+	removed, err := fx.serve.accounts.Remove(ctx, connect.NewRequest(&vadav1.AccountsRemoveRequest{
 		Id: fx.scratchServe,
 	}))
 	pinsNoTokenAccepted(fx, "serve Remove scratch", removed, err)
-	_, err = fx.serve.accounts.Remove(ctx, connect.NewRequest(&orreryv1.AccountsRemoveRequest{Id: fx.work}))
+	_, err = fx.serve.accounts.Remove(ctx, connect.NewRequest(&vadav1.AccountsRemoveRequest{Id: fx.work}))
 	fx.refuse("serve Remove of the default account", err, connect.CodeFailedPrecondition, pinsNoTokenDefaultHeld)
 
 	engineScratch, err := fx.engine.AddAccount(ctx, connect.NewRequest(&enginev1.AddAccountRequest{
@@ -891,13 +891,13 @@ func (fx *pinsNoTokenFixture) removals() {
 		pinsNoTokenDefaultHeld,
 	)
 
-	pinRemoved, err := fx.serve.pins.Remove(ctx, connect.NewRequest(&orreryv1.PinsRemoveRequest{
+	pinRemoved, err := fx.serve.pins.Remove(ctx, connect.NewRequest(&vadav1.PinsRemoveRequest{
 		Dir: pinsNoTokenScratchDir,
 	}))
 	pinsNoTokenAccepted(fx, "serve Pins.Remove", pinRemoved, err)
-	_, err = fx.serve.pins.Remove(ctx, connect.NewRequest(&orreryv1.PinsRemoveRequest{Dir: pinsNoTokenRelative}))
+	_, err = fx.serve.pins.Remove(ctx, connect.NewRequest(&vadav1.PinsRemoveRequest{Dir: pinsNoTokenRelative}))
 	fx.refuse("serve Pins.Remove of a relative directory", err, connect.CodeInvalidArgument, pinsNoTokenRelativeDir)
-	_, err = fx.serve.pins.Remove(ctx, connect.NewRequest(&orreryv1.PinsRemoveRequest{
+	_, err = fx.serve.pins.Remove(ctx, connect.NewRequest(&vadav1.PinsRemoveRequest{
 		Dir: pinsNoTokenScratchDir,
 	}))
 	fx.refuse("serve Pins.Remove of a pin already removed", err, connect.CodeNotFound, pinsNoTokenPinUnknown)
@@ -917,7 +917,7 @@ func (fx *pinsNoTokenFixture) reads() {
 	fx.t.Helper()
 	ctx := fx.t.Context()
 
-	listed, err := fx.serve.accounts.List(ctx, connect.NewRequest(&orreryv1.AccountsListRequest{}))
+	listed, err := fx.serve.accounts.List(ctx, connect.NewRequest(&vadav1.AccountsListRequest{}))
 	fingerprints := fingerprintsOf(pinsNoTokenAccepted(fx, "serve List", listed, err).GetAccounts())
 	if got, want := fingerprints[fx.billedServe], billedKeyFingerprint(pinsNoTokenKey); got != want {
 		fx.t.Fatalf("serve seat's fingerprint = %q, want %q, the fingerprint of the key read", got, want)
@@ -926,20 +926,20 @@ func (fx *pinsNoTokenFixture) reads() {
 		fx.t.Fatalf("engine seat's fingerprint = %q, want none: its key was never read", got)
 	}
 
-	pinsListed, err := fx.serve.pins.List(ctx, connect.NewRequest(&orreryv1.PinsListRequest{}))
+	pinsListed, err := fx.serve.pins.List(ctx, connect.NewRequest(&vadav1.PinsListRequest{}))
 	pinsNoTokenAccepted(fx, "serve Pins.List", pinsListed, err)
-	_, err = fx.bare.pins.List(ctx, connect.NewRequest(&orreryv1.PinsListRequest{}))
+	_, err = fx.bare.pins.List(ctx, connect.NewRequest(&vadav1.PinsListRequest{}))
 	fx.refuse("bare Pins.List", err, connect.CodeUnavailable, pinsNoTokenStoreUnavailable)
 
-	resolved, err := fx.serve.pins.Resolve(ctx, connect.NewRequest(&orreryv1.PinsResolveRequest{
+	resolved, err := fx.serve.pins.Resolve(ctx, connect.NewRequest(&vadav1.PinsResolveRequest{
 		Dir: pinsNoTokenWorkDir, Known: true,
 	}))
 	pinsNoTokenAccepted(fx, "serve Pins.Resolve", resolved, err)
-	_, err = fx.serve.pins.Resolve(ctx, connect.NewRequest(&orreryv1.PinsResolveRequest{
+	_, err = fx.serve.pins.Resolve(ctx, connect.NewRequest(&vadav1.PinsResolveRequest{
 		Dir: pinsNoTokenRelative, Parents: true, Known: true,
 	}))
 	fx.refuse("serve Pins.Resolve of a relative directory", err, connect.CodeInvalidArgument, pinsNoTokenRelativeDir)
-	_, err = fx.bare.pins.Resolve(ctx, connect.NewRequest(&orreryv1.PinsResolveRequest{
+	_, err = fx.bare.pins.Resolve(ctx, connect.NewRequest(&vadav1.PinsResolveRequest{
 		Dir: pinsNoTokenWorkDir, Known: true,
 	}))
 	fx.refuse("bare Pins.Resolve", err, connect.CodeUnavailable, pinsNoTokenStoreUnavailable)

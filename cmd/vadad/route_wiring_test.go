@@ -19,7 +19,7 @@ const (
 // startServer returns a private tmux server named for role, killed at cleanup, and a client for it.
 func startServer(t *testing.T, role string) (tmuxctl.Server, *tmuxctl.Client) {
 	t.Helper()
-	server := tmuxctl.Server{Name: fmt.Sprintf("orrery-route-wiring-%s-%d", role, os.Getpid())}
+	server := tmuxctl.Server{Name: fmt.Sprintf("vada-route-wiring-%s-%d", role, os.Getpid())}
 	client, err := tmuxctl.New(server)
 	if err != nil {
 		t.Fatalf("New(%+v): %v", server, err)

@@ -14,15 +14,15 @@ func TestOldNoticeCallsGoneEngine(t *testing.T) {
 	t.Parallel()
 	handler := NewHandler(ServeConfig{})
 
-	want := postEngineJSON(t, handler, "/orrery.engine.v1.Nowhere/Call")
+	want := postEngineJSON(t, handler, "/vada.engine.v1.Nowhere/Call")
 	if want.Code != http.StatusNotFound {
-		t.Fatalf("POST /orrery.engine.v1.Nowhere/Call: status = %d, want %d for a path the handler never served",
+		t.Fatalf("POST /vada.engine.v1.Nowhere/Call: status = %d, want %d for a path the handler never served",
 			want.Code, http.StatusNotFound)
 	}
 	for _, call := range []string{"Watch", "Seen", "List", "ReadAll"} {
 		t.Run(call, func(t *testing.T) {
 			t.Parallel()
-			path := "/orrery.engine.v1.Notices/" + call
+			path := "/vada.engine.v1.Notices/" + call
 			got := postEngineJSON(t, handler, path)
 			if got.Code != want.Code || got.Body.String() != want.Body.String() {
 				t.Fatalf("POST %s: status = %d, body = %q; want status %d, body %q as for a path the handler never "+

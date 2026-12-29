@@ -9,9 +9,9 @@ import (
 
 	"google.golang.org/protobuf/proto"
 
-	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
-	fleetv1 "github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1"
-	public "github.com/joshsymonds/vada/internal/gen/orrery/v1"
+	v1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
+	fleetv1 "github.com/joshsymonds/vada/internal/gen/vada/fleet/v1"
+	public "github.com/joshsymonds/vada/internal/gen/vada/v1"
 	"github.com/joshsymonds/vada/internal/hostexec"
 	"github.com/joshsymonds/vada/internal/store"
 )
@@ -213,7 +213,7 @@ func independentProject(t *testing.T, y *yard) *yard {
 	other := &yard{Controller: y.Controller, t: t, dir: t.TempDir()}
 	other.repo = other.target("repo")
 	y.git("clone", "-q", y.repo, other.repo)
-	other.git("config", "--local", "orrery.environment", "host")
+	other.git("config", "--local", "vada.environment", "host")
 	other.policy = map[string]any{"stages": []any{other.stage("local", "app")}}
 	other.agree()
 	other.design("second", other.commit(other.base, map[string]string{"list": shippedList}), other.to("app"))

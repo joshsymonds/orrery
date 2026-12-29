@@ -4,7 +4,7 @@
 import { create } from "@bufbuild/protobuf";
 
 import { type Stories, inReader } from "./catalog/story";
-import { type ConversationItem, ConversationItemSchema } from "./gen/orrery/v1/orrery_pb";
+import { type ConversationItem, ConversationItemSchema } from "./gen/vada/v1/vada_pb";
 import * as reader from "./reader";
 import { TitleParts } from "./titleparts";
 

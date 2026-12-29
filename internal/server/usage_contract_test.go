@@ -22,8 +22,8 @@ import (
 	"google.golang.org/protobuf/types/descriptorpb"
 	"google.golang.org/protobuf/types/dynamicpb"
 
-	v1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
-	"github.com/joshsymonds/vada/internal/gen/orrery/v1/orreryv1connect"
+	v1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
+	"github.com/joshsymonds/vada/internal/gen/vada/v1/vadav1connect"
 )
 
 const replayPath = "testdata/usage/replay.json"
@@ -99,7 +99,7 @@ func loadUsageReplay(t *testing.T) []usageScenario {
 
 // Serve the generated handler in memory, including Connect's content negotiation and error serialization.
 type replayService struct {
-	orreryv1connect.UnimplementedUsageHandler
+	vadav1connect.UnimplementedUsageHandler
 	response *v1.UsageReadingsResponse
 }
 
@@ -132,9 +132,9 @@ func roundTripUsage(t *testing.T, s usageStep) {
 			t.Fatalf("%s: lite bytes %v (%v), JSON %v", s.Name, &binary, err, s.decoded)
 		}
 	}
-	_, handler := orreryv1connect.NewUsageHandler(replayService{response: s.decoded})
+	_, handler := vadav1connect.NewUsageHandler(replayService{response: s.decoded})
 	for _, opts := range [][]connect.ClientOption{nil, {connect.WithProtoJSON()}} {
-		client := orreryv1connect.NewUsageClient(replayTransport{handler}, "http://fixture.invalid", opts...)
+		client := vadav1connect.NewUsageClient(replayTransport{handler}, "http://fixture.invalid", opts...)
 		resp, err := client.Readings(t.Context(), connect.NewRequest(&v1.UsageReadingsRequest{}))
 		if s.Event == "failure" {
 			if connect.CodeOf(err) != connect.CodeUnavailable {

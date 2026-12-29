@@ -4,7 +4,7 @@ import { test } from "node:test";
 import { create, toJsonString } from "@bufbuild/protobuf";
 import { Code, ConnectError, createClient, createRouterTransport } from "@connectrpc/connect";
 
-import { AccountSchema, Accounts, Routes, RouteRegistrySchema } from "../gen/orrery/v1/accounts_pb";
+import { AccountSchema, Accounts, Routes, RouteRegistrySchema } from "../gen/vada/v1/accounts_pb";
 import { type Call, accountsServe, accounts as seedAccounts, registry as seedRegistry } from "./accounts";
 import { createFixtureTransport } from "./transport";
 

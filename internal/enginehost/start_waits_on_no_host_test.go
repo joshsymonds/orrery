@@ -103,7 +103,7 @@ const (
 // while the cleanup of its worktree on the host runs after Reconcile has returned.
 func TestStartWaitsOnNoHost(t *testing.T) {
 	t.Parallel()
-	st := openTestStore(t, t.TempDir()+"/orrery.db")
+	st := openTestStore(t, t.TempDir()+"/vada.db")
 	writer := NewWriter(WriterConfig{Applier: st})
 	startRun(t, writer)
 	host := unansweringHost{entered: make(chan string, 16)}

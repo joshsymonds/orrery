@@ -11,9 +11,9 @@ import (
 	"github.com/joshsymonds/vada/internal/clientinbox"
 	"github.com/joshsymonds/vada/internal/clientinbox/clientinboxtest"
 	"github.com/joshsymonds/vada/internal/enginehost"
-	enginev1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
-	enginev1connect "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1/enginev1connect"
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
+	enginev1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
+	enginev1connect "github.com/joshsymonds/vada/internal/gen/vada/engine/v1/enginev1connect"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
 	"github.com/joshsymonds/vada/internal/protocol"
 	"github.com/joshsymonds/vada/internal/store"
 )
@@ -31,9 +31,9 @@ func inboxStart() time.Time {
 }
 
 // alertRenderer renders an alert item as an alert whose id is the item's name.
-func alertRenderer(_ context.Context, item clientinbox.Item) (*orreryv1.InboxTakeResponse, error) {
-	return &orreryv1.InboxTakeResponse{Item: &orreryv1.InboxTakeResponse_Alert{
-		Alert: &orreryv1.Alert{Id: item.Item},
+func alertRenderer(_ context.Context, item clientinbox.Item) (*vadav1.InboxTakeResponse, error) {
+	return &vadav1.InboxTakeResponse{Item: &vadav1.InboxTakeResponse_Alert{
+		Alert: &vadav1.Alert{Id: item.Item},
 	}}, nil
 }
 
@@ -55,7 +55,7 @@ func clientInboxSocket(
 // socket's path. The handler parts are read as each call comes, so a part set before a call is served.
 func serveSessionsSock(t *testing.T, handlers *clientinbox.Handlers) string {
 	t.Helper()
-	path := protocol.SessionSocketPath(filepath.Join(t.TempDir(), "orreryd.sock"))
+	path := protocol.SessionSocketPath(filepath.Join(t.TempDir(), "vadad.sock"))
 	ln, err := enginehost.Listen(path)
 	if err != nil {
 		t.Fatalf("listen on sessions socket: %v", err)
@@ -87,8 +87,8 @@ func registerRequest(login, id string) *connect.Request[enginev1.DevicesRegister
 	return connect.NewRequest(&enginev1.DevicesRegisterRequest{
 		Login:  login,
 		Device: id,
-		Request: &orreryv1.DevicesRegisterRequest{
-			Id: id, Kind: orreryv1.DeviceKind_DEVICE_KIND_WEB, Name: "laptop",
+		Request: &vadav1.DevicesRegisterRequest{
+			Id: id, Kind: vadav1.DeviceKind_DEVICE_KIND_WEB, Name: "laptop",
 		},
 	})
 }
@@ -99,7 +99,7 @@ func registerRequest(login, id string) *connect.Request[enginev1.DevicesRegister
 func TestDeviceRegisterThroughSessionsSock(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	st := openPaneStore(t, filepath.Join(t.TempDir(), "orrery.db"))
+	st := openPaneStore(t, filepath.Join(t.TempDir(), "vada.db"))
 	_, sock := clientInboxSocket(t, st, clientinboxtest.NewClock(inboxStart()), make(clientinbox.Renderers))
 	devices, _ := inboxClients(t, sock)
 
@@ -136,7 +136,7 @@ func TestDeviceRegisterThroughSessionsSock(t *testing.T) {
 func TestDeviceInboxTakeThroughSessionsSock(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	st := openPaneStore(t, filepath.Join(t.TempDir(), "orrery.db"))
+	st := openPaneStore(t, filepath.Join(t.TempDir(), "vada.db"))
 	renderers := make(clientinbox.Renderers)
 	renderers[clientinbox.ItemAlert] = alertRenderer
 	queue, sock := clientInboxSocket(t, st, clientinboxtest.NewClock(inboxStart()), renderers)
@@ -164,7 +164,7 @@ func TestDeviceInboxTakeThroughSessionsSock(t *testing.T) {
 	takeCtx, endTake := context.WithCancel(ctx)
 	defer endTake()
 	take, err := inbox.Take(takeCtx, connect.NewRequest(&enginev1.InboxTakeRequest{
-		Login: inboxLogin, Device: inboxDevice, Request: &orreryv1.InboxTakeRequest{},
+		Login: inboxLogin, Device: inboxDevice, Request: &vadav1.InboxTakeRequest{},
 	}))
 	if err != nil {
 		t.Fatalf("Take for %s: %v", inboxDevice, err)
@@ -174,7 +174,7 @@ func TestDeviceInboxTakeThroughSessionsSock(t *testing.T) {
 	}
 	first := take.Msg().GetResponse()
 	if first.GetSeq() != receiptSeq || first.GetReceipt().GetId() != msg.ID ||
-		first.GetReceipt().GetState() != orreryv1.ReceiptState_RECEIPT_STATE_DELIVERED {
+		first.GetReceipt().GetState() != vadav1.ReceiptState_RECEIPT_STATE_DELIVERED {
 		t.Fatalf("first item = %v, want receipt at %d", first, receiptSeq)
 	}
 	if !take.Receive() {
@@ -187,7 +187,7 @@ func TestDeviceInboxTakeThroughSessionsSock(t *testing.T) {
 	}
 
 	ack := connect.NewRequest(&enginev1.InboxAckRequest{
-		Login: inboxLogin, Device: inboxDevice, Request: &orreryv1.InboxAckRequest{Through: seq},
+		Login: inboxLogin, Device: inboxDevice, Request: &vadav1.InboxAckRequest{Through: seq},
 	})
 	if _, err := inbox.Ack(ctx, ack); err != nil {
 		t.Fatalf("Ack through %d for %s: %v", seq, inboxDevice, err)

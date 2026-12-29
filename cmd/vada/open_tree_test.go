@@ -30,7 +30,7 @@ func TestOpenAttachedTreeWritesPopupError(t *testing.T) {
 		t.Fatalf("tmuxctl.New: %v", err)
 	}
 	stderr := lineWriter{lines: make(chan string, 1)}
-	if err = openAttachedTree(t.Context(), client, "/dev/orrery-test-no-such-client", stderr); err != nil {
+	if err = openAttachedTree(t.Context(), client, "/dev/vada-test-no-such-client", stderr); err != nil {
 		t.Fatalf("openAttachedTree: %v", err)
 	}
 	if line := <-stderr.lines; !strings.HasPrefix(line, openTreeErrorPrefix) || !strings.HasSuffix(line, "\n") {

@@ -82,7 +82,7 @@ At the root of a committed Git checkout, supply CPU and memory to run with host 
 Even a remote checkout can schedule directly without registration, a Design, a host list
 or a controller checkout. For example, use `vada run --cpus 2 --memory-mib 2048 -- ./test`.
 
-To set resource defaults or activate a specific environment, commit `.orrery.toml` at the
+To set resource defaults or activate a specific environment, commit `.vada.toml` at the
 Git root and open the conversation there.
 
 ```toml

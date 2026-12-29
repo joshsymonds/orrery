@@ -37,7 +37,7 @@ SELECT e.seq, e.payload, e.kind, CAST(COALESCE((
 ), '') AS TEXT) AS state
 FROM events e
 WHERE e.session_id = $1 AND (e.kind = 'engine_interrupt' OR
-    (e.kind = 'engine_prompt' AND COALESCE(orrery_internal.project_json(e.payload) #>> '{sender}', '') IN ('', 'owner')))
+    (e.kind = 'engine_prompt' AND COALESCE(vada_internal.project_json(e.payload) #>> '{sender}', '') IN ('', 'owner')))
 ORDER BY e.seq DESC LIMIT 1;
 
 -- name: DesignOwnerWords :many
@@ -48,5 +48,5 @@ SELECT e.payload, CAST(COALESCE((
 ), '') AS TEXT) AS state
 FROM events e
 WHERE e.session_id = $1 AND e.seq <= $2 AND e.kind = 'engine_prompt'
-  AND COALESCE(orrery_internal.project_json(e.payload) #>> '{sender}', '') IN ('', 'owner')
+  AND COALESCE(vada_internal.project_json(e.payload) #>> '{sender}', '') IN ('', 'owner')
 ORDER BY e.seq;

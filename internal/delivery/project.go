@@ -16,13 +16,13 @@ import (
 
 	"github.com/joshsymonds/vada/internal/delivery/scheduling/transport"
 	"github.com/joshsymonds/vada/internal/delivery/workspace"
-	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
-	wire "github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1"
+	v1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
+	wire "github.com/joshsymonds/vada/internal/gen/vada/fleet/v1"
 	"github.com/joshsymonds/vada/internal/holder"
 )
 
 const projectPrefix = "source-project-"
-const projectFile = ".orrery.toml"
+const projectFile = ".vada.toml"
 const projectCommand = wire.CommandOperation_COMMAND_OPERATION_PROJECT
 
 type projectConfig struct {
@@ -42,19 +42,19 @@ func parseProject(data string) (*projectConfig, error) {
 	var config projectConfig
 	md, err := toml.Decode(data, &config)
 	if err != nil {
-		return nil, fmt.Errorf("read .orrery.toml: %w", err)
+		return nil, fmt.Errorf("read .vada.toml: %w", err)
 	}
 	slices.Sort(config.Scheduling.Hosts)
 	slices.Sort(config.Environment.Inputs)
 	if unknown := md.Undecoded(); len(unknown) > 0 {
-		return nil, fmt.Errorf("unknown .orrery.toml setting %s", unknown[0])
+		return nil, fmt.Errorf("unknown .vada.toml setting %s", unknown[0])
 	}
 	env, n := config.Environment, config.Scheduling
 	if env.Shell != "" && env.Activate != flakeTools {
 		return nil, errors.New("shell requires flake activation")
 	}
 	if md.IsDefined("scheduling", "hosts") && len(n.Hosts) == 0 {
-		return nil, errors.New("list scheduling.hosts in .orrery.toml")
+		return nil, errors.New("list scheduling.hosts in .vada.toml")
 	}
 	if n.CPUs != 0 || n.Memory != 0 {
 		if failure := checkSchedule(&v1.Schedule{Cpus: n.CPUs, MemoryMib: n.Memory}); failure != nil {
@@ -107,19 +107,19 @@ func checkoutProject(ctx context.Context, checkout transport.Workspace) (*wire.C
 			return nil, fmt.Errorf("check project configuration: %w", failure)
 		}
 		if tracked {
-			return nil, errors.New("restore committed .orrery.toml before scheduling")
+			return nil, errors.New("restore committed .vada.toml before scheduling")
 		}
 		return &wire.CommandProject{CheckoutId: key, Revision: head}, nil
 	}
 	if err != nil {
-		return nil, fmt.Errorf("read .orrery.toml: %w", err)
+		return nil, fmt.Errorf("read .vada.toml: %w", err)
 	}
 	if key == "" {
 		return nil, errors.New("cannot identify project checkout")
 	}
 	blob := workspace.Object(ctx, dir, head, projectFile)
 	if blob == "" || !workspace.Matches(ctx, dir, blob, data) {
-		return nil, errors.New("commit .orrery.toml before scheduling from this checkout")
+		return nil, errors.New("commit .vada.toml before scheduling from this checkout")
 	}
 	config, err := parseProject(string(data))
 	if err != nil {
@@ -272,7 +272,7 @@ func (c *Controller) bareProject(
 	defer c.sourceMu.Unlock()
 	key := sourceKey(&v1.ProjectEnvironment{Host: env.Host, CheckoutId: project.CheckoutId})
 	if project.CheckoutId != "" && (c.knownSources[key] != nil || exists(filepath.Join(c.root, "profiles"), key)) {
-		return nil, stale("restore the approved .orrery.toml")
+		return nil, stale("restore the approved .vada.toml")
 	}
 	// Keep the discovered host profile only for a genuinely bare checkout.
 	if env.Host == c.host {
@@ -469,7 +469,7 @@ func (c *Controller) projectInstruction(ctx context.Context, actor, words string
 		if seq == 0 || strings.TrimSpace(words) == "" ||
 			strings.TrimSpace(text) != strings.TrimSpace(words) {
 			return denied(
-				"for new hosts or activation inputs cite the current request to use this project's .orrery.toml in ownerInstruction",
+				"for new hosts or activation inputs cite the current request to use this project's .vada.toml in ownerInstruction",
 			)
 		}
 		env.Provenance = fmt.Sprintf("owner message %d in %s", seq, actor)

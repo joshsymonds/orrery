@@ -25,10 +25,10 @@ import (
 	"github.com/joshsymonds/vada/internal/clientinbox"
 	"github.com/joshsymonds/vada/internal/clock"
 	"github.com/joshsymonds/vada/internal/exectest"
-	enginev1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
-	"github.com/joshsymonds/vada/internal/gen/orrery/engine/v1/enginev1connect"
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
-	"github.com/joshsymonds/vada/internal/gen/orrery/v1/orreryv1connect"
+	enginev1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
+	"github.com/joshsymonds/vada/internal/gen/vada/engine/v1/enginev1connect"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
+	"github.com/joshsymonds/vada/internal/gen/vada/v1/vadav1connect"
 	"github.com/joshsymonds/vada/internal/open"
 	"github.com/joshsymonds/vada/internal/protocol"
 	"github.com/joshsymonds/vada/internal/push"
@@ -42,7 +42,7 @@ import (
 
 const (
 	serveTestLogin = "user@example.test"
-	serveTestEvent = "orrery-1"
+	serveTestEvent = "vada-1"
 	// serveTestDevice is the device the serve tests register for serveTestLogin with Devices.Register, and send with
 	// each call.
 	serveTestDevice = "serve-test-device"
@@ -67,7 +67,7 @@ func (t serveLoginTransport) RoundTrip(req *http.Request) (*http.Response, error
 // the stream with Unavailable, and the serve loop must return nil well within serveShutdownTimeout.
 func TestServeEndsOpenStreamAtShutdown(t *testing.T) {
 	ctx := t.Context()
-	dbPath := filepath.Join(t.TempDir(), "orrery.db")
+	dbPath := filepath.Join(t.TempDir(), "vada.db")
 	storetest.Seed(t, dbPath)
 	writer, err := store.Open(ctx, dbPath, storetest.NoSync())
 	if err != nil {
@@ -87,7 +87,7 @@ func TestServeEndsOpenStreamAtShutdown(t *testing.T) {
 		t.Fatalf("SyncPane: %v", err)
 	}
 
-	tmux, err := tmuxctl.New(tmuxctl.Server{Name: "orrery-serve-test-unstarted"})
+	tmux, err := tmuxctl.New(tmuxctl.Server{Name: "vada-serve-test-unstarted"})
 	if err != nil {
 		t.Fatalf("tmuxctl.New: %v", err)
 	}
@@ -131,11 +131,11 @@ func TestServeEndsOpenStreamAtShutdown(t *testing.T) {
 		t.Fatal(dialErr)
 	}
 	t.Cleanup(func() { _ = preconnected.Close() })
-	events := orreryv1connect.NewEventsClient(&http.Client{Transport: serveLoginTransport{base: http.DefaultTransport}},
+	events := vadav1connect.NewEventsClient(&http.Client{Transport: serveLoginTransport{base: http.DefaultTransport}},
 		"http://"+ln.Addr().String())
 	streamCtx, cancelStream := context.WithCancel(ctx)
 	defer cancelStream()
-	stream, err := events.Watch(streamCtx, connect.NewRequest(&orreryv1.WatchRequest{After: 0}))
+	stream, err := events.Watch(streamCtx, connect.NewRequest(&vadav1.WatchRequest{After: 0}))
 	if err != nil {
 		t.Fatalf("Watch: %v", err)
 	}
@@ -199,17 +199,17 @@ func writeServeFakeBinary(t *testing.T, dir, name string) string {
 // and an ask through the guard answers 502 with a body naming the missing claude.
 func TestBarePathServeAskAnswersMissingClaude(t *testing.T) {
 	t.Setenv("PATH", t.TempDir())
-	tmux, err := tmuxctl.New(tmuxctl.Server{Name: "orrery-serve-test-unstarted"})
+	tmux, err := tmuxctl.New(tmuxctl.Server{Name: "vada-serve-test-unstarted"})
 	if err != nil {
 		t.Fatalf("tmuxctl.New: %v", err)
 	}
 	getenv := func(key string) string { return map[string]string{"HOME": t.TempDir()}[key] }
 	baseURL := servePickerHandler(t, tmux, servePickerConfig(tmux, getenv))
 
-	picker := orreryv1connect.NewPickerClient(
+	picker := vadav1connect.NewPickerClient(
 		&http.Client{Transport: serveLoginTransport{base: http.DefaultTransport}}, baseURL)
 	ctx := t.Context()
-	_, err = picker.Ask(ctx, connect.NewRequest(&orreryv1.AskRequest{Text: "example"}))
+	_, err = picker.Ask(ctx, connect.NewRequest(&vadav1.AskRequest{Text: "example"}))
 	if connect.CodeOf(err) != connect.CodeUnavailable {
 		t.Fatalf("Picker.Ask code = %v, want unavailable (err %v)", connect.CodeOf(err), err)
 	}
@@ -225,7 +225,7 @@ func TestBarePathServeConfigResolvesClaude(t *testing.T) {
 	claude := writeServeFakeBinary(t, bin, "claude")
 	t.Setenv("PATH", bin)
 	home := t.TempDir()
-	tmux, err := tmuxctl.New(tmuxctl.Server{Name: "orrery-serve-test-unstarted"})
+	tmux, err := tmuxctl.New(tmuxctl.Server{Name: "vada-serve-test-unstarted"})
 	if err != nil {
 		t.Fatalf("tmuxctl.New: %v", err)
 	}
@@ -254,7 +254,7 @@ func TestBarePathServeConfigResolvesClaude(t *testing.T) {
 func TestServeAnswersPageAtRoot(t *testing.T) {
 	state := t.TempDir()
 	getenv := func(key string) string { return map[string]string{"XDG_STATE_HOME": state}[key] }
-	opts := globals{server: tmuxctl.Server{Name: "orrery-serve-test-unstarted"}}
+	opts := globals{server: tmuxctl.Server{Name: "vada-serve-test-unstarted"}}
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	done, addr := serveStart(ctx, t, opts, getenv, "--allow-login", serveTestLogin)
@@ -319,13 +319,13 @@ func TestServeReportsInputToDaemon(t *testing.T) {
 	getenv := func(key string) string { return map[string]string{"XDG_STATE_HOME": state}[key] }
 	dbPath := serveStoreSeeded(t, getenv)
 	serveSessionSocketAt(t, daemon, func(mux *http.ServeMux) { mountServeDevices(mux, dbPath) })
-	opts := globals{server: tmuxctl.Server{Name: "orrery-serve-test-unstarted"}, daemonSocket: daemon}
+	opts := globals{server: tmuxctl.Server{Name: "vada-serve-test-unstarted"}, daemonSocket: daemon}
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	done, addr := serveStart(ctx, t, opts, getenv, "--allow-login", serveTestLogin)
 	registerServeDevice(ctx, t, addr)
 
-	presence := orreryv1connect.NewPresenceClient(
+	presence := vadav1connect.NewPresenceClient(
 		&http.Client{Transport: serveLoginTransport{base: http.DefaultTransport}}, "http://"+addr)
 	var before, after int64
 	ticker := time.NewTicker(10 * time.Millisecond)
@@ -338,7 +338,7 @@ func TestServeReportsInputToDaemon(t *testing.T) {
 		}
 		callCtx := ctx
 		before = time.Now().Unix()
-		_, err := presence.Report(callCtx, connect.NewRequest(&orreryv1.PresenceReportRequest{}))
+		_, err := presence.Report(callCtx, connect.NewRequest(&vadav1.PresenceReportRequest{}))
 		if err == nil {
 			after = time.Now().Unix()
 		}
@@ -375,16 +375,16 @@ func TestServeReportsViewingKeyWithInput(t *testing.T) {
 	getenv := func(key string) string { return map[string]string{"XDG_STATE_HOME": state}[key] }
 	dbPath := serveStoreSeeded(t, getenv)
 	serveSessionSocketAt(t, daemon, func(mux *http.ServeMux) { mountServeDevices(mux, dbPath) })
-	opts := globals{server: tmuxctl.Server{Name: "orrery-serve-test-unstarted"}, daemonSocket: daemon}
+	opts := globals{server: tmuxctl.Server{Name: "vada-serve-test-unstarted"}, daemonSocket: daemon}
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	done, addr := serveStart(ctx, t, opts, getenv, "--allow-login", serveTestLogin)
 	registerServeDevice(ctx, t, addr)
 
-	presence := orreryv1connect.NewPresenceClient(
+	presence := vadav1connect.NewPresenceClient(
 		&http.Client{Transport: serveLoginTransport{base: http.DefaultTransport}}, "http://"+addr)
-	req := &orreryv1.PresenceReportRequest{
-		Viewing: &orreryv1.PresenceReportRequest_ViewingPane{ViewingPane: servePane},
+	req := &vadav1.PresenceReportRequest{
+		Viewing: &vadav1.PresenceReportRequest_ViewingPane{ViewingPane: servePane},
 	}
 	if _, err := presence.Report(ctx, connect.NewRequest(req)); err != nil {
 		t.Fatalf("Presence.Report: %v", err)
@@ -452,7 +452,7 @@ func serveNoEnv(string) string { return "" }
 // listenDaemon listens on a fresh unix socket that stands in for vadad, and returns its path and listener.
 func listenDaemon(t *testing.T) (string, *net.UnixListener) {
 	t.Helper()
-	path := filepath.Join(t.TempDir(), "orreryd.sock")
+	path := filepath.Join(t.TempDir(), "vadad.sock")
 	ln, err := net.ListenUnix("unix", &net.UnixAddr{Name: path, Net: "unix"})
 	if err != nil {
 		t.Fatalf("listen %s: %v", path, err)
@@ -528,7 +528,7 @@ func TestInputReporterFailureWritesStderr(t *testing.T) {
 			t.Errorf("close stderr capture: %v", err)
 		}
 	})
-	report := inputReporterTo(filepath.Join(blocker, "orreryd.sock"), serveNoEnv, capture)
+	report := inputReporterTo(filepath.Join(blocker, "vadad.sock"), serveNoEnv, capture)
 	if report == nil {
 		t.Fatal("inputReporterTo returned nil for a resolvable socket, want a reporter")
 	}
@@ -552,7 +552,7 @@ func serveNewTmux(t *testing.T) tmuxctl.Server {
 	if _, err := rand.Read(suffix[:]); err != nil {
 		t.Fatalf("random server name: %v", err)
 	}
-	tmuxServer := tmuxctl.Server{Name: fmt.Sprintf("orrery-serve-read-%d-%x", os.Getpid(), suffix)}
+	tmuxServer := tmuxctl.Server{Name: fmt.Sprintf("vada-serve-read-%d-%x", os.Getpid(), suffix)}
 	t.Cleanup(func() {
 		if err := tmuxtest.Stop(t, tmuxServer); err != nil {
 			t.Errorf("kill-server: %v", err)
@@ -637,7 +637,7 @@ func (f *serveSteps) HoldStep(
 // directory. It returns the daemon socket path that `--socket` names. The server is closed at cleanup.
 func serveSessionSocket(t *testing.T, register func(mux *http.ServeMux)) string {
 	t.Helper()
-	daemon := filepath.Join(t.TempDir(), "orreryd.sock")
+	daemon := filepath.Join(t.TempDir(), "vadad.sock")
 	serveSessionSocketAt(t, daemon, register)
 	return daemon
 }
@@ -677,8 +677,8 @@ func (f serveDevices) Register(
 	if err := f.record(ctx, id, login); err != nil {
 		return nil, connect.NewError(connect.CodeInternal, err)
 	}
-	return connect.NewResponse(&enginev1.DevicesRegisterResponse{Response: &orreryv1.DevicesRegisterResponse{
-		Device: &orreryv1.Device{Id: id, User: login},
+	return connect.NewResponse(&enginev1.DevicesRegisterResponse{Response: &vadav1.DevicesRegisterResponse{
+		Device: &vadav1.Device{Id: id, User: login},
 	}}), nil
 }
 
@@ -715,9 +715,9 @@ func serveStoreSeeded(t *testing.T, getenv func(string) string) string {
 // follow pass the device check. It fails the test when the registration is refused.
 func registerServeDevice(ctx context.Context, t *testing.T, addr string) {
 	t.Helper()
-	devices := orreryv1connect.NewDevicesClient(
+	devices := vadav1connect.NewDevicesClient(
 		&http.Client{Transport: serveLoginTransport{base: http.DefaultTransport}}, "http://"+addr)
-	req := connect.NewRequest(&orreryv1.DevicesRegisterRequest{Id: serveTestDevice})
+	req := connect.NewRequest(&vadav1.DevicesRegisterRequest{Id: serveTestDevice})
 	if _, err := devices.Register(ctx, req); err != nil {
 		t.Fatalf("Devices.Register: %v", err)
 	}
@@ -814,15 +814,15 @@ func TestServeForwardsStepHold(t *testing.T) {
 		mux.Handle(path, handler)
 		mountServeDevices(mux, dbPath)
 	})
-	opts := globals{server: tmuxctl.Server{Name: "orrery-serve-test-unstarted"}, daemonSocket: daemon}
+	opts := globals{server: tmuxctl.Server{Name: "vada-serve-test-unstarted"}, daemonSocket: daemon}
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	done, addr := serveStart(ctx, t, opts, getenv, "--allow-login", serveTestLogin)
 	registerServeDevice(ctx, t, addr)
 
-	steps := orreryv1connect.NewStepsClient(
+	steps := vadav1connect.NewStepsClient(
 		&http.Client{Transport: serveLoginTransport{base: http.DefaultTransport}}, "http://"+addr)
-	if _, err := steps.Hold(ctx, connect.NewRequest(&orreryv1.StepsHoldRequest{Id: "step-7"})); err != nil {
+	if _, err := steps.Hold(ctx, connect.NewRequest(&vadav1.StepsHoldRequest{Id: "step-7"})); err != nil {
 		t.Fatalf("Steps.Hold: %v", err)
 	}
 	got := <-fake.held
@@ -858,15 +858,15 @@ func TestServeForwardsSessionControl(t *testing.T) {
 		mux.Handle(stepsPath, steps)
 		mountServeDevices(mux, dbPath)
 	})
-	opts := globals{server: tmuxctl.Server{Name: "orrery-serve-test-unstarted"}, daemonSocket: daemon}
+	opts := globals{server: tmuxctl.Server{Name: "vada-serve-test-unstarted"}, daemonSocket: daemon}
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	done, addr := serveStart(ctx, t, opts, getenv, "--allow-login", serveTestLogin)
 	registerServeDevice(ctx, t, addr)
 
-	control := orreryv1connect.NewControlClient(
+	control := vadav1connect.NewControlClient(
 		&http.Client{Transport: serveLoginTransport{base: http.DefaultTransport}}, "http://"+addr)
-	resp, err := control.Interrupt(ctx, connect.NewRequest(&orreryv1.InterruptRequest{Id: "session-7"}))
+	resp, err := control.Interrupt(ctx, connect.NewRequest(&vadav1.InterruptRequest{Id: "session-7"}))
 	if err != nil {
 		t.Fatalf("Control.Interrupt: %v", err)
 	}

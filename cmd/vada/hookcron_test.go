@@ -16,8 +16,8 @@ import (
 	"connectrpc.com/connect"
 
 	"github.com/joshsymonds/vada/internal/enginehost"
-	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
-	"github.com/joshsymonds/vada/internal/gen/orrery/engine/v1/enginev1connect"
+	v1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
+	"github.com/joshsymonds/vada/internal/gen/vada/engine/v1/enginev1connect"
 	"github.com/joshsymonds/vada/internal/protocol"
 )
 
@@ -74,7 +74,7 @@ func startCronDaemon(t *testing.T, crons enginev1connect.CronsHandler) string {
 			t.Errorf("serve session socket: %v", err)
 		}
 	})
-	return filepath.Join(dir, "orreryd.sock")
+	return filepath.Join(dir, "vadad.sock")
 }
 
 // hookStdin returns a file that holds input, opened for reading, as the hook's stdin.
@@ -116,7 +116,7 @@ func decodeCronDeny(t *testing.T, out string) string {
 // checks that the command exits 0 and denies the call as not scheduled.
 func TestCronTakeoverCommandDeniesWithoutDaemon(t *testing.T) {
 	t.Parallel()
-	socket := filepath.Join(t.TempDir(), "missing", "orreryd.sock")
+	socket := filepath.Join(t.TempDir(), "missing", "vadad.sock")
 	getenv := envFrom(map[string]string{protocol.EnvSession: "session-7"})
 	var stdout, stderr bytes.Buffer
 	args := []string{"--socket", socket, "hook", "cron"}
@@ -148,7 +148,7 @@ func TestCronTakeoverCommandDeniesWhenFlagsFail(t *testing.T) {
 }
 
 // TestCronTakeoverCommandSendsSessionHeader runs `vada --socket S hook cron` in a session that Vada started, and
-// checks that the Crons service receives the session as Orrery-Session and that the command prints its reason.
+// checks that the Crons service receives the session as Vada-Session and that the command prints its reason.
 func TestCronTakeoverCommandSendsSessionHeader(t *testing.T) {
 	t.Parallel()
 	crons := &cronCalls{reason: "Scheduled job 4 for */5 * * * *. Call CronList to see it."}

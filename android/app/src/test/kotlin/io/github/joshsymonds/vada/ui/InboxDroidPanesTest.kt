@@ -10,10 +10,10 @@ import androidx.compose.ui.test.hasText
 import io.github.joshsymonds.vada.api.FakeVadaServer
 import io.github.joshsymonds.vada.api.VadaClient
 import io.github.joshsymonds.vada.awaitUntil
-import io.github.joshsymonds.orrery.gen.orrery.v1.HostStatusResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.ListHeadlessResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.Pane as PaneProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.PanesListResponse
+import io.github.joshsymonds.vada.gen.vada.v1.HostStatusResponse
+import io.github.joshsymonds.vada.gen.vada.v1.ListHeadlessResponse
+import io.github.joshsymonds.vada.gen.vada.v1.Pane as PaneProto
+import io.github.joshsymonds.vada.gen.vada.v1.PanesListResponse
 import io.github.joshsymonds.vada.mainThreadComposeRule
 import io.github.joshsymonds.vada.ui.theme.VadaMono
 import org.junit.Assert.assertEquals
@@ -43,9 +43,9 @@ class InboxDroidPanesTest {
         const val BROKEN = "broken"
         const val RESTART_LINE = "Not bound to a conversation. Restart it with claude --resume."
         const val RESTART_COMMAND = "claude --resume"
-        const val PANES_LIST = "/orrery.v1.Panes/List"
-        const val LIST_HEADLESS = "/orrery.v1.Sessions/ListHeadless"
-        const val HOST_STATUS = "/orrery.v1.Host/Status"
+        const val PANES_LIST = "/vada.v1.Panes/List"
+        const val LIST_HEADLESS = "/vada.v1.Sessions/ListHeadless"
+        const val HOST_STATUS = "/vada.v1.Host/Status"
     }
 
     @get:Rule

@@ -5,8 +5,8 @@ import (
 
 	"google.golang.org/protobuf/reflect/protoreflect"
 
-	enginev1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
+	enginev1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
 )
 
 // call is one rpc the protocol names: where it is declared, the messages it takes and returns, and whether its
@@ -154,35 +154,35 @@ func checkEnum(t *testing.T, file protoreflect.FileDescriptor, name protoreflect
 	}
 }
 
-// TestClientInboxProtoSurface reads the generated descriptors of the client inbox protocol, the orrery.v1 files whose
+// TestClientInboxProtoSurface reads the generated descriptors of the client inbox protocol, the vada.v1 files whose
 // messages it uses and the engine copy, and asserts the services, calls, messages, fields and enum values the protocol
 // names.
 func TestClientInboxProtoSurface(t *testing.T) {
 	t.Parallel()
-	inbox := orreryv1.File_orrery_v1_inbox_proto
-	engine := enginev1.File_orrery_engine_v1_inbox_proto
-	api := orreryv1.File_orrery_v1_orrery_proto
+	inbox := vadav1.File_vada_v1_inbox_proto
+	engine := enginev1.File_vada_engine_v1_inbox_proto
+	api := vadav1.File_vada_v1_vada_proto
 
 	calls := []call{
-		{"orrery.v1 Devices.Register is a unary call", inbox, "Devices", "Register",
+		{"vada.v1 Devices.Register is a unary call", inbox, "Devices", "Register",
 			"DevicesRegisterRequest", "DevicesRegisterResponse", false},
-		{"orrery.v1 Inbox.Take is a server stream", inbox, "Inbox", "Take",
+		{"vada.v1 Inbox.Take is a server stream", inbox, "Inbox", "Take",
 			"InboxTakeRequest", "InboxTakeResponse", true},
-		{"orrery.v1 Inbox.Ack is a unary call", inbox, "Inbox", "Ack",
+		{"vada.v1 Inbox.Ack is a unary call", inbox, "Inbox", "Ack",
 			"InboxAckRequest", "InboxAckResponse", false},
-		{"orrery.v1 Inbox.Send is a unary call", inbox, "Inbox", "Send",
+		{"vada.v1 Inbox.Send is a unary call", inbox, "Inbox", "Send",
 			"InboxSendRequest", "InboxSendResponse", false},
-		{"orrery.v1 Inbox.List is a unary call", inbox, "Inbox", "List",
+		{"vada.v1 Inbox.List is a unary call", inbox, "Inbox", "List",
 			"InboxListRequest", "InboxListResponse", false},
-		{"orrery.engine.v1 Devices.Register is a unary call", engine, "Devices", "Register",
+		{"vada.engine.v1 Devices.Register is a unary call", engine, "Devices", "Register",
 			"DevicesRegisterRequest", "DevicesRegisterResponse", false},
-		{"orrery.engine.v1 Inbox.Take is a server stream", engine, "Inbox", "Take",
+		{"vada.engine.v1 Inbox.Take is a server stream", engine, "Inbox", "Take",
 			"InboxTakeRequest", "InboxTakeResponse", true},
-		{"orrery.engine.v1 Inbox.Ack is a unary call", engine, "Inbox", "Ack",
+		{"vada.engine.v1 Inbox.Ack is a unary call", engine, "Inbox", "Ack",
 			"InboxAckRequest", "InboxAckResponse", false},
-		{"orrery.engine.v1 Inbox.Send is a unary call", engine, "Inbox", "Send",
+		{"vada.engine.v1 Inbox.Send is a unary call", engine, "Inbox", "Send",
 			"InboxSendRequest", "InboxSendResponse", false},
-		{"orrery.engine.v1 Inbox.List is a unary call", engine, "Inbox", "List",
+		{"vada.engine.v1 Inbox.List is a unary call", engine, "Inbox", "List",
 			"InboxListRequest", "InboxListResponse", false},
 	}
 	for _, c := range calls {
@@ -193,20 +193,20 @@ func TestClientInboxProtoSurface(t *testing.T) {
 	}
 
 	messages := []message{
-		{"orrery.v1 Device has its fields", inbox, "Device", map[protoreflect.Name]protoreflect.FieldNumber{
+		{"vada.v1 Device has its fields", inbox, "Device", map[protoreflect.Name]protoreflect.FieldNumber{
 			"id": 1, "user": 2, "kind": 3, "name": 4, "created": 5, "last_seen": 6, "push": 7,
 		}},
-		{"orrery.v1 Alert has its fields", inbox, "Alert", map[protoreflect.Name]protoreflect.FieldNumber{
+		{"vada.v1 Alert has its fields", inbox, "Alert", map[protoreflect.Name]protoreflect.FieldNumber{
 			"id": 1, "key": 2, "state": 3, "title": 4, "body": 5, "time": 8, "quiet": 9, "seen": 10,
 		}},
-		{"orrery.v1 AlertCleared has its fields", inbox, "AlertCleared", map[protoreflect.Name]protoreflect.FieldNumber{
+		{"vada.v1 AlertCleared has its fields", inbox, "AlertCleared", map[protoreflect.Name]protoreflect.FieldNumber{
 			"id": 1, "reason": 2, "seen": 3,
 		}},
-		{"orrery.v1 AlertAck has its fields", inbox, "AlertAck", map[protoreflect.Name]protoreflect.FieldNumber{
+		{"vada.v1 AlertAck has its fields", inbox, "AlertAck", map[protoreflect.Name]protoreflect.FieldNumber{
 			"alert_id": 1, "state": 2, "time": 3,
 		}},
 		{
-			"orrery.v1 ClientMessage has its fields",
+			"vada.v1 ClientMessage has its fields",
 			inbox,
 			"ClientMessage",
 			map[protoreflect.Name]protoreflect.FieldNumber{
@@ -214,7 +214,7 @@ func TestClientInboxProtoSurface(t *testing.T) {
 			},
 		},
 		{
-			"orrery.v1 MessageReceipt has its fields",
+			"vada.v1 MessageReceipt has its fields",
 			inbox,
 			"MessageReceipt",
 			map[protoreflect.Name]protoreflect.FieldNumber{
@@ -222,7 +222,7 @@ func TestClientInboxProtoSurface(t *testing.T) {
 			},
 		},
 		{
-			"orrery.v1 ConversationAck has its fields",
+			"vada.v1 ConversationAck has its fields",
 			inbox,
 			"ConversationAck",
 			map[protoreflect.Name]protoreflect.FieldNumber{
@@ -230,7 +230,7 @@ func TestClientInboxProtoSurface(t *testing.T) {
 			},
 		},
 		{
-			"orrery.v1 InboxTakeRequest has its fields",
+			"vada.v1 InboxTakeRequest has its fields",
 			inbox,
 			"InboxTakeRequest",
 			map[protoreflect.Name]protoreflect.FieldNumber{
@@ -238,7 +238,7 @@ func TestClientInboxProtoSurface(t *testing.T) {
 			},
 		},
 		{
-			"orrery.v1 InboxTakeResponse has its fields",
+			"vada.v1 InboxTakeResponse has its fields",
 			inbox,
 			"InboxTakeResponse",
 			map[protoreflect.Name]protoreflect.FieldNumber{
@@ -246,16 +246,16 @@ func TestClientInboxProtoSurface(t *testing.T) {
 			},
 		},
 		{
-			"orrery.v1 InboxAckRequest has its fields",
+			"vada.v1 InboxAckRequest has its fields",
 			inbox,
 			"InboxAckRequest",
 			map[protoreflect.Name]protoreflect.FieldNumber{
 				"through": 1, "alerts": 2, "conversations": 3,
 			},
 		},
-		{"orrery.v1 InboxAckResponse exists", inbox, "InboxAckResponse", nil},
+		{"vada.v1 InboxAckResponse exists", inbox, "InboxAckResponse", nil},
 		{
-			"orrery.v1 InboxSendRequest has its fields",
+			"vada.v1 InboxSendRequest has its fields",
 			inbox,
 			"InboxSendRequest",
 			map[protoreflect.Name]protoreflect.FieldNumber{
@@ -263,16 +263,16 @@ func TestClientInboxProtoSurface(t *testing.T) {
 			},
 		},
 		{
-			"orrery.v1 InboxSendResponse has its fields",
+			"vada.v1 InboxSendResponse has its fields",
 			inbox,
 			"InboxSendResponse",
 			map[protoreflect.Name]protoreflect.FieldNumber{
 				"receipt": 1,
 			},
 		},
-		{"orrery.v1 InboxListRequest exists", inbox, "InboxListRequest", nil},
+		{"vada.v1 InboxListRequest exists", inbox, "InboxListRequest", nil},
 		{
-			"orrery.v1 InboxListResponse has its fields",
+			"vada.v1 InboxListResponse has its fields",
 			inbox,
 			"InboxListResponse",
 			map[protoreflect.Name]protoreflect.FieldNumber{
@@ -280,7 +280,7 @@ func TestClientInboxProtoSurface(t *testing.T) {
 			},
 		},
 		{
-			"orrery.v1 DevicesRegisterRequest has its fields",
+			"vada.v1 DevicesRegisterRequest has its fields",
 			inbox,
 			"DevicesRegisterRequest",
 			map[protoreflect.Name]protoreflect.FieldNumber{
@@ -288,7 +288,7 @@ func TestClientInboxProtoSurface(t *testing.T) {
 			},
 		},
 		{
-			"orrery.v1 DevicesRegisterResponse has its fields",
+			"vada.v1 DevicesRegisterResponse has its fields",
 			inbox,
 			"DevicesRegisterResponse",
 			map[protoreflect.Name]protoreflect.FieldNumber{
@@ -303,7 +303,7 @@ func TestClientInboxProtoSurface(t *testing.T) {
 		})
 	}
 
-	t.Run("orrery.v1 ClientMessage body is one of the four request messages", func(t *testing.T) {
+	t.Run("vada.v1 ClientMessage body is one of the four request messages", func(t *testing.T) {
 		t.Parallel()
 		checkOneof(t, findMessage(t, inbox, "ClientMessage"), "body", []protoreflect.Name{
 			"say", "answer", "send_text", "send_keys",
@@ -317,9 +317,9 @@ func TestClientInboxProtoSurface(t *testing.T) {
 		{"send_keys", "SendKeysRequest", api, "Panes", "SendKeys"},
 	}
 	for _, b := range bodies {
-		t.Run("orrery.v1 ClientMessage body "+string(b.field)+" is the request its call takes", func(t *testing.T) {
+		t.Run("vada.v1 ClientMessage body "+string(b.field)+" is the request its call takes", func(t *testing.T) {
 			t.Parallel()
-			want := protoreflect.FullName("orrery.v1").Append(b.request)
+			want := protoreflect.FullName("vada.v1").Append(b.request)
 			field := findField(t, findMessage(t, inbox, "ClientMessage"), b.field)
 			if field.Message() == nil || field.Message().FullName() != want {
 				t.Errorf("ClientMessage.%s holds %v, want message %s", b.field, field.Message(), want)
@@ -331,7 +331,7 @@ func TestClientInboxProtoSurface(t *testing.T) {
 		})
 	}
 
-	t.Run("orrery.v1 InboxTakeResponse item is one of alert, cleared, receipt and none", func(t *testing.T) {
+	t.Run("vada.v1 InboxTakeResponse item is one of alert, cleared, receipt and none", func(t *testing.T) {
 		t.Parallel()
 		checkOneof(t, findMessage(t, inbox, "InboxTakeResponse"), "item", []protoreflect.Name{
 			"alert", "cleared", "receipt", "none",
@@ -341,7 +341,7 @@ func TestClientInboxProtoSurface(t *testing.T) {
 	for _, name := range []protoreflect.Name{"DevicesRegisterRequest", "InboxTakeRequest", "InboxAckRequest",
 		"InboxSendRequest", "InboxListRequest",
 	} {
-		t.Run("orrery.engine.v1 "+string(name)+" carries login, device and the orrery.v1 request", func(t *testing.T) {
+		t.Run("vada.engine.v1 "+string(name)+" carries login, device and the vada.v1 request", func(t *testing.T) {
 			t.Parallel()
 			msg := findMessage(t, engine, name)
 			checkFields(t, msg, map[protoreflect.Name]protoreflect.FieldNumber{"login": 1, "device": 2, "request": 3})
@@ -351,34 +351,34 @@ func TestClientInboxProtoSurface(t *testing.T) {
 			if kind := findField(t, msg, "device").Kind(); kind != protoreflect.StringKind {
 				t.Errorf("%s.device is %v, want a string", name, kind)
 			}
-			checkMessageType(t, msg, "request", protoreflect.FullName("orrery.v1."+string(name)))
+			checkMessageType(t, msg, "request", protoreflect.FullName("vada.v1."+string(name)))
 		})
 	}
 
 	for _, name := range []protoreflect.Name{"DevicesRegisterResponse", "InboxTakeResponse", "InboxAckResponse",
 		"InboxSendResponse", "InboxListResponse",
 	} {
-		t.Run("orrery.engine.v1 "+string(name)+" carries the orrery.v1 response as field 1", func(t *testing.T) {
+		t.Run("vada.engine.v1 "+string(name)+" carries the vada.v1 response as field 1", func(t *testing.T) {
 			t.Parallel()
 			msg := findMessage(t, engine, name)
 			checkFields(t, msg, map[protoreflect.Name]protoreflect.FieldNumber{"response": 1})
-			checkMessageType(t, msg, "response", protoreflect.FullName("orrery.v1."+string(name)))
+			checkMessageType(t, msg, "response", protoreflect.FullName("vada.v1."+string(name)))
 		})
 	}
 
-	t.Run("orrery.v1 DeviceKind has UNSPECIFIED, WEB and ANDROID", func(t *testing.T) {
+	t.Run("vada.v1 DeviceKind has UNSPECIFIED, WEB and ANDROID", func(t *testing.T) {
 		t.Parallel()
 		checkEnum(t, inbox, "DeviceKind", map[protoreflect.Name]protoreflect.EnumNumber{
 			"DEVICE_KIND_UNSPECIFIED": 0, "DEVICE_KIND_WEB": 1, "DEVICE_KIND_ANDROID": 2,
 		})
 	})
-	t.Run("orrery.v1 AlertAckState has UNSPECIFIED, DELIVERED and SEEN", func(t *testing.T) {
+	t.Run("vada.v1 AlertAckState has UNSPECIFIED, DELIVERED and SEEN", func(t *testing.T) {
 		t.Parallel()
 		checkEnum(t, inbox, "AlertAckState", map[protoreflect.Name]protoreflect.EnumNumber{
 			"ALERT_ACK_STATE_UNSPECIFIED": 0, "ALERT_ACK_STATE_DELIVERED": 1, "ALERT_ACK_STATE_SEEN": 2,
 		})
 	})
-	t.Run("orrery.v1 ReceiptState has UNSPECIFIED, SENT, DELIVERED and FAILED", func(t *testing.T) {
+	t.Run("vada.v1 ReceiptState has UNSPECIFIED, SENT, DELIVERED and FAILED", func(t *testing.T) {
 		t.Parallel()
 		checkEnum(t, inbox, "ReceiptState", map[protoreflect.Name]protoreflect.EnumNumber{
 			"RECEIPT_STATE_UNSPECIFIED": 0, "RECEIPT_STATE_SENT": 1, "RECEIPT_STATE_DELIVERED": 2,
@@ -386,13 +386,13 @@ func TestClientInboxProtoSurface(t *testing.T) {
 		})
 	})
 
-	t.Run("orrery.v1 ConversationItem keeps sender as field 11", func(t *testing.T) {
+	t.Run("vada.v1 ConversationItem keeps sender as field 11", func(t *testing.T) {
 		t.Parallel()
 		checkFields(t, findMessage(t, api, "ConversationItem"), map[protoreflect.Name]protoreflect.FieldNumber{
 			"sender": 11,
 		})
 	})
-	t.Run("orrery.v1 ConversationItem message is a string at field 22", func(t *testing.T) {
+	t.Run("vada.v1 ConversationItem message is a string at field 22", func(t *testing.T) {
 		t.Parallel()
 		msg := findMessage(t, api, "ConversationItem")
 		checkFields(t, msg, map[protoreflect.Name]protoreflect.FieldNumber{"message": 22})
@@ -400,7 +400,7 @@ func TestClientInboxProtoSurface(t *testing.T) {
 			t.Errorf("ConversationItem.message is %v, want a string", kind)
 		}
 	})
-	t.Run("orrery.v1 PresenceReportRequest foreground is a bool at field 5", func(t *testing.T) {
+	t.Run("vada.v1 PresenceReportRequest foreground is a bool at field 5", func(t *testing.T) {
 		t.Parallel()
 		msg := findMessage(t, api, "PresenceReportRequest")
 		checkFields(t, msg, map[protoreflect.Name]protoreflect.FieldNumber{"foreground": 5})

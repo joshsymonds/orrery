@@ -9,8 +9,8 @@ import (
 
 	"connectrpc.com/connect"
 
-	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
-	"github.com/joshsymonds/vada/internal/gen/orrery/engine/v1/enginev1connect"
+	v1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
+	"github.com/joshsymonds/vada/internal/gen/vada/engine/v1/enginev1connect"
 	"github.com/joshsymonds/vada/internal/protocol"
 	"github.com/joshsymonds/vada/internal/store"
 )
@@ -77,14 +77,14 @@ func TestCallerlessStartStepRecordsTheRowOfItsCallerOrIsRefused(t *testing.T) {
 			name: "tmux pane names its pane row",
 			caller: func(t *testing.T, f *stepStartFixture) (http.Header, string) {
 				t.Helper()
-				pane := store.Pane{ID: "orrery-1", Pane: "%7"}
-				if err := f.store.SyncPane(t.Context(), "-S /tmp/tmux-1000/orrery", pane, stepCallerAt()); err != nil {
+				pane := store.Pane{ID: "vada-1", Pane: "%7"}
+				if err := f.store.SyncPane(t.Context(), "-S /tmp/tmux-1000/vada", pane, stepCallerAt()); err != nil {
 					t.Fatalf("SyncPane: %v", err)
 				}
 				return http.Header{
-					protocol.HeaderTmux:     {"/tmp/tmux-1000/orrery,4242,0"},
+					protocol.HeaderTmux:     {"/tmp/tmux-1000/vada,4242,0"},
 					protocol.HeaderTmuxPane: {"%7"},
-				}, "orrery-1"
+				}, "vada-1"
 			},
 		},
 		{

@@ -27,7 +27,7 @@ import (
 
 const (
 	// crashEnv has TestControllerProcess run as a controller that dies at a chosen moment.
-	crashEnv = "ORRERY_ROLLOUT_TEST_CRASH"
+	crashEnv = "VADA_ROLLOUT_TEST_CRASH"
 	// serviceRun has a published copy of the system shell run until its input ends.
 	serviceRun = "read -r _ || :"
 

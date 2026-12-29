@@ -13,7 +13,7 @@ import (
 
 	"github.com/joshsymonds/vada/internal/delivery/scheduling/transport"
 	"github.com/joshsymonds/vada/internal/delivery/workspace"
-	wire "github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1"
+	wire "github.com/joshsymonds/vada/internal/gen/vada/fleet/v1"
 	"github.com/joshsymonds/vada/internal/inotify"
 )
 

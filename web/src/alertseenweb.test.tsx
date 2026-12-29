@@ -10,11 +10,11 @@ import { mockTimers } from "./testclock";
 import { assertNone, installTestDom, removeTestDom, teardownOnce } from "./testdom";
 import { turn, until } from "./testwait";
 
-const panesPath = "/orrery.v1.Panes/List";
-const sessionsPath = "/orrery.v1.Sessions/List";
-const inboxListPath = "/orrery.v1.Inbox/List";
-const inboxTakePath = "/orrery.v1.Inbox/Take";
-const inboxAckPath = "/orrery.v1.Inbox/Ack";
+const panesPath = "/vada.v1.Panes/List";
+const sessionsPath = "/vada.v1.Sessions/List";
+const inboxListPath = "/vada.v1.Inbox/List";
+const inboxTakePath = "/vada.v1.Inbox/Take";
+const inboxAckPath = "/vada.v1.Inbox/Ack";
 // nowSeconds is the page's instant in unix seconds, which the fake clock is set to.
 const nowSeconds = 1_800_000_000;
 // pollMs is the page's poll, as main.tsx's default: sixty seconds of the clock is twelve of its ticks.

@@ -1,7 +1,7 @@
 import type { JSX } from "preact";
 import { useEffect, useId, useRef, useState } from "preact/hooks";
 import { start as startSession, newStartId, type Clients } from "./actions";
-import type { HostEntry } from "./gen/orrery/v1/orrery_pb";
+import type { HostEntry } from "./gen/vada/v1/vada_pb";
 import { outcomeOf } from "./refusal";
 import { harnesses } from "./harness";
 import { Icon } from "./glyphs";

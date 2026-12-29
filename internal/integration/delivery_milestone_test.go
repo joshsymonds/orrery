@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
+	v1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
 )
 
 func TestDeliveryMilestoneReadyRace(t *testing.T) {
@@ -27,7 +27,7 @@ func TestDeliveryMilestoneReadyRace(t *testing.T) {
 
 func TestDeliveryMilestoneReleaseRetry(t *testing.T) {
 	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	p.repair(t)
 	p.accept(t)
@@ -97,7 +97,7 @@ func TestDeliveryMilestoneReadyBeforeReview(t *testing.T) {
 
 func TestDeliveryMilestonePath(t *testing.T) {
 	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	p.repo += "/"
 	p.repair(t)
@@ -133,7 +133,7 @@ func TestDeliveryMilestoneAcceptanceRevision(t *testing.T) {
 
 func TestDeliveryMilestoneRetarget(t *testing.T) {
 	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	p.target = ""
 	e := p.direct(t, "")
@@ -154,7 +154,7 @@ func TestDeliveryMilestoneRetarget(t *testing.T) {
 
 func TestDeliveryMilestoneMinimalAgreement(t *testing.T) {
 	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	a := p.agreement()
 	delete(a, "artifact")
@@ -182,7 +182,7 @@ func TestDeliveryMilestoneMinimalAgreement(t *testing.T) {
 
 func TestDeliveryMilestoneRetryFailedReview(t *testing.T) {
 	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	p.repair(t)
 	r := p.next(t, "Reviewer", "candidate")

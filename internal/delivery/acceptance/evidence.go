@@ -5,7 +5,7 @@ import (
 	"slices"
 
 	"github.com/joshsymonds/vada/internal/delivery/records"
-	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
+	v1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
 )
 
 // requested is the reason of an Item whose Work is outstanding.

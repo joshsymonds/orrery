@@ -7,7 +7,7 @@ import { act } from "preact/test-utils";
 
 import { App } from "./app";
 import { createClients, createTransport } from "./client";
-import { HostEntrySchema, type HostStatusResponse, HostStatusResponseSchema } from "./gen/orrery/v1/orrery_pb";
+import { HostEntrySchema, type HostStatusResponse, HostStatusResponseSchema } from "./gen/vada/v1/vada_pb";
 import { HostsView } from "./hostsview";
 import { type Address, formatAddress } from "./router";
 import type { SeenClock } from "./seen";

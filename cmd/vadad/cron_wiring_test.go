@@ -14,8 +14,8 @@ import (
 	"connectrpc.com/connect"
 
 	"github.com/joshsymonds/vada/internal/enginehost"
-	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
-	"github.com/joshsymonds/vada/internal/gen/orrery/engine/v1/enginev1connect"
+	v1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
+	"github.com/joshsymonds/vada/internal/gen/vada/engine/v1/enginev1connect"
 	"github.com/joshsymonds/vada/internal/protocol"
 	"github.com/joshsymonds/vada/internal/store"
 )
@@ -129,7 +129,7 @@ func createCronWiringJob(t *testing.T, path string, st *store.Store) store.CronJ
 // TestCronFireThroughVadadWiring checks that a --sessions vadad fires a cron job through its wiring. A CronCreate
 // call on the session socket stores the job, and the scheduler arms its timer for the job's due fire. Firing that timer
 // before the due time delivers nothing. Firing it at the due time delivers the job's prompt to the session in the
-// Orrery-Session header, once, and re-arms the timer for the next match. The host then stops without error.
+// Vada-Session header, once, and re-arms the timer for the next match. The host then stops without error.
 func TestCronFireThroughVadadWiring(t *testing.T) {
 	ctx := t.Context()
 	env := map[string]string{
@@ -147,7 +147,7 @@ func TestCronFireThroughVadadWiring(t *testing.T) {
 	timers := make(chan *cronWiringTimer, cronWiringBuffer)
 	delivered := make(chan enginehost.DeliverRequest, cronWiringBuffer)
 	opts := options{
-		socket:  filepath.Join(t.TempDir(), "orreryd.sock"),
+		socket:  filepath.Join(t.TempDir(), "vadad.sock"),
 		cronNow: clock.now,
 		cronTimers: func(d time.Duration) enginehost.CronTimer {
 			timer := &cronWiringTimer{c: make(chan time.Time, 1), d: d}

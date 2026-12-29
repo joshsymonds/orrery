@@ -12,7 +12,7 @@ import (
 
 	"google.golang.org/protobuf/encoding/protojson"
 
-	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
+	v1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
 )
 
 // assurance reads the plan and the evidence of the Release through a role's own tool.
@@ -36,7 +36,7 @@ func TestShippingAssurance(t *testing.T) {
 	driver := newClockDriver(t)
 	p.env = clockEnv(p.env, driver)
 	p.policy(t, fields{"waitSeconds": 600, "stages": []fields{stage("local", local(p.target))}})
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	p.repair(t)
 	p.accept(t)
@@ -95,12 +95,12 @@ func TestShippingAssurance(t *testing.T) {
 	}
 	director.finish(t, "blocked", "The Shipper looks again at 09:10")
 
-	killOrreryd(t, daemon)
+	killVadad(t, daemon)
 	if err := driver.Advance(9 * time.Minute); err != nil {
 		t.Fatal(err)
 	}
-	daemon = p.startOrreryd(t, true)
-	// startOrreryd returns before any delivery pass. The restarted daemon arms a wake for the wait's remaining minute
+	daemon = p.startVadad(t, true)
+	// startVadad returns before any delivery pass. The restarted daemon arms a wake for the wait's remaining minute
 	// only after it has read the wait and found it unexpired, so that timer is the evidence the pass has run.
 	awaitCtx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()

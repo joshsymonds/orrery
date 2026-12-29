@@ -166,7 +166,7 @@ func TestAccessIsRecheckedAtDelivery(t *testing.T) {
 	equal(t, "a", successor.Consumer)
 	last := f.policy.reads[len(f.policy.reads)-1]
 	equal(t, reuse.Access{
-		Principal: "successor", Consumer: "a", Attempt: "attempt-a", Origin: "engineer", Boundary: "orrery",
+		Principal: "successor", Consumer: "a", Attempt: "attempt-a", Origin: "engineer", Boundary: "vada",
 	}, last)
 }
 

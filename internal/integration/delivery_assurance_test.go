@@ -8,7 +8,7 @@ import (
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 
-	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
+	v1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
 )
 
 // surfaces reads one part through the daemon and the CLI as the owner, and
@@ -36,7 +36,7 @@ func (p *deliveryProject) surfaces(t *testing.T, peer *deliveryPeer, part, id st
 	want := decode("the daemon", body)
 	own := p.owner(t, "inspect", input)
 	if own.code != 0 {
-		t.Fatalf("orrery delivery inspect: exit %d: %s", own.code, own.stderr)
+		t.Fatalf("vada delivery inspect: exit %d: %s", own.code, own.stderr)
 	}
 	for surface, text := range map[string]string{
 		"the owner's CLI": own.stdout,
@@ -60,7 +60,7 @@ func TestAssuranceSurfacesAgree(t *testing.T) {
 		fields{"command": []string{p.target}},
 		fields{"name": "smoke", "argv": []string{p.shell, "-c", "echo broken"}, "expect": "ready"},
 	))
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	p.accepted(t, p.started(t, "list", "list"), repairList)
 	shipper := p.role(t, "list", "Shipper", "accepted")
@@ -104,8 +104,8 @@ func TestAssuranceSurfacesAgree(t *testing.T) {
 		return r.Attempts
 	}
 	before := check()
-	killOrreryd(t, daemon)
-	daemon = p.startOrreryd(t, true)
+	killVadad(t, daemon)
+	daemon = p.startVadad(t, true)
 	if after := check(); !proto.Equal(before[0], after[0]) {
 		t.Fatalf("the restart changed the receipt:\n%v\n%v", before[0], after[0])
 	}

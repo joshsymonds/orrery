@@ -13,8 +13,8 @@ import (
 	"google.golang.org/protobuf/encoding/protojson"
 
 	"github.com/joshsymonds/vada/internal/cli"
-	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
-	"github.com/joshsymonds/vada/internal/gen/orrery/engine/v1/enginev1connect"
+	v1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
+	"github.com/joshsymonds/vada/internal/gen/vada/engine/v1/enginev1connect"
 	"github.com/joshsymonds/vada/internal/protocol"
 	"github.com/joshsymonds/vada/internal/stepmcp"
 )
@@ -31,7 +31,7 @@ func placedRun(
 	q := new(v1.RunCommandRequest)
 	flags.StringVar(&q.Host, "host", "", "execution host")
 	flags.StringVar(&q.OwnerInstruction, "owner-instruction", "", "current owner request to schedule this checkout")
-	defaults := flags.Bool("schedule", false, "schedule using .orrery.toml defaults")
+	defaults := flags.Bool("schedule", false, "schedule using .vada.toml defaults")
 	schedule := new(v1.Schedule)
 	flags.Int64Var(&schedule.Cpus, "cpus", 0, "scheduled CPUs")
 	flags.Int64Var(&schedule.MemoryMib, "memory-mib", 0, "scheduled memory in MiB")

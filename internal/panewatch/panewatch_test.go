@@ -88,7 +88,7 @@ func startPaneServer(t *testing.T) paneServer {
 	if _, err := rand.Read(suffix[:]); err != nil {
 		t.Fatalf("random server name: %v", err)
 	}
-	server := tmuxctl.Server{Name: fmt.Sprintf("orrery-panewatch-test-%d-%x", os.Getpid(), suffix)}
+	server := tmuxctl.Server{Name: fmt.Sprintf("vada-panewatch-test-%d-%x", os.Getpid(), suffix)}
 	client, err := tmuxctl.New(server)
 	if err != nil {
 		t.Fatalf("New(%+v): %v", server, err)
@@ -208,7 +208,7 @@ func (r *rig) addLines(t *testing.T, sessionID string, lines ...string) {
 // startServe runs daemon.Serve on the test's tmux server, taking pane updates from the rig, until the test ends.
 func (r *rig) startServe(t *testing.T) {
 	t.Helper()
-	ln, err := daemon.Listen(filepath.Join(t.TempDir(), "orreryd.sock"))
+	ln, err := daemon.Listen(filepath.Join(t.TempDir(), "vadad.sock"))
 	if err != nil {
 		t.Fatalf("Listen: %v", err)
 	}
@@ -329,7 +329,7 @@ func usageLine(sec int, usage string) string {
 		`{"role":"assistant","content":[{"type":"text","text":"reply"}],"usage":%s}`, usage))
 }
 
-// toolJSON is the @orrery_tool option of the Bash call id, which started at sec, for the command "make test".
+// toolJSON is the @vada_tool option of the Bash call id, which started at sec, for the command "make test".
 func toolJSON(id string, sec int) string {
 	return fmt.Sprintf(`{"id":%q,"name":"Bash","input":"make test","start":%d}`, id, sec)
 }

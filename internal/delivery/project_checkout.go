@@ -10,7 +10,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"github.com/joshsymonds/vada/internal/delivery/workspace"
-	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
+	v1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
 	"github.com/joshsymonds/vada/internal/holder"
 	"github.com/joshsymonds/vada/internal/portable"
 	"github.com/joshsymonds/vada/internal/store"
@@ -51,7 +51,7 @@ func (c *Controller) selectCheckout(ctx context.Context, s *state, actor string,
 	}
 	if project.CheckoutId == "" || project.Checkout.GetCommonId() == "" || project.Configuration == "" ||
 		project.Revision != a.Base {
-		return invalid("supply the checkout's full HEAD commit with .orrery.toml")
+		return invalid("supply the checkout's full HEAD commit with .vada.toml")
 	}
 	checkout := &v1.ProjectCheckout{
 		Host:          row.Host,
@@ -122,7 +122,7 @@ func (c *Controller) configureCheckout(ctx context.Context, s *state, previous s
 	a := s.agreement()
 	data, id, err := workspace.File(ctx, a.Repository, a.Base, projectFile)
 	if err != nil || id == "" {
-		return errors.New("read .orrery.toml at the agreed base or configure the environment explicitly")
+		return errors.New("read .vada.toml at the agreed base or configure the environment explicitly")
 	}
 	config, err := parseProject(string(data))
 	if err != nil {

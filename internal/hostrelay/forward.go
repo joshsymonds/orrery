@@ -12,8 +12,8 @@ import (
 	"time"
 
 	"github.com/joshsymonds/vada/internal/delivery/peer"
-	"github.com/joshsymonds/vada/internal/gen/orrery/engine/v1/enginev1connect"
-	"github.com/joshsymonds/vada/internal/gen/orrery/v1/orreryv1connect"
+	"github.com/joshsymonds/vada/internal/gen/vada/engine/v1/enginev1connect"
+	"github.com/joshsymonds/vada/internal/gen/vada/v1/vadav1connect"
 	"github.com/joshsymonds/vada/internal/protocol"
 )
 
@@ -145,10 +145,10 @@ func (f sessionForwarder) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		enginev1connect.SessionPlacementSessionHistoryProcedure, enginev1connect.SessionPlacementInspectSessionProcedure,
 		enginev1connect.StepsStartStepProcedure:
 		f.vouch(r, verifiedSession, session, session)
-	case orreryv1connect.SchedulesCreateProcedure, orreryv1connect.SchedulesListProcedure,
-		orreryv1connect.SchedulesGetProcedure, orreryv1connect.SchedulesUpdateProcedure,
-		orreryv1connect.SchedulesPauseProcedure, orreryv1connect.SchedulesResumeProcedure,
-		orreryv1connect.SchedulesCancelProcedure, orreryv1connect.SchedulesRunNowProcedure:
+	case vadav1connect.SchedulesCreateProcedure, vadav1connect.SchedulesListProcedure,
+		vadav1connect.SchedulesGetProcedure, vadav1connect.SchedulesUpdateProcedure,
+		vadav1connect.SchedulesPauseProcedure, vadav1connect.SchedulesResumeProcedure,
+		vadav1connect.SchedulesCancelProcedure, vadav1connect.SchedulesRunNowProcedure:
 		f.vouch(r, verifiedSession, session, session)
 		if session == "" {
 			f.vouch(r, verifiedPane, pane, "")

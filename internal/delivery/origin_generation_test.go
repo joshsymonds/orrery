@@ -9,7 +9,7 @@ import (
 
 	"github.com/joshsymonds/vada/internal/delivery/knowledge"
 	"github.com/joshsymonds/vada/internal/enginehost"
-	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
+	v1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
 )
 
 func originWait(t *testing.T, s *state, id string, reason *v1.Signal) *v1.Signal {

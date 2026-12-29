@@ -65,7 +65,7 @@ func TestStepLoopWithZeroStageStartReadsZeroTime(t *testing.T) {
 func TestStepStageSurvivesReopeningTheStore(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	seedMigrated(t, path)
 	from := engineNowAt().Add(time.Minute)
 

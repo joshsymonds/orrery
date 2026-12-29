@@ -4,7 +4,7 @@ import { Code, ConnectError } from "@connectrpc/connect";
 import { conversationAsk, type AskTarget } from "./askmodel";
 import type { createClients } from "./client";
 import type { Conversation } from "./conversation";
-import { ReceiptState } from "./gen/orrery/v1/inbox_pb";
+import { ReceiptState } from "./gen/vada/v1/inbox_pb";
 import {
   AnswerRequestSchema,
   type PickerRow,
@@ -12,7 +12,7 @@ import {
   SendKeysRequestSchema,
   SendTextRequestSchema,
   type StartProposal,
-} from "./gen/orrery/v1/orrery_pb";
+} from "./gen/vada/v1/vada_pb";
 import { type OutboxBody, codeNamed } from "./outbox";
 import type { SayDraft } from "./pendingsay";
 import type { Row } from "./rows";

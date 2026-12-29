@@ -56,17 +56,17 @@ def verify_endpoint(locator, copy, deadline=None):
         raise ValueError("controller location or stopped source changed")
     location = json.loads(copy.location)
     socket = location["Socket"]
-    if (not os.path.isabs(socket) or "," in socket or location["Database"] != "orrery"
-            or location["Reader"] != "orrery_reader" or location["Writer"] != "orrery_writer"):
+    if (not os.path.isabs(socket) or "," in socket or location["Database"] != "vada"
+            or location["Reader"] != "vada_reader" or location["Writer"] != "vada_writer"):
         raise ValueError("unexpected controller location")
     env = {k: v for k, v in os.environ.items() if not k.startswith("PG")}
     env.update(LC_ALL="C", PGCONNECT_TIMEOUT="5",
                PGOPTIONS="-c default_transaction_read_only=on -c lock_timeout=5s -c statement_timeout=60s")
     argv = ["psql", "-XAtqw", "-v", "ON_ERROR_STOP=1", "-h", socket, "-p", "5432",
-            "-d", "orrery", "-U", "orrery_owner"]
+            "-d", "vada", "-U", "vada_owner"]
     query = """SELECT json_build_object('system', system_identifier::text, 'database', current_database(),
                    'schema', version || ' ' || digest, 'directory', current_setting('data_directory'))
-               FROM pg_control_system(), orrery_internal.controller_schema"""
+               FROM pg_control_system(), vada_internal.controller_schema"""
     # One connection for endpoint identity and all rows. Never save data.
     with subprocess.Popen([*argv, "-c", query, "-f", HERE / "fingerprint.sql"],
                           env=env, stdout=subprocess.PIPE) as reader:

@@ -38,10 +38,10 @@ import io.github.joshsymonds.vada.api.VadaCallException
 import io.github.joshsymonds.vada.api.VadaClient
 import io.github.joshsymonds.vada.api.Quiescence
 import io.github.joshsymonds.vada.awaitUntil
-import io.github.joshsymonds.orrery.gen.orrery.v1.SendTextRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.InboxSendRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.MessageReceipt as MessageReceiptProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.ReceiptState as ReceiptStateProto
+import io.github.joshsymonds.vada.gen.vada.v1.SendTextRequest
+import io.github.joshsymonds.vada.gen.vada.v1.InboxSendRequest
+import io.github.joshsymonds.vada.gen.vada.v1.MessageReceipt as MessageReceiptProto
+import io.github.joshsymonds.vada.gen.vada.v1.ReceiptState as ReceiptStateProto
 import io.github.joshsymonds.vada.mainThreadAndroidComposeRule
 import io.github.joshsymonds.vada.ui.theme.VadaTokens
 import java.io.IOException
@@ -64,7 +64,7 @@ import org.robolectric.annotation.Config
 
 private const val PANE_ID = "%3"
 private const val PANE_HOST = "example-host"
-private const val SEND_PATH = "/orrery.v1.Inbox/Send"
+private const val SEND_PATH = "/vada.v1.Inbox/Send"
 private const val OTHER_PANE_ID = "%2"
 private const val DRAFT = "first line\nsecond line"
 private const val OTHER_DRAFT = "text for the other pane"

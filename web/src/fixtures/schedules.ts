@@ -13,7 +13,7 @@ import {
   Schedules,
   ScheduleSelectionSchema,
   ScheduleSchema,
-} from "../gen/orrery/v1/schedules_pb";
+} from "../gen/vada/v1/schedules_pb";
 
 // The fields a fixture may set, as create takes them.
 type ScheduleInit = Exclude<Parameters<typeof create<typeof ScheduleSchema>>[1], Schedule | undefined>;

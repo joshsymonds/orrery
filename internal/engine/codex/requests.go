@@ -114,7 +114,7 @@ func (d *Driver) receiveRequest(offset int64, msg envelope) ([]session.Event, er
 }
 
 func (p requestParams) approvable(raw json.RawMessage) bool {
-	if p.Server != "orrery" || p.Mode != "form" || p.Schema.Type != "object" || p.Schema.Properties == nil ||
+	if p.Server != "vada" || p.Mode != "form" || p.Schema.Type != "object" || p.Schema.Properties == nil ||
 		len(p.Schema.Properties) != 0 {
 		return false
 	}

@@ -3,7 +3,7 @@ import { useContext, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Lexer, type Token, type Tokens } from "marked";
 
 import { pageDevice } from "./device";
-import type { ConversationState } from "./gen/orrery/v1/orrery_pb";
+import type { ConversationState } from "./gen/vada/v1/vada_pb";
 import { Icon } from "./glyphs";
 import { isWebURL, markedText, marksOf, type Marks } from "./text";
 
@@ -437,7 +437,7 @@ function Picture({ href, alt, label, caption, linked }: {
     const abort = new AbortController();
     let url = "";
     void window.fetch(local, {
-      headers: { "X-Orrery-Client": "orrery web", "X-Orrery-Device": pageDevice().id },
+      headers: { "X-Vada-Client": "vada web", "X-Vada-Device": pageDevice().id },
       signal: abort.signal,
       redirect: "error",
     }).then(async (response) => {

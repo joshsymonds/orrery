@@ -14,7 +14,7 @@ import {
   Host,
   type StartRequest,
   StartResponseSchema,
-} from "./gen/orrery/v1/orrery_pb";
+} from "./gen/vada/v1/vada_pb";
 import { Starter } from "./starter";
 import { assertNone, installTestDom, removeTestDom, teardownOnce } from "./testdom";
 import { turn, until } from "./testwait";

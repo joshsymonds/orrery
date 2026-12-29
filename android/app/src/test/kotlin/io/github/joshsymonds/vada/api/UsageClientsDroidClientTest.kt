@@ -1,11 +1,11 @@
 package io.github.joshsymonds.vada.api
 
 import com.connectrpc.Code
-import io.github.joshsymonds.orrery.gen.orrery.v1.UsageReading
-import io.github.joshsymonds.orrery.gen.orrery.v1.UsageReadingsResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.UsageSeatSpend
-import io.github.joshsymonds.orrery.gen.orrery.v1.UsageSpendRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.UsageSpendResponse
+import io.github.joshsymonds.vada.gen.vada.v1.UsageReading
+import io.github.joshsymonds.vada.gen.vada.v1.UsageReadingsResponse
+import io.github.joshsymonds.vada.gen.vada.v1.UsageSeatSpend
+import io.github.joshsymonds.vada.gen.vada.v1.UsageSpendRequest
+import io.github.joshsymonds.vada.gen.vada.v1.UsageSpendResponse
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
@@ -123,12 +123,12 @@ class UsageClientsDroidClientTest {
         assertEquals("POST", request.method)
         assertEquals(procedure, request.rawPath)
         assertEquals("application/proto", request.headers["content-type"])
-        assertEquals("orrery-android", request.headers["x-orrery-client"])
+        assertEquals("vada-android", request.headers["x-vada-client"])
     }
 
     private companion object {
-        const val USAGE_READINGS = "/orrery.v1.Usage/Readings"
-        const val USAGE_SPEND = "/orrery.v1.Usage/Spend"
+        const val USAGE_READINGS = "/vada.v1.Usage/Readings"
+        const val USAGE_SPEND = "/vada.v1.Usage/Spend"
 
         const val SPAN_FROM = 1_700_000_000L
         const val SPAN_TO = 1_700_086_400L

@@ -6,8 +6,8 @@ import android.app.NotificationManager
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import com.connectrpc.Code
-import io.github.joshsymonds.orrery.MainActivity
-import io.github.joshsymonds.orrery.push.OrreryPushService
+import io.github.joshsymonds.vada.MainActivity
+import io.github.joshsymonds.vada.push.VadaPushService
 import io.github.joshsymonds.vada.ServerSettings
 import io.github.joshsymonds.vada.api.AlertBook
 import io.github.joshsymonds.vada.api.FakeInbox
@@ -16,11 +16,11 @@ import io.github.joshsymonds.vada.api.InboxAlert
 import io.github.joshsymonds.vada.api.Quiescence
 import io.github.joshsymonds.vada.api.RecordedRequest
 import io.github.joshsymonds.vada.api.Reply
-import io.github.joshsymonds.orrery.gen.orrery.v1.AlertAckState as AlertAckStateProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.InboxAckRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.InboxAckResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.RegisterRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.RegisterResponse
+import io.github.joshsymonds.vada.gen.vada.v1.AlertAckState as AlertAckStateProto
+import io.github.joshsymonds.vada.gen.vada.v1.InboxAckRequest
+import io.github.joshsymonds.vada.gen.vada.v1.InboxAckResponse
+import io.github.joshsymonds.vada.gen.vada.v1.RegisterRequest
+import io.github.joshsymonds.vada.gen.vada.v1.RegisterResponse
 import io.github.joshsymonds.vada.push.PushNotifier.Companion.EXTRA_ANSWER
 import io.github.joshsymonds.vada.push.PushNotifier.Companion.EXTRA_KEY
 import io.github.joshsymonds.vada.push.PushNotifier.Companion.EXTRA_PANE
@@ -55,8 +55,8 @@ class VadaPushServiceTest {
     private val manager = application.getSystemService(NotificationManager::class.java)
     private val server = FakeVadaServer()
     private val inbox = FakeInbox(server)
-    private val service: OrreryPushService =
-        Robolectric.buildService(OrreryPushService::class.java).create().get()
+    private val service: VadaPushService =
+        Robolectric.buildService(VadaPushService::class.java).create().get()
 
     private val instance = "default"
     private val endpointUrl = "https://push.example.com/up/synthetic"
@@ -66,7 +66,7 @@ class VadaPushServiceTest {
     private val session = "synthetic-session"
     private val noticeTime = "1700000200"
     private val olderSeen = "1700000100"
-    private val registerPath = "/orrery.v1.Push/Register"
+    private val registerPath = "/vada.v1.Push/Register"
     private val syntheticAlert = "synthetic-alert"
     private val otherAlert = "other-alert"
     private val alertId = "alert-7"

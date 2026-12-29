@@ -34,10 +34,10 @@ WHERE session_id = $1 AND seq = $2 AND kind = 'engine_prompt' AND write_id <> ''
 -- Bootstrap only. A queued write can survive a different answer and a
 -- relaunch. Keep unresolved writes, regardless of their original position.
 WITH established AS (
-    SELECT v.seq, orrery_internal.project_json(v.payload) #>> '{fields,goalLaunch}' AS launch
+    SELECT v.seq, vada_internal.project_json(v.payload) #>> '{fields,goalLaunch}' AS launch
     FROM events v
     WHERE v.session_id = sqlc.arg(session_id) AND v.kind = 'engine_changed'
-      AND orrery_internal.project_json(v.payload) #>> '{fields,goalRevision}' = sqlc.arg(revision)::text
+      AND vada_internal.project_json(v.payload) #>> '{fields,goalRevision}' = sqlc.arg(revision)::text
     ORDER BY v.seq LIMIT 1
 ), answered_writes AS (
     SELECT json_array_elements_text(t.answered::json) AS write_id FROM events t
@@ -56,7 +56,7 @@ SELECT s.seq, COALESCE(p.seq, 0)::bigint AS prompt_seq, (s.launch IS NULL)::bool
        COALESCE(p.write_id, '')::text AS write_id,
        COALESCE(s.launch IS DISTINCT FROM 'false' AND sqlc.arg(revision)::text = '1'
            AND p.seq = (SELECT min(seq) FROM pending)
-           AND COALESCE(orrery_internal.project_json(p.payload)->>'sender', '') = '', false)::boolean AS opening
+           AND COALESCE(vada_internal.project_json(p.payload)->>'sender', '') = '', false)::boolean AS opening
 FROM established s LEFT JOIN pending p ON true ORDER BY p.seq;
 
 -- name: GoalTurnDelta :many
@@ -67,8 +67,8 @@ WITH changes AS (
            NULL::text AS answered, ''::text AS sender, ''::text AS prompt_id
     UNION ALL
     SELECT e.seq, e.write_id, e.answered,
-           CASE WHEN e.kind = 'engine_prompt' THEN COALESCE(orrery_internal.project_json(e.payload)->>'sender', '') ELSE '' END,
-           CASE WHEN e.kind = 'engine_prompt' THEN COALESCE(orrery_internal.project_json(e.payload)->>'promptId', '') ELSE '' END
+           CASE WHEN e.kind = 'engine_prompt' THEN COALESCE(vada_internal.project_json(e.payload)->>'sender', '') ELSE '' END,
+           CASE WHEN e.kind = 'engine_prompt' THEN COALESCE(vada_internal.project_json(e.payload)->>'promptId', '') ELSE '' END
     FROM events e
     WHERE e.session_id = sqlc.arg(session_id) AND e.seq > sqlc.arg(after_seq)
       AND e.kind IN ('engine_prompt', 'engine_turn_ended')

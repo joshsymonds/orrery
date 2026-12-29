@@ -12,7 +12,7 @@ import (
 	"github.com/joshsymonds/vada/internal/delivery/scheduling/fleet"
 	"github.com/joshsymonds/vada/internal/enginehost"
 	"github.com/joshsymonds/vada/internal/fleettest"
-	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
+	v1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
 )
 
 func TestRosterRecoveryOwnerOrder(t *testing.T) {

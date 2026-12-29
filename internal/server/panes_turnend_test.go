@@ -4,13 +4,13 @@ import (
 	"testing"
 	"time"
 
-	fleetv1 "github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1"
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
+	fleetv1 "github.com/joshsymonds/vada/internal/gen/vada/fleet/v1"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
 	"github.com/joshsymonds/vada/internal/protocol"
 	"github.com/joshsymonds/vada/internal/tmuxctl"
 )
 
-// Synthetic @orrery_id values of the turn-end fixtures. turnDoneSession went done at turnEndUnix and later went
+// Synthetic @vada_id values of the turn-end fixtures. turnDoneSession went done at turnEndUnix and later went
 // working again; turnOpenSession only went working.
 const (
 	turnDoneSession = "vada-turn-done"
@@ -18,7 +18,7 @@ const (
 	turnEndUnix     = int64(1794301200)
 )
 
-// startTurnPane starts a session named session on a pane running longCommand, sets its @orrery_id to vadaID
+// startTurnPane starts a session named session on a pane running longCommand, sets its @vada_id to vadaID
 // when vadaID is not empty, and returns the pane ID.
 func startTurnPane(t *testing.T, tmux *tmuxctl.Client, session, vadaID string) string {
 	t.Helper()
@@ -33,7 +33,7 @@ func startTurnPane(t *testing.T, tmux *tmuxctl.Client, session, vadaID string) s
 }
 
 // TestServePanesLastTurnEnd lists the panes of the controller's node, whose stored report carries the time each pane's
-// @orrery_id session last went done. The controller lists each pane's last_turn_end as its report gives it: the done
+// @vada_id session last went done. The controller lists each pane's last_turn_end as its report gives it: the done
 // pane answers its done time, and a pane that never went done answers 0.
 func TestServePanesLastTurnEnd(t *testing.T) {
 	t.Parallel()
@@ -45,9 +45,9 @@ func TestServePanesLastTurnEnd(t *testing.T) {
 	path := seedReports(t, storedReport{
 		host: routingController, heard: time.Unix(reportUnix, 0), heartbeat: &fleetv1.Heartbeat{
 			Panes: []*fleetv1.HostPane{
-				{Pane: &orreryv1.Pane{Id: donePane, LastTurnEnd: turnEndUnix}},
-				{Pane: &orreryv1.Pane{Id: openPane}},
-				{Pane: &orreryv1.Pane{Id: plainPane}},
+				{Pane: &vadav1.Pane{Id: donePane, LastTurnEnd: turnEndUnix}},
+				{Pane: &vadav1.Pane{Id: openPane}},
+				{Pane: &vadav1.Pane{Id: plainPane}},
 			},
 		},
 	})
@@ -66,6 +66,6 @@ func TestServePanesLastTurnEnd(t *testing.T) {
 		t.Errorf("pane without a done event last_turn_end = %d, want 0", got)
 	}
 	if got := ends[plainPane]; got != 0 {
-		t.Errorf("pane without @orrery_id last_turn_end = %d, want 0", got)
+		t.Errorf("pane without @vada_id last_turn_end = %d, want 0", got)
 	}
 }

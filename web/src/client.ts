@@ -3,19 +3,19 @@ import { Code, ConnectError, createClient, type Interceptor, type Transport } fr
 import { createConnectTransport } from "@connectrpc/connect-web";
 
 import { type DeviceIdentity, type DeviceStorage, pageDevice, pageStorage, register } from "./device";
-import { Accounts, Routes } from "./gen/orrery/v1/accounts_pb";
-import { ConversationAckSchema, Devices, Inbox } from "./gen/orrery/v1/inbox_pb";
-import { Notices } from "./gen/orrery/v1/notice_pb";
-import { Control, Events, Host, Panes, Picker, Presence, Sessions } from "./gen/orrery/v1/orrery_pb";
-import { Schedules } from "./gen/orrery/v1/schedules_pb";
-import { Steps } from "./gen/orrery/v1/steps_pb";
-import { Usage } from "./gen/orrery/v1/usage_pb";
+import { Accounts, Routes } from "./gen/vada/v1/accounts_pb";
+import { ConversationAckSchema, Devices, Inbox } from "./gen/vada/v1/inbox_pb";
+import { Notices } from "./gen/vada/v1/notice_pb";
+import { Control, Events, Host, Panes, Picker, Presence, Sessions } from "./gen/vada/v1/vada_pb";
+import { Schedules } from "./gen/vada/v1/schedules_pb";
+import { Steps } from "./gen/vada/v1/steps_pb";
+import { Usage } from "./gen/vada/v1/usage_pb";
 import { createOutbox, type OutboxClock } from "./outbox";
 import { realClock } from "./seen";
 
 // The server requires a client header and records its value on prompts. Keep the same wire identity across releases.
-const clientHeader = "X-Orrery-Client";
-const clientValue = "orrery web";
+const clientHeader = "X-Vada-Client";
+const clientValue = "vada web";
 
 const addClientHeader: Interceptor = (next) => (req) => {
   req.header.set(clientHeader, clientValue);
@@ -23,7 +23,7 @@ const addClientHeader: Interceptor = (next) => (req) => {
 };
 
 // The header a call names its device in, as internal/clientinbox.HeaderDevice gives it.
-const deviceHeader = "X-Orrery-Device";
+const deviceHeader = "X-Vada-Device";
 
 // addDeviceHeader names device on every call. A call that serve refuses as unauthenticated, because the device it names
 // is not registered, registers the device again and is retried once; a second refusal is the call's error. A Register

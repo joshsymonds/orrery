@@ -25,7 +25,7 @@ func (d *deskNotices) Post(n deskstream.Notice) { d.got = append(d.got, n) }
 // desks once, however often the controller raises it, and that one the owner heard of elsewhere is only recorded.
 func TestIncidentAlertsReachTheDeskOnce(t *testing.T) {
 	t.Parallel()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	storetest.Seed(t, path)
 	st, err := store.Open(t.Context(), path)
 	if err != nil {
@@ -92,7 +92,7 @@ func (q *failOnce) QueueOnce(ctx context.Context, device string, kind clientinbo
 // tells the open desks and each device when the controller's next pass raises the same alert.
 func TestIncidentAlertReachesTheDeskWhenRaiseIsCutShort(t *testing.T) {
 	t.Parallel()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	storetest.Seed(t, path)
 	st, err := store.Open(t.Context(), path)
 	if err != nil {

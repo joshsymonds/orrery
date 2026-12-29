@@ -1,7 +1,7 @@
 import {Code,ConnectError,createClient} from "@connectrpc/connect";
 import {createConnectTransport} from "@connectrpc/connect-web";
-import {Sessions,Control} from "../src/gen/orrery/v1/orrery_pb";
-import {Inbox,ReceiptState} from "../src/gen/orrery/v1/inbox_pb";
+import {Sessions,Control} from "../src/gen/vada/v1/vada_pb";
+import {Inbox,ReceiptState} from "../src/gen/vada/v1/inbox_pb";
 import type {Row} from "../src/rows";
 import {chromium} from "playwright-core";
 import type {Capture,Scenario} from "./api";
@@ -19,8 +19,8 @@ const assertions=[
 async function delivery(c:Capture,key:string,row:Row){
   const s=c.service;
   const transport=createConnectTransport({baseUrl:s.origin,interceptors:[next=>req=>{
-    req.header.set("X-Orrery-Device",key);
-    req.header.set("X-Orrery-Client","orrery web");
+    req.header.set("X-Vada-Device",key);
+    req.header.set("X-Vada-Client","vada web");
     return next(req);
   }]});
   const session=createClient(Sessions,transport);
@@ -57,10 +57,10 @@ async function access(c:Capture){
   const s=c.service;
   const page=await c.browser(s.origin);
   await page.locator("#app > *").first().waitFor({state:"attached"});
-  const key=await page.evaluate(()=>localStorage.getItem("orrery.device"));
+  const key=await page.evaluate(()=>localStorage.getItem("vada.device"));
   if(!key)throw Error("missing device");
-  const call=(method:string,device=key)=>page.request.post(s.origin+"/orrery.v1."+method,{
-    headers:{"X-Orrery-Client":"orrery web","X-Orrery-Device":device},data:{}
+  const call=(method:string,device=key)=>page.request.post(s.origin+"/vada.v1."+method,{
+    headers:{"X-Vada-Client":"vada web","X-Vada-Device":device},data:{}
   });
   const sessions=await call("Sessions/List");
   const registered=(await s.calls("Devices.Register")).length;

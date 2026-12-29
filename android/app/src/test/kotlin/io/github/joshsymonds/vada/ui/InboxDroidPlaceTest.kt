@@ -9,13 +9,13 @@ import androidx.compose.ui.test.performClick
 import io.github.joshsymonds.vada.api.FakeVadaServer
 import io.github.joshsymonds.vada.api.VadaClient
 import io.github.joshsymonds.vada.awaitUntil
-import io.github.joshsymonds.orrery.gen.orrery.v1.HeadlessSession
-import io.github.joshsymonds.orrery.gen.orrery.v1.HostStatusResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.ListHeadlessResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.ListResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.Pane as PaneProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.PanesListResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.Session as SessionProto
+import io.github.joshsymonds.vada.gen.vada.v1.HeadlessSession
+import io.github.joshsymonds.vada.gen.vada.v1.HostStatusResponse
+import io.github.joshsymonds.vada.gen.vada.v1.ListHeadlessResponse
+import io.github.joshsymonds.vada.gen.vada.v1.ListResponse
+import io.github.joshsymonds.vada.gen.vada.v1.Pane as PaneProto
+import io.github.joshsymonds.vada.gen.vada.v1.PanesListResponse
+import io.github.joshsymonds.vada.gen.vada.v1.Session as SessionProto
 import io.github.joshsymonds.vada.mainThreadComposeRule
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -38,10 +38,10 @@ class InboxDroidPlaceTest {
         const val NOW = 1_700_000_000L
         const val ALPHA = "/home/user/alpha"
         const val HOST = "example-host"
-        const val PANES_LIST = "/orrery.v1.Panes/List"
-        const val SESSIONS_LIST = "/orrery.v1.Sessions/List"
-        const val LIST_HEADLESS = "/orrery.v1.Sessions/ListHeadless"
-        const val HOST_STATUS = "/orrery.v1.Host/Status"
+        const val PANES_LIST = "/vada.v1.Panes/List"
+        const val SESSIONS_LIST = "/vada.v1.Sessions/List"
+        const val LIST_HEADLESS = "/vada.v1.Sessions/ListHeadless"
+        const val HOST_STATUS = "/vada.v1.Host/Status"
         const val PROJECT_TAG = "project:$HOST|$ALPHA"
         const val ENDED_TAG = "ended:$HOST|$ALPHA"
         const val TREE_TMUX_PANE = "%1"
@@ -78,11 +78,11 @@ class InboxDroidPlaceTest {
         .setQuestion("")
         .setQuestionHash("")
         .setNewestReply(NOW - 60)
-        .setOrreryId(vadaId)
+        .setVadaId(vadaId)
         .setClaudeSession("synthetic-claude-$id")
         .build()
 
-    /** A tmux pane's Session row: its marks, which serve sends with the id of the pane's @orrery_id. */
+    /** A tmux pane's Session row: its marks, which serve sends with the id of the pane's @vada_id. */
     private fun tmuxSession(id: String, archived: Boolean = false, ended: Boolean = false): SessionProto =
         SessionProto.newBuilder().setId(id).setArchived(archived).setEnded(ended).build()
 

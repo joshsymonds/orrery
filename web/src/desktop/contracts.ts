@@ -1,6 +1,6 @@
 import type { Row } from "../rows";
 
-export const appId = "io.github.joshsymonds.Orrery";
+export const appId = "io.github.joshsymonds.Vada";
 export const version = 1;
 
 // IPC and disk share closed JSON shapes. Infer the public types from the same

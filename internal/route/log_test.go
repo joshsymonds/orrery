@@ -100,7 +100,7 @@ func assertMode(t *testing.T, path string, want os.FileMode) {
 }
 
 func TestOpenLogCreatesMissingDirectoryAndFilePrivately(t *testing.T) {
-	dir := filepath.Join(t.TempDir(), "orrery")
+	dir := filepath.Join(t.TempDir(), "vada")
 	path := filepath.Join(dir, "notices.jsonl")
 
 	l, err := route.OpenLog(path)

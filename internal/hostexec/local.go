@@ -117,7 +117,7 @@ func lockWorktrees(dir string, mode int) (func() error, error) {
 		return nil, fmt.Errorf("hostexec: worktree lock of %s: %w", dir, err)
 	}
 	sum := sha256.Sum256([]byte(abs))
-	path := filepath.Join(os.TempDir(), "orrery-worktrees-"+hex.EncodeToString(sum[:8])+".lock")
+	path := filepath.Join(os.TempDir(), "vada-worktrees-"+hex.EncodeToString(sum[:8])+".lock")
 	file, err := os.OpenFile(filepath.Clean(path), os.O_CREATE|os.O_RDWR, 0o600)
 	if err != nil {
 		return nil, fmt.Errorf("hostexec: worktree lock of %s: %w", dir, err)

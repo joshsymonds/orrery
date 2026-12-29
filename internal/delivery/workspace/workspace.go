@@ -33,7 +33,7 @@ var (
 
 // retainedRefs is where Retain keeps commits reachable. Each ref is named by the commit it holds, so retaining is
 // repeatable and two retentions never compete for a name.
-const retainedRefs = "refs/orrery/retained/"
+const retainedRefs = "refs/vada/retained/"
 
 // Revision is retained work.
 type Revision struct {

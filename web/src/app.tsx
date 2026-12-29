@@ -21,9 +21,9 @@ import { type Conversation, shownConversation } from "./conversation";
 import { ConvoRow, type RunItem } from "./convorow";
 import { findMatches } from "./find";
 import { follow, type Trouble } from "./follow";
-import type { NoticeKey } from "./gen/orrery/v1/notice_pb";
-import type { HostStat, HostStatusResponse } from "./gen/orrery/v1/orrery_pb";
-import type { UsageSessionTotal } from "./gen/orrery/v1/usage_pb";
+import type { NoticeKey } from "./gen/vada/v1/notice_pb";
+import type { HostStat, HostStatusResponse } from "./gen/vada/v1/vada_pb";
+import type { UsageSessionTotal } from "./gen/vada/v1/usage_pb";
 import { Icon, stateWord } from "./glyphs";
 import { type HeadStore, memoryHeadStore } from "./headfold";
 import { type HeldMove, type HeldThing, heldMove } from "./held";
@@ -45,7 +45,7 @@ import { ProjectPage } from "./projectpage";
 import { Scheduled } from "./scheduled";
 import { ScheduleForm, type ScheduleTarget } from "./scheduleform";
 import { countSchedules, pending as pendingSchedule, scheduleProject, schedulesOf, useSchedules } from "./schedules";
-import type { ScheduleRun } from "./gen/orrery/v1/schedules_pb";
+import type { ScheduleRun } from "./gen/vada/v1/schedules_pb";
 import { engineLabel } from "./harness";
 import { newestItemKey, type ReaderHandle } from "./reader";
 import { flyoutOf, type FlyoutRow, railTiles } from "./railtiles";
@@ -646,7 +646,7 @@ function LiveApp({
         // A pane stream may announce reuse before the list catches up.
         const state = conversation.state;
         if (restoredRow?.key === cursorKey && state && onTargetChanged &&
-            ((state.pane && state.pane.orreryId !== restoredRow.archiveId) ||
+            ((state.pane && state.pane.vadaId !== restoredRow.archiveId) ||
              (state.session && state.session.id !== restoredRow.archiveId))) {
           onTargetChanged();
           return;

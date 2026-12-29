@@ -9,7 +9,7 @@ import (
 
 	"google.golang.org/protobuf/proto"
 
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
 )
 
 // paneBgAt returns the time of second s on 2026-11-09 at 10:00 UTC, which the transcripts of these tests stamp their
@@ -55,7 +55,7 @@ func paneBgTranscript(t *testing.T, lines ...string) string {
 }
 
 // paneBgRow returns the background row of state for the task id, or nil when state carries none.
-func paneBgRow(state *orreryv1.ConversationState, id string) *orreryv1.BackgroundTask {
+func paneBgRow(state *vadav1.ConversationState, id string) *vadav1.BackgroundTask {
 	for _, row := range state.GetBackground() {
 		if row.GetId() == id {
 			return row
@@ -66,7 +66,7 @@ func paneBgRow(state *orreryv1.ConversationState, id string) *orreryv1.Backgroun
 
 // awaitPaneBgRow reads the stream until a state carries the task id with status, and returns its row. It has no
 // deadline of its own.
-func awaitPaneBgRow(t *testing.T, stream *convStream, id, status string) *orreryv1.BackgroundTask {
+func awaitPaneBgRow(t *testing.T, stream *convStream, id, status string) *vadav1.BackgroundTask {
 	t.Helper()
 	for {
 		row := paneBgRow(stream.next(t).GetState(), id)
@@ -93,9 +93,9 @@ func TestPaneBackgroundServesRunningAndEnded(t *testing.T) {
 	client := convNodeClient(t, tmux, nil)
 	// Limit 2 keeps only the newest two items, so the running agent's start is not among them: its row comes from the
 	// whole transcript.
-	first := openConversation(t, client, &orreryv1.WatchConversationRequest{Pane: pane, Limit: 2}).next(t)
+	first := openConversation(t, client, &vadav1.WatchConversationRequest{Pane: pane, Limit: 2}).next(t)
 
-	want := []*orreryv1.BackgroundTask{
+	want := []*vadav1.BackgroundTask{
 		{
 			Id: "synthetic-running", ToolUseId: "toolu_running", Description: "synthetic running agent", Type: "agent",
 			SubagentType: "synthetic-worker", Status: "running", Started: paneBgAt(1).Unix(),
@@ -126,7 +126,7 @@ func TestPaneBackgroundFollowsAppendedEnd(t *testing.T) {
 	)
 	pane := conversationPane(t, tmux, liveOptions(path))
 	client := convNodeClient(t, tmux, nil)
-	stream := openConversation(t, client, &orreryv1.WatchConversationRequest{Pane: pane, Limit: 2})
+	stream := openConversation(t, client, &vadav1.WatchConversationRequest{Pane: pane, Limit: 2})
 
 	row := paneBgRow(stream.next(t).GetState(), "synthetic-agent")
 	if row == nil || row.GetStatus() != "running" || row.GetEnded() != 0 {
@@ -151,10 +151,10 @@ func TestPaneBackgroundResumeReadsFromStart(t *testing.T) {
 	pane := conversationPane(t, tmux, liveOptions(path))
 	client := convNodeClient(t, tmux, nil)
 	id := filepath.Base(path)
-	held := openConversation(t, client, &orreryv1.WatchConversationRequest{Pane: pane, Limit: 2}).next(t).GetSeq()
+	held := openConversation(t, client, &vadav1.WatchConversationRequest{Pane: pane, Limit: 2}).next(t).GetSeq()
 
 	appendTranscript(t, path, paneBgNotify(3, "synthetic-shell", "completed"))
-	resumed := openConversation(t, client, &orreryv1.WatchConversationRequest{
+	resumed := openConversation(t, client, &vadav1.WatchConversationRequest{
 		Pane: pane, Limit: 2, Transcript: id, After: held,
 	}).next(t)
 	if resumed.GetReset_() {

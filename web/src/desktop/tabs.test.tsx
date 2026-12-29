@@ -1,5 +1,5 @@
 import { create } from "@bufbuild/protobuf";
-import { HeadlessSessionSchema, HostStatusResponseSchema, SessionsWatchConversationResponseSchema } from "../gen/orrery/v1/orrery_pb";
+import { HeadlessSessionSchema, HostStatusResponseSchema, SessionsWatchConversationResponseSchema } from "../gen/vada/v1/vada_pb";
 import { rowsFrom } from "../rows";
 import assert from "node:assert/strict";
 import { test } from "node:test";

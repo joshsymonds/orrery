@@ -13,12 +13,12 @@ import (
 	"time"
 
 	"github.com/joshsymonds/vada/internal/delivery/scheduling/transport"
-	wire "github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1"
+	wire "github.com/joshsymonds/vada/internal/gen/vada/fleet/v1"
 
 	"github.com/joshsymonds/vada/internal/clock"
 	"github.com/joshsymonds/vada/internal/delivery/capture"
 	"github.com/joshsymonds/vada/internal/delivery/rollout"
-	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
+	v1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
 	"github.com/joshsymonds/vada/internal/holder"
 )
 
@@ -450,7 +450,7 @@ func (c *Controller) spawnWorker(ctx context.Context, dir string, lock *os.File)
 	}
 	args := []string{WorkerFlag}
 	if c.WorkerScope != "" {
-		args = append(holder.ScopeFlags("orrery-command-"+filepath.Base(dir)), binary, WorkerFlag)
+		args = append(holder.ScopeFlags("vada-command-"+filepath.Base(dir)), binary, WorkerFlag)
 		binary = c.WorkerScope
 	}
 	//nolint:gosec // Re-execute this binary with the generated spool path.

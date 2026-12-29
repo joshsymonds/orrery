@@ -30,12 +30,12 @@ import io.github.joshsymonds.vada.awaitExactlyOne
 import io.github.joshsymonds.vada.awaitNone
 import io.github.joshsymonds.vada.awaitUntil
 import io.github.joshsymonds.vada.awaitUntilAfterIdle
-import io.github.joshsymonds.orrery.gen.orrery.v1.ClientMessage
-import io.github.joshsymonds.orrery.gen.orrery.v1.InboxSendRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.MessageReceipt as MessageReceiptProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.Pane as PaneProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.PanesListResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.ReceiptState as ReceiptStateProto
+import io.github.joshsymonds.vada.gen.vada.v1.ClientMessage
+import io.github.joshsymonds.vada.gen.vada.v1.InboxSendRequest
+import io.github.joshsymonds.vada.gen.vada.v1.MessageReceipt as MessageReceiptProto
+import io.github.joshsymonds.vada.gen.vada.v1.Pane as PaneProto
+import io.github.joshsymonds.vada.gen.vada.v1.PanesListResponse
+import io.github.joshsymonds.vada.gen.vada.v1.ReceiptState as ReceiptStateProto
 import io.github.joshsymonds.vada.mainThreadComposeRule
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.atomic.AtomicInteger
@@ -52,8 +52,8 @@ import org.robolectric.annotation.Config
 
 private const val PANE_ID = "%3"
 private const val PANE_HOST = "example-host"
-private const val INBOX_SEND_PATH = "/orrery.v1.Inbox/Send"
-private const val PANES_PATH = "/orrery.v1.Panes/List"
+private const val INBOX_SEND_PATH = "/vada.v1.Inbox/Send"
+private const val PANES_PATH = "/vada.v1.Panes/List"
 private const val FLASH_MILLIS = 300L
 private const val WINDOW_MILLIS = 5_000L
 private const val CHANGED_AT = 1_000L

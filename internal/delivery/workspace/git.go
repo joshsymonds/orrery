@@ -130,7 +130,7 @@ func Source(ctx context.Context, repo string) (string, string, error) {
 
 // HostProfile recognizes only an explicit local host selection.
 func HostProfile(ctx context.Context, repo string) bool {
-	text, err := git(ctx, repo, nil, "config", "--local", "--no-includes", "--get", "orrery.environment")
+	text, err := git(ctx, repo, nil, "config", "--local", "--no-includes", "--get", "vada.environment")
 	return err == nil && strings.TrimSpace(text) == "host"
 }
 

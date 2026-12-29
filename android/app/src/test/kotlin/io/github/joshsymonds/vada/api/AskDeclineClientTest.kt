@@ -1,8 +1,8 @@
 package io.github.joshsymonds.vada.api
 
 import com.connectrpc.Code
-import io.github.joshsymonds.orrery.gen.orrery.v1.DeclineRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.DeclineResponse
+import io.github.joshsymonds.vada.gen.vada.v1.DeclineRequest
+import io.github.joshsymonds.vada.gen.vada.v1.DeclineResponse
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -75,11 +75,11 @@ class AskDeclineClientTest {
         assertEquals("POST", request.method)
         assertEquals(procedure, request.rawPath)
         assertEquals("application/proto", request.headers["content-type"])
-        assertEquals("orrery-android", request.headers["x-orrery-client"])
+        assertEquals("vada-android", request.headers["x-vada-client"])
     }
 
     private companion object {
         const val SESSION_ID = "0123456789abcdef0123456789abcdef"
-        const val CONTROL_DECLINE = "/orrery.v1.Control/Decline"
+        const val CONTROL_DECLINE = "/vada.v1.Control/Decline"
     }
 }

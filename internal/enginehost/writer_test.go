@@ -63,7 +63,7 @@ func (a *recordingApplier) waitCalls(t *testing.T, n int) {
 // openStore opens a store in a temp dir, with opts after storetest.NoSync, and closes it when the test ends.
 func openStore(t *testing.T, opts ...store.Option) (*store.Store, string) {
 	t.Helper()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	storetest.Seed(t, path)
 	s, err := store.Open(t.Context(), path, append([]store.Option{storetest.NoSync()}, opts...)...)
 	if err != nil {
@@ -140,7 +140,7 @@ func lockWrites(t *testing.T, path string) (release func()) {
 	if err != nil {
 		t.Fatalf("second connection: %v", err)
 	}
-	if _, err := conn.ExecContext(t.Context(), "BEGIN; SELECT orrery_internal.begin_write('all')"); err != nil {
+	if _, err := conn.ExecContext(t.Context(), "BEGIN; SELECT vada_internal.begin_write('all')"); err != nil {
 		t.Fatalf("take write lock: %v", err)
 	}
 	var once sync.Once
@@ -592,7 +592,7 @@ func TestMissingEngineSessionDropsItsOpAndStoresTheRest(t *testing.T) {
 	if err := s.ApplyEngine(ctx, []store.EngineOp{addB}, now); err != nil {
 		t.Fatalf("add session b: %v", err)
 	}
-	if err := s.SyncServer(ctx, "", "orrery-test", nil, now); err != nil {
+	if err := s.SyncServer(ctx, "", "vada-test", nil, now); err != nil {
 		t.Fatalf("SyncServer: %v", err)
 	}
 	if err := s.Prune(ctx, now); err != nil {

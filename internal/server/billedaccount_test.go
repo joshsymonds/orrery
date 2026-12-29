@@ -17,9 +17,9 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"github.com/joshsymonds/vada/internal/enginehost"
-	"github.com/joshsymonds/vada/internal/gen/orrery/engine/v1/enginev1connect"
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
-	"github.com/joshsymonds/vada/internal/gen/orrery/v1/orreryv1connect"
+	"github.com/joshsymonds/vada/internal/gen/vada/engine/v1/enginev1connect"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
+	"github.com/joshsymonds/vada/internal/gen/vada/v1/vadav1connect"
 	"github.com/joshsymonds/vada/internal/ledger"
 	"github.com/joshsymonds/vada/internal/llmroutes"
 	"github.com/joshsymonds/vada/internal/server"
@@ -44,8 +44,8 @@ const (
 // reader reads the ledger file at LedgerPath. Accounts and Routes are serve's clients, Store is the store behind both,
 // and Path is the store's file.
 type billedHarness struct {
-	Accounts   orreryv1connect.AccountsClient
-	Routes     orreryv1connect.RoutesClient
+	Accounts   vadav1connect.AccountsClient
+	Routes     vadav1connect.RoutesClient
 	Store      *store.Store
 	Path       string
 	LedgerPath string
@@ -56,7 +56,7 @@ type billedHarness struct {
 func newBilledHarness(t *testing.T) billedHarness {
 	t.Helper()
 	dir := t.TempDir()
-	path := filepath.Join(dir, "orrery.db")
+	path := filepath.Join(dir, "vada.db")
 	storetest.Seed(t, path)
 	st, err := store.Open(t.Context(), path, storetest.NoSync())
 	if err != nil {
@@ -110,8 +110,8 @@ func newBilledHarness(t *testing.T) billedHarness {
 	t.Cleanup(srv.Close)
 	httpClient := &http.Client{Transport: headerTransport{base: http.DefaultTransport, login: allowedLogin}}
 	return billedHarness{
-		Accounts:   orreryv1connect.NewAccountsClient(httpClient, srv.URL),
-		Routes:     orreryv1connect.NewRoutesClient(httpClient, srv.URL),
+		Accounts:   vadav1connect.NewAccountsClient(httpClient, srv.URL),
+		Routes:     vadav1connect.NewRoutesClient(httpClient, srv.URL),
 		Store:      st,
 		Path:       path,
 		LedgerPath: ledgerPath,
@@ -177,16 +177,16 @@ func recordSeatKey(t *testing.T, path, seat, key string, at int64) {
 // answers.
 func replaceBilledRoutes(t *testing.T, h billedHarness, reg llmroutes.Registry) error {
 	t.Helper()
-	_, err := h.Routes.Replace(t.Context(), connect.NewRequest(&orreryv1.RoutesReplaceRequest{
+	_, err := h.Routes.Replace(t.Context(), connect.NewRequest(&vadav1.RoutesReplaceRequest{
 		Registry: llmroutes.ToProto(reg),
 	}))
 	return err
 }
 
 // listBilledAccounts lists the accounts through h's Accounts client and fails t unless it answers.
-func listBilledAccounts(t *testing.T, h billedHarness) []*orreryv1.Account {
+func listBilledAccounts(t *testing.T, h billedHarness) []*vadav1.Account {
 	t.Helper()
-	listed, err := h.Accounts.List(t.Context(), connect.NewRequest(&orreryv1.AccountsListRequest{}))
+	listed, err := h.Accounts.List(t.Context(), connect.NewRequest(&vadav1.AccountsListRequest{}))
 	if err != nil {
 		t.Fatalf("List: %v", err)
 	}
@@ -194,9 +194,9 @@ func listBilledAccounts(t *testing.T, h billedHarness) []*orreryv1.Account {
 }
 
 // addBilledAccount adds a billed account naming seat through h's Accounts client, and returns the account it answers.
-func addBilledAccount(t *testing.T, h billedHarness, name, seat string) *orreryv1.Account {
+func addBilledAccount(t *testing.T, h billedHarness, name, seat string) *vadav1.Account {
 	t.Helper()
-	added, err := h.Accounts.Add(t.Context(), connect.NewRequest(&orreryv1.AccountsAddRequest{
+	added, err := h.Accounts.Add(t.Context(), connect.NewRequest(&vadav1.AccountsAddRequest{
 		Name: name, Provider: "synthetic-provider", Plan: "synthetic-label", Seat: seat,
 	}))
 	if err != nil {
@@ -224,7 +224,7 @@ func TestBilledAccountAddWithSeat(t *testing.T) {
 		t.Fatalf("Replace: %v", err)
 	}
 	added := addBilledAccount(t, h, "Synthetic billed", billedMeteredSeat)
-	want := &orreryv1.Account{
+	want := &vadav1.Account{
 		Id:       added.GetId(),
 		Name:     "Synthetic billed",
 		Provider: "synthetic-provider",
@@ -256,17 +256,17 @@ func TestBilledAccountAddWithSeat(t *testing.T) {
 
 func TestBilledAccountAddRefusals(t *testing.T) {
 	t.Parallel()
-	billedAdd := func(seat string) *orreryv1.AccountsAddRequest {
-		return &orreryv1.AccountsAddRequest{Name: "Synthetic", Provider: "synthetic-provider", Seat: seat}
+	billedAdd := func(seat string) *vadav1.AccountsAddRequest {
+		return &vadav1.AccountsAddRequest{Name: "Synthetic", Provider: "synthetic-provider", Seat: seat}
 	}
 	cases := []struct {
 		name    string
-		req     *orreryv1.AccountsAddRequest
+		req     *vadav1.AccountsAddRequest
 		message string
 	}{
 		{
 			name: "token beside a seat",
-			req: &orreryv1.AccountsAddRequest{
+			req: &vadav1.AccountsAddRequest{
 				Name: "Synthetic", Provider: "synthetic-provider", Token: "sk-ant-oat01-synthetic",
 				Seat: billedMeteredSeat,
 			},
@@ -294,7 +294,7 @@ func TestBilledAccountAddRefusals(t *testing.T) {
 		},
 		{
 			name:    "no provider",
-			req:     &orreryv1.AccountsAddRequest{Name: "Synthetic", Seat: billedMeteredSeat},
+			req:     &vadav1.AccountsAddRequest{Name: "Synthetic", Seat: billedMeteredSeat},
 			message: "provider: empty",
 		},
 	}
@@ -321,7 +321,7 @@ func TestBilledAccountAddRefusesSeatNamedTwice(t *testing.T) {
 		t.Fatalf("Replace: %v", err)
 	}
 	first := addBilledAccount(t, h, "Synthetic first", billedMeteredSeat)
-	_, err := h.Accounts.Add(t.Context(), connect.NewRequest(&orreryv1.AccountsAddRequest{
+	_, err := h.Accounts.Add(t.Context(), connect.NewRequest(&vadav1.AccountsAddRequest{
 		Name: "Synthetic second", Provider: "synthetic-provider", Seat: billedMeteredSeat,
 	}))
 	billedWantRefusal(t, "serve Add of a named seat", err,
@@ -354,7 +354,7 @@ func TestBilledAccountRoutesReplaceRefuses(t *testing.T) {
 		`routes: seat "seat-metered", which billed account `+billed.GetId()+
 			" names, is no longer a metered inject or a sigv4 seat")
 
-	got, err := h.Routes.Get(t.Context(), connect.NewRequest(&orreryv1.RoutesGetRequest{}))
+	got, err := h.Routes.Get(t.Context(), connect.NewRequest(&vadav1.RoutesGetRequest{}))
 	if err != nil {
 		t.Fatalf("Get: %v", err)
 	}
@@ -406,7 +406,7 @@ func TestBilledAccountFingerprintFromLedger(t *testing.T) {
 }
 
 // fingerprintsOf returns the fingerprint of each account in accounts, keyed by id.
-func fingerprintsOf(accounts []*orreryv1.Account) map[string]string {
+func fingerprintsOf(accounts []*vadav1.Account) map[string]string {
 	fingerprints := make(map[string]string, len(accounts))
 	for _, account := range accounts {
 		fingerprints[account.GetId()] = account.GetFingerprint()

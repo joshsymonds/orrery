@@ -10,7 +10,7 @@ import (
 
 	"github.com/joshsymonds/vada/internal/fleetctl"
 	"github.com/joshsymonds/vada/internal/fleethost"
-	fleetv1 "github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1"
+	fleetv1 "github.com/joshsymonds/vada/internal/gen/vada/fleet/v1"
 	"github.com/joshsymonds/vada/internal/hostexec"
 	"github.com/joshsymonds/vada/internal/store"
 	"github.com/joshsymonds/vada/internal/storetest"
@@ -96,7 +96,7 @@ var _ fleethost.Keeper = (*fleetctl.Keeper)(nil)
 // newReadyKeeper returns a fleetctl Keeper over a new store, whose clock and timers are clock.
 func newReadyKeeper(t *testing.T, clock *readyClock) *fleetctl.Keeper {
 	t.Helper()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	storetest.Seed(t, path)
 	st, err := store.Open(t.Context(), path, storetest.NoSync())
 	if err != nil {

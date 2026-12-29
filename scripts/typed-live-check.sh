@@ -5,11 +5,11 @@
 #
 # Run by hand only. It spends Haiku turns on the signed-in account, so nothing calls it:
 # not `just check`, not CI. Run it under
-# `flock /tmp/claude-1000/orrery-heavy.lock` because it is a heavy job.
+# `flock /tmp/claude-1000/vada-heavy.lock` because it is a heavy job.
 #
 # Isolation: Claude Code runs on a private tmux server (its own -L name, -f /dev/null) in a
 # fresh throwaway directory, with hooks disabled through --settings, so nothing reaches
-# vadad, the desk or the phone. Hooks also set the pane's @orrery_state, and with them off the
+# vadad, the desk or the phone. Hooks also set the pane's @vada_state, and with them off the
 # script sets that option by hand before each send.
 #
 # Usage: scripts/typed-live-check.sh [agents|titled|overflow]
@@ -233,10 +233,10 @@ mid_reply_text() {
     printf '%s' "Case 3 of the Vada live check, sent while a long reply streams. Reply with only ${marker_mid} and nothing else."
 }
 
-# set_state STATE sets @orrery_state on the pane by hand, because hooks are off and nothing
+# set_state STATE sets @vada_state on the pane by hand, because hooks are off and nothing
 # else sets it. `vada send` types only when this state is working or done.
 set_state() {
-    tm set-option -p -t "$pane" @orrery_state "$1"
+    tm set-option -p -t "$pane" @vada_state "$1"
 }
 
 # send_message STATE TEXT sets the pane state, then runs the BUILT vada send against the
@@ -514,12 +514,12 @@ cleanup() {
 }
 
 # remove_workdir removes the throwaway directory only when it is a directory this run made:
-# a direct child of the temp base whose name starts with orrery-live-. Otherwise it is left
+# a direct child of the temp base whose name starts with vada-live-. Otherwise it is left
 # in place and printed.
 remove_workdir() {
     [ -n "$workdir" ] || return 0
     case "$workdir" in
-        "$scratch_base"/orrery-live-*)
+        "$scratch_base"/vada-live-*)
             if [ -d "$workdir" ]; then
                 rm -rf -- "$workdir"
             fi
@@ -563,12 +563,12 @@ elif [ $# -eq 1 ]; then
 fi
 
 echo "build: go build ./cmd/vada"
-build=$(mktemp -d "$scratch_base/orrery-live-build-XXXXXX")
+build=$(mktemp -d "$scratch_base/vada-live-build-XXXXXX")
 (cd "$repo" && go build -o "$build/vada" ./cmd/vada)
 
-workdir=$(mktemp -d "$scratch_base/orrery-live-XXXXXX")
+workdir=$(mktemp -d "$scratch_base/vada-live-XXXXXX")
 workdir=$(cd "$workdir" && pwd -P)
-server="orrery-live-$$"
+server="vada-live-$$"
 
 # The session id is chosen here and passed to claude, so the main transcript is the file named
 # by this id. A forked subtask writes under that id's subagents directory instead.

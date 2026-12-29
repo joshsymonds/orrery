@@ -5,7 +5,7 @@ import (
 
 	"connectrpc.com/connect"
 
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
 )
 
 // usageDirectoryWindow is the fixed message for a directory read whose window ends before it starts.
@@ -16,8 +16,8 @@ const usageDirectoryWindow = "directory window ends before it starts"
 // unavailable, and a window that ends before it starts answers invalid argument.
 func (u usageServer) DirectoryTotals(
 	ctx context.Context,
-	req *connect.Request[orreryv1.UsageDirectoryTotalsRequest],
-) (*connect.Response[orreryv1.UsageDirectoryTotalsResponse], error) {
+	req *connect.Request[vadav1.UsageDirectoryTotalsRequest],
+) (*connect.Response[vadav1.UsageDirectoryTotalsResponse], error) {
 	if u.ledger == nil {
 		return nil, listError(connect.CodeUnavailable, usageUnavailable)
 	}
@@ -29,9 +29,9 @@ func (u usageServer) DirectoryTotals(
 	if err != nil {
 		return nil, listError(connect.CodeInternal, "read directory totals")
 	}
-	directories := make([]*orreryv1.UsageDirectoryTotal, 0, len(totals))
+	directories := make([]*vadav1.UsageDirectoryTotal, 0, len(totals))
 	for _, total := range totals {
-		directories = append(directories, &orreryv1.UsageDirectoryTotal{
+		directories = append(directories, &vadav1.UsageDirectoryTotal{
 			Directory:           total.Directory,
 			Requests:            total.Requests,
 			InputTokens:         total.InputTokens,
@@ -42,5 +42,5 @@ func (u usageServer) DirectoryTotals(
 			UnknownCostRequests: total.UnknownCostRequests,
 		})
 	}
-	return connect.NewResponse(&orreryv1.UsageDirectoryTotalsResponse{Directories: directories}), nil
+	return connect.NewResponse(&vadav1.UsageDirectoryTotalsResponse{Directories: directories}), nil
 }

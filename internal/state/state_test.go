@@ -31,7 +31,7 @@ func newServer(t *testing.T) *tmuxctl.Client {
 	if _, err := rand.Read(suffix[:]); err != nil {
 		t.Fatalf("random server name: %v", err)
 	}
-	name := fmt.Sprintf("orrery-state-test-%d-%x", os.Getpid(), suffix)
+	name := fmt.Sprintf("vada-state-test-%d-%x", os.Getpid(), suffix)
 	client, err := tmuxctl.New(tmuxctl.Server{Name: name})
 	if err != nil {
 		t.Fatalf("New(Name=%q): %v", name, err)
@@ -69,7 +69,7 @@ func option(t *testing.T, client *tmuxctl.Client, pane, name string) (string, bo
 	return value, ok
 }
 
-// wantState checks the @orrery_state option of pane.
+// wantState checks the @vada_state option of pane.
 func wantState(t *testing.T, client *tmuxctl.Client, pane string, want protocol.State) {
 	t.Helper()
 	if got, _ := option(t, client, pane, protocol.OptionState); got != string(want) {
@@ -77,7 +77,7 @@ func wantState(t *testing.T, client *tmuxctl.Client, pane string, want protocol.
 	}
 }
 
-// wantQuestion checks the @orrery_question option of pane; want "" means unset.
+// wantQuestion checks the @vada_question option of pane; want "" means unset.
 func wantQuestion(t *testing.T, client *tmuxctl.Client, pane, want string) {
 	t.Helper()
 	got, ok := option(t, client, pane, protocol.OptionQuestion)
@@ -165,7 +165,7 @@ func endTurn(t *testing.T, client *tmuxctl.Client, pane string, at time.Time) {
 	applyPane(t, client, pane, state.Pane{Status: paneregistry.StatusIdle}, at)
 }
 
-// setWorking writes @orrery_state as working, for a pane whose @orrery_changed is unset or malformed, which no
+// setWorking writes @vada_state as working, for a pane whose @vada_changed is unset or malformed, which no
 // registry update leaves.
 func setWorking(t *testing.T, client *tmuxctl.Client, pane string) {
 	t.Helper()
@@ -210,7 +210,7 @@ func truncatedMarker(tool, full string) string {
 	return `{"tool":"` + tool + `","truncated":true,"sha256":"` + hex.EncodeToString(sum[:]) + `"}`
 }
 
-// toolRecord is the decoded @orrery_tool value the tool tests check.
+// toolRecord is the decoded @vada_tool value the tool tests check.
 type toolRecord struct {
 	ID    string `json:"id"`
 	Name  string `json:"name"`
@@ -218,7 +218,7 @@ type toolRecord struct {
 	Start int64  `json:"start"`
 }
 
-// readTool decodes the @orrery_tool option of pane; ok is false when it is unset.
+// readTool decodes the @vada_tool option of pane; ok is false when it is unset.
 func readTool(t *testing.T, client *tmuxctl.Client, pane string) (toolRecord, bool) {
 	t.Helper()
 	raw, ok := option(t, client, pane, protocol.OptionTool)
@@ -232,7 +232,7 @@ func readTool(t *testing.T, client *tmuxctl.Client, pane string) (toolRecord, bo
 	return record, true
 }
 
-// wantToolID checks the id of the @orrery_tool option of pane; want "" means unset.
+// wantToolID checks the id of the @vada_tool option of pane; want "" means unset.
 func wantToolID(t *testing.T, client *tmuxctl.Client, pane, want string) {
 	t.Helper()
 	record, ok := readTool(t, client, pane)
@@ -501,7 +501,7 @@ func TestEndInterruptedTurn(t *testing.T) {
 	t.Run("interruption before a re-prompt on a working pane leaves the new turn alone", func(t *testing.T) {
 		client, pane := startPane(t)
 		startTurn(t, client, pane, t0)
-		// A re-prompt on a working pane changes no state, so @orrery_changed stays at the first prompt.
+		// A re-prompt on a working pane changes no state, so @vada_changed stays at the first prompt.
 		applyBusy(t, client, pane, t0.Add(time.Minute),
 			registryPrompt(1700000000, "go"),
 			registryAssistant(1700000000, registryTool("synthetic-1", "Bash", bashInput("echo synthetic"))),

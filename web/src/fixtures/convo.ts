@@ -12,13 +12,13 @@ import {
   PanesListResponseSchema,
   WatchConversationResponseSchema,
   type WatchConversationResponse,
-} from "../gen/orrery/v1/orrery_pb";
+} from "../gen/vada/v1/vada_pb";
 import { at } from "./clock";
 import { call, type ItemInit, prompt, reply } from "./panes";
 import { type Slices, sampleSlices } from "./slices";
 
 // conversationCall is the procedure a conversation is streamed by, which the loading story holds.
-const conversationCall = "orrery.v1.Panes/WatchConversation";
+const conversationCall = "vada.v1.Panes/WatchConversation";
 
 // blocksItems is the Every Block transcript: the owner's prompt, a call, a prompt another sender wrote, and the reply.
 const blocksItems: ItemInit[] = [
@@ -59,7 +59,7 @@ function convoPane(id: string, session: string, cwd: string, summary: string, st
     id, host: "halyard", session, pane: Number(id.slice(1)), cwd, command: "claude", state, summary, label: summary,
     changed, seen, question: "", context: "", activity: changed, tool: "",
     claudeSession: `5e0e0000-0000-4000-8000-${id.slice(1).padStart(12, "0")}`, questionHash: "",
-    newestReply: changed, lastTurnEnd: changed, orreryId: "",
+    newestReply: changed, lastTurnEnd: changed, vadaId: "",
   });
 }
 
@@ -132,4 +132,4 @@ export const convoWorkingSlices: Slices = {
 export const convoSentWords = "Keep the pin and skip the Lisbon case.";
 
 // convoSendingSlices is convoSlices with Inbox.Send held unanswered, so a message the reply box sends stays sending.
-export const convoSendingSlices: Slices = { ...convoSlices, hold: new Set(["orrery.v1.Inbox/Send"]) };
+export const convoSendingSlices: Slices = { ...convoSlices, hold: new Set(["vada.v1.Inbox/Send"]) };

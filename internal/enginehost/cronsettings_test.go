@@ -28,12 +28,12 @@ type cronHookSettings struct {
 	} `json:"hooks"`
 }
 
-// testVada returns the client path used by holders and hooks. holdertest installs it under the orrery alias.
+// testVada returns the client path used by holders and hooks. holdertest installs it under the vada alias.
 func testVada(t *testing.T) string {
 	t.Helper()
-	path, err := exec.LookPath("orrery")
+	path, err := exec.LookPath("vada")
 	if err != nil {
-		t.Fatalf("find orrery: %v", err)
+		t.Fatalf("find vada: %v", err)
 	}
 	abs, err := filepath.Abs(path)
 	if err != nil {
@@ -171,7 +171,7 @@ func TestCronTakeoverStampEnvKeptWithHook(t *testing.T) {
 		t.Fatalf("fake claude starts = %q, want one", args)
 	}
 	settings := cronHookOf(t, args[0])
-	wantEnv := map[string]string{"ANTHROPIC_BASE_URL": "http://127.0.0.1:9", "ORRERY_STAMP_TEST": "whole"}
+	wantEnv := map[string]string{"ANTHROPIC_BASE_URL": "http://127.0.0.1:9", "VADA_STAMP_TEST": "whole"}
 	if !maps.Equal(settings.Env, wantEnv) {
 		t.Fatalf("--settings env = %v, want the stamp's env %v", settings.Env, wantEnv)
 	}

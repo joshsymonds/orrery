@@ -7,7 +7,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
+	v1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
 	"github.com/joshsymonds/vada/internal/waittest"
 )
 
@@ -16,7 +16,7 @@ import (
 func TestDeliveryUpgrade(t *testing.T) {
 	p := newDeliveryProject(t)
 	held := p.holdFirstCheck(t)
-	const previous = "orreryd-previous"
+	const previous = "vadad-previous"
 	old := os.Getenv("DELIVERY_PREVIOUS_DAEMON")
 	if !filepath.IsAbs(old) {
 		t.Fatal("set DELIVERY_PREVIOUS_DAEMON to the v0.88.2 binary")
@@ -61,7 +61,7 @@ func TestDeliveryUpgrade(t *testing.T) {
 	case <-guard:
 		t.Fatal("old check did not start")
 	}
-	current := p.startOrreryd(t, true)
+	current := p.startVadad(t, true)
 	defer func() { wantExit(t, current.stop(t), 0) }()
 	s := p.until(t, func(s *v1.Design) bool { return len(s.Candidates[0].Checks) > 0 })
 	if len(s.Attempts) != 1 || s.Attempts[0].Status.Phase != "uncertain" || checkStarts(s) != 1 || len(s.Releases) > 0 {

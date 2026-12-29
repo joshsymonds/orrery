@@ -14,7 +14,7 @@ export interface Problem {
 
 // The Kotlin linted, repository-relative. theme/ holds the tokens and their motion, so it may name a Palette, a
 // MaterialTheme and a tween; the generated VadaTokens.kt is exempt.
-const ui = "android/app/src/main/kotlin/io/github/joshsymonds/orrery/ui/";
+const ui = "android/app/src/main/kotlin/io/github/joshsymonds/vada/ui/";
 const theme = `${ui}theme/`;
 const generated = `${theme}VadaTokens.kt`;
 

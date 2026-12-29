@@ -130,7 +130,7 @@ func seedListing(t *testing.T, s *Store) {
 
 func TestHeadlessColumnsListingMatchesEventReference(t *testing.T) {
 	t.Parallel()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openWriterAt(t, path)
 	seedListing(t, s)
 	cutoff := headlessCutoff()
@@ -156,7 +156,7 @@ func TestHeadlessColumnsListingMatchesEventReference(t *testing.T) {
 
 func TestHeadlessColumnsListingKeepsColumnsAfterEventPrune(t *testing.T) {
 	t.Parallel()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openWriterAt(t, path)
 	t0 := engineNowAt()
 	t1 := t0.Add(time.Hour)

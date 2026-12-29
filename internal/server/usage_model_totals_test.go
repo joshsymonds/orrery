@@ -9,8 +9,8 @@ import (
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/proto"
 
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
-	"github.com/joshsymonds/vada/internal/gen/orrery/v1/orreryv1connect"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
+	"github.com/joshsymonds/vada/internal/gen/vada/v1/vadav1connect"
 	"github.com/joshsymonds/vada/internal/ledger"
 	"github.com/joshsymonds/vada/internal/server"
 	"github.com/joshsymonds/vada/internal/store"
@@ -166,8 +166,8 @@ func seedModelStore(t *testing.T, storePath string) {
 
 // wantModelTotals returns the totals the model totals test expects in the span, in model, session kind then role
 // order.
-func wantModelTotals() []*orreryv1.UsageModelTotal {
-	return []*orreryv1.UsageModelTotal{
+func wantModelTotals() []*vadav1.UsageModelTotal {
+	return []*vadav1.UsageModelTotal{
 		{
 			// The Claude session no Vada session carries and the request that carries none.
 			Model: modelA, Requests: 2, InputTokens: 150, OutputTokens: 15, CacheReadTokens: 1500,
@@ -207,7 +207,7 @@ func wantModelTotals() []*orreryv1.UsageModelTotal {
 
 // modelTotalsClient serves the Usage API over the store at storePath and the ledger at ledgerPath. An empty ledger
 // path serves no ledger, and an empty store path serves no store.
-func modelTotalsClient(t *testing.T, storePath, ledgerPath string) orreryv1connect.UsageClient {
+func modelTotalsClient(t *testing.T, storePath, ledgerPath string) vadav1connect.UsageClient {
 	t.Helper()
 	cfg := server.Config{}
 	if storePath != "" {
@@ -220,13 +220,13 @@ func modelTotalsClient(t *testing.T, storePath, ledgerPath string) orreryv1conne
 }
 
 // modelTotalsRequest is the Usage API's model totals request for [from, to).
-func modelTotalsRequest(from, to int64) *connect.Request[orreryv1.UsageModelTotalsRequest] {
-	return connect.NewRequest(&orreryv1.UsageModelTotalsRequest{From: from, To: to})
+func modelTotalsRequest(from, to int64) *connect.Request[vadav1.UsageModelTotalsRequest] {
+	return connect.NewRequest(&vadav1.UsageModelTotalsRequest{From: from, To: to})
 }
 
 // modelTotalsSpan asks the Usage API for the model totals over [from, to) and returns what it answers. It fails the
 // test on any error.
-func modelTotalsSpan(t *testing.T, client orreryv1connect.UsageClient, from, to int64) []*orreryv1.UsageModelTotal {
+func modelTotalsSpan(t *testing.T, client vadav1connect.UsageClient, from, to int64) []*vadav1.UsageModelTotal {
 	t.Helper()
 	resp, err := client.ModelTotals(t.Context(), modelTotalsRequest(from, to))
 	if err != nil {
@@ -237,14 +237,14 @@ func modelTotalsSpan(t *testing.T, client orreryv1connect.UsageClient, from, to 
 
 // modelTotalsCode asks the Usage API for the model totals over [from, to) and returns the Connect code it answers
 // with, with the error for the log.
-func modelTotalsCode(t *testing.T, client orreryv1connect.UsageClient, from, to int64) (connect.Code, error) {
+func modelTotalsCode(t *testing.T, client vadav1connect.UsageClient, from, to int64) (connect.Code, error) {
 	t.Helper()
 	_, err := client.ModelTotals(t.Context(), modelTotalsRequest(from, to))
 	return connect.CodeOf(err), err
 }
 
 func TestUsageModelTotals(t *testing.T) {
-	storePath := filepath.Join(t.TempDir(), "orrery.db")
+	storePath := filepath.Join(t.TempDir(), "vada.db")
 	seedModelStore(t, storePath)
 	ledgerPath := seedModelLedger(t, storePath)
 	client := modelTotalsClient(t, storePath, ledgerPath)

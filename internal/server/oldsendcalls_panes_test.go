@@ -9,9 +9,9 @@ import (
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/proto"
 
-	enginev1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
-	"github.com/joshsymonds/vada/internal/gen/orrery/v1/orreryv1connect"
+	enginev1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
+	"github.com/joshsymonds/vada/internal/gen/vada/v1/vadav1connect"
 	"github.com/joshsymonds/vada/internal/server"
 )
 
@@ -39,20 +39,20 @@ func TestOldSendCallsGonePaneSendsRefused(t *testing.T) {
 	srv := httptest.NewServer(handler)
 	t.Cleanup(srv.Close)
 	hc := &http.Client{Transport: deviceGuardTransport{base: http.DefaultTransport, login: allowedLogin}}
-	panes := orreryv1connect.NewPanesClient(hc, srv.URL)
+	panes := vadav1connect.NewPanesClient(hc, srv.URL)
 
 	calls := []struct {
 		name string
 		call func() error
 	}{
 		{"Panes.SendText", func() error {
-			_, err := panes.SendText(t.Context(), withDevice(&orreryv1.SendTextRequest{
+			_, err := panes.SendText(t.Context(), withDevice(&vadav1.SendTextRequest{
 				Pane: routingPane, Text: routedText, Host: routingHost,
 			}, guardRegisteredDevice))
 			return err
 		}},
 		{"Panes.SendKeys", func() error {
-			_, err := panes.SendKeys(t.Context(), withDevice(&orreryv1.SendKeysRequest{
+			_, err := panes.SendKeys(t.Context(), withDevice(&vadav1.SendKeysRequest{
 				Pane: routingPane, Keys: []string{"Escape"}, Host: routingHost,
 			}, guardRegisteredDevice))
 			return err
@@ -80,20 +80,20 @@ func TestOldSendCallsGoneControlSayAndAnswer(t *testing.T) {
 	fake := &fakeEngine{}
 	control := controlClient(t, newControlHandler(t, newFakeDaemon(t, fake), 0))
 
-	say, err := control.Say(t.Context(), connect.NewRequest(&orreryv1.SayRequest{Id: "s1", Text: "hello there"}))
+	say, err := control.Say(t.Context(), connect.NewRequest(&vadav1.SayRequest{Id: "s1", Text: "hello there"}))
 	if err != nil {
 		t.Fatalf("Control.Say: %v", err)
 	}
-	if !proto.Equal(say.Msg, &orreryv1.SayResponse{}) {
+	if !proto.Equal(say.Msg, &vadav1.SayResponse{}) {
 		t.Fatalf("Control.Say = %v, want an empty response", say.Msg)
 	}
-	answer, err := control.Answer(t.Context(), connect.NewRequest(&orreryv1.AnswerRequest{
+	answer, err := control.Answer(t.Context(), connect.NewRequest(&vadav1.AnswerRequest{
 		Id: "s1", RequestId: "q-3", Answer: "Option B",
 	}))
 	if err != nil {
 		t.Fatalf("Control.Answer: %v", err)
 	}
-	if !proto.Equal(answer.Msg, &orreryv1.AnswerResponse{}) {
+	if !proto.Equal(answer.Msg, &vadav1.AnswerResponse{}) {
 		t.Fatalf("Control.Answer = %v, want an empty response", answer.Msg)
 	}
 

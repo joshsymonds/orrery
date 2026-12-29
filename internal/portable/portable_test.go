@@ -139,7 +139,7 @@ func TestFleetTransfer(t *testing.T) {
 	if git(t, src.Dir, "tag", "-l", "worker-only") != "" {
 		t.Fatal("retaining a commit imported a worker tag")
 	}
-	ref := "refs/orrery/retained/" + tip
+	ref := "refs/vada/retained/" + tip
 	git(t, src.Dir, "update-ref", "-d", ref)
 	must(t, portable.Retain(ctx, dst, src, tip))
 	if git(t, src.Dir, "rev-parse", ref) != tip || git(t, src.Dir, "rev-parse", "HEAD") != head ||
@@ -242,7 +242,7 @@ echo "stage collision" >&2
 exec mkdir "$@"
 `)
 		entries := afterFailure(t, dst, "stage collision")
-		if len(entries) != 1 || !entries[0].IsDir() || !strings.HasPrefix(entries[0].Name(), ".orrery-") {
+		if len(entries) != 1 || !entries[0].IsDir() || !strings.HasPrefix(entries[0].Name(), ".vada-") {
 			t.Fatalf("expected existing stage to survive, got %v", entries)
 		}
 	})
@@ -329,7 +329,7 @@ func TestIncrementalAndRecovery(t *testing.T) {
 	if !errors.Is(portable.Retain(interrupted, dst, target, tip), context.Canceled) {
 		t.Fatal("expected interruption")
 	}
-	if git(t, target.Dir, "for-each-ref", "refs/orrery") != "" {
+	if git(t, target.Dir, "for-each-ref", "refs/vada") != "" {
 		t.Fatal("premature retained ref")
 	}
 	measured.cancel = nil

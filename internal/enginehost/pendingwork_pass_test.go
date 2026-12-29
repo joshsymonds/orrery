@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
+	v1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
 	"github.com/joshsymonds/vada/internal/store"
 	"github.com/joshsymonds/vada/internal/storetest"
 )
@@ -265,13 +265,13 @@ func TestPendingWorkRecordPassRendersStepEnd(t *testing.T) {
 	if err := pass.Pass(t.Context()); err != nil {
 		t.Fatalf("Pass: %v", err)
 	}
-	want := "<orrery-event kind=\"step_end\" id=\"step:step-invented\" agent=\"implementer\" " +
+	want := "<vada-event kind=\"step_end\" id=\"step:step-invented\" agent=\"implementer\" " +
 		"end=\"done\" status=\"passed\">\n" +
 		"Return: all green\n" +
 		"Not shown: none\n" +
 		"Reason: checks passed\n" +
 		"More: step_result id step-invented\n" +
-		"</orrery-event>"
+		"</vada-event>"
 	if len(sent.steps) != 1 || sent.steps[0].Text != want || sent.steps[0].ID != passStepCaller {
 		t.Fatalf("step deliveries = %+v, want the step_end block to %s", sent.steps, passStepCaller)
 	}

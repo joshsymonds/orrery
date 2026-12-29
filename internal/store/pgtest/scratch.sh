@@ -18,7 +18,7 @@ reap_pg_cluster() (
     exec 8<"$dir" || return
     flock -n 8 || return
     [[ $dir -ef /proc/self/fd/8 && $(stat -c %a -- "$dir" "$marker") == $'700\n600' ]] || return
-    printf 'orrery-pgtest-v1 %s\n' "${dir##*/}" | cmp -s - "$marker" || return
+    printf 'vada-pgtest-v1 %s\n' "${dir##*/}" | cmp -s - "$marker" || return
     [[ ! -L $dir/data && ! -L $pidfile ]] || return
     if [[ -e $dir/data ]]; then
         [[ -d $dir/data && -x $dir/data ]] || return
@@ -34,7 +34,7 @@ reap_pg_cluster() (
 
 reap_pg_scratch() {
     local dir
-    for dir in "$1"/orrery-test.????????; do
+    for dir in "$1"/vada-test.????????; do
         [[ -f $dir/.pgtest ]] || continue
         reap_pg_cluster "$dir" 2>/dev/null || :
     done

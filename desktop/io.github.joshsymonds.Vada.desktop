@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Vada
+Comment=Open your Vada workspace
+Exec=vada-desktop
+Icon=io.github.joshsymonds.Vada
+StartupWMClass=io.github.joshsymonds.Vada
+Terminal=false
+Categories=Development;

@@ -13,7 +13,7 @@ import (
 	"connectrpc.com/connect"
 
 	"github.com/joshsymonds/vada/internal/cron"
-	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
+	v1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
 	"github.com/joshsymonds/vada/internal/protocol"
 	"github.com/joshsymonds/vada/internal/store"
 )
@@ -282,7 +282,7 @@ type cronService struct {
 	crons CronCommands
 }
 
-// CronCall answers one cron tool call. The session is the one in the Orrery-Session header, never one the tool input
+// CronCall answers one cron tool call. The session is the one in the Vada-Session header, never one the tool input
 // names.
 func (s cronService) CronCall(
 	ctx context.Context,
@@ -302,7 +302,7 @@ func (s cronService) CronCall(
 	if err != nil {
 		return nil, errors.Join(connect.NewError(connect.CodeInternal, err))
 	}
-	return connect.NewResponse(&v1.CronCallResponse{Reason: cron.WireReason(reason)}), nil
+	return connect.NewResponse(&v1.CronCallResponse{Reason: reason}), nil
 }
 
 // cronsUnavailable returns the refusal every Crons RPC gets when there are no cron answers to serve.

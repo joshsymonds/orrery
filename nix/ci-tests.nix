@@ -5,7 +5,7 @@ let
   inherit (import ../devenv-base.nix { inherit pkgs; config = {}; }) env;
 in
 pkgs.mkShell {
-  inherit (env) GOFLAGS CGO_CFLAGS CGO_LDFLAGS GOCACHE GOMODCACHE ORRERY_REVIEW_TYPESCRIPT;
+  inherit (env) GOFLAGS CGO_CFLAGS CGO_LDFLAGS GOCACHE GOMODCACHE VADA_REVIEW_TYPESCRIPT;
   packages = with pkgs; [
     go_1_27 git jq nodejs postgresql_18 procps ripgrep tmux util-linux
     (python3.withPackages (ps: [ ps.psycopg ]))

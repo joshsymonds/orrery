@@ -5,16 +5,16 @@ import android.os.Build
 import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
 import com.connectrpc.Code
-import io.github.joshsymonds.orrery.MainActivity
+import io.github.joshsymonds.vada.MainActivity
 import io.github.joshsymonds.vada.api.DeviceIdentity
 import io.github.joshsymonds.vada.api.FakeInbox
 import io.github.joshsymonds.vada.api.FakeVadaServer
 import io.github.joshsymonds.vada.api.VadaCallException
 import io.github.joshsymonds.vada.api.VadaClient
 import io.github.joshsymonds.vada.api.Quiescence
-import io.github.joshsymonds.orrery.gen.orrery.v1.DeviceKind
-import io.github.joshsymonds.orrery.gen.orrery.v1.PanesListResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.RegisterResponse
+import io.github.joshsymonds.vada.gen.vada.v1.DeviceKind
+import io.github.joshsymonds.vada.gen.vada.v1.PanesListResponse
+import io.github.joshsymonds.vada.gen.vada.v1.RegisterResponse
 import io.github.joshsymonds.vada.push.PushPreferences
 import io.github.joshsymonds.vada.push.PushRegistration
 import org.junit.After
@@ -31,10 +31,10 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.android.controller.ActivityController
 
-private const val PANES_PATH = "/orrery.v1.Panes/List"
-private const val DEVICES_REGISTER_PATH = "/orrery.v1.Devices/Register"
-private const val PUSH_REGISTER_PATH = "/orrery.v1.Push/Register"
-private const val DEVICE_HEADER = "x-orrery-device"
+private const val PANES_PATH = "/vada.v1.Panes/List"
+private const val DEVICES_REGISTER_PATH = "/vada.v1.Devices/Register"
+private const val PUSH_REGISTER_PATH = "/vada.v1.Push/Register"
+private const val DEVICE_HEADER = "x-vada-device"
 private const val ENDPOINT = "https://push.example.com/up/synthetic"
 private const val PUBLIC_KEY = "synthetic-public-key"
 private const val AUTH_SECRET = "synthetic-auth-secret"
@@ -57,7 +57,7 @@ class DeviceIdentityDroidTest {
     @Before
     fun setUp() {
         context = ApplicationProvider.getApplicationContext()
-        for (name in listOf("orrery-settings", "orrery-push", "orrery-device")) {
+        for (name in listOf("vada-settings", "vada-push", "vada-device")) {
             context.getSharedPreferences(name, Context.MODE_PRIVATE).edit().clear().commit()
         }
         server = FakeVadaServer()

@@ -17,8 +17,8 @@ import (
 const (
 	// keyFormat versions the equivalence key. Change it whenever a field is added or its meaning changes, so that no
 	// result recorded under the earlier meaning can match.
-	keyFormat         = "orrery-reuse/1"
-	fingerprintFormat = "orrery-reuse-claim/1"
+	keyFormat         = "vada-reuse/1"
+	fingerprintFormat = "vada-reuse-claim/1"
 	digestPrefix      = "sha256:"
 	// maxName bounds an identity, so records stay small.
 	maxName = 1024

@@ -3,7 +3,7 @@ from pathlib import Path
 import runpy
 import time
 
-probe = runpy.run_path(str(Path(__file__).with_name("orrery-probe")))
+probe = runpy.run_path(str(Path(__file__).with_name("vada-probe")))
 PASS, FAIL = probe["PASS"], probe["FAIL"]
 claim = probe["claim"]
 

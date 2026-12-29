@@ -407,9 +407,9 @@ func (q *Queries) PlannedSchedules(ctx context.Context) ([]ProjectSchedule, erro
 }
 
 const recentSchedules = `-- name: RecentSchedules :many
-SELECT id, project_host, project_dir, version, created, due, runs, data FROM project_schedules WHERE NOT orrery_internal.schedule_ended(data)
+SELECT id, project_host, project_dir, version, created, due, runs, data FROM project_schedules WHERE NOT vada_internal.schedule_ended(data)
 UNION ALL
-(SELECT id, project_host, project_dir, version, created, due, runs, data FROM project_schedules WHERE orrery_internal.schedule_ended(data)
+(SELECT id, project_host, project_dir, version, created, due, runs, data FROM project_schedules WHERE vada_internal.schedule_ended(data)
  ORDER BY created DESC, id LIMIT $1)
 ORDER BY created DESC, id
 `
@@ -492,7 +492,7 @@ func (q *Queries) ScheduleCount(ctx context.Context, arg ScheduleCountParams) (i
 const scheduleIndex = `-- name: ScheduleIndex :many
 SELECT id, project_host, project_dir, version, created, due, runs, data FROM project_schedules
 WHERE $1::boolean OR (project_host = $2 AND project_dir = ANY($3::text[]))
-ORDER BY orrery_internal.schedule_ended(data), created DESC, id
+ORDER BY vada_internal.schedule_ended(data), created DESC, id
 LIMIT $5 OFFSET $4::bigint
 `
 

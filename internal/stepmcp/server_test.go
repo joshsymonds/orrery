@@ -105,8 +105,8 @@ func TestInitializeNamesTheServerAndAdvertisesOnlyTools(t *testing.T) {
 	if result.ProtocolVersion != "2025-11-25" {
 		t.Errorf("protocolVersion = %q, want 2025-11-25", result.ProtocolVersion)
 	}
-	if result.ServerInfo.Name != "orrery" || result.ServerInfo.Version != "1" {
-		t.Errorf("serverInfo = %+v, want name orrery and version 1", result.ServerInfo)
+	if result.ServerInfo.Name != "vada" || result.ServerInfo.Version != "1" {
+		t.Errorf("serverInfo = %+v, want name vada and version 1", result.ServerInfo)
 	}
 	if want := map[string]any{"tools": map[string]any{}}; !reflect.DeepEqual(result.Capabilities, want) {
 		t.Errorf("capabilities = %v, want %v", result.Capabilities, want)

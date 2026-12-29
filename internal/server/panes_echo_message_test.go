@@ -9,7 +9,7 @@ import (
 	"connectrpc.com/connect"
 
 	"github.com/joshsymonds/vada/internal/conversation"
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
 	"github.com/joshsymonds/vada/internal/server"
 )
 
@@ -26,7 +26,7 @@ type messageItem struct {
 }
 
 // assertMessageItems fails the test unless items hold the wants, in order, each with its text and its message id.
-func assertMessageItems(t *testing.T, items []*orreryv1.ConversationItem, want ...messageItem) {
+func assertMessageItems(t *testing.T, items []*vadav1.ConversationItem, want ...messageItem) {
 	t.Helper()
 	got := make([]messageItem, 0, len(items))
 	for _, item := range items {
@@ -75,7 +75,7 @@ func TestPanePromptItemCarriesMessage(t *testing.T) {
 
 	t.Run("WatchConversation", func(t *testing.T) {
 		t.Parallel()
-		stream := openConversation(t, node, &orreryv1.WatchConversationRequest{Pane: pane})
+		stream := openConversation(t, node, &vadav1.WatchConversationRequest{Pane: pane})
 		first := stream.next(t)
 		if !first.GetReset_() {
 			t.Fatal("first delta is not a reset, want the reset that holds the whole conversation")
@@ -90,7 +90,7 @@ func TestPanePromptItemCarriesMessage(t *testing.T) {
 
 	t.Run("Older", func(t *testing.T) {
 		t.Parallel()
-		older, err := node.Older(t.Context(), connect.NewRequest(&orreryv1.OlderRequest{
+		older, err := node.Older(t.Context(), connect.NewRequest(&vadav1.OlderRequest{
 			Pane: pane, Transcript: filepath.Base(path), Before: starts[3], Limit: 5,
 		}))
 		if err != nil {

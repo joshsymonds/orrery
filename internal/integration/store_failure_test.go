@@ -19,13 +19,13 @@ import (
 	"github.com/joshsymonds/vada/internal/storetest"
 )
 
-// storeUnavailableLog is the message orreryd logs when it serves hooks and notifications without its store.
+// storeUnavailableLog is the message vadad logs when it serves hooks and notifications without its store.
 const storeUnavailableLog = "store unavailable"
 
-// storeOpenLog is the log line orreryd writes once its store is open and migrated, before its first tidy.
+// storeOpenLog is the log line vadad writes once its store is open and migrated, before its first tidy.
 const storeOpenLog = `msg="store open"`
 
-// mirrorDroppedLog is the message orreryd logs when a store write is dropped.
+// mirrorDroppedLog is the message vadad logs when a store write is dropped.
 const mirrorDroppedLog = "mirror sync dropped"
 
 // corruptStoreBytes is invalid location JSON. A locator holding it must stay byte-identical.
@@ -35,7 +35,7 @@ func (f *storeFixture) assertSessionStartupRefused(t *testing.T) {
 	t.Helper()
 	args := append(sessionFlags(t), "-L", f.server, "--socket", f.socket, "--host", f.host, "--claude", f.fakeClaude)
 	env := scrubbedEnv("XDG_STATE_HOME="+f.stateHome, "HOME="+f.home)
-	out := startExitingOrreryd(t, env, args...).exitOutcome(t)
+	out := startExitingVadad(t, env, args...).exitOutcome(t)
 	wantExit(t, out, 1)
 	if !strings.Contains(out.stderr, "sessions require a provisioned PostgreSQL controller store") {
 		t.Fatalf("wrong startup failure: %s", out.stderr)
@@ -44,7 +44,7 @@ func (f *storeFixture) assertSessionStartupRefused(t *testing.T) {
 
 // assertHooksStillReach requests a permission and fails unless the pane reads waiting and its waiting notice arrives. It
 // then finishes the turn and fails unless the pane reads done.
-func (f *storeFixture) assertHooksStillReach(t *testing.T, daemon *orreryProcess) {
+func (f *storeFixture) assertHooksStillReach(t *testing.T, daemon *vadaProcess) {
 	t.Helper()
 	f.session.requestPermission(t)
 	waitForOption(t, daemon, f.client, f.pane, protocol.OptionState, string(protocol.StateWaiting))
@@ -115,7 +115,7 @@ func beginFixtureWrite(ctx context.Context, conn *sql.Conn) error {
 	if _, err := conn.ExecContext(ctx, "BEGIN"); err != nil {
 		return err
 	}
-	_, err := conn.ExecContext(ctx, "SELECT orrery_internal.begin_write()")
+	_, err := conn.ExecContext(ctx, "SELECT vada_internal.begin_write()")
 	return err
 }
 
@@ -188,7 +188,7 @@ func TestWriteLockContendedHandoff(t *testing.T) {
 	t.Log("competing writer reacquired write lock after fixture rollback")
 }
 
-func TestOrrerydRefusesSessionsWithMissingStore(t *testing.T) {
+func TestVadadRefusesSessionsWithMissingStore(t *testing.T) {
 	t.Parallel()
 	f := newStoreFixture(t)
 	locator := f.dbPath + ".postgres"
@@ -203,7 +203,7 @@ func TestOrrerydRefusesSessionsWithMissingStore(t *testing.T) {
 	}
 }
 
-func TestOrrerydRefusesSessionsWithCorruptStore(t *testing.T) {
+func TestVadadRefusesSessionsWithCorruptStore(t *testing.T) {
 	t.Parallel()
 	f := newStoreFixture(t)
 	if err := os.MkdirAll(filepath.Dir(f.dbPath), 0o700); err != nil {
@@ -222,7 +222,7 @@ func TestOrrerydRefusesSessionsWithCorruptStore(t *testing.T) {
 	}
 }
 
-func TestOrrerydRefusesSessionsWithTooNewStore(t *testing.T) {
+func TestVadadRefusesSessionsWithTooNewStore(t *testing.T) {
 	t.Parallel()
 	f := newStoreFixture(t)
 	prepareStore(t, f.dbPath)
@@ -233,12 +233,12 @@ func TestOrrerydRefusesSessionsWithTooNewStore(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer conn.Close()
-	if _, err := conn.ExecContext(t.Context(), "UPDATE orrery_internal.controller_schema SET version=999"); err != nil {
+	if _, err := conn.ExecContext(t.Context(), "UPDATE vada_internal.controller_schema SET version=999"); err != nil {
 		t.Fatal(err)
 	}
 	f.assertSessionStartupRefused(t)
 	var version, rows int
-	if err := conn.QueryRowContext(t.Context(), "SELECT version, (SELECT count(*) FROM sessions) FROM orrery_internal.controller_schema").
+	if err := conn.QueryRowContext(t.Context(), "SELECT version, (SELECT count(*) FROM sessions) FROM vada_internal.controller_schema").
 		Scan(&version, &rows); err != nil ||
 		version != 999 ||
 		rows != 0 {
@@ -246,20 +246,20 @@ func TestOrrerydRefusesSessionsWithTooNewStore(t *testing.T) {
 	}
 }
 
-func TestOrrerydServesHooksWithWriteLockedStore(t *testing.T) {
+func TestVadadServesHooksWithWriteLockedStore(t *testing.T) {
 	t.Parallel()
 	f := newStoreFixture(t)
 	prepareStore(t, f.dbPath)
 	// A busy timeout of 0 fails each locked write at once, so the test waits out no timeout.
-	daemon := f.startOrreryd(t, "--store-busy-timeout", "0s")
-	// The lock is taken once orreryd has opened the store. Taken during the open, it would make the open fail.
+	daemon := f.startVadad(t, "--store-busy-timeout", "0s")
+	// The lock is taken once vadad has opened the store. Taken during the open, it would make the open fail.
 	daemon.waitForStoreOpen(t)
 	release := holdWriteLock(t, f.dbPath)
 
-	// The waiting notice still arrives: the transition reaches orreryd whether or not its row is stored.
+	// The waiting notice still arrives: the transition reaches vadad whether or not its row is stored.
 	f.assertHooksStillReach(t, daemon)
 
-	// The next heartbeat of the node rewrites the pane's row once the lock is freed, so orreryd stops after the row reads
+	// The next heartbeat of the node rewrites the pane's row once the lock is freed, so vadad stops after the row reads
 	// done, and the store it stops on holds that row.
 	release()
 	waitUntil(t, func() bool { return paneRowDone(t, f.dbPath, f.pane) })

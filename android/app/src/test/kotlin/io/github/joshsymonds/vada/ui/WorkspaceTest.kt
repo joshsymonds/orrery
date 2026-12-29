@@ -3,9 +3,9 @@ package io.github.joshsymonds.vada.ui
 import android.content.Context
 import io.github.joshsymonds.vada.api.FakeVadaServer
 import io.github.joshsymonds.vada.api.VadaClient
-import io.github.joshsymonds.orrery.gen.orrery.v1.SharedTab
-import io.github.joshsymonds.orrery.gen.orrery.v1.TabTarget
-import io.github.joshsymonds.orrery.gen.orrery.v1.TabsSyncResponse
+import io.github.joshsymonds.vada.gen.vada.v1.SharedTab
+import io.github.joshsymonds.vada.gen.vada.v1.TabTarget
+import io.github.joshsymonds.vada.gen.vada.v1.TabsSyncResponse
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.key
 import androidx.compose.ui.test.*
@@ -104,7 +104,7 @@ class WorkspaceTest {
             val sent = book.projection()
             val merged = desktop + sent
             val response = TabsSyncResponse.newBuilder().addAllTabs(merged).build()
-            server.respond("/orrery.v1.Tabs/Sync", response)
+            server.respond("/vada.v1.Tabs/Sync", response)
             book.receive(sent, client.syncTabs(book.request(sent)))
             assertEquals(merged, book.projection())
             assertEquals(0xff64dcb6.toInt(), book.tabs.first().color.toArgb())

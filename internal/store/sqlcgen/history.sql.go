@@ -38,7 +38,7 @@ func (q *Queries) OtherShipperHistory(ctx context.Context, arg OtherShipperHisto
 const serviceEventsAfter = `-- name: ServiceEventsAfter :many
 SELECT e.seq, e.kind, e.at, e.payload,
     CASE WHEN e.kind = 'engine_block' THEN COALESCE((
-        SELECT orrery_internal.project_json(p.payload) ->> 'promptId' FROM events p
+        SELECT vada_internal.project_json(p.payload) ->> 'promptId' FROM events p
         WHERE p.session_id = e.session_id AND p.kind = 'engine_prompt' AND p.seq < e.seq
         ORDER BY p.seq DESC LIMIT 1
     ), '') ELSE '' END::text AS reply_to
@@ -93,7 +93,7 @@ func (q *Queries) ServiceEventsAfter(ctx context.Context, arg ServiceEventsAfter
 const serviceEventsBefore = `-- name: ServiceEventsBefore :many
 SELECT e.seq, e.kind, e.at, e.payload,
     CASE WHEN e.kind = 'engine_block' THEN COALESCE((
-        SELECT orrery_internal.project_json(p.payload) ->> 'promptId' FROM events p
+        SELECT vada_internal.project_json(p.payload) ->> 'promptId' FROM events p
         WHERE p.session_id = e.session_id AND p.kind = 'engine_prompt' AND p.seq < e.seq
         ORDER BY p.seq DESC LIMIT 1
     ), '') ELSE '' END::text AS reply_to

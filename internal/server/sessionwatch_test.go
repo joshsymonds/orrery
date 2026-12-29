@@ -16,9 +16,9 @@ import (
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/proto"
 
-	enginev1connect "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1/enginev1connect"
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
-	"github.com/joshsymonds/vada/internal/gen/orrery/v1/orreryv1connect"
+	enginev1connect "github.com/joshsymonds/vada/internal/gen/vada/engine/v1/enginev1connect"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
+	"github.com/joshsymonds/vada/internal/gen/vada/v1/vadav1connect"
 	"github.com/joshsymonds/vada/internal/server"
 	"github.com/joshsymonds/vada/internal/store"
 )
@@ -76,33 +76,33 @@ func storeFeed(t *testing.T, s *store.Store) enginev1connect.ChangesClient {
 }
 
 // sessionsWatchClient serves handler on an httptest server and returns a Sessions client for it.
-func sessionsWatchClient(t *testing.T, handler http.Handler) orreryv1connect.SessionsClient {
+func sessionsWatchClient(t *testing.T, handler http.Handler) vadav1connect.SessionsClient {
 	t.Helper()
 	srv := httptest.NewServer(handler)
 	t.Cleanup(srv.Close)
-	return orreryv1connect.NewSessionsClient(guardedHTTPClient(), srv.URL)
+	return vadav1connect.NewSessionsClient(guardedHTTPClient(), srv.URL)
 }
 
 // sessionStream reads one Sessions.WatchConversation stream on its own goroutine. Messages reach msgs one at a time,
 // so a test that stops reading leaves the stream unread. last is the newest message next returned.
 type sessionStream struct {
-	msgs chan *orreryv1.SessionsWatchConversationResponse
+	msgs chan *vadav1.SessionsWatchConversationResponse
 	done chan struct{}
 	err  error
-	last *orreryv1.SessionsWatchConversationResponse
+	last *vadav1.SessionsWatchConversationResponse
 }
 
 // openSessionStream starts WatchConversation for req. The stream's context is canceled at cleanup, and the reader
 // exits before the test ends.
 func openSessionStream(
 	t *testing.T,
-	client orreryv1connect.SessionsClient,
-	req *orreryv1.SessionsWatchConversationRequest,
+	client vadav1connect.SessionsClient,
+	req *vadav1.SessionsWatchConversationRequest,
 ) *sessionStream {
 	t.Helper()
 	ctx, cancel := context.WithCancel(t.Context())
 	s := &sessionStream{
-		msgs: make(chan *orreryv1.SessionsWatchConversationResponse),
+		msgs: make(chan *vadav1.SessionsWatchConversationResponse),
 		done: make(chan struct{}),
 	}
 	go s.run(ctx, client, req)
@@ -116,8 +116,8 @@ func openSessionStream(
 // run calls WatchConversation for req, then forwards each message to msgs until the stream ends or ctx is canceled.
 func (s *sessionStream) run(
 	ctx context.Context,
-	client orreryv1connect.SessionsClient,
-	req *orreryv1.SessionsWatchConversationRequest,
+	client vadav1connect.SessionsClient,
+	req *vadav1.SessionsWatchConversationRequest,
 ) {
 	defer close(s.done)
 	defer close(s.msgs)
@@ -139,7 +139,7 @@ func (s *sessionStream) run(
 }
 
 // next returns the next message, failing the test when the stream ends first. It has no deadline of its own.
-func (s *sessionStream) next(t *testing.T) *orreryv1.SessionsWatchConversationResponse {
+func (s *sessionStream) next(t *testing.T) *vadav1.SessionsWatchConversationResponse {
 	t.Helper()
 	msg, ok := <-s.msgs
 	if !ok {
@@ -151,13 +151,13 @@ func (s *sessionStream) next(t *testing.T) *orreryv1.SessionsWatchConversationRe
 
 // nextDelta returns the next message that is not a keepalive. A keepalive has no items, no state, and the unfinished
 // set of the message before it, so the stream sends one when no delta is due. It has no deadline of its own.
-func (s *sessionStream) nextDelta(t *testing.T) *orreryv1.SessionsWatchConversationResponse {
+func (s *sessionStream) nextDelta(t *testing.T) *vadav1.SessionsWatchConversationResponse {
 	t.Helper()
 	for {
 		prev := s.last
 		msg := s.next(t)
 		keepalive := len(msg.GetItems()) == 0 && msg.GetState() == nil &&
-			slices.EqualFunc(msg.GetUnfinished(), prev.GetUnfinished(), func(a, b *orreryv1.EngineText) bool {
+			slices.EqualFunc(msg.GetUnfinished(), prev.GetUnfinished(), func(a, b *vadav1.EngineText) bool {
 				return proto.Equal(a, b)
 			})
 		if !keepalive {
@@ -177,7 +177,7 @@ func (s *sessionStream) end(t *testing.T) error {
 }
 
 // wantStreamMessage fails the test unless got equals want.
-func wantStreamMessage(t *testing.T, got, want *orreryv1.SessionsWatchConversationResponse) {
+func wantStreamMessage(t *testing.T, got, want *vadav1.SessionsWatchConversationResponse) {
 	t.Helper()
 	if !proto.Equal(got, want) {
 		t.Fatalf("message: got %v, want %v", got, want)
@@ -185,8 +185,8 @@ func wantStreamMessage(t *testing.T, got, want *orreryv1.SessionsWatchConversati
 }
 
 // sessionReq is the WatchConversation request for the engine session of the tests.
-func sessionReq(id string, after int64, limit uint32) *orreryv1.SessionsWatchConversationRequest {
-	return &orreryv1.SessionsWatchConversationRequest{Id: id, Limit: limit, After: after}
+func sessionReq(id string, after int64, limit uint32) *vadav1.SessionsWatchConversationRequest {
+	return &vadav1.SessionsWatchConversationRequest{Id: id, Limit: limit, After: after}
 }
 
 // replyBlock is a finished assistant text block of eventEngine whose text is "reply n".
@@ -198,21 +198,21 @@ func replyBlock(n int) store.EngineBlock {
 }
 
 // reply is the conversation item replyBlock(n) shows.
-func reply(n int) *orreryv1.ConversationItem {
-	return &orreryv1.ConversationItem{Kind: "reply", Time: eventAt, Text: fmt.Sprintf("reply %d", n)}
+func reply(n int) *vadav1.ConversationItem {
+	return &vadav1.ConversationItem{Kind: "reply", Time: eventAt, Text: fmt.Sprintf("reply %d", n)}
 }
 
 // engineSession is the headless session of eventEngine as addEngine writes it, in the given state, with no prompt. Its
 // label is its dir alone.
-func engineSession(state string) *orreryv1.HeadlessSession {
-	return &orreryv1.HeadlessSession{
+func engineSession(state string) *vadav1.HeadlessSession {
+	return &vadav1.HeadlessSession{
 		Id: eventEngine, Dir: "/a", Label: "a", State: state, Changed: eventAt,
 	}
 }
 
 // promptedEngineSession is engineSession of a session whose first prompt is "fix the bug", as seedSessionReplies writes
 // it. Its label is its dir and the first words of that prompt.
-func promptedEngineSession(state string) *orreryv1.HeadlessSession {
+func promptedEngineSession(state string) *vadav1.HeadlessSession {
 	session := engineSession(state)
 	session.Label = "a · fix the bug"
 	return session
@@ -234,7 +234,7 @@ func seedSessionReplies(t *testing.T, s *store.Store, count int) {
 // and the seq of the oldest reply it carries, which is reply 2 at seq 4.
 func TestSessionWatchFirstDeltaResetsWithNewestItems(t *testing.T) {
 	t.Parallel()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openEventStore(t, path)
 	applyEngineOps(t, s, store.EngineAdd{ID: eventEngine, Dir: "/a", State: "idle", Harness: "codex", Model: "gpt-5"})
 	seedSessionReplies(t, s, 3)
@@ -243,13 +243,13 @@ func TestSessionWatchFirstDeltaResetsWithNewestItems(t *testing.T) {
 	session := promptedEngineSession("idle")
 	session.Harness, session.Model = "codex", "gpt-5"
 	stream := openSessionStream(t, client, sessionReq(eventEngine, 0, 2))
-	wantStreamMessage(t, stream.next(t), &orreryv1.SessionsWatchConversationResponse{
+	wantStreamMessage(t, stream.next(t), &vadav1.SessionsWatchConversationResponse{
 		Transcript: eventEngine,
 		Seq:        5,
 		Reset_:     true,
 		Oldest:     4,
-		Items:      []*orreryv1.ConversationItem{reply(2), reply(3)},
-		State: &orreryv1.ConversationState{
+		Items:      []*vadav1.ConversationItem{reply(2), reply(3)},
+		State: &vadav1.ConversationState{
 			Origin:  "fix the bug",
 			Session: session,
 		},
@@ -260,18 +260,18 @@ func TestSessionWatchFirstDeltaResetsWithNewestItems(t *testing.T) {
 // a reset: it carries the replies above seq 3 and the whole state.
 func TestSessionWatchResumeSendsItemsAfterSeq(t *testing.T) {
 	t.Parallel()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openEventStore(t, path)
 	addEngine(t, s)
 	seedSessionReplies(t, s, 3)
 	client := sessionsWatchClient(t, sessionsHandler(t, store.NewReader(path), nil, nil, 0))
 
 	stream := openSessionStream(t, client, sessionReq(eventEngine, 3, 0))
-	wantStreamMessage(t, stream.next(t), &orreryv1.SessionsWatchConversationResponse{
+	wantStreamMessage(t, stream.next(t), &vadav1.SessionsWatchConversationResponse{
 		Transcript: eventEngine,
 		Seq:        5,
-		Items:      []*orreryv1.ConversationItem{reply(2), reply(3)},
-		State: &orreryv1.ConversationState{
+		Items:      []*vadav1.ConversationItem{reply(2), reply(3)},
+		State: &vadav1.ConversationState{
 			Origin:  "fix the bug",
 			Session: promptedEngineSession("idle"),
 		},
@@ -282,7 +282,7 @@ func TestSessionWatchResumeSendsItemsAfterSeq(t *testing.T) {
 // no reset, and no state, since the state did not change.
 func TestSessionWatchSendsNewBlockAsDelta(t *testing.T) {
 	t.Parallel()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openEventStore(t, path)
 	addEngine(t, s)
 	seedSessionReplies(t, s, 3)
@@ -291,10 +291,10 @@ func TestSessionWatchSendsNewBlockAsDelta(t *testing.T) {
 	stream.next(t)
 
 	applyEngineOps(t, s, replyBlock(4))
-	wantStreamMessage(t, stream.nextDelta(t), &orreryv1.SessionsWatchConversationResponse{
+	wantStreamMessage(t, stream.nextDelta(t), &vadav1.SessionsWatchConversationResponse{
 		Transcript: eventEngine,
 		Seq:        6,
-		Items:      []*orreryv1.ConversationItem{reply(4)},
+		Items:      []*vadav1.ConversationItem{reply(4)},
 	})
 }
 
@@ -303,28 +303,28 @@ func TestSessionWatchSendsNewBlockAsDelta(t *testing.T) {
 // unfinished set is empty.
 func TestSessionWatchStreamsUnfinishedTextUntilItFinishes(t *testing.T) {
 	t.Parallel()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openEventStore(t, path)
 	addEngine(t, s)
 	applyEngineOps(t, s, store.EngineText{ID: eventEngine, MessageID: "msg-1", Index: 0, Kind: "text", Text: "par"})
 	client := sessionsWatchClient(t, sessionsHandler(t, store.NewReader(path), s, nil, 0))
 	stream := openSessionStream(t, client, sessionReq(eventEngine, 0, 0))
 
-	unfinished := func(text string) []*orreryv1.EngineText {
-		return []*orreryv1.EngineText{{MessageId: "msg-1", Index: 0, Kind: "text", Text: text}}
+	unfinished := func(text string) []*vadav1.EngineText {
+		return []*vadav1.EngineText{{MessageId: "msg-1", Index: 0, Kind: "text", Text: text}}
 	}
-	wantStreamMessage(t, stream.next(t), &orreryv1.SessionsWatchConversationResponse{
+	wantStreamMessage(t, stream.next(t), &vadav1.SessionsWatchConversationResponse{
 		Transcript: eventEngine,
 		Seq:        1,
 		Reset_:     true,
 		Unfinished: unfinished("par"),
-		State:      &orreryv1.ConversationState{Session: engineSession("idle")},
+		State:      &vadav1.ConversationState{Session: engineSession("idle")},
 	})
 
 	applyEngineOps(t, s, store.EngineText{
 		ID: eventEngine, MessageID: "msg-1", Index: 0, Kind: "text", Text: "partial",
 	})
-	wantStreamMessage(t, stream.nextDelta(t), &orreryv1.SessionsWatchConversationResponse{
+	wantStreamMessage(t, stream.nextDelta(t), &vadav1.SessionsWatchConversationResponse{
 		Transcript: eventEngine,
 		Seq:        1,
 		Unfinished: unfinished("partial"),
@@ -334,10 +334,10 @@ func TestSessionWatchStreamsUnfinishedTextUntilItFinishes(t *testing.T) {
 		store.EngineBlock{ID: eventEngine, Kind: "text", Role: "assistant", MessageID: "msg-1", Text: "partial done"},
 		store.EngineTextDone{ID: eventEngine, MessageID: "msg-1", Index: 0},
 	)
-	wantStreamMessage(t, stream.nextDelta(t), &orreryv1.SessionsWatchConversationResponse{
+	wantStreamMessage(t, stream.nextDelta(t), &vadav1.SessionsWatchConversationResponse{
 		Transcript: eventEngine,
 		Seq:        2,
-		Items: []*orreryv1.ConversationItem{
+		Items: []*vadav1.ConversationItem{
 			{Kind: "reply", Time: eventAt, Text: "partial done"},
 		},
 	})
@@ -347,7 +347,7 @@ func TestSessionWatchStreamsUnfinishedTextUntilItFinishes(t *testing.T) {
 // state carries the open request, which the phone answers with its options.
 func TestSessionWatchCarriesOpenRequestWhileWaiting(t *testing.T) {
 	t.Parallel()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openEventStore(t, path)
 	addEngine(t, s)
 	applyEngineOps(t, s,
@@ -364,13 +364,13 @@ func TestSessionWatchCarriesOpenRequestWhileWaiting(t *testing.T) {
 	stream := openSessionStream(t, client, sessionReq(eventEngine, 0, 0))
 	waiting := engineSession("waiting")
 	waiting.Question = "Write?"
-	wantStreamMessage(t, stream.next(t), &orreryv1.SessionsWatchConversationResponse{
+	wantStreamMessage(t, stream.next(t), &vadav1.SessionsWatchConversationResponse{
 		Transcript: eventEngine,
 		Seq:        3,
 		Reset_:     true,
-		State: &orreryv1.ConversationState{
+		State: &vadav1.ConversationState{
 			Session: waiting,
-			Request: &orreryv1.OpenRequest{
+			Request: &vadav1.OpenRequest{
 				Id: "req-1", Kind: "permission", Question: "Write", Options: []string{"allow", "deny"},
 			},
 		},
@@ -381,7 +381,7 @@ func TestSessionWatchCarriesOpenRequestWhileWaiting(t *testing.T) {
 // follows carries no items and no state, and the unfinished set of the read it came from.
 func TestSessionWatchKeepaliveCarriesUnfinishedSet(t *testing.T) {
 	t.Parallel()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openEventStore(t, path)
 	addEngine(t, s)
 	applyEngineOps(t, s, store.EngineText{ID: eventEngine, MessageID: "msg-1", Index: 0, Kind: "text", Text: "held"})
@@ -389,10 +389,10 @@ func TestSessionWatchKeepaliveCarriesUnfinishedSet(t *testing.T) {
 	stream := openSessionStream(t, client, sessionReq(eventEngine, 0, 0))
 	stream.next(t)
 
-	wantStreamMessage(t, stream.next(t), &orreryv1.SessionsWatchConversationResponse{
+	wantStreamMessage(t, stream.next(t), &vadav1.SessionsWatchConversationResponse{
 		Transcript: eventEngine,
 		Seq:        1,
-		Unfinished: []*orreryv1.EngineText{{MessageId: "msg-1", Index: 0, Kind: "text", Text: "held"}},
+		Unfinished: []*vadav1.EngineText{{MessageId: "msg-1", Index: 0, Kind: "text", Text: "held"}},
 	})
 }
 
@@ -406,7 +406,7 @@ const quietKeepalive = time.Hour
 // arrives after the first delta is a send the shutdown failed to stop.
 func TestSessionWatchEndsOnShutdown(t *testing.T) {
 	t.Parallel()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openEventStore(t, path)
 	addEngine(t, s)
 	shutdown := make(chan struct{})
@@ -445,7 +445,7 @@ func writeLargeSession(t *testing.T, s *store.Store, replies int) {
 func TestSessionWatchEndsStalledReaderAtSendDeadline(t *testing.T) {
 	t.Parallel()
 
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openEventStore(t, path)
 	writeLargeSession(t, s, convLargeReplies)
 	url, closed, obs := startConvDeadlineServer(
@@ -458,7 +458,7 @@ func TestSessionWatchEndsStalledReaderAtSendDeadline(t *testing.T) {
 	stalledHTTP := &http.Client{Transport: headerTransport{base: stalledTransport(dialed), login: allowedLogin}}
 	stalled := openSessionStream(
 		t,
-		orreryv1connect.NewSessionsClient(stalledHTTP, url),
+		vadav1connect.NewSessionsClient(stalledHTTP, url),
 		sessionReq(eventEngine, 0, convLargeReplies),
 	)
 	stalledAddr := (<-dialed).LocalAddr().String()
@@ -479,7 +479,7 @@ func TestSessionWatchEndsStalledReaderAtSendDeadline(t *testing.T) {
 func TestSessionWatchShutdownEndsBlockedSendWithinGrace(t *testing.T) {
 	t.Parallel()
 
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openEventStore(t, path)
 	writeLargeSession(t, s, convLargeReplies)
 	shutdown := make(chan struct{})
@@ -492,7 +492,7 @@ func TestSessionWatchShutdownEndsBlockedSendWithinGrace(t *testing.T) {
 	stalledHTTP := &http.Client{Transport: headerTransport{base: stalledTransport(dialed), login: allowedLogin}}
 	openSessionStream(
 		t,
-		orreryv1connect.NewSessionsClient(stalledHTTP, url),
+		vadav1connect.NewSessionsClient(stalledHTTP, url),
 		sessionReq(eventEngine, 0, convLargeReplies),
 	)
 	stalledAddr := (<-dialed).LocalAddr().String()
@@ -507,10 +507,10 @@ func TestSessionWatchShutdownEndsBlockedSendWithinGrace(t *testing.T) {
 // store detail for a store that cannot be read.
 func TestSessionWatchStartErrors(t *testing.T) {
 	t.Parallel()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openEventStore(t, path)
 	addEngine(t, s)
-	garbage := filepath.Join(t.TempDir(), "orrery.db")
+	garbage := filepath.Join(t.TempDir(), "vada.db")
 	if err := os.WriteFile(garbage+".postgres", []byte("invalid database locator"), 0o600); err != nil {
 		t.Fatalf("write garbage store: %v", err)
 	}
@@ -518,7 +518,7 @@ func TestSessionWatchStartErrors(t *testing.T) {
 	cases := []struct {
 		name   string
 		reader *store.Reader
-		req    *orreryv1.SessionsWatchConversationRequest
+		req    *vadav1.SessionsWatchConversationRequest
 		want   connect.Code
 	}{
 		{
@@ -529,7 +529,7 @@ func TestSessionWatchStartErrors(t *testing.T) {
 		},
 		{
 			name:   "missing store",
-			reader: store.NewReader(filepath.Join(t.TempDir(), "absent", "orrery.db")),
+			reader: store.NewReader(filepath.Join(t.TempDir(), "absent", "vada.db")),
 			req:    sessionReq(eventEngine, 0, 0),
 			want:   connect.CodeUnavailable,
 		},

@@ -42,7 +42,7 @@ func startServer(t *testing.T) testServer {
 	if _, err := rand.Read(suffix[:]); err != nil {
 		t.Fatalf("random server name: %v", err)
 	}
-	server := tmuxctl.Server{Name: fmt.Sprintf("orrery-daemon-test-%d-%x", os.Getpid(), suffix)}
+	server := tmuxctl.Server{Name: fmt.Sprintf("vada-daemon-test-%d-%x", os.Getpid(), suffix)}
 	client, err := tmuxctl.New(server)
 	if err != nil {
 		t.Fatalf("New(%+v): %v", server, err)
@@ -76,7 +76,7 @@ func startServer(t *testing.T) testServer {
 // cancels Serve and requires it to return nil.
 func serve(t *testing.T, cfg daemon.Config) string {
 	t.Helper()
-	socketPath := filepath.Join(t.TempDir(), "orreryd.sock")
+	socketPath := filepath.Join(t.TempDir(), "vadad.sock")
 	ln, err := daemon.Listen(socketPath)
 	if err != nil {
 		t.Fatalf("Listen(%s): %v", socketPath, err)
@@ -605,7 +605,7 @@ func TestDaemonInputReportWithoutHandler(t *testing.T) {
 	wantOption(t, srv, protocol.OptionState, "working")
 }
 
-// contextObservation is the @orrery_context value an observer read when it ran.
+// contextObservation is the @vada_context value an observer read when it ran.
 type contextObservation struct {
 	value string
 	ok    bool
@@ -640,14 +640,14 @@ func TestDaemonRecordsContext(t *testing.T) {
 		t.Fatalf("observed %d transitions, want 1: %+v", len(got), got)
 	}
 	if got[0].err != nil || !got[0].ok || got[0].value != "example-context" {
-		t.Fatalf("observer saw @orrery_context = (%q, %v, %v), want example-context written before observers run",
+		t.Fatalf("observer saw @vada_context = (%q, %v, %v), want example-context written before observers run",
 			got[0].value, got[0].ok, got[0].err)
 	}
 
 	// A base URL without /ctx/<name> sets the option to "", which is set, not unset.
 	applyUpdate(updates, withBaseURL(paneregistry.StatusBusy, "", plainURL))
 	if value, ok := option(t, srv, protocol.OptionContext); !ok || value != "" {
-		t.Fatalf("@orrery_context = (%q, %v), want (\"\", true) for a base URL without a context", value, ok)
+		t.Fatalf("@vada_context = (%q, %v), want (\"\", true) for a base URL without a context", value, ok)
 	}
 
 	// An update that leaves the state unchanged still writes the context.
@@ -660,7 +660,7 @@ func TestDaemonRecordsContext(t *testing.T) {
 	// A dialog-open update changes nothing, and still writes the context.
 	applyUpdate(updates, withBaseURL(paneregistry.StatusWaiting, paneregistry.WaitingDialog, plainURL))
 	if value, ok := option(t, srv, protocol.OptionContext); !ok || value != "" {
-		t.Fatalf("@orrery_context after dialog-open update = (%q, %v), want (\"\", true)", value, ok)
+		t.Fatalf("@vada_context after dialog-open update = (%q, %v), want (\"\", true)", value, ok)
 	}
 }
 
@@ -702,8 +702,8 @@ func TestDaemonRecordsSession(t *testing.T) {
 
 func TestListen(t *testing.T) {
 	t.Run("parent_dir", func(t *testing.T) {
-		dir := filepath.Join(t.TempDir(), "run", "orrery")
-		ln, err := daemon.Listen(filepath.Join(dir, "orreryd.sock"))
+		dir := filepath.Join(t.TempDir(), "run", "vada")
+		ln, err := daemon.Listen(filepath.Join(dir, "vadad.sock"))
 		if err != nil {
 			t.Fatalf("Listen: %v", err)
 		}
@@ -722,7 +722,7 @@ func TestListen(t *testing.T) {
 	})
 
 	t.Run("stale", func(t *testing.T) {
-		socketPath := filepath.Join(t.TempDir(), "orreryd.sock")
+		socketPath := filepath.Join(t.TempDir(), "vadad.sock")
 		exectest.StaleSocket(t, socketPath)
 
 		ln, err := daemon.Listen(socketPath)
@@ -745,7 +745,7 @@ func TestListen(t *testing.T) {
 	})
 
 	t.Run("live", func(t *testing.T) {
-		socketPath := filepath.Join(t.TempDir(), "orreryd.sock")
+		socketPath := filepath.Join(t.TempDir(), "vadad.sock")
 		live, err := daemon.Listen(socketPath)
 		if err != nil {
 			t.Fatalf("Listen: %v", err)
@@ -762,7 +762,7 @@ func TestListen(t *testing.T) {
 	})
 
 	t.Run("regular_file", func(t *testing.T) {
-		path := filepath.Join(t.TempDir(), "orreryd.sock")
+		path := filepath.Join(t.TempDir(), "vadad.sock")
 		if err := os.WriteFile(path, []byte("synthetic"), 0o600); err != nil {
 			t.Fatalf("WriteFile: %v", err)
 		}
@@ -778,7 +778,7 @@ func TestListen(t *testing.T) {
 	t.Run("socket_mode_ignores_umask", func(t *testing.T) {
 		previous := syscall.Umask(0)
 		t.Cleanup(func() { syscall.Umask(previous) })
-		socketPath := filepath.Join(t.TempDir(), "orreryd.sock")
+		socketPath := filepath.Join(t.TempDir(), "vadad.sock")
 		ln, err := daemon.Listen(socketPath)
 		if err != nil {
 			t.Fatalf("Listen: %v", err)
@@ -801,7 +801,7 @@ func TestListen(t *testing.T) {
 	})
 
 	t.Run("serve_cancel", func(t *testing.T) {
-		ln, err := daemon.Listen(filepath.Join(t.TempDir(), "orreryd.sock"))
+		ln, err := daemon.Listen(filepath.Join(t.TempDir(), "vadad.sock"))
 		if err != nil {
 			t.Fatalf("Listen: %v", err)
 		}

@@ -14,7 +14,7 @@ import {
   PaneSchema,
   PendingEventSchema,
   type ConversationItem,
-} from "./gen/orrery/v1/orrery_pb";
+} from "./gen/vada/v1/vada_pb";
 import { type ColumnHead, ReaderColumn, type ReaderColumnProps } from "./readercolumn";
 import type { Row } from "./rows";
 import { assertNone, installTestDom, removeTestDom } from "./testdom";
@@ -253,7 +253,7 @@ test("ReaderColumn: a step's end reads its return through Steps.Result, and a he
   );
   const session = row({ key: "session-1", kind: "session", state: "done" });
   const text =
-    '<orrery-event kind="step_end" id="step:s1" agent="builder" end="done" status="passed">\nRebuilt.\nMore: step_result id s1\n</orrery-event>';
+    '<vada-event kind="step_end" id="step:s1" agent="builder" end="done" status="passed">\nRebuilt.\nMore: step_result id s1\n</vada-event>';
   const props = columnProps({
     column: "cursor",
     clients: answering,
@@ -275,6 +275,6 @@ test("ReaderColumn: a step's end reads its return through Steps.Result, and a he
     });
     await until(t.signal, () => section.querySelector(".step-return pre") !== null, "the return", { step: () => act(turn) });
     assert.equal(section.querySelector(".step-return pre")?.textContent, "Rebuilt the index.");
-    assert.deepEqual(calls, [{ path: "/orrery.v1.Steps/Result", body: { id: "s1" } }]);
+    assert.deepEqual(calls, [{ path: "/vada.v1.Steps/Result", body: { id: "s1" } }]);
   });
 });

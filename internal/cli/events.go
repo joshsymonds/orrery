@@ -14,8 +14,8 @@ import (
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
-	"github.com/joshsymonds/vada/internal/gen/orrery/v1/orreryv1connect"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
+	"github.com/joshsymonds/vada/internal/gen/vada/v1/vadav1connect"
 	"github.com/joshsymonds/vada/internal/rpcretry"
 )
 
@@ -47,8 +47,8 @@ func (usageError) Is(target error) bool {
 // serveClientHeader is the header every request carries so the serve guard admits a Connect request. Its value only
 // has to be non-empty.
 const (
-	serveClientHeader = "X-Orrery-Client"
-	serveClientValue  = "orrery events"
+	serveClientHeader = "X-Vada-Client"
+	serveClientValue  = "vada events"
 )
 
 // ServeHTTPClient sends the client marker required by serve. The server authenticates the connection
@@ -104,8 +104,8 @@ func eventsWithClock(ctx context.Context, clock rpcretry.Clock, args []string, o
 	})
 
 	httpClient := ServeHTTPClient()
-	sessions := orreryv1connect.NewSessionsClient(httpClient, *rawURL)
-	listed, err := sessions.List(ctx, connect.NewRequest(&orreryv1.ListRequest{}))
+	sessions := vadav1connect.NewSessionsClient(httpClient, *rawURL)
+	listed, err := sessions.List(ctx, connect.NewRequest(&vadav1.ListRequest{}))
 	if err != nil {
 		return fmt.Errorf("events: list: %w", err)
 	}
@@ -121,7 +121,7 @@ func eventsWithClock(ctx context.Context, clock rpcretry.Clock, args []string, o
 		return nil
 	}
 
-	events := orreryv1connect.NewEventsClient(httpClient, *rawURL)
+	events := vadav1connect.NewEventsClient(httpClient, *rawURL)
 	return watchEvents(ctx, clock, events, out, *follow, newest, cursor)
 }
 
@@ -131,7 +131,7 @@ func eventsWithClock(ctx context.Context, clock rpcretry.Clock, args []string, o
 func watchEvents(
 	ctx context.Context,
 	clock rpcretry.Clock,
-	events orreryv1connect.EventsClient,
+	events vadav1connect.EventsClient,
 	out io.Writer,
 	follow bool,
 	newest int64,
@@ -142,7 +142,7 @@ func watchEvents(
 		return rpcretry.Unavailable(err) && clock.Now().Sub(lastMessage) < rpcretry.Window
 	}
 	attempt := func(ctx context.Context) error {
-		stream, err := events.Watch(ctx, connect.NewRequest(&orreryv1.WatchRequest{After: cursor}))
+		stream, err := events.Watch(ctx, connect.NewRequest(&vadav1.WatchRequest{After: cursor}))
 		if err != nil {
 			return fmt.Errorf("events: watch: %w", err)
 		}
@@ -166,7 +166,7 @@ func watchEvents(
 // writes. Without follow it returns nil once it has written the event at newest, and it returns an error when the
 // stream ends before that. With follow it returns the error the stream ended with.
 func writeEvents(
-	stream *connect.ServerStreamForClient[orreryv1.WatchResponse],
+	stream *connect.ServerStreamForClient[vadav1.WatchResponse],
 	out io.Writer,
 	follow bool,
 	newest int64,
@@ -195,7 +195,7 @@ func writeEvents(
 }
 
 // writeLine writes msg as one line of compact JSON.
-func writeLine(out io.Writer, msg *orreryv1.WatchResponse) error {
+func writeLine(out io.Writer, msg *vadav1.WatchResponse) error {
 	encoded, err := protojson.Marshal(msg)
 	if err != nil {
 		return fmt.Errorf("events: encode seq %d: %w", msg.GetSeq(), err)
@@ -213,6 +213,6 @@ func writeLine(out io.Writer, msg *orreryv1.WatchResponse) error {
 
 // A directory refresh at the replay cursor is for inbox clients. It
 // must neither produce an event line nor restart the retry window.
-func directoryRefresh(msg *orreryv1.WatchResponse) bool {
-	return msg.GetAt() == 0 && proto.Equal(msg.GetEngineChanged(), &orreryv1.EngineChanged{})
+func directoryRefresh(msg *vadav1.WatchResponse) bool {
+	return msg.GetAt() == 0 && proto.Equal(msg.GetEngineChanged(), &vadav1.EngineChanged{})
 }

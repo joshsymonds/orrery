@@ -16,8 +16,8 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"github.com/joshsymonds/vada/internal/cli"
-	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
-	"github.com/joshsymonds/vada/internal/gen/orrery/engine/v1/enginev1connect"
+	v1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
+	"github.com/joshsymonds/vada/internal/gen/vada/engine/v1/enginev1connect"
 	"github.com/joshsymonds/vada/internal/protocol"
 )
 
@@ -131,7 +131,7 @@ func (f *sessionFake) Seen(
 // directory. It returns that session socket path. The server and directory are removed at cleanup.
 func sessionServe(t *testing.T, fake *sessionFake) string {
 	t.Helper()
-	socket := protocol.SessionSocketPath(filepath.Join(t.TempDir(), "orreryd.sock"))
+	socket := protocol.SessionSocketPath(filepath.Join(t.TempDir(), "vadad.sock"))
 	ln, err := net.Listen("unix", socket)
 	if err != nil {
 		t.Fatalf("listen on %s: %v", socket, err)
@@ -239,7 +239,7 @@ func TestSessionRPCErrorReportsItsMessage(t *testing.T) {
 
 func TestSessionMissingSocketNamesSessionsFlag(t *testing.T) {
 	t.Parallel()
-	socket := protocol.SessionSocketPath(filepath.Join(t.TempDir(), "orreryd.sock"))
+	socket := protocol.SessionSocketPath(filepath.Join(t.TempDir(), "vadad.sock"))
 	err := cli.Session(t.Context(), socket, []string{"seen", "s1"}, &strings.Builder{}, nil)
 	if err == nil {
 		t.Fatal("Session on a missing socket returned nil")

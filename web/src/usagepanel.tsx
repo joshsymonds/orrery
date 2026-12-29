@@ -3,7 +3,7 @@
 // beside list and a bar of its share. The bar weighs its kinds by dollars when every kind's cost is known, and by tokens
 // otherwise. headless leaves out the head, for a panel in a sheet whose title already names it.
 
-import type { UsageSessionTotal } from "./gen/orrery/v1/usage_pb";
+import type { UsageSessionTotal } from "./gen/vada/v1/usage_pb";
 import { dollars, type KindFigure, type KindName, kindsView, modelRows, sessionSum, tokens } from "./usagefigures";
 
 // kindClass gives each kind the colour class its segment and its legend mark take.

@@ -33,7 +33,7 @@ const noSuchSession = "no such session"
 // engineHistoryLimit is the most stored events one history read returns. The sessions these tests run store far fewer.
 const engineHistoryLimit = 1000
 
-// engineFixture is one private tmux server and the directories an orreryd with sessions runs in. Each session starts in
+// engineFixture is one private tmux server and the directories an vadad with sessions runs in. Each session starts in
 // its own directory, because the fake claude writes its pid into the directory it starts in.
 type engineFixture struct {
 	nodeClock  *clock.Driver
@@ -93,23 +93,23 @@ func newEngineFixture(t *testing.T) *engineFixture {
 		t.Fatalf("find sh: %v", err)
 	}
 	stateHome := filepath.Join(root, "state")
-	socket := filepath.Join(root, "orreryd.sock")
+	socket := filepath.Join(root, "vadad.sock")
 	f := &engineFixture{
 		server:     name,
 		root:       root,
 		socket:     socket,
 		sessions:   protocol.SessionSocketPath(socket),
-		dbPath:     filepath.Join(stateHome, "orrery", "orrery.db"),
+		dbPath:     filepath.Join(stateHome, "vada", "vada.db"),
 		fakeClaude: fakeClaude,
 		shell:      shell,
 		env: scrubbedEnv(
 			"HOME="+filepath.Join(root, "home"),
 			"XDG_RUNTIME_DIR="+filepath.Join(root, "runtime"),
 			"XDG_STATE_HOME="+stateHome,
-			"ORRERY_SOCKET="+socket,
+			"VADA_SOCKET="+socket,
 		),
 	}
-	// The store starts as a migrated image, so each orreryd the test starts opens it without applying every migration.
+	// The store starts as a migrated image, so each vadad the test starts opens it without applying every migration.
 	// A test of the store's own creation uses storeFixture, which starts with none.
 	storetest.Seed(t, f.dbPath)
 	f.reader = store.NewReader(f.dbPath)
@@ -118,17 +118,17 @@ func newEngineFixture(t *testing.T) *engineFixture {
 	return f
 }
 
-// startOrreryd starts orreryd on the fixture's tmux server with the fake claude. With sessions it also enables the
+// startVadad starts vadad on the fixture's tmux server with the fake claude. With sessions it also enables the
 // session service with the fixture's shell, and it waits for sessions.sock to listen. extra is passed as more flags.
 // The test stops the daemon with stop; a test that fails first has it terminated at cleanup, so its sessions stop too.
-func (f *engineFixture) startOrreryd(t *testing.T, sessions bool, extra ...string) *orreryProcess {
+func (f *engineFixture) startVadad(t *testing.T, sessions bool, extra ...string) *vadaProcess {
 	t.Helper()
 	args := []string{"-L", f.server, "--socket", f.socket, "--claude", f.fakeClaude}
 	if sessions {
 		args = append(args, "--sessions", "--session-shell", f.shell)
 	}
 	args = append(args, extra...)
-	daemon := startProcess(t, "orreryd", f.env, false, f.nodeClock, args...)
+	daemon := startProcess(t, "vadad", f.env, false, f.nodeClock, args...)
 	daemon.waitForListener(t, f.socket)
 	if sessions {
 		// sessions.sock listens only after the store open, which has no bound, so the listen's wait limit starts at
@@ -139,16 +139,16 @@ func (f *engineFixture) startOrreryd(t *testing.T, sessions bool, extra ...strin
 	return daemon
 }
 
-// orrery runs the built orrery CLI with the fixture's environment.
-func (f *engineFixture) orrery(t *testing.T, args ...string) outcome {
+// vada runs the built vada CLI with the fixture's environment.
+func (f *engineFixture) vada(t *testing.T, args ...string) outcome {
 	t.Helper()
-	return runCommand(t, "orrery", "", f.env, args...)
+	return runCommand(t, "vada", "", f.env, args...)
 }
 
 // exitOnClock waits until the CLI process p exits, and returns its outcome. p reads the driven clock of driver, so each
 // wait its retries arm on that clock ends only when the test advances the clock: exitOnClock advances the clock by the
 // length of each wait AwaitWait reports, until p exits. AwaitWait is bounded by p's exit, so the loop ends with p.
-func exitOnClock(t *testing.T, driver *clock.Driver, p *orreryProcess) outcome {
+func exitOnClock(t *testing.T, driver *clock.Driver, p *vadaProcess) outcome {
 	t.Helper()
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
@@ -181,10 +181,10 @@ func (f *engineFixture) sessionDir(t *testing.T, name string) string {
 	return dir
 }
 
-// start runs `orrery session start` in dir with prompt and returns the id it prints.
+// start runs `vada session start` in dir with prompt and returns the id it prints.
 func (f *engineFixture) start(t *testing.T, dir, prompt string) string {
 	t.Helper()
-	out := f.orrery(t, "session", "start", dir, prompt)
+	out := f.vada(t, "session", "start", dir, prompt)
 	wantExit(t, out, 0)
 	id := strings.TrimSpace(out.stdout)
 	if id == "" {
@@ -229,7 +229,7 @@ func (f *engineFixture) waitForBlock(t *testing.T, id, text string) {
 	f.waitForHistory(t, id, func(h store.EngineHistory) bool { return hasBlock(h, text) })
 }
 
-// untilHeld runs the session command args until the daemon holds the session they name. A restarted orreryd re-adopts a
+// untilHeld runs the session command args until the daemon holds the session they name. A restarted vadad re-adopts a
 // session once its controller's node is heard, and until then it answers no such session. Such a command changes
 // nothing, so it is run again. Any other outcome is returned as it is.
 func (f *engineFixture) untilHeld(t *testing.T, args ...string) outcome {
@@ -237,7 +237,7 @@ func (f *engineFixture) untilHeld(t *testing.T, args ...string) outcome {
 	ticker := time.NewTicker(pollEvery)
 	defer ticker.Stop()
 	for {
-		out := f.orrery(t, args...)
+		out := f.vada(t, args...)
 		if out.code == 0 || !strings.Contains(out.stderr, noSuchSession) {
 			return out
 		}
@@ -246,7 +246,7 @@ func (f *engineFixture) untilHeld(t *testing.T, args ...string) outcome {
 	}
 }
 
-// stopSession runs `orrery session stop` for id in dir, waits for the store to record it stopped, and waits for the fake
+// stopSession runs `vada session stop` for id in dir, waits for the store to record it stopped, and waits for the fake
 // claude it started in dir to exit.
 func (f *engineFixture) stopSession(t *testing.T, id, dir string) {
 	t.Helper()
@@ -330,7 +330,7 @@ func waitGone(t *testing.T, pid int) {
 
 // waitHolderEnded waits until the holder that served the holder directory dir has exited. A holder writes its exit
 // record and exits once its child has ended, and its lock goes with its process, so a holder gone from the process
-// table has left its directory as an ended holder leaves it: the next orreryd finds the lock free and drains the record.
+// table has left its directory as an ended holder leaves it: the next vadad finds the lock free and drains the record.
 func waitHolderEnded(t *testing.T, dir string) {
 	t.Helper()
 	pids, err := holder.ReadPids(dir)
@@ -345,12 +345,12 @@ type turn struct {
 	role, text string
 }
 
-// TestEngineSessionsOffByDefault proves that without --sessions orreryd creates no session socket, and that
-// `orrery session start` names the flag that enables sessions.
+// TestEngineSessionsOffByDefault proves that without --sessions vadad creates no session socket, and that
+// `vada session start` names the flag that enables sessions.
 func TestEngineSessionsOffByDefault(t *testing.T) {
 	t.Parallel()
 	f := newEngineFixture(t)
-	daemon := f.startOrreryd(t, false)
+	daemon := f.startVadad(t, false)
 
 	if _, err := os.Stat(f.sessions); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("stat %s = %v, want it absent", f.sessions, err)
@@ -358,7 +358,7 @@ func TestEngineSessionsOffByDefault(t *testing.T) {
 	// The CLI retries its call to the absent socket for rpcretry.Window on the clock it reads, so the test's driven clock
 	// runs that window, and the CLI exits once the window has passed on it.
 	driver := newClockDriver(t)
-	start := startBinary(t, "orrery", clockEnv(f.env, driver), "session", "start", f.sessionDir(t, "off"), "hello")
+	start := startBinary(t, "vada", clockEnv(f.env, driver), "session", "start", f.sessionDir(t, "off"), "hello")
 	out := exitOnClock(t, driver, start)
 	if out.code == 0 {
 		t.Fatalf("session start exited 0 with sessions off; stdout %q", out.stdout)
@@ -370,8 +370,8 @@ func TestEngineSessionsOffByDefault(t *testing.T) {
 }
 
 // TestEngineSessionsSocketMode proves that the session socket is created beside the daemon socket and is private.
-// The socket accepts connections once it is bound, before orreryd restricts its mode, so the mode is read at READY=1,
-// which orreryd sends after its sessions have started.
+// The socket accepts connections once it is bound, before vadad restricts its mode, so the mode is read at READY=1,
+// which vadad sends after its sessions have started.
 func TestEngineSessionsSocketMode(t *testing.T) {
 	t.Parallel()
 	f := newEngineFixture(t)
@@ -396,16 +396,16 @@ func TestEngineSessionsSocketMode(t *testing.T) {
 func TestEngineSessionTurns(t *testing.T) {
 	t.Parallel()
 	f := newEngineFixture(t)
-	daemon := f.startOrreryd(t, true)
+	daemon := f.startVadad(t, true)
 	dir := f.sessionDir(t, "turns")
 
 	id := f.start(t, dir, "hello")
 	f.waitForBlock(t, id, "fake reply 1")
 
-	wantExit(t, f.orrery(t, "session", "say", id, "again"), 0)
+	wantExit(t, f.vada(t, "session", "say", id, "again"), 0)
 	f.waitForBlock(t, id, "fake reply 2")
 
-	wantExit(t, f.orrery(t, "session", "seen", id), 0)
+	wantExit(t, f.vada(t, "session", "seen", id), 0)
 	f.waitForEvent(t, id, store.EventEngineChanged, `"seen":`)
 
 	f.stopSession(t, id, dir)
@@ -417,13 +417,13 @@ func TestEngineSessionTurns(t *testing.T) {
 func TestEngineSessionAskAnswer(t *testing.T) {
 	t.Parallel()
 	f := newEngineFixture(t)
-	daemon := f.startOrreryd(t, true)
+	daemon := f.startVadad(t, true)
 	dir := f.sessionDir(t, "ask")
 
 	id := f.start(t, dir, "ASK")
 	f.waitForEvent(t, id, store.EventEngineRequest, `"requestId":"ask-1"`)
 
-	wantExit(t, f.orrery(t, "session", "answer", id, "ask-1", "red"), 0)
+	wantExit(t, f.vada(t, "session", "answer", id, "ask-1", "red"), 0)
 	f.waitForBlock(t, id, "fake answered 1")
 
 	f.stopSession(t, id, dir)
@@ -435,34 +435,34 @@ func TestEngineSessionAskAnswer(t *testing.T) {
 func TestEngineSessionInterrupt(t *testing.T) {
 	t.Parallel()
 	f := newEngineFixture(t)
-	daemon := f.startOrreryd(t, true)
+	daemon := f.startVadad(t, true)
 	dir := f.sessionDir(t, "interrupt")
 
 	id := f.start(t, dir, "HANG")
 	f.waitForBlock(t, id, "fake hanging 1")
 
-	wantExit(t, f.orrery(t, "session", "interrupt", id), 0)
+	wantExit(t, f.vada(t, "session", "interrupt", id), 0)
 	f.waitForEvent(t, id, store.EventEngineTurnEnded, `"terminalReason":"aborted_streaming"`)
 
 	f.stopSession(t, id, dir)
 	wantExit(t, daemon.stop(t), 0)
 }
 
-// TestEngineSessionReplay proves that the events `orrery session watch` prints for a stopped session rebuild its
+// TestEngineSessionReplay proves that the events `vada session watch` prints for a stopped session rebuild its
 // conversation: each prompt is a user turn and each finished assistant text block is an assistant turn.
 func TestEngineSessionReplay(t *testing.T) {
 	t.Parallel()
 	f := newEngineFixture(t)
-	daemon := f.startOrreryd(t, true)
+	daemon := f.startVadad(t, true)
 	dir := f.sessionDir(t, "replay")
 
 	id := f.start(t, dir, "hello")
 	f.waitForBlock(t, id, "fake reply 1")
-	wantExit(t, f.orrery(t, "session", "say", id, "again"), 0)
+	wantExit(t, f.vada(t, "session", "say", id, "again"), 0)
 	f.waitForBlock(t, id, "fake reply 2")
 	f.stopSession(t, id, dir)
 
-	watched := f.orrery(t, "session", "watch", id)
+	watched := f.vada(t, "session", "watch", id)
 	wantExit(t, watched, 0)
 	got := replayConversation(t, watched.stdout)
 	want := []turn{
@@ -482,7 +482,7 @@ func TestEngineSessionReplay(t *testing.T) {
 	wantExit(t, daemon.stop(t), 0)
 }
 
-// replayConversation rebuilds the conversation from the JSON lines `orrery session watch` printed.
+// replayConversation rebuilds the conversation from the JSON lines `vada session watch` printed.
 func replayConversation(t *testing.T, lines string) []turn {
 	t.Helper()
 	var conversation []turn
@@ -516,13 +516,13 @@ func replayConversation(t *testing.T, lines string) []turn {
 	return conversation
 }
 
-// TestEngineSessionShutdown proves that stopping orreryd leaves a live session running under the controller's node: the
-// controller's sessions are a host's sessions, which the stop detaches. A restarted orreryd re-adopts the session, and
+// TestEngineSessionShutdown proves that stopping vadad leaves a live session running under the controller's node: the
+// controller's sessions are a host's sessions, which the stop detaches. A restarted vadad re-adopts the session, and
 // the session is then stopped, so its fake claude exits.
 func TestEngineSessionShutdown(t *testing.T) {
 	t.Parallel()
 	f := newEngineFixture(t)
-	daemon := f.startOrreryd(t, true)
+	daemon := f.startVadad(t, true)
 	dir := f.sessionDir(t, "shutdown")
 
 	id := f.start(t, dir, "hello")
@@ -532,7 +532,7 @@ func TestEngineSessionShutdown(t *testing.T) {
 	wantExit(t, daemon.stop(t), 0)
 	requireProcessRunning(t, pid)
 
-	restarted := f.startOrreryd(t, true)
+	restarted := f.startVadad(t, true)
 	f.stopSession(t, id, dir)
 	wantExit(t, restarted.stop(t), 0)
 }

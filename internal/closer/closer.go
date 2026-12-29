@@ -61,11 +61,11 @@ func PlanPane(ctx context.Context, client *tmuxctl.Client, paneID, clientTTY str
 	return plan, nil
 }
 
-// PlanProject plans the close of the project at dir: every session whose @orrery_dir is dir, and the
+// PlanProject plans the close of the project at dir: every session whose @vada_dir is dir, and the
 // shell session for dir when it exists. It closes every pane of those sessions, keeps the panes in dir
 // of every other session, and moves the client at clientTTY as PlanPane does.
 func PlanProject(ctx context.Context, client *tmuxctl.Client, dir, clientTTY string) (Plan, error) {
-	// An empty dir matches every session without @orrery_dir, so it selects no project.
+	// An empty dir matches every session without @vada_dir, so it selects no project.
 	if dir == "" {
 		return Plan{}, fmt.Errorf("closer: no session for an empty directory")
 	}
@@ -141,10 +141,10 @@ func newestOtherSession(panes []protocol.Pane, closing map[string]bool) string {
 // sessionFieldSeparator splits sessionDirs fields. tmux prints it raw, and it cannot appear in a single-line option value.
 const sessionFieldSeparator = "\x1f"
 
-// sessionFormat is the list-sessions format: the session name, then its @orrery_dir.
+// sessionFormat is the list-sessions format: the session name, then its @vada_dir.
 const sessionFormat = "#{session_name}" + sessionFieldSeparator + "#{" + protocol.OptionDir + "}"
 
-// sessionDirs maps each session on the server to its @orrery_dir, "" when unset.
+// sessionDirs maps each session on the server to its @vada_dir, "" when unset.
 func sessionDirs(ctx context.Context, client *tmuxctl.Client) (map[string]string, error) {
 	out, err := client.Run(ctx, "list-sessions", "-F", sessionFormat)
 	if err != nil {

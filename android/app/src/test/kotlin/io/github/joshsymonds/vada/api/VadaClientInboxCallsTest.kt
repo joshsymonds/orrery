@@ -1,22 +1,22 @@
 package io.github.joshsymonds.vada.api
 
-import io.github.joshsymonds.orrery.gen.orrery.v1.Alert
-import io.github.joshsymonds.orrery.gen.orrery.v1.AlertCleared
-import io.github.joshsymonds.orrery.gen.orrery.v1.ClientMessage
-import io.github.joshsymonds.orrery.gen.orrery.v1.DeviceKind
-import io.github.joshsymonds.orrery.gen.orrery.v1.ListResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.MessageReceipt as MessageReceiptProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.ReceiptState as ReceiptStateProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.SessionAdded
-import io.github.joshsymonds.orrery.gen.orrery.v1.WatchRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.WatchResponse
+import io.github.joshsymonds.vada.gen.vada.v1.Alert
+import io.github.joshsymonds.vada.gen.vada.v1.AlertCleared
+import io.github.joshsymonds.vada.gen.vada.v1.ClientMessage
+import io.github.joshsymonds.vada.gen.vada.v1.DeviceKind
+import io.github.joshsymonds.vada.gen.vada.v1.ListResponse
+import io.github.joshsymonds.vada.gen.vada.v1.MessageReceipt as MessageReceiptProto
+import io.github.joshsymonds.vada.gen.vada.v1.ReceiptState as ReceiptStateProto
+import io.github.joshsymonds.vada.gen.vada.v1.SessionAdded
+import io.github.joshsymonds.vada.gen.vada.v1.WatchRequest
+import io.github.joshsymonds.vada.gen.vada.v1.WatchResponse
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 
-private const val SESSIONS_LIST = "/orrery.v1.Sessions/List"
+private const val SESSIONS_LIST = "/vada.v1.Sessions/List"
 private const val ENVELOPE_HEADER_BYTES = 5
 
 class VadaClientInboxCallsTest {
@@ -53,14 +53,14 @@ class VadaClientInboxCallsTest {
             runBlocking { named.takeInbox(after = 0L).toList() }
             VadaClient(server.baseUrl).reportPresence(inputAgeMillis = 0L, foreground = false)
 
-            val headers = server.requests.map { it.rawPath to it.headers["x-orrery-device"] }
+            val headers = server.requests.map { it.rawPath to it.headers["x-vada-device"] }
             assertEquals(
                 listOf(
-                    "/orrery.v1.Devices/Register" to "example-device",
-                    "/orrery.v1.Inbox/Ack" to "example-device",
-                    "/orrery.v1.Presence/Report" to "example-device",
-                    "/orrery.v1.Inbox/Take" to "example-device",
-                    "/orrery.v1.Presence/Report" to null,
+                    "/vada.v1.Devices/Register" to "example-device",
+                    "/vada.v1.Inbox/Ack" to "example-device",
+                    "/vada.v1.Presence/Report" to "example-device",
+                    "/vada.v1.Inbox/Take" to "example-device",
+                    "/vada.v1.Presence/Report" to null,
                 ),
                 headers,
             )
@@ -182,7 +182,7 @@ class VadaClientInboxCallsTest {
 
             VadaClient(server.baseUrl).sessionsSeq()
 
-            assertNull(server.requests.single().headers["x-orrery-device"])
+            assertNull(server.requests.single().headers["x-vada-device"])
         }
     }
 }

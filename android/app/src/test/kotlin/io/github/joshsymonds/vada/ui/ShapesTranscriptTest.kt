@@ -76,7 +76,7 @@ class ShapesTranscriptTest {
         item("prompt", text = text, sender = sender, promptId = promptId)
 
     private fun block(kind: String, id: String, body: String, attributes: String = "") =
-        "<orrery-event kind=\"$kind\" id=\"$id\"$attributes>\n$body\n</orrery-event>"
+        "<vada-event kind=\"$kind\" id=\"$id\"$attributes>\n$body\n</vada-event>"
 
     private fun fold(vararg items: ConversationItem, now: Long = NOW_SAME_DAY) =
         foldConversation(items.toList(), now = now, zone = UTC)

@@ -10,7 +10,7 @@ import {
   QueuedMessageSchema,
   type ConversationItem,
   type QueuedMessage,
-} from "./gen/orrery/v1/orrery_pb";
+} from "./gen/vada/v1/vada_pb";
 import { promptHeld, sendingEntry, unsentEntries, withoutTexts, type Sending } from "./sending";
 
 // prompt makes a prompt item of text whose message is the id of the client message that sent it, or none.

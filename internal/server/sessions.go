@@ -9,14 +9,14 @@ import (
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/encoding/protojson"
 
-	enginev1connect "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1/enginev1connect"
+	enginev1connect "github.com/joshsymonds/vada/internal/gen/vada/engine/v1/enginev1connect"
 
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
-	"github.com/joshsymonds/vada/internal/gen/orrery/v1/orreryv1connect"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
+	"github.com/joshsymonds/vada/internal/gen/vada/v1/vadav1connect"
 	"github.com/joshsymonds/vada/internal/store"
 )
 
-// sessionsServer answers orrery.v1.Sessions from the store reader. A nil reader answers unavailable. home is the home
+// sessionsServer answers vada.v1.Sessions from the store reader. A nil reader answers unavailable. home is the home
 // directory whose Claude transcripts WatchConversation reads a session's context figure from, and an empty home reads
 // none. steps is the client WatchConversation asks about a step session, and a nil steps answers not_found for one.
 // changes is the change hub WatchConversation streams wake from, and newTimer arms their keepalive and background
@@ -48,8 +48,8 @@ type sessionsServer struct {
 // detail never reaches the client: the messages below are fixed.
 func (s sessionsServer) List(
 	ctx context.Context,
-	_ *connect.Request[orreryv1.ListRequest],
-) (*connect.Response[orreryv1.ListResponse], error) {
+	_ *connect.Request[vadav1.ListRequest],
+) (*connect.Response[vadav1.ListResponse], error) {
 	if s.reader == nil {
 		return nil, listError(connect.CodeUnavailable, "store unavailable")
 	}
@@ -72,7 +72,7 @@ func (s sessionsServer) List(
 	if err != nil {
 		return nil, err
 	}
-	sessions := make([]*orreryv1.Session, 0, len(snap.Sessions))
+	sessions := make([]*vadav1.Session, 0, len(snap.Sessions))
 	for _, row := range snap.Sessions {
 		session := sessionMessage(row)
 		session.ContextFigure = s.contexts.figure(row.Fields.Transcript)
@@ -92,7 +92,7 @@ func (s sessionsServer) List(
 		session.State = busyState(busy, row.ID, session.State)
 		sessions = append(sessions, session)
 	}
-	return connect.NewResponse(&orreryv1.ListResponse{Sessions: sessions, Seq: snap.Seq}), nil
+	return connect.NewResponse(&vadav1.ListResponse{Sessions: sessions, Seq: snap.Seq}), nil
 }
 
 // Blocking answers the turns of the engine or step session the request names, oldest first: each turn's end, blocked
@@ -101,8 +101,8 @@ func (s sessionsServer) List(
 // session row, and no store detail reaches the client.
 func (s sessionsServer) Blocking(
 	ctx context.Context,
-	req *connect.Request[orreryv1.SessionsBlockingRequest],
-) (*connect.Response[orreryv1.SessionsBlockingResponse], error) {
+	req *connect.Request[vadav1.SessionsBlockingRequest],
+) (*connect.Response[vadav1.SessionsBlockingResponse], error) {
 	if s.reader == nil {
 		return nil, listError(connect.CodeUnavailable, "store unavailable")
 	}
@@ -110,13 +110,13 @@ func (s sessionsServer) Blocking(
 	if err != nil {
 		return nil, sessionReadError(err)
 	}
-	resp := &orreryv1.SessionsBlockingResponse{Turns: make([]*orreryv1.BlockingTurn, 0, len(events))}
+	resp := &vadav1.SessionsBlockingResponse{Turns: make([]*vadav1.BlockingTurn, 0, len(events))}
 	for _, event := range events {
-		body := &orreryv1.EngineTurnEnded{}
+		body := &vadav1.EngineTurnEnded{}
 		if err = protojson.Unmarshal([]byte(event.Payload), body); err != nil {
 			return nil, listError(connect.CodeInternal, "read sessions")
 		}
-		resp.Turns = append(resp.Turns, &orreryv1.BlockingTurn{
+		resp.Turns = append(resp.Turns, &vadav1.BlockingTurn{
 			Ended:          event.At,
 			BlockedSeconds: body.GetBlockedSeconds(),
 			Longest:        body.GetLongest(),
@@ -133,8 +133,8 @@ func listError(code connect.Code, message string) error {
 }
 
 // sessionMessage converts one sessions row to its proto message.
-func sessionMessage(row store.Session) *orreryv1.Session {
-	return &orreryv1.Session{
+func sessionMessage(row store.Session) *vadav1.Session {
+	return &vadav1.Session{
 		Id:                  row.ID,
 		Server:              row.Server,
 		Pane:                row.Pane,
@@ -178,6 +178,6 @@ func newSessionsHandler(
 		keepalive: keepalive, sendTimeout: sendTimeout, shutdown: shutdown,
 		contexts: newContextCache(readTranscriptContext),
 	}
-	path, handler := orreryv1connect.NewSessionsHandler(service, opts...)
+	path, handler := vadav1connect.NewSessionsHandler(service, opts...)
 	return path, withResponseWriter(handler)
 }

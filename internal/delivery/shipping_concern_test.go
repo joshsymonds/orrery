@@ -12,7 +12,7 @@ import (
 	"time"
 
 	"github.com/joshsymonds/vada/internal/delivery/rollout"
-	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
+	v1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
 )
 
 // What the audience takes off is not written, even if the owner had permitted
@@ -384,7 +384,7 @@ func TestCompleteReleaseTakesUpWhatIsOwedNow(t *testing.T) {
 	})
 }
 
-// An incident offers the owner only a grant that Orrery can carry out.
+// An incident offers the owner only a grant that Vada can carry out.
 func TestOfferedGrantIsAccepted(t *testing.T) {
 	for name, artifact := range map[string]string{"with an executable": "list", "without one": ""} {
 		t.Run(name, func(t *testing.T) {

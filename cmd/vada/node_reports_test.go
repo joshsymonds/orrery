@@ -15,7 +15,7 @@ import (
 	"github.com/joshsymonds/vada/internal/enginehost"
 	"github.com/joshsymonds/vada/internal/exectest"
 	"github.com/joshsymonds/vada/internal/fleetctl"
-	fleetv1 "github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1"
+	fleetv1 "github.com/joshsymonds/vada/internal/gen/vada/fleet/v1"
 	"github.com/joshsymonds/vada/internal/holder"
 	"github.com/joshsymonds/vada/internal/hostrelay"
 	"github.com/joshsymonds/vada/internal/hosts"
@@ -87,7 +87,7 @@ func (c *nodeReportClock) After(d time.Duration) <-chan time.Time {
 func startNodeReportController(t *testing.T) (string, *nodeReportKeeper) {
 	t.Helper()
 	whois := &relayWhoIs{
-		relay: nodeAnswer(&tailcfg.Node{ComputedName: "orreryd-box"}),
+		relay: nodeAnswer(&tailcfg.Node{ComputedName: "vadad-box"}),
 		peer:  nodeAnswer(&tailcfg.Node{Name: "b.tail1234.ts.net.", ComputedName: "b"}),
 	}
 	keeper := &nodeReportKeeper{reports: make(chan nodeReport, 16)}
@@ -158,7 +158,7 @@ func startNodeReportsWith(t *testing.T, relayAddr string, clock *nodeReportClock
 	if err != nil {
 		t.Fatalf("parseNode: %v", err)
 	}
-	cfg.daemonSocket = filepath.Join(t.TempDir(), "orreryd.sock")
+	cfg.daemonSocket = filepath.Join(t.TempDir(), "vadad.sock")
 	cfg.server = nodeTestTmux(t)
 	cfg.serveSessions = true
 	started := newNodeStartedClock(clock)

@@ -19,16 +19,16 @@ import io.github.joshsymonds.vada.api.Reply
 import io.github.joshsymonds.vada.api.StreamEnd
 import io.github.joshsymonds.vada.awaitExactlyOne
 import io.github.joshsymonds.vada.awaitUntil
-import io.github.joshsymonds.orrery.gen.orrery.v1.AnswerRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.ClientMessage
-import io.github.joshsymonds.orrery.gen.orrery.v1.ConversationState
-import io.github.joshsymonds.orrery.gen.orrery.v1.HeadlessSession
-import io.github.joshsymonds.orrery.gen.orrery.v1.MessageReceipt as MessageReceiptProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.OpenRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.Pane as PaneProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.PanesListResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.ReceiptState as ReceiptStateProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.SessionsWatchConversationResponse
+import io.github.joshsymonds.vada.gen.vada.v1.AnswerRequest
+import io.github.joshsymonds.vada.gen.vada.v1.ClientMessage
+import io.github.joshsymonds.vada.gen.vada.v1.ConversationState
+import io.github.joshsymonds.vada.gen.vada.v1.HeadlessSession
+import io.github.joshsymonds.vada.gen.vada.v1.MessageReceipt as MessageReceiptProto
+import io.github.joshsymonds.vada.gen.vada.v1.OpenRequest
+import io.github.joshsymonds.vada.gen.vada.v1.Pane as PaneProto
+import io.github.joshsymonds.vada.gen.vada.v1.PanesListResponse
+import io.github.joshsymonds.vada.gen.vada.v1.ReceiptState as ReceiptStateProto
+import io.github.joshsymonds.vada.gen.vada.v1.SessionsWatchConversationResponse
 import io.github.joshsymonds.vada.mainThreadAndroidComposeRule
 import java.util.concurrent.atomic.AtomicInteger
 import org.junit.Assert.assertEquals
@@ -63,9 +63,9 @@ class AskStatesScreenTest {
         const val PANE_ID = "%3"
         const val SESSION_ID = "00000000000000000000000000000005"
         const val REQUEST_ID = "synthetic-request"
-        const val PANES_PATH = "/orrery.v1.Panes/List"
-        const val STREAM_PATH = "/orrery.v1.Panes/WatchConversation"
-        const val WATCH_PATH = "/orrery.v1.Sessions/WatchConversation"
+        const val PANES_PATH = "/vada.v1.Panes/List"
+        const val STREAM_PATH = "/vada.v1.Panes/WatchConversation"
+        const val WATCH_PATH = "/vada.v1.Sessions/WatchConversation"
         const val BASH_QUESTION = """{"tool":"Bash","input":{"command":"echo synthetic"}}"""
         const val SESSION_QUESTION = "Pick a synthetic option?"
         const val OPTION_ONE = "Synthetic one"

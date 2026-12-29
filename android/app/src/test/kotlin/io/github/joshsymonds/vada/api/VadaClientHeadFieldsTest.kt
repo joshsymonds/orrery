@@ -1,16 +1,16 @@
 package io.github.joshsymonds.vada.api
 
-import io.github.joshsymonds.orrery.gen.orrery.v1.BackgroundTask as BackgroundTaskProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.ConversationContext as ConversationContextProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.ConversationState as ConversationStateProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.HeadlessSession as HeadlessSessionProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.ListHeadlessResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.ListResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.Pane as PaneProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.PanesListResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.Session as SessionProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.SessionsWatchConversationResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.WatchConversationResponse
+import io.github.joshsymonds.vada.gen.vada.v1.BackgroundTask as BackgroundTaskProto
+import io.github.joshsymonds.vada.gen.vada.v1.ConversationContext as ConversationContextProto
+import io.github.joshsymonds.vada.gen.vada.v1.ConversationState as ConversationStateProto
+import io.github.joshsymonds.vada.gen.vada.v1.HeadlessSession as HeadlessSessionProto
+import io.github.joshsymonds.vada.gen.vada.v1.ListHeadlessResponse
+import io.github.joshsymonds.vada.gen.vada.v1.ListResponse
+import io.github.joshsymonds.vada.gen.vada.v1.Pane as PaneProto
+import io.github.joshsymonds.vada.gen.vada.v1.PanesListResponse
+import io.github.joshsymonds.vada.gen.vada.v1.Session as SessionProto
+import io.github.joshsymonds.vada.gen.vada.v1.SessionsWatchConversationResponse
+import io.github.joshsymonds.vada.gen.vada.v1.WatchConversationResponse
 import io.github.joshsymonds.vada.ui.StreamedConversation
 import io.github.joshsymonds.vada.ui.applyDelta
 import kotlinx.coroutines.runBlocking
@@ -25,7 +25,7 @@ class VadaClientHeadFieldsTest {
             server.respond(
                 PANES_LIST,
                 PanesListResponse.newBuilder()
-                    .addPanes(PaneProto.newBuilder().setId("%14").setOrreryId("example-vada-id").setPutOff(true))
+                    .addPanes(PaneProto.newBuilder().setId("%14").setVadaId("example-vada-id").setPutOff(true))
                     .addPanes(PaneProto.newBuilder().setId("%15"))
                     .build(),
             )
@@ -175,10 +175,10 @@ class VadaClientHeadFieldsTest {
 
     private companion object {
         const val SESSION_ID = "0123456789abcdef0123456789abcdef"
-        const val PANES_LIST = "/orrery.v1.Panes/List"
-        const val LIST_HEADLESS = "/orrery.v1.Sessions/ListHeadless"
-        const val SESSION_WATCH_CONVERSATION = "/orrery.v1.Sessions/WatchConversation"
-        const val PANE_WATCH_CONVERSATION = "/orrery.v1.Panes/WatchConversation"
-        const val SESSIONS_LIST = "/orrery.v1.Sessions/List"
+        const val PANES_LIST = "/vada.v1.Panes/List"
+        const val LIST_HEADLESS = "/vada.v1.Sessions/ListHeadless"
+        const val SESSION_WATCH_CONVERSATION = "/vada.v1.Sessions/WatchConversation"
+        const val PANE_WATCH_CONVERSATION = "/vada.v1.Panes/WatchConversation"
+        const val SESSIONS_LIST = "/vada.v1.Sessions/List"
     }
 }

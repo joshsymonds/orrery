@@ -26,7 +26,7 @@ test("DesktopHost browser handoff allows only credential-free web links", () => 
     assert.equal(browserURL(url), url);
   }
   for (const url of [null, {}, "//example.org", "file:///tmp/file", "data:text/plain,hi", "javascript:void(0)",
-    "mailto:test@example.org", "orrery:retry", "https://user:secret@example.org/", "https://", "blob:https://example.org/id"]) {
+    "mailto:test@example.org", "vada:retry", "https://user:secret@example.org/", "https://", "blob:https://example.org/id"]) {
     assert.equal(browserURL(url), null);
   }
 });
@@ -96,9 +96,9 @@ test("Desktop recovery distinguishes server interruptions from refused access", 
     const page = decodeURIComponent(offlinePage(profile.service, reason));
     assert.match(page, /<title>Vada<\/title>/);
     assert.match(page, /service\.test/);
-    assert.match(page, /href="orrery:retry">Reconnect/);
+    assert.match(page, /href="vada:retry">Reconnect/);
     assert.match(page, /default-src 'none'/);
-    assert.doesNotMatch(page, /<script|<iframe|orreryDesktop/);
+    assert.doesNotMatch(page, /<script|<iframe|vadaDesktop/);
     assert.equal(retries(reason), reason === "network" || reason === "service");
     assert.equal(page.includes("automatically"), retries(reason));
   }

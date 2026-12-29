@@ -6,7 +6,7 @@ import (
 
 	"connectrpc.com/connect"
 
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
 	"github.com/joshsymonds/vada/internal/store"
 )
 
@@ -16,7 +16,7 @@ const rateLimitText = "API Error: Request rejected (429) · This request would e
 // writeAPIErrorLines writes eventEngine's conversation after addEngine: the owner's prompt, the Agent call
 // subAgentParent, a sub-agent's text block whose message the API refused, and the conversation's own reply refused the
 // same way. It returns the items the conversation shows, oldest first.
-func writeAPIErrorLines(t *testing.T, s *store.Store) []*orreryv1.ConversationItem {
+func writeAPIErrorLines(t *testing.T, s *store.Store) []*vadav1.ConversationItem {
 	t.Helper()
 	applyEngineOps(t, s,
 		store.EnginePrompt{ID: eventEngine, Text: "survey the build"},
@@ -33,7 +33,7 @@ func writeAPIErrorLines(t *testing.T, s *store.Store) []*orreryv1.ConversationIt
 			APIError: "rate_limit",
 		},
 	)
-	return []*orreryv1.ConversationItem{
+	return []*vadav1.ConversationItem{
 		{Kind: "prompt", Time: eventAt, Text: "survey the build"},
 		{Kind: "tool", Time: eventAt, Tool: "Agent", Input: "survey the build", Id: subAgentParent},
 		{Kind: "reply", Time: eventAt, Text: rateLimitText},
@@ -44,7 +44,7 @@ func writeAPIErrorLines(t *testing.T, s *store.Store) []*orreryv1.ConversationIt
 // error, as a rate-limited sub-agent's does, still streams: its reset holds the conversation's items.
 func TestAPIErrorBlocksStreamTheirConversation(t *testing.T) {
 	t.Parallel()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openEventStore(t, path)
 	addEngine(t, s)
 	want := writeAPIErrorLines(t, s)
@@ -59,13 +59,13 @@ func TestAPIErrorBlocksStreamTheirConversation(t *testing.T) {
 // TestAPIErrorBlocksPageOlder checks that Sessions.Older reads a page holding blocks whose message carries an API error.
 func TestAPIErrorBlocksPageOlder(t *testing.T) {
 	t.Parallel()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openEventStore(t, path)
 	addEngine(t, s)
 	want := writeAPIErrorLines(t, s)
 	client := sessionsWatchClient(t, sessionsHandler(t, store.NewReader(path), nil, nil, 0))
 
-	resp, err := client.Older(t.Context(), connect.NewRequest(&orreryv1.SessionsOlderRequest{
+	resp, err := client.Older(t.Context(), connect.NewRequest(&vadav1.SessionsOlderRequest{
 		Id: eventEngine, Before: 1000,
 	}))
 	if err != nil {

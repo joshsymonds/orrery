@@ -9,7 +9,7 @@ import (
 
 	"github.com/joshsymonds/vada/internal/clock"
 	"github.com/joshsymonds/vada/internal/delivery/assurance"
-	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
+	v1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
 )
 
 // owing has one accepted Design whose owner is owed the named resources, and

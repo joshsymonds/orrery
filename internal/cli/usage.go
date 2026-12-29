@@ -14,8 +14,8 @@ import (
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/encoding/protojson"
 
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
-	"github.com/joshsymonds/vada/internal/gen/orrery/v1/orreryv1connect"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
+	"github.com/joshsymonds/vada/internal/gen/vada/v1/vadav1connect"
 )
 
 // usageDefaultDays is the span `vada usage` reads when --days does not name one.
@@ -63,9 +63,9 @@ func Usage(ctx context.Context, args []string, out io.Writer, now func() time.Ti
 
 	to := now().Unix() + 1
 	from := to - *days*secondsPerDay
-	client := orreryv1connect.NewUsageClient(
+	client := vadav1connect.NewUsageClient(
 		ServeHTTPClient(), *rawURL)
-	resp, err := client.ModelTotals(ctx, connect.NewRequest(&orreryv1.UsageModelTotalsRequest{From: from, To: to}))
+	resp, err := client.ModelTotals(ctx, connect.NewRequest(&vadav1.UsageModelTotalsRequest{From: from, To: to}))
 	if err != nil {
 		return fmt.Errorf("usage: model totals: %w", err)
 	}
@@ -81,7 +81,7 @@ func Usage(ctx context.Context, args []string, out io.Writer, now func() time.Ti
 }
 
 // writeUsage writes the span and the two tables of totals to out.
-func writeUsage(out io.Writer, from, to int64, totals []*orreryv1.UsageModelTotal) error {
+func writeUsage(out io.Writer, from, to int64, totals []*vadav1.UsageModelTotal) error {
 	var text strings.Builder
 	fmt.Fprintf(&text, "LLM requests that started from %s to %s UTC. LIST is the cost at list price, "+
 		"BILLED what was billed; a subscription bills nothing. UNPRICED counts the requests with no list price.\n\n",
@@ -95,7 +95,7 @@ func writeUsage(out io.Writer, from, to int64, totals []*orreryv1.UsageModelTota
 	table := tabwriter.NewWriter(&text, 0, 0, usageColumnGap, ' ', tabwriter.AlignRight)
 	fmt.Fprintf(table, "%-*s\tREQUESTS\tINPUT\tOUTPUT\tCACHE READ\tCACHE WRITE\t"+
 		"LIST\tLIST INPUT\tLIST OUTPUT\tLIST CACHE READ\tLIST CACHE WRITE\tBILLED\tUNPRICED\t\n", width, "MODEL")
-	var sum orreryv1.UsageModelTotal
+	var sum vadav1.UsageModelTotal
 	for _, total := range models {
 		fmt.Fprintf(table, "%-*s\t%d\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%d\t\n",
 			width, orNone(total.GetModel()), total.GetRequests(),
@@ -154,17 +154,17 @@ func writeUsage(out io.Writer, from, to int64, totals []*orreryv1.UsageModelTota
 }
 
 // usageByModel sums totals by model, whatever their session kind and role.
-func usageByModel(totals []*orreryv1.UsageModelTotal) []*orreryv1.UsageModelTotal {
-	models := map[string]*orreryv1.UsageModelTotal{}
+func usageByModel(totals []*vadav1.UsageModelTotal) []*vadav1.UsageModelTotal {
+	models := map[string]*vadav1.UsageModelTotal{}
 	for _, total := range totals {
 		sum, ok := models[total.GetModel()]
 		if !ok {
-			sum = &orreryv1.UsageModelTotal{Model: total.GetModel()}
+			sum = &vadav1.UsageModelTotal{Model: total.GetModel()}
 			models[total.GetModel()] = sum
 		}
 		addUsage(sum, total)
 	}
-	summed := make([]*orreryv1.UsageModelTotal, 0, len(models))
+	summed := make([]*vadav1.UsageModelTotal, 0, len(models))
 	for _, sum := range models {
 		summed = append(summed, sum)
 	}
@@ -172,7 +172,7 @@ func usageByModel(totals []*orreryv1.UsageModelTotal) []*orreryv1.UsageModelTota
 }
 
 // addUsage adds total's requests, tokens, costs and counts to sum.
-func addUsage(sum, total *orreryv1.UsageModelTotal) {
+func addUsage(sum, total *vadav1.UsageModelTotal) {
 	sum.Requests += total.GetRequests()
 	sum.ReasoningTokens += total.GetReasoningTokens()
 	sum.ReasoningReports += total.GetReasoningReports()
@@ -194,9 +194,9 @@ func addUsage(sum, total *orreryv1.UsageModelTotal) {
 }
 
 // byListCost returns totals sorted by list cost, the highest first, then by model, session kind and role.
-func byListCost(totals []*orreryv1.UsageModelTotal) []*orreryv1.UsageModelTotal {
+func byListCost(totals []*vadav1.UsageModelTotal) []*vadav1.UsageModelTotal {
 	sorted := slices.Clone(totals)
-	slices.SortFunc(sorted, func(a, b *orreryv1.UsageModelTotal) int {
+	slices.SortFunc(sorted, func(a, b *vadav1.UsageModelTotal) int {
 		return cmp.Or(
 			cmp.Compare(b.GetListCostNanoUsd(), a.GetListCostNanoUsd()),
 			cmp.Compare(a.GetModel(), b.GetModel()),

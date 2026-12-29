@@ -5,7 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
 	"github.com/joshsymonds/vada/internal/ledger"
 	"github.com/joshsymonds/vada/internal/server"
 	"github.com/joshsymonds/vada/internal/store"
@@ -83,8 +83,8 @@ func seedKindLedger(t *testing.T, storePath string) string {
 // wantKindSessionA are the totals of vada-1. The first sums each kind of its two requests of usageModelOne and
 // usageAgentOne. The second is the request of usageModelTwo and usageAgentTwo, which has no kind costs, so its kinds are
 // unset.
-func wantKindSessionA() []*orreryv1.UsageSessionTotal {
-	return []*orreryv1.UsageSessionTotal{
+func wantKindSessionA() []*vadav1.UsageSessionTotal {
+	return []*vadav1.UsageSessionTotal{
 		{
 			Model: usageModelOne, AgentType: usageAgentOne, Requests: 2,
 			BilledCostNanoUsd: 1010, ListCostNanoUsd: 1010,
@@ -97,8 +97,8 @@ func wantKindSessionA() []*orreryv1.UsageSessionTotal {
 
 // wantKindSessionB is the total of vada-2. It counts both its requests, and its list cost sum counts the one with a
 // cost, but its kinds are unset, since one of its requests has none.
-func wantKindSessionB() []*orreryv1.UsageSessionTotal {
-	return []*orreryv1.UsageSessionTotal{
+func wantKindSessionB() []*vadav1.UsageSessionTotal {
+	return []*vadav1.UsageSessionTotal{
 		{Model: usageModelOne, AgentType: usageAgentOne, Requests: 2, BilledCostNanoUsd: 50, ListCostNanoUsd: 50},
 	}
 }
@@ -106,7 +106,7 @@ func wantKindSessionB() []*orreryv1.UsageSessionTotal {
 // TestUsageLedgerKindCost checks that the Usage API answers each session's per-kind list costs as set
 // fields when every request of the total has the kind, and leaves them unset for a total with an unknown kind.
 func TestUsageLedgerKindCost(t *testing.T) {
-	storePath := filepath.Join(t.TempDir(), "orrery.db")
+	storePath := filepath.Join(t.TempDir(), "vada.db")
 	seedUsageSessions(t, storePath)
 	ledgerPath := seedKindLedger(t, storePath)
 	client := usageClient(t, server.Config{

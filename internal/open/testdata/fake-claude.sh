@@ -8,7 +8,7 @@ D=$(dirname "$0")
 mkdir -p "$D/calls"
 R=$(mktemp -d "$D/calls/run.XXXXXX")
 printf '%s\n' "$@" > "$R/args"
-env | grep -E '^(ANTHROPIC_BASE_URL|ORRERY_SUMMARIZER)=' > "$R/env"
+env | grep -E '^(ANTHROPIC_BASE_URL|VADA_SUMMARIZER)=' > "$R/env"
 pwd > "$R/cwd"
 cat > "$R/stdin"
 while [ -e "$D/hold" ]; do

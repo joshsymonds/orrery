@@ -141,7 +141,7 @@ func checkEveryHostNotify(
 ) {
 	t.Helper()
 	ctx := t.Context()
-	f := newInboxFixtureAt(t, openPaneStore(t, filepath.Join(t.TempDir(), "orrery.db")), noticeHostStart)
+	f := newInboxFixtureAt(t, openPaneStore(t, filepath.Join(t.TempDir(), "vada.db")), noticeHostStart)
 	f.subscribe()
 	hub := noticeHostRelay(f)
 
@@ -181,7 +181,7 @@ func TestPaneNoticesEveryHostPathClosure(t *testing.T) {
 		t.Run(host, func(t *testing.T) {
 			t.Parallel()
 			ctx := t.Context()
-			f := newInboxFixtureAt(t, openPaneStore(t, filepath.Join(t.TempDir(), "orrery.db")), noticeHostStart)
+			f := newInboxFixtureAt(t, openPaneStore(t, filepath.Join(t.TempDir(), "vada.db")), noticeHostStart)
 			hub := noticeHostRelay(f)
 			caller := &closureCaller{reply: json.RawMessage(closureReply)}
 			writer := &closureWriter{}
@@ -233,7 +233,7 @@ func TestPaneNoticesEveryHostPathEndForgets(t *testing.T) {
 		t.Run(ended, func(t *testing.T) {
 			t.Parallel()
 			ctx := t.Context()
-			f := newInboxFixtureAt(t, openPaneStore(t, filepath.Join(t.TempDir(), "orrery.db")), noticeHostStart)
+			f := newInboxFixtureAt(t, openPaneStore(t, filepath.Join(t.TempDir(), "vada.db")), noticeHostStart)
 			hub := noticeHostRelay(f)
 			now := f.clock.Now()
 			for _, host := range everyHosts() {
@@ -287,7 +287,7 @@ func TestPaneNoticesEveryHostPathDoneView(t *testing.T) {
 			t.Run(tc.name+"/"+host, func(t *testing.T) {
 				t.Parallel()
 				ctx := t.Context()
-				f := newInboxFixtureAt(t, openPaneStore(t, filepath.Join(t.TempDir(), "orrery.db")), noticeHostStart)
+				f := newInboxFixtureAt(t, openPaneStore(t, filepath.Join(t.TempDir(), "vada.db")), noticeHostStart)
 				hub := noticeHostRelay(f)
 				key := notice.Key{Pane: noticeHostPane, Host: host}
 				if tc.read {
@@ -327,7 +327,7 @@ func TestPaneNoticesEveryHostPathSummary(t *testing.T) {
 		t.Run(host, func(t *testing.T) {
 			t.Parallel()
 			ctx := t.Context()
-			f := newInboxFixtureAt(t, openPaneStore(t, filepath.Join(t.TempDir(), "orrery.db")), noticeHostStart)
+			f := newInboxFixtureAt(t, openPaneStore(t, filepath.Join(t.TempDir(), "vada.db")), noticeHostStart)
 			hub := noticeHostRelay(f)
 			caller := &paneJudgeCaller{}
 			hub.judge = donejudge.New(caller, nil)

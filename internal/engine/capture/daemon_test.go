@@ -157,8 +157,8 @@ func TestDaemonCommandEnvIsExactAndSilencesHook(t *testing.T) {
 	if !slices.Equal(cmd.Env, want) {
 		t.Errorf("Env =\n%q\nwant\n%q", cmd.Env, want)
 	}
-	if !slices.Contains(cmd.Env, "ORRERY_SUMMARIZER=1") {
-		t.Errorf("Env %q lacks ORRERY_SUMMARIZER=1, so Vada's hook would send events", cmd.Env)
+	if !slices.Contains(cmd.Env, "VADA_SUMMARIZER=1") {
+		t.Errorf("Env %q lacks VADA_SUMMARIZER=1, so Vada's hook would send events", cmd.Env)
 	}
 	for _, entry := range cmd.Env {
 		name, _, _ := strings.Cut(entry, "=")

@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
+	v1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
 )
 
 func (p *deliveryProject) independentWork(t *testing.T) (*deliveryPeer, *deliveryPeer) {
@@ -25,7 +25,7 @@ func (p *deliveryProject) independentWork(t *testing.T) (*deliveryPeer, *deliver
 }
 func TestDeliveryObligationAmendmentScope(t *testing.T) {
 	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	stepReadoptWrite(t, filepath.Join(p.repo, "list"), "#!"+p.shell+"\necho \"[${1-}]\"\n")
 	p.git(t, "commit", "-qam", "Start with passing list behavior")
 	p.base = p.git(t, "rev-parse", "HEAD")
@@ -68,7 +68,7 @@ func TestDeliveryObligationAmendmentScope(t *testing.T) {
 
 func TestDeliveryObligationEngineerDeath(t *testing.T) {
 	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	e := p.direct(t, "")
 	e.commit(t, `sed -i 's/:-null/-/' list`)
 	e.send(t, fields{"die": true})
@@ -82,7 +82,7 @@ func TestDeliveryObligationEngineerDeath(t *testing.T) {
 
 func TestDeliveryObligationFulfillWithRunningOmitted(t *testing.T) {
 	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	render, wire := p.independentWork(t)
 	render.commit(t, `sed -i 's/:-null/-/' list`)
 	render.act(t, "submit", "submit", fields{"id": "fixed", "changes": []string{"render"}})
@@ -111,7 +111,7 @@ func TestDeliveryObligationFulfillWithRunningOmitted(t *testing.T) {
 
 func TestDeliveryObligationSignalWhileQueued(t *testing.T) {
 	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	e := p.direct(t, "")
 	e.act(t, "work", "delegate", fields{
 		"id": "patch", "title": "Render", "brief": "Write example", "owned": []string{"example"}, "base": p.base,
@@ -136,7 +136,7 @@ func TestDeliveryObligationSignalWhileQueued(t *testing.T) {
 
 func TestDeliveryObligationAcceptedOnlyDesign(t *testing.T) {
 	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	p.agree(t)
 	d := p.next(t, "Director", "agreement")
 	d.act(t, "commission", "commission", fields{
@@ -186,7 +186,7 @@ func TestDeliveryObligationAcceptedOnlyDesign(t *testing.T) {
 
 func TestDeliveryObligationLateOwnerReport(t *testing.T) {
 	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	p.repair(t)
 	p.accept(t)
 	before := p.fulfill(t, p.ship(t))
@@ -197,7 +197,7 @@ func TestDeliveryObligationLateOwnerReport(t *testing.T) {
 		fields{"text": "The phone displays []", "subject": fields{"kind": "SUBJECT_KIND_RELEASE", "id": "fixed"}},
 	)
 	wantExit(t, daemon.stop(t), 0)
-	daemon = p.startOrreryd(t, true)
+	daemon = p.startVadad(t, true)
 	s := p.inspect(t, 0).Design
 	o := s.Observations[len(s.Observations)-1]
 	if o.Id != "device-report" || o.Actor != "owner" || s.Delivered == nil ||
@@ -209,7 +209,7 @@ func TestDeliveryObligationLateOwnerReport(t *testing.T) {
 
 func TestDeliveryReceiptJudgment(t *testing.T) {
 	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	p.repair(t)
 	p.accept(t)

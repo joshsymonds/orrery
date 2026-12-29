@@ -33,7 +33,7 @@ func TestToolsAndUsage(t *testing.T) {
 	}{
 		{`"type":"commandExecution","command":"go test","aggregatedOutput":"pass","exitCode":0`, session.ActionCommand, "commandExecution", false},
 		{`"type":"fileChange","changes":[{"path":"a","diff":"@@ -1 +1,2 @@\n-old\n+one\n+two","kind":{"type":"update"}}]`, session.ActionEdit, "fileChange", false},
-		{`"type":"mcpToolCall","server":"orrery","tool":"step_list","arguments":{},"error":{"message":"denied"}`, session.ActionMCP, "orrery.step_list", true},
+		{`"type":"mcpToolCall","server":"vada","tool":"step_list","arguments":{},"error":{"message":"denied"}`, session.ActionMCP, "vada.step_list", true},
 	} {
 		body := `"item":{"id":"call",` + tc.item
 		start := send("item/started", body+`,"status":"inProgress"}`)
@@ -231,10 +231,10 @@ func TestAnswersAndCancellations(t *testing.T) {
 
 func TestMCPApprovalsRequireAnIsolatedToolConfirmation(t *testing.T) {
 	p, d := open(t)
-	const ask = `{"method":"mcpServer/elicitation/request","id":50,"params":{"threadId":"th","serverName":"orrery","mode":"form","_meta":{"codex_approval_kind":"mcp_tool_call","tool_name":"step_list"},"requestedSchema":{"type":"object","properties":{}}}}`
+	const ask = `{"method":"mcpServer/elicitation/request","id":50,"params":{"threadId":"th","serverName":"vada","mode":"form","_meta":{"codex_approval_kind":"mcp_tool_call","tool_name":"step_list"},"requestedSchema":{"type":"object","properties":{}}}}`
 	for i, tc := range []struct{ msg, action string }{
 		{ask, "accept"},
-		{strings.Replace(ask, "orrery", "other", 1), "decline"},
+		{strings.Replace(ask, "vada", "other", 1), "decline"},
 		{strings.Replace(ask, "mcp_tool_call", "browser_auth", 1), "decline"},
 		{strings.Replace(ask, `"properties":{}`, `"properties":{"other":{"type":"string"}}`, 1), "decline"},
 	} {

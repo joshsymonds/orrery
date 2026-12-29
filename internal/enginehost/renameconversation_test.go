@@ -8,7 +8,7 @@ import (
 
 	"connectrpc.com/connect"
 
-	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
+	v1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
 	"github.com/joshsymonds/vada/internal/store"
 	"github.com/joshsymonds/vada/internal/storetest"
 )
@@ -34,7 +34,7 @@ func renameStoredTitle(t *testing.T, path, id string) string {
 // and that an unknown id is not found.
 func TestRenameConversationHeadless(t *testing.T) {
 	t.Parallel()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	storetest.Seed(t, path)
 	st, err := store.Open(t.Context(), path, storetest.NoSync())
 	if err != nil {

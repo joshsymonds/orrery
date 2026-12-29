@@ -8,15 +8,15 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import io.github.joshsymonds.vada.api.DeviceIdentity
 import io.github.joshsymonds.vada.api.Pane
-import io.github.joshsymonds.orrery.gen.orrery.v1.ClientMessage
+import io.github.joshsymonds.vada.gen.vada.v1.ClientMessage
 import io.github.joshsymonds.vada.ui.theme.VadaTokens
 import io.github.joshsymonds.vada.ui.theme.tabAccents
 import io.github.joshsymonds.vada.ui.theme.tabAssignmentOrder
 import io.github.joshsymonds.vada.ui.theme.tabPalette
-import io.github.joshsymonds.orrery.gen.orrery.v1.SharedTab
-import io.github.joshsymonds.orrery.gen.orrery.v1.TabTarget
-import io.github.joshsymonds.orrery.gen.orrery.v1.TabsSyncRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.TabsSyncResponse
+import io.github.joshsymonds.vada.gen.vada.v1.SharedTab
+import io.github.joshsymonds.vada.gen.vada.v1.TabTarget
+import io.github.joshsymonds.vada.gen.vada.v1.TabsSyncRequest
+import io.github.joshsymonds.vada.gen.vada.v1.TabsSyncResponse
 import java.util.UUID
 import kotlinx.coroutines.channels.Channel
 import java.io.IOException
@@ -76,7 +76,7 @@ internal val LocalOpenTab = compositionLocalOf<OpenTab?> { null }
 
 /** Share open tabs with the controller. Selection, drafts and reading positions stay on this phone. */
 internal class WorkspaceBook(context: Context, private val controller: String) {
-    private val store: SharedPreferences = context.getSharedPreferences("orrery-workspace", Context.MODE_PRIVATE)
+    private val store: SharedPreferences = context.getSharedPreferences("vada-workspace", Context.MODE_PRIVATE)
     private val prefix = "${controller.length}:$controller:"
     private val device = DeviceIdentity(context).id
     private val drafts = mutableMapOf<Destination, DockDraft>()

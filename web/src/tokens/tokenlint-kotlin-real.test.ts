@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 const repo = fileURLToPath(new URL("../../../", import.meta.url));
 const cli = join(repo, "web/src/tokens/lint-kotlin.ts");
 
-test("TokenLint: the real Kotlin under android/app/src/main/kotlin/io/github/joshsymonds/orrery/ui passes with no problem", () => {
+test("TokenLint: the real Kotlin under android/app/src/main/kotlin/io/github/joshsymonds/vada/ui passes with no problem", () => {
   // The CLI with no arguments lints every Kotlin file under the ui, from the root it is run in.
   const result = spawnSync(process.execPath, [cli], { cwd: repo, encoding: "utf8" });
   assert.equal(result.status, 0, `${result.error ?? ""}${result.stdout}${result.stderr}`);

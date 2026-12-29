@@ -10,7 +10,7 @@ import (
 	"github.com/joshsymonds/vada/internal/alertinbox/alertinboxtest"
 	"github.com/joshsymonds/vada/internal/clientinbox"
 	"github.com/joshsymonds/vada/internal/clientinbox/clientinboxtest"
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
 	"github.com/joshsymonds/vada/internal/notice"
 	"github.com/joshsymonds/vada/internal/push"
 )
@@ -150,7 +150,7 @@ func (p *pushHarness) restart() {
 
 // addDevice registers device of the owner, whose push subscription has endpoint, or none when endpoint is "".
 func (p *pushHarness) addDevice(device, endpoint string) {
-	p.registry.SetDevice(&orreryv1.Device{Id: device, User: testOwner, Push: endpoint})
+	p.registry.SetDevice(&vadav1.Device{Id: device, User: testOwner, Push: endpoint})
 }
 
 // subscribe sets the relay's subscriptions to the endpoints.

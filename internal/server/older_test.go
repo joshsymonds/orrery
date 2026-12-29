@@ -11,7 +11,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"github.com/joshsymonds/vada/internal/conversation"
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
 	"github.com/joshsymonds/vada/internal/store"
 )
 
@@ -20,14 +20,14 @@ import (
 const olderReplies = 150
 
 // olderPromptItem is the conversation item of the prompt seedSessionReplies writes first.
-func olderPromptItem() *orreryv1.ConversationItem {
-	return &orreryv1.ConversationItem{Kind: "prompt", Time: eventAt, Text: "fix the bug"}
+func olderPromptItem() *vadav1.ConversationItem {
+	return &vadav1.ConversationItem{Kind: "prompt", Time: eventAt, Text: "fix the bug"}
 }
 
 // olderSessionConversation returns the items a session holds after seedSessionReplies(t, s, replies), oldest first: the
 // prompt, then replies 1 through replies. Item i is written at seq i+2, since the prompt is at seq 2.
-func olderSessionConversation(replies int) []*orreryv1.ConversationItem {
-	items := []*orreryv1.ConversationItem{olderPromptItem()}
+func olderSessionConversation(replies int) []*vadav1.ConversationItem {
+	items := []*vadav1.ConversationItem{olderPromptItem()}
 	for n := 1; n <= replies; n++ {
 		items = append(items, reply(n))
 	}
@@ -35,7 +35,7 @@ func olderSessionConversation(replies int) []*orreryv1.ConversationItem {
 }
 
 // sameItems reports whether got and want hold equal items in the same order.
-func sameItems(got, want []*orreryv1.ConversationItem) bool {
+func sameItems(got, want []*vadav1.ConversationItem) bool {
 	if len(got) != len(want) {
 		return false
 	}
@@ -52,21 +52,21 @@ func sameItems(got, want []*orreryv1.ConversationItem) bool {
 // seventh reply. The reply at usageAt carries a usage count of 12345 tokens, and usageAt 0 or below gives none. It
 // returns the path, the items the transcript shows oldest first, and the line start of each item's line, which is
 // one line per item.
-func writeOlderTranscript(t *testing.T, replies, usageAt int) (string, []*orreryv1.ConversationItem, []int64) {
+func writeOlderTranscript(t *testing.T, replies, usageAt int) (string, []*vadav1.ConversationItem, []int64) {
 	t.Helper()
 	const padding = 1000
 	var (
 		buf    strings.Builder
-		items  []*orreryv1.ConversationItem
+		items  []*vadav1.ConversationItem
 		starts []int64
 	)
-	line := func(text string, item *orreryv1.ConversationItem) {
+	line := func(text string, item *vadav1.ConversationItem) {
 		starts = append(starts, int64(buf.Len()))
 		items = append(items, item)
 		buf.WriteString(text + "\n")
 	}
 	line(`{"type":"user","message":{"role":"user","content":"`+synthOrigin+`"}}`,
-		&orreryv1.ConversationItem{Kind: "prompt", Text: synthOrigin})
+		&vadav1.ConversationItem{Kind: "prompt", Text: synthOrigin})
 	pad := strings.Repeat("x", padding)
 	for n := 1; n <= replies; n++ {
 		if n%7 == 0 {
@@ -78,7 +78,7 @@ func writeOlderTranscript(t *testing.T, replies, usageAt int) (string, []*orrery
 			usage = `,"usage":{"input_tokens":12345}`
 		}
 		line(`{"type":"assistant","message":{"content":[{"type":"text","text":"`+text+`"}]`+usage+`}}`,
-			&orreryv1.ConversationItem{Kind: "reply", Text: text})
+			&vadav1.ConversationItem{Kind: "reply", Text: text})
 	}
 	path := filepath.Join(t.TempDir(), "transcript.jsonl")
 	if err := os.WriteFile(path, []byte(buf.String()), 0o600); err != nil {
@@ -92,7 +92,7 @@ func writeOlderTranscript(t *testing.T, replies, usageAt int) (string, []*orrery
 // its oldest item; the last page says no more. The reset and the pages together hold every item once.
 func TestSessionsOlderPagesBackFromResetOldestToFirstItem(t *testing.T) {
 	t.Parallel()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openEventStore(t, path)
 	addEngine(t, s)
 	seedSessionReplies(t, s, olderReplies)
@@ -113,7 +113,7 @@ func TestSessionsOlderPagesBackFromResetOldestToFirstItem(t *testing.T) {
 	before := reset.GetOldest()
 	pages := 0
 	for {
-		resp, err := client.Older(t.Context(), connect.NewRequest(&orreryv1.SessionsOlderRequest{
+		resp, err := client.Older(t.Context(), connect.NewRequest(&vadav1.SessionsOlderRequest{
 			Id: eventEngine, Before: before, Limit: 25,
 		}))
 		if err != nil {
@@ -147,14 +147,14 @@ func TestSessionsOlderPagesBackFromResetOldestToFirstItem(t *testing.T) {
 // 0, 100 at most, and invalid_argument above that.
 func TestSessionsOlderChecksLimitAndAnswersTheDefault(t *testing.T) {
 	t.Parallel()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openEventStore(t, path)
 	addEngine(t, s)
 	seedSessionReplies(t, s, olderReplies)
 	client := sessionsWatchClient(t, sessionsHandler(t, store.NewReader(path), nil, nil, 0))
 	all := olderSessionConversation(olderReplies)
 
-	_, err := client.Older(t.Context(), connect.NewRequest(&orreryv1.SessionsOlderRequest{
+	_, err := client.Older(t.Context(), connect.NewRequest(&vadav1.SessionsOlderRequest{
 		Id: eventEngine, Before: 1000, Limit: 101,
 	}))
 	if code := connect.CodeOf(err); code != connect.CodeInvalidArgument {
@@ -165,7 +165,7 @@ func TestSessionsOlderChecksLimitAndAnswersTheDefault(t *testing.T) {
 		if limit == 100 {
 			want = 100
 		}
-		resp, err := client.Older(t.Context(), connect.NewRequest(&orreryv1.SessionsOlderRequest{
+		resp, err := client.Older(t.Context(), connect.NewRequest(&vadav1.SessionsOlderRequest{
 			Id: eventEngine, Before: 1000, Limit: limit,
 		}))
 		if err != nil {
@@ -184,31 +184,31 @@ func TestSessionsOlderChecksLimitAndAnswersTheDefault(t *testing.T) {
 // not_found for a step StepStatus does not find and for a step with no step client.
 func TestSessionsOlderAdmitsOnlyKnownSteps(t *testing.T) {
 	t.Parallel()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openEventStore(t, path)
 	addStepSession(t, s, stepSessionName)
 	addStepSession(t, s, stepStatusAbsent)
 	reader := store.NewReader(path)
 	client := sessionsWatchClient(t, watchHandler(t, reader, nil, &stepStatusFake{}))
 
-	resp, err := client.Older(t.Context(), connect.NewRequest(&orreryv1.SessionsOlderRequest{
+	resp, err := client.Older(t.Context(), connect.NewRequest(&vadav1.SessionsOlderRequest{
 		Id: stepSessionName, Before: 1000,
 	}))
 	if err != nil {
 		t.Fatalf("Older of a step: %v", err)
 	}
-	if want := []*orreryv1.ConversationItem{olderPromptItem(), reply(1)}; !sameItems(resp.Msg.GetItems(), want) ||
+	if want := []*vadav1.ConversationItem{olderPromptItem(), reply(1)}; !sameItems(resp.Msg.GetItems(), want) ||
 		resp.Msg.GetMore() || resp.Msg.GetOldest() != 2 {
 		t.Fatalf("step page = %v, want the prompt and reply 1 at seq 2, no more", resp.Msg)
 	}
 
-	if _, err := client.Older(t.Context(), connect.NewRequest(&orreryv1.SessionsOlderRequest{
+	if _, err := client.Older(t.Context(), connect.NewRequest(&vadav1.SessionsOlderRequest{
 		Id: stepStatusAbsent, Before: 1000,
 	})); connect.CodeOf(err) != connect.CodeNotFound {
 		t.Fatalf("unknown step: code %v, want not_found", connect.CodeOf(err))
 	}
 	noSteps := sessionsWatchClient(t, watchHandler(t, reader, nil, nil))
-	if _, err := noSteps.Older(t.Context(), connect.NewRequest(&orreryv1.SessionsOlderRequest{
+	if _, err := noSteps.Older(t.Context(), connect.NewRequest(&vadav1.SessionsOlderRequest{
 		Id: stepSessionName, Before: 1000,
 	})); connect.CodeOf(err) != connect.CodeNotFound {
 		t.Fatalf("step with no step client: code %v, want not_found", connect.CodeOf(err))
@@ -231,7 +231,7 @@ func TestPanesOlderPagesBackFromResetOldestAcrossTheTailCap(t *testing.T) {
 	client := convNodeClient(t, tmux, nil)
 
 	const resetLimit = 40
-	reset := openConversation(t, client, &orreryv1.WatchConversationRequest{Pane: pane, Limit: resetLimit}).next(t)
+	reset := openConversation(t, client, &vadav1.WatchConversationRequest{Pane: pane, Limit: resetLimit}).next(t)
 	kept := len(all) - resetLimit
 	if !reset.GetReset_() || !sameItems(reset.GetItems(), all[kept:]) {
 		t.Fatalf("reset items = %d, want the newest %d", len(reset.GetItems()), resetLimit)
@@ -246,7 +246,7 @@ func TestPanesOlderPagesBackFromResetOldestAcrossTheTailCap(t *testing.T) {
 	end := kept
 	before := reset.GetOldest()
 	for {
-		resp, err := client.Older(t.Context(), connect.NewRequest(&orreryv1.OlderRequest{
+		resp, err := client.Older(t.Context(), connect.NewRequest(&vadav1.OlderRequest{
 			Pane: pane, Transcript: filepath.Base(path), Before: before, Limit: 37,
 		}))
 		if err != nil {
@@ -284,21 +284,21 @@ func TestPanesOlderRejectsStaleTranscriptAndBadRequests(t *testing.T) {
 
 	cases := []struct {
 		name string
-		req  *orreryv1.OlderRequest
+		req  *vadav1.OlderRequest
 		code connect.Code
 	}{
-		{"stale transcript", &orreryv1.OlderRequest{Pane: pane, Transcript: "other.jsonl", Before: starts[5]},
+		{"stale transcript", &vadav1.OlderRequest{Pane: pane, Transcript: "other.jsonl", Before: starts[5]},
 			connect.CodeFailedPrecondition},
-		{"no transcript held", &orreryv1.OlderRequest{Pane: pane, Before: starts[5]}, connect.CodeFailedPrecondition},
-		{"offset inside a line", &orreryv1.OlderRequest{Pane: pane, Transcript: base, Before: starts[5] + 3},
+		{"no transcript held", &vadav1.OlderRequest{Pane: pane, Before: starts[5]}, connect.CodeFailedPrecondition},
+		{"offset inside a line", &vadav1.OlderRequest{Pane: pane, Transcript: base, Before: starts[5] + 3},
 			connect.CodeInvalidArgument},
-		{"offset past the file", &orreryv1.OlderRequest{Pane: pane, Transcript: base, Before: fileSize(t, path) + 1},
+		{"offset past the file", &vadav1.OlderRequest{Pane: pane, Transcript: base, Before: fileSize(t, path) + 1},
 			connect.CodeInvalidArgument},
-		{"limit above 100", &orreryv1.OlderRequest{Pane: pane, Transcript: base, Before: starts[5], Limit: 101},
+		{"limit above 100", &vadav1.OlderRequest{Pane: pane, Transcript: base, Before: starts[5], Limit: 101},
 			connect.CodeInvalidArgument},
-		{"malformed pane", &orreryv1.OlderRequest{Pane: "pane", Transcript: base, Before: starts[5]},
+		{"malformed pane", &vadav1.OlderRequest{Pane: "pane", Transcript: base, Before: starts[5]},
 			connect.CodeInvalidArgument},
-		{"absent pane", &orreryv1.OlderRequest{Pane: "%99999", Transcript: base, Before: starts[5]},
+		{"absent pane", &vadav1.OlderRequest{Pane: "%99999", Transcript: base, Before: starts[5]},
 			connect.CodeNotFound},
 	}
 	for _, tc := range cases {
@@ -307,7 +307,7 @@ func TestPanesOlderRejectsStaleTranscriptAndBadRequests(t *testing.T) {
 		}
 	}
 
-	resp, err := client.Older(t.Context(), connect.NewRequest(&orreryv1.OlderRequest{
+	resp, err := client.Older(t.Context(), connect.NewRequest(&vadav1.OlderRequest{
 		Pane: pane, Transcript: base, Before: starts[5],
 	}))
 	if err != nil {

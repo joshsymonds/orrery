@@ -14,7 +14,7 @@ import (
 	"github.com/joshsymonds/vada/internal/alertinbox/alertinboxtest"
 	"github.com/joshsymonds/vada/internal/clientinbox"
 	"github.com/joshsymonds/vada/internal/clientinbox/clientinboxtest"
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
 	"github.com/joshsymonds/vada/internal/notice"
 	"github.com/joshsymonds/vada/internal/store"
 	"github.com/joshsymonds/vada/internal/storetest"
@@ -49,7 +49,7 @@ type harness struct {
 func newHarness(t *testing.T, devices ...string) *harness {
 	t.Helper()
 	ctx := context.Background()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	storetest.Seed(t, path)
 	s, err := store.Open(ctx, path, storetest.NoSync())
 	if err != nil {
@@ -65,7 +65,7 @@ func newHarness(t *testing.T, devices ...string) *harness {
 		relay: alertinboxtest.NewRelay(), clock: time.Unix(testStart, 0),
 	}
 	for _, device := range devices {
-		h.registry.SetDevice(&orreryv1.Device{Id: device, User: testOwner})
+		h.registry.SetDevice(&vadav1.Device{Id: device, User: testOwner})
 	}
 	h.inbox = h.newInbox(s)
 	return h
@@ -108,7 +108,7 @@ func (h *harness) raise(a alertinbox.Alert) {
 }
 
 // ack records acks from device and fails the test when they fail.
-func (h *harness) ack(device string, acks ...*orreryv1.AlertAck) {
+func (h *harness) ack(device string, acks ...*vadav1.AlertAck) {
 	h.t.Helper()
 	caller := clientinbox.Caller{Login: testOwner, Device: device}
 	if err := h.inbox.AckAlerts(h.ctx, caller, acks); err != nil {
@@ -117,9 +117,9 @@ func (h *harness) ack(device string, acks ...*orreryv1.AlertAck) {
 }
 
 // list returns the open alerts device lists and fails the test when the list fails.
-func (h *harness) list(device string) *orreryv1.InboxListResponse {
+func (h *harness) list(device string) *vadav1.InboxListResponse {
 	h.t.Helper()
-	resp, err := h.inbox.List(h.ctx, clientinbox.Caller{Login: testOwner, Device: device}, &orreryv1.InboxListRequest{})
+	resp, err := h.inbox.List(h.ctx, clientinbox.Caller{Login: testOwner, Device: device}, &vadav1.InboxListRequest{})
 	if err != nil {
 		h.t.Fatalf("List by %s: %v", device, err)
 	}
@@ -159,12 +159,12 @@ func (h *harness) alertRow(id string) store.AlertRow {
 }
 
 // deliveredAck is device's delivered ack of alert id at at, and seenAck its seen ack. A time of 0 is the inbox's now.
-func deliveredAck(id string, at int64) *orreryv1.AlertAck {
-	return &orreryv1.AlertAck{AlertId: id, State: orreryv1.AlertAckState_ALERT_ACK_STATE_DELIVERED, Time: at}
+func deliveredAck(id string, at int64) *vadav1.AlertAck {
+	return &vadav1.AlertAck{AlertId: id, State: vadav1.AlertAckState_ALERT_ACK_STATE_DELIVERED, Time: at}
 }
 
-func seenAck(id string, at int64) *orreryv1.AlertAck {
-	return &orreryv1.AlertAck{AlertId: id, State: orreryv1.AlertAckState_ALERT_ACK_STATE_SEEN, Time: at}
+func seenAck(id string, at int64) *vadav1.AlertAck {
+	return &vadav1.AlertAck{AlertId: id, State: vadav1.AlertAckState_ALERT_ACK_STATE_SEEN, Time: at}
 }
 
 // devicesOf returns the sorted devices the items are for.
@@ -307,7 +307,7 @@ func TestInboxList(t *testing.T) {
 		t.Fatalf("RecordAlert of another user's alert: %v", err)
 	}
 
-	want := &orreryv1.InboxListResponse{Alerts: []*orreryv1.Alert{
+	want := &vadav1.InboxListResponse{Alerts: []*vadav1.Alert{
 		{
 			Id: pane.ID, Key: "pane:host-a:%3", State: "waiting", Title: "Claude is waiting",
 			Body: "the session has been idle", Time: testStart,
@@ -334,7 +334,7 @@ func TestInboxItem(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Item(alert): %v", err)
 	}
-	wantAlert := &orreryv1.InboxTakeResponse{Item: &orreryv1.InboxTakeResponse_Alert{Alert: &orreryv1.Alert{
+	wantAlert := &vadav1.InboxTakeResponse{Item: &vadav1.InboxTakeResponse_Alert{Alert: &vadav1.Alert{
 		Id: a.ID, Key: "session:s1", State: "waiting", Title: "Claude is waiting", Body: "the session has been idle",
 		Time: testStart, Seen: testStart + 30,
 	}}}
@@ -346,8 +346,8 @@ func TestInboxItem(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Item(cleared): %v", err)
 	}
-	wantCleared := &orreryv1.InboxTakeResponse{Item: &orreryv1.InboxTakeResponse_Cleared{
-		Cleared: &orreryv1.AlertCleared{Id: a.ID, Reason: "seen", Seen: testStart + 30},
+	wantCleared := &vadav1.InboxTakeResponse{Item: &vadav1.InboxTakeResponse_Cleared{
+		Cleared: &vadav1.AlertCleared{Id: a.ID, Reason: "seen", Seen: testStart + 30},
 	}}
 	if !proto.Equal(wantCleared, cleared) {
 		t.Errorf("Item(cleared) = %v, want %v", cleared, wantCleared)

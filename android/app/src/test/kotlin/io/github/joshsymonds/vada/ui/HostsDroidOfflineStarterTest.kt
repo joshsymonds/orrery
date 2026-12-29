@@ -5,8 +5,8 @@ import androidx.compose.ui.test.*
 import io.github.joshsymonds.vada.api.FakeVadaServer
 import io.github.joshsymonds.vada.api.VadaClient
 import io.github.joshsymonds.vada.awaitUntil
-import io.github.joshsymonds.orrery.gen.orrery.v1.HostEntry
-import io.github.joshsymonds.orrery.gen.orrery.v1.HostStatusResponse
+import io.github.joshsymonds.vada.gen.vada.v1.HostEntry
+import io.github.joshsymonds.vada.gen.vada.v1.HostStatusResponse
 import io.github.joshsymonds.vada.mainThreadComposeRule
 import org.junit.Rule
 import org.junit.Test
@@ -25,7 +25,7 @@ class HostsDroidOfflineStarterTest {
         FakeVadaServer().use { server ->
             fun host(name: String, heard: Long, online: Boolean) = HostEntry.newBuilder()
                 .setName(name).setReachable(online).setHeard(heard).addFolders("/$name")
-            val statusPath = "/orrery.v1.Host/Status"
+            val statusPath = "/vada.v1.Host/Status"
             server.respond(statusPath, HostStatusResponse.newBuilder().setHost("box")
                 .addHosts(host("box", 995L, true)).addHosts(host("offline", 999L, false))
                 .addHosts(host("silent", 820L, true)).addHosts(host("dock", 995L, true)).build())

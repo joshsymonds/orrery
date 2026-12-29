@@ -20,10 +20,10 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"github.com/joshsymonds/vada/internal/cli"
-	enginev1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
-	"github.com/joshsymonds/vada/internal/gen/orrery/engine/v1/enginev1connect"
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
-	"github.com/joshsymonds/vada/internal/gen/orrery/v1/orreryv1connect"
+	enginev1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
+	"github.com/joshsymonds/vada/internal/gen/vada/engine/v1/enginev1connect"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
+	"github.com/joshsymonds/vada/internal/gen/vada/v1/vadav1connect"
 	"github.com/joshsymonds/vada/internal/server"
 )
 
@@ -47,7 +47,7 @@ func fakeInterruptedTexts() []string {
 const shortControlTimeout = 50 * time.Millisecond
 
 // controlSayPath is the Control path of Say, used by the body-limit test.
-const controlSayPath = "/" + orreryv1connect.ControlName + "/Say"
+const controlSayPath = "/" + vadav1connect.ControlName + "/Say"
 
 // fakeEngine is a recording vadad Engine. Each call records its request. It then blocks until block closes or the
 // call's context ends, when block is set, and returns err when err is set.
@@ -282,19 +282,19 @@ func resolvedPath(t *testing.T, path string) string {
 
 // controlClient serves handler on an httptest server and returns a generated Control client whose requests carry
 // allowedLogin and the client header.
-func controlClient(t *testing.T, handler http.Handler) orreryv1connect.ControlClient {
+func controlClient(t *testing.T, handler http.Handler) vadav1connect.ControlClient {
 	t.Helper()
 	srv := httptest.NewServer(handler)
 	t.Cleanup(srv.Close)
 	httpClient := &http.Client{Transport: headerTransport{base: http.DefaultTransport, login: allowedLogin}}
-	return orreryv1connect.NewControlClient(httpClient, srv.URL)
+	return vadav1connect.NewControlClient(httpClient, srv.URL)
 }
 
 // controlCall is one Control call. call issues it, engine is the request the fake must receive, and reply is the
 // response the call returns.
 type controlCall struct {
 	name   string
-	call   func(context.Context, orreryv1connect.ControlClient) (proto.Message, error)
+	call   func(context.Context, vadav1connect.ControlClient) (proto.Message, error)
 	engine proto.Message
 	reply  proto.Message
 }
@@ -315,8 +315,8 @@ func controlCalls(dir string) []controlCall {
 	return append([]controlCall{
 		{
 			name: "Start",
-			call: func(ctx context.Context, c orreryv1connect.ControlClient) (proto.Message, error) {
-				return replyOf(c.Start(ctx, connect.NewRequest(&orreryv1.StartRequest{
+			call: func(ctx context.Context, c vadav1connect.ControlClient) (proto.Message, error) {
+				return replyOf(c.Start(ctx, connect.NewRequest(&vadav1.StartRequest{
 					Dir: dir, Prompt: "synthetic prompt", Harness: "codex", Model: "gpt-5", Id: synthSessionID,
 				})))
 			},
@@ -324,71 +324,71 @@ func controlCalls(dir string) []controlCall {
 				PageDefault: true, PageDir: dir, Prompt: "synthetic prompt", Harness: "codex", Model: "gpt-5",
 				Id: synthSessionID, Client: client,
 			},
-			reply: &orreryv1.StartResponse{Id: fakeStartedID},
+			reply: &vadav1.StartResponse{Id: fakeStartedID},
 		},
 		{
 			name: "Say",
-			call: func(ctx context.Context, c orreryv1connect.ControlClient) (proto.Message, error) {
-				return replyOf(c.Say(ctx, connect.NewRequest(&orreryv1.SayRequest{
+			call: func(ctx context.Context, c vadav1connect.ControlClient) (proto.Message, error) {
+				return replyOf(c.Say(ctx, connect.NewRequest(&vadav1.SayRequest{
 					Id: synthSessionID, Text: "synthetic text", PromptId: "synthetic-prompt",
 				})))
 			},
 			engine: &enginev1.SayRequest{
 				Id: synthSessionID, Text: "synthetic text", PromptId: "synthetic-prompt", Client: client,
 			},
-			reply: &orreryv1.SayResponse{},
+			reply: &vadav1.SayResponse{},
 		},
 		{
 			name: "Answer",
-			call: func(ctx context.Context, c orreryv1connect.ControlClient) (proto.Message, error) {
-				return replyOf(c.Answer(ctx, connect.NewRequest(&orreryv1.AnswerRequest{
+			call: func(ctx context.Context, c vadav1connect.ControlClient) (proto.Message, error) {
+				return replyOf(c.Answer(ctx, connect.NewRequest(&vadav1.AnswerRequest{
 					Id: synthSessionID, RequestId: "synthetic-request", Answer: "allow",
 				})))
 			},
 			engine: &enginev1.AnswerRequest{Id: synthSessionID, RequestId: "synthetic-request", Answer: "allow"},
-			reply:  &orreryv1.AnswerResponse{},
+			reply:  &vadav1.AnswerResponse{},
 		},
 		{
 			name: "Interrupt",
-			call: func(ctx context.Context, c orreryv1connect.ControlClient) (proto.Message, error) {
-				return replyOf(c.Interrupt(ctx, connect.NewRequest(&orreryv1.InterruptRequest{Id: synthSessionID})))
+			call: func(ctx context.Context, c vadav1connect.ControlClient) (proto.Message, error) {
+				return replyOf(c.Interrupt(ctx, connect.NewRequest(&vadav1.InterruptRequest{Id: synthSessionID})))
 			},
 			engine: &enginev1.InterruptRequest{Id: synthSessionID},
-			reply:  &orreryv1.InterruptResponse{Texts: fakeInterruptedTexts()},
+			reply:  &vadav1.InterruptResponse{Texts: fakeInterruptedTexts()},
 		},
 		{
 			name: "Stop",
-			call: func(ctx context.Context, c orreryv1connect.ControlClient) (proto.Message, error) {
-				return replyOf(c.Stop(ctx, connect.NewRequest(&orreryv1.StopRequest{Id: synthSessionID})))
+			call: func(ctx context.Context, c vadav1connect.ControlClient) (proto.Message, error) {
+				return replyOf(c.Stop(ctx, connect.NewRequest(&vadav1.StopRequest{Id: synthSessionID})))
 			},
 			engine: &enginev1.StopRequest{Id: synthSessionID},
-			reply:  &orreryv1.StopResponse{},
+			reply:  &vadav1.StopResponse{},
 		},
 		{
 			name: "Seen",
-			call: func(ctx context.Context, c orreryv1connect.ControlClient) (proto.Message, error) {
-				return replyOf(c.Seen(ctx, connect.NewRequest(&orreryv1.SeenRequest{Id: synthSessionID})))
+			call: func(ctx context.Context, c vadav1connect.ControlClient) (proto.Message, error) {
+				return replyOf(c.Seen(ctx, connect.NewRequest(&vadav1.SeenRequest{Id: synthSessionID})))
 			},
 			engine: &enginev1.SeenRequest{Id: synthSessionID},
-			reply:  &orreryv1.SeenResponse{},
+			reply:  &vadav1.SeenResponse{},
 		},
 		{
 			name: "Resume",
-			call: func(ctx context.Context, c orreryv1connect.ControlClient) (proto.Message, error) {
-				return replyOf(c.Resume(ctx, connect.NewRequest(&orreryv1.ResumeRequest{Id: synthSessionID})))
+			call: func(ctx context.Context, c vadav1connect.ControlClient) (proto.Message, error) {
+				return replyOf(c.Resume(ctx, connect.NewRequest(&vadav1.ResumeRequest{Id: synthSessionID})))
 			},
 			engine: &enginev1.ResumeRequest{Id: synthSessionID},
-			reply:  &orreryv1.ResumeResponse{},
+			reply:  &vadav1.ResumeResponse{},
 		},
 		{
 			name: "Withdraw",
-			call: func(ctx context.Context, c orreryv1connect.ControlClient) (proto.Message, error) {
-				return replyOf(c.Withdraw(ctx, connect.NewRequest(&orreryv1.WithdrawRequest{
+			call: func(ctx context.Context, c vadav1connect.ControlClient) (proto.Message, error) {
+				return replyOf(c.Withdraw(ctx, connect.NewRequest(&vadav1.WithdrawRequest{
 					Id: synthSessionID, PromptId: "synthetic-prompt",
 				})))
 			},
 			engine: &enginev1.WithdrawRequest{Id: synthSessionID, PromptId: "synthetic-prompt"},
-			reply:  &orreryv1.WithdrawResponse{Texts: fakeWithdrawnTexts()},
+			reply:  &vadav1.WithdrawResponse{Texts: fakeWithdrawnTexts()},
 		},
 	}, archiveCalls("headless", synthSessionID)...)
 }
@@ -396,16 +396,16 @@ func controlCalls(dir string) []controlCall {
 // controlPaths returns the Connect path of each Control call.
 func controlPaths() []string {
 	return []string{
-		orreryv1connect.ControlStartProcedure,
-		orreryv1connect.ControlSayProcedure,
-		orreryv1connect.ControlAnswerProcedure,
-		orreryv1connect.ControlInterruptProcedure,
-		orreryv1connect.ControlStopProcedure,
-		orreryv1connect.ControlSeenProcedure,
-		orreryv1connect.ControlResumeProcedure,
-		orreryv1connect.ControlWithdrawProcedure,
-		orreryv1connect.ControlArchiveProcedure,
-		orreryv1connect.ControlUnarchiveProcedure,
+		vadav1connect.ControlStartProcedure,
+		vadav1connect.ControlSayProcedure,
+		vadav1connect.ControlAnswerProcedure,
+		vadav1connect.ControlInterruptProcedure,
+		vadav1connect.ControlStopProcedure,
+		vadav1connect.ControlSeenProcedure,
+		vadav1connect.ControlResumeProcedure,
+		vadav1connect.ControlWithdrawProcedure,
+		vadav1connect.ControlArchiveProcedure,
+		vadav1connect.ControlUnarchiveProcedure,
 	}
 }
 
@@ -498,7 +498,7 @@ func TestControlAnswersDaemonErrors(t *testing.T) {
 			fake := &fakeEngine{err: tc.err}
 			control := controlClient(t, newControlHandler(t, newFakeDaemon(t, fake), 0))
 
-			_, err := control.Stop(t.Context(), connect.NewRequest(&orreryv1.StopRequest{Id: synthSessionID}))
+			_, err := control.Stop(t.Context(), connect.NewRequest(&vadav1.StopRequest{Id: synthSessionID}))
 			assertConnectError(t, err, tc.code, tc.message)
 		})
 	}
@@ -508,7 +508,7 @@ func TestControlAnswersDaemonErrors(t *testing.T) {
 		fake := &fakeEngine{err: refusal}
 		control := controlClient(t, newControlHandler(t, newFakeDaemon(t, fake), 0))
 
-		_, err := control.Resume(t.Context(), connect.NewRequest(&orreryv1.ResumeRequest{Id: synthSessionID}))
+		_, err := control.Resume(t.Context(), connect.NewRequest(&vadav1.ResumeRequest{Id: synthSessionID}))
 		assertConnectError(t, err, connect.CodeFailedPrecondition, "synthetic not interrupted")
 	})
 }
@@ -539,7 +539,7 @@ func TestControlUnavailableWhenDaemonClosed(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			socket := filepath.Join(t.TempDir(), "orreryd.sock")
+			socket := filepath.Join(t.TempDir(), "vadad.sock")
 			ln, err := net.ListenUnix("unix", &net.UnixAddr{Name: socket, Net: "unix"})
 			if err != nil {
 				t.Fatalf("listen %s: %v", socket, err)
@@ -572,7 +572,7 @@ func TestControlDeadlineExceeded(t *testing.T) {
 	t.Cleanup(func() { close(fake.block) })
 	control := controlClient(t, newControlHandler(t, engine, shortControlTimeout))
 
-	_, err := control.Stop(t.Context(), connect.NewRequest(&orreryv1.StopRequest{Id: synthSessionID}))
+	_, err := control.Stop(t.Context(), connect.NewRequest(&vadav1.StopRequest{Id: synthSessionID}))
 	assertConnectError(t, err, connect.CodeDeadlineExceeded, "session command timed out")
 }
 
@@ -580,7 +580,7 @@ func TestControlRefusesBodiesOverOneMiB(t *testing.T) {
 	t.Parallel()
 	fake := &fakeEngine{}
 	handler := newControlHandler(t, newFakeDaemon(t, fake), 0)
-	body, err := proto.Marshal(&orreryv1.SayRequest{Id: synthSessionID, Text: strings.Repeat("x", 2<<20)})
+	body, err := proto.Marshal(&vadav1.SayRequest{Id: synthSessionID, Text: strings.Repeat("x", 2<<20)})
 	if err != nil {
 		t.Fatalf("marshal: %v", err)
 	}
@@ -650,11 +650,11 @@ const startRefusedMessage = "session directory must be an existing directory und
 // startAt sends a Start for dir through control, with the request fields the start tests do not vary.
 func startAt(
 	t *testing.T,
-	control orreryv1connect.ControlClient,
+	control vadav1connect.ControlClient,
 	dir string,
-) (*connect.Response[orreryv1.StartResponse], error) {
+) (*connect.Response[vadav1.StartResponse], error) {
 	t.Helper()
-	return control.Start(t.Context(), connect.NewRequest(&orreryv1.StartRequest{
+	return control.Start(t.Context(), connect.NewRequest(&vadav1.StartRequest{
 		Dir: dir, Prompt: "synthetic prompt", Host: routingController,
 	}))
 }

@@ -1,7 +1,7 @@
 import { Fragment, type JSX } from "preact";
 import { useRef } from "preact/hooks";
 
-import type { ListedNotice } from "./gen/orrery/v1/notice_pb";
+import type { ListedNotice } from "./gen/vada/v1/notice_pb";
 import { Icon } from "./glyphs";
 import { Notice, useUnderTitleRow } from "./notices";
 import { type NoticeHead, noticeClock, noticeDays, noticeKey } from "./noticewords";

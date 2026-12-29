@@ -8,7 +8,7 @@ import (
 
 	"github.com/joshsymonds/vada/internal/cli"
 	"github.com/joshsymonds/vada/internal/conversation"
-	enginev1connect "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1/enginev1connect"
+	enginev1connect "github.com/joshsymonds/vada/internal/gen/vada/engine/v1/enginev1connect"
 	"github.com/joshsymonds/vada/internal/tmuxctl"
 )
 
@@ -40,7 +40,7 @@ type HostPanesConfig struct {
 	Read ReadReporter
 }
 
-// HostPanesHandler returns the path and handler that serve orrery.v1.Panes over one machine's own tmux and transcripts.
+// HostPanesHandler returns the path and handler that serve vada.v1.Panes over one machine's own tmux and transcripts.
 // Every call acts on this machine's panes. The controller has already routed each call here by its host, so the host a
 // call names is not checked. The handler has no login guard and no store reader, and reports each seen mark and read to
 // the reporters it is given, which is what an agent serves behind node.v1's admission. Its streams step on the change

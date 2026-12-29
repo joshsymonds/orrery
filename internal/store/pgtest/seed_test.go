@@ -21,7 +21,7 @@ func TestDisposableClusterScratch(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Logf("data=%s WAL target=%d template=%d clone=%d bytes", data, wal, template, clone)
-	root := os.Getenv("ORRERY_TEST_PG_TMPDIR")
+	root := os.Getenv("VADA_TEST_PG_TMPDIR")
 	if root != "" && filepath.Dir(filepath.Dir(data)) != filepath.Clean(root) {
 		t.Errorf("cluster %q outside requested scratch %q", data, root)
 	}

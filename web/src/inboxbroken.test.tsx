@@ -8,7 +8,7 @@ import { act } from "preact/test-utils";
 import type { Clients } from "./actions";
 import { createClients, createTransport } from "./client";
 import type { Conversation } from "./conversation";
-import { ConversationStateSchema } from "./gen/orrery/v1/orrery_pb";
+import { ConversationStateSchema } from "./gen/vada/v1/vada_pb";
 import { InboxRow, type RowMore } from "./inboxrow";
 import { ProjectPage } from "./projectpage";
 import { type ColumnHead, ReaderColumn, type ReaderColumnProps } from "./readercolumn";

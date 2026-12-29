@@ -1,5 +1,5 @@
 import type { createClients } from "./client";
-import type { Pane } from "./gen/orrery/v1/orrery_pb";
+import type { Pane } from "./gen/vada/v1/vada_pb";
 import { rowsFrom, type Row } from "./rows";
 
 // The fixed message shown when Panes.List fails. It never carries server text.

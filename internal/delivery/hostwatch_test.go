@@ -30,7 +30,7 @@ func TestUnmanagedUseCountsAtAnyInterval(t *testing.T) {
 		if got := judge(10 * time.Second); got <= quietLimit {
 			t.Errorf("10 CPU-seconds of other work in %s count as %d thousandths of a CPU", passed, got)
 		}
-		// Orrery's own connections run on the host too.
+		// Vada's own connections run on the host too.
 		if got := judge(ownUse); got > quietLimit {
 			t.Errorf("a clean run of %s counts as %d thousandths of a CPU of other work", passed, got)
 		}

@@ -28,7 +28,7 @@ const hookIndex = "[47]"
 const (
 	statusMark    = " Vada "
 	countsPattern = `(#[[]fg=.*` + protocol.OptionState + `.* waiting )`
-	legacyCounts  = " orrery " + countsPattern
+	legacyCounts  = " vada " + countsPattern
 )
 
 // Print writes the Vada tmux plugin for the Vada binary at executable to out. It writes nothing and returns an
@@ -84,7 +84,7 @@ func plugin(executable string) (string, error) {
 		`set -ga status-right "` + statusMark + palette.Tmux(palette.Peach, paneCount(waitingPane())) + ` waiting ` +
 			palette.Tmux(palette.Mauve, paneCount(newPane())) + ` new "`,
 		`%endif`,
-		`set -ga status-right "#{?0, orrery ,}"`,
+		`set -ga status-right "#{?0, vada ,}"`,
 		`%endif`,
 		`set -g pane-border-status top`,
 		`set -g pane-border-format "#{?` + option(protocol.OptionState) + `,` + stateStyles() +
@@ -167,7 +167,7 @@ func waitingPane() string {
 }
 
 // newPane expands to "n" for a pane that is unseen and not waiting, and to nothing otherwise. A pane is unseen
-// when it has a state and @orrery_changed is greater than @orrery_seen.
+// when it has a state and @vada_changed is greater than @vada_seen.
 func newPane() string {
 	return "#{?#{==:" + option(protocol.OptionState) + ",waiting},,#{?" + option(protocol.OptionState) +
 		",#{?#{e|>|:" + option(protocol.OptionChanged) + "," + option(protocol.OptionSeen) + "},n,},}}"

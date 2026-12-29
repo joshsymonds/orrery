@@ -27,7 +27,7 @@ func closeReader(t *testing.T, r *Reader) {
 func TestReaderPoolOpensOneConnection(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	seedMigrated(t, path)
 
 	reads := []struct {
@@ -62,7 +62,7 @@ func TestReaderPoolOpensOneConnection(t *testing.T) {
 func TestReaderPoolReadsWhileWriteHoldsWriteLock(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openWriterAt(t, path)
 	r := NewPooledReader(path)
 	closeReader(t, r)
@@ -100,7 +100,7 @@ func restoreOrderStatements() []string {
 	return []string{
 		"serve's reader holds connections to the store",
 		"stop serve before restoring postgresql",
-		"stop orreryd before replacing the database",
+		"stop vadad before replacing the database",
 		"start both after verifying the restored controller",
 	}
 }

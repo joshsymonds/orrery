@@ -45,7 +45,7 @@ func TestMain(m *testing.M) {
 
 // fakeClaudeEnv names the environment variable TestMain sets to the path of the wrapper that runs the fake claude with
 // git on its PATH. An environment variable rather than a package variable carries it, as GIT_CONFIG_GLOBAL is carried.
-const fakeClaudeEnv = "ORRERY_TEST_FAKE_CLAUDE"
+const fakeClaudeEnv = "VADA_TEST_FAKE_CLAUDE"
 
 // writeFakeClaudeWrapper writes, in dir, a script that puts the directory of the git on the test's PATH first on PATH
 // and then runs the fake claude at script, and returns the script's path. A session's login shell rebuilds PATH from

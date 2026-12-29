@@ -38,7 +38,7 @@ func (c Config) OpenController(ctx context.Context, readOnly bool) (*sql.DB, err
 
 func checkController(ctx context.Context, conn *pgx.Conn) error {
 	var present bool
-	const exists = "SELECT to_regclass('orrery_internal.controller_schema') IS NOT NULL"
+	const exists = "SELECT to_regclass('vada_internal.controller_schema') IS NOT NULL"
 	if err := conn.QueryRow(ctx, exists).Scan(&present); err != nil {
 		return fmt.Errorf("locate controller schema: %w", err)
 	}
@@ -47,7 +47,7 @@ func checkController(ctx context.Context, conn *pgx.Conn) error {
 	}
 	var valid bool
 	const query = `SELECT EXISTS (
-		SELECT FROM orrery_internal.controller_schema
+		SELECT FROM vada_internal.controller_schema
 		WHERE singleton AND version=$1 AND digest=$2
 	) AND ` + controllerLocale + `
 	FROM pg_database WHERE datname=current_database()`
@@ -91,7 +91,7 @@ func Initialize(ctx context.Context, db *sql.DB) (retErr error) {
 	if _, err = tx.ExecContext(ctx, changeCapture); err != nil {
 		return fmt.Errorf("install change capture: %w", err)
 	}
-	const record = "INSERT INTO orrery_internal.controller_schema(version,digest) VALUES ($1,$2)"
+	const record = "INSERT INTO vada_internal.controller_schema(version,digest) VALUES ($1,$2)"
 	if _, err = tx.ExecContext(ctx, record, schemaVersion, schemaDigest()); err != nil {
 		return fmt.Errorf("record controller schema: %w", err)
 	}

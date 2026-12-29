@@ -1,4 +1,4 @@
-# Codegen for the orrery module. The .proto carries no go_package option; managed
+# Codegen for the vada module. The .proto carries no go_package option; managed
 # mode computes it from the prefix below.
 version: v2
 managed:

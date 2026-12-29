@@ -16,7 +16,7 @@ import (
 
 // scopeUnitPrefix starts the unit name of the user scope a scoped holder runs in. The session follows it, then the
 // launch's nonce. systemd-run adds scopeUnitSuffix to that name, and systemctl needs it to stop the scope.
-const scopeUnitPrefix = "orrery-hold-"
+const scopeUnitPrefix = "vada-hold-"
 
 // scopeUnitSuffix ends the name of the user scope a scoped holder runs in.
 const scopeUnitSuffix = ".scope"

@@ -12,7 +12,7 @@ import (
 
 	"google.golang.org/protobuf/encoding/protojson"
 
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
 	"github.com/joshsymonds/vada/internal/server"
 	"github.com/joshsymonds/vada/internal/store"
 )
@@ -44,7 +44,7 @@ func startLoginProxy(t *testing.T, base string) string {
 	return front.URL
 }
 
-// urlClientEnv returns the environment of a client with no daemon socket: ORRERY_SOCKET and XDG_RUNTIME_DIR are unset,
+// urlClientEnv returns the environment of a client with no daemon socket: VADA_SOCKET and XDG_RUNTIME_DIR are unset,
 // so no socket resolves. HOME is the fixture's. XDG_STATE_HOME is an empty directory, not the fixture's store, so a
 // watch that read the local store could not see the session.
 func (f *engineFixture) urlClientEnv(t *testing.T) []string {
@@ -62,10 +62,10 @@ func (f *engineFixture) urlSessionDir(t *testing.T, name string) string {
 	return dir
 }
 
-// urlSession runs `orrery session --url proxy ARGS...` in the client environment env.
+// urlSession runs `vada session --url proxy ARGS...` in the client environment env.
 func urlSession(t *testing.T, env []string, proxy string, args ...string) outcome {
 	t.Helper()
-	return runCommand(t, "orrery", "", env, append([]string{"session", "--url", proxy}, args...)...)
+	return runCommand(t, "vada", "", env, append([]string{"session", "--url", proxy}, args...)...)
 }
 
 // startViaURL runs `session --url proxy start --model haiku DIR PROMPT` and returns the id it prints.
@@ -89,18 +89,18 @@ func (f *engineFixture) stopViaURL(t *testing.T, env []string, proxy, id, dir st
 	waitGone(t, fakeClaudePID(t, dir))
 }
 
-// TestEngineCLIURLSessionVerbs proves that every session verb, run as `orrery session --url` against serve through a
-// login proxy, reaches orreryd with no daemon socket resolved. The non-URL form fails to resolve one in the same
+// TestEngineCLIURLSessionVerbs proves that every session verb, run as `vada session --url` against serve through a
+// login proxy, reaches vadad with no daemon socket resolved. The non-URL form fails to resolve one in the same
 // environment.
 func TestEngineCLIURLSessionVerbs(t *testing.T) {
 	t.Parallel()
 	f := newEngineFixture(t)
-	daemon := f.startOrreryd(t, true)
+	daemon := f.startVadad(t, true)
 	serve, base := startAPIServe(t, f.env, f.server)
 	proxy := startLoginProxy(t, base)
 	env := f.urlClientEnv(t)
 
-	noURL := runCommand(t, "orrery", "", env, "session", "start", f.engineHome(t), "hello")
+	noURL := runCommand(t, "vada", "", env, "session", "start", f.engineHome(t), "hello")
 	wantExit(t, noURL, 1)
 	if !strings.Contains(noURL.stderr, "no daemon socket") {
 		t.Fatalf("session without --url stderr %q, want a no daemon socket failure", noURL.stderr)
@@ -153,7 +153,7 @@ func assertWatchedSession(t *testing.T, stdout, id string, replies []string) {
 	blocks := make(map[string]int, len(replies))
 	stopped := false
 	for _, line := range strings.Split(strings.TrimSpace(stdout), "\n") {
-		var msg orreryv1.WatchResponse
+		var msg vadav1.WatchResponse
 		if err := protojson.Unmarshal([]byte(line), &msg); err != nil {
 			t.Fatalf("watch line %q is not a WatchResponse: %v", line, err)
 		}
@@ -181,7 +181,7 @@ func assertWatchedSession(t *testing.T, stdout, id string, replies []string) {
 // --host, its default, --harness and --model.
 func TestEngineCLIURLUsageLines(t *testing.T) {
 	t.Parallel()
-	out := runOrrery(t, "", nil, "bogus")
+	out := runVada(t, "", nil, "bogus")
 	wantExit(t, out, 2)
 	for _, line := range []string{
 		"session [--url URL] VERB ...",

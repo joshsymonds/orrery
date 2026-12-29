@@ -2,7 +2,7 @@
 
 import { create } from "@bufbuild/protobuf";
 
-import { HostStatusResponseSchema, type HostStatusResponse } from "../gen/orrery/v1/orrery_pb";
+import { HostStatusResponseSchema, type HostStatusResponse } from "../gen/vada/v1/vada_pb";
 
 // host is the Host.Status answer.
 export const host: HostStatusResponse = create(HostStatusResponseSchema, {

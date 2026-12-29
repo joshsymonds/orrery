@@ -1,4 +1,4 @@
-import type { ConversationContext, HeadlessSession, Pane, Session } from "./gen/orrery/v1/orrery_pb";
+import type { ConversationContext, HeadlessSession, Pane, Session } from "./gen/vada/v1/vada_pb";
 
 // Control.Archive takes "session" for a listed session or a pane linked to one, and "headless" for a headless
 // session. A pane with no session ID has no archive control.
@@ -14,7 +14,7 @@ export interface Row {
   key: string;
   // The pane's id (such as %3) for a pane row, the session's id for a session row.
   id: string;
-  // The session ID passed to Control.Archive and Control.Unarchive. For panes this comes from Pane.orreryId
+  // The session ID passed to Control.Archive and Control.Unarchive. For panes this comes from Pane.vadaId
   // and is empty when the pane has no linked session.
   archiveId: string;
   kind: "pane" | "session";
@@ -44,7 +44,7 @@ export interface Row {
   question: string;
   // The pane's question_hash, which answers a waiting question by hash. Empty for a session row.
   questionHash: string;
-  // The pane's running tool: its @orrery_tool value as Panes.List gives it, a JSON object with name, input and start, or
+  // The pane's running tool: its @vada_tool value as Panes.List gives it, a JSON object with name, input and start, or
   // empty. Empty for a session or headless row.
   tool: string;
   changed: number;
@@ -85,7 +85,7 @@ function figureOf(figure: ConversationContext | undefined): { contextFigure?: Co
 }
 
 // Panes in a tmux session with this prefix are internal to Vada and are not listed.
-const shellSessionPrefix = "_orrery-shell-";
+const shellSessionPrefix = "_vada-shell-";
 
 // A Sessions.List row with no label reads this word as its line.
 const sessionLabel = "session";
@@ -108,12 +108,12 @@ export function rowsFrom(panes: Pane[], sessions: Session[], headless: HeadlessS
     }
     const changed = Number(pane.changed);
     const seen = Number(pane.seen);
-    const archivable = pane.orreryId !== "";
-    const owner = archivable ? sessionsById.get(pane.orreryId) : undefined;
+    const archivable = pane.vadaId !== "";
+    const owner = archivable ? sessionsById.get(pane.vadaId) : undefined;
     rows.push({
       key: `pane:${pane.host}:${pane.id}`,
       id: pane.id,
-      archiveId: pane.orreryId,
+      archiveId: pane.vadaId,
       kind: "pane",
       label: pane.label,
       project: pane.cwd,
@@ -128,7 +128,7 @@ export function rowsFrom(panes: Pane[], sessions: Session[], headless: HeadlessS
       changed,
       seen,
       unseen: isUnseen(pane.state, changed, seen),
-      archived: archivable && archivedSessions.get(pane.orreryId) === true,
+      archived: archivable && archivedSessions.get(pane.vadaId) === true,
       putOff: pane.putOff,
       archiveKind: archivable ? "session" : "none",
       ended: owner?.ended ?? false,

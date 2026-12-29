@@ -11,20 +11,20 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
-import io.github.joshsymonds.orrery.MainActivity
+import io.github.joshsymonds.vada.MainActivity
 import io.github.joshsymonds.vada.api.FakeInbox
 import io.github.joshsymonds.vada.api.FakeVadaServer
 import io.github.joshsymonds.vada.api.Quiescence
 import io.github.joshsymonds.vada.api.Reply
 import io.github.joshsymonds.vada.api.StreamEnd
-import io.github.joshsymonds.orrery.gen.orrery.v1.Alert
-import io.github.joshsymonds.orrery.gen.orrery.v1.AlertAckState as AlertAckStateProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.ConversationState
-import io.github.joshsymonds.orrery.gen.orrery.v1.HeadlessSession
-import io.github.joshsymonds.orrery.gen.orrery.v1.ListHeadlessResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.Pane as PaneProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.PanesListResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.SessionsWatchConversationResponse
+import io.github.joshsymonds.vada.gen.vada.v1.Alert
+import io.github.joshsymonds.vada.gen.vada.v1.AlertAckState as AlertAckStateProto
+import io.github.joshsymonds.vada.gen.vada.v1.ConversationState
+import io.github.joshsymonds.vada.gen.vada.v1.HeadlessSession
+import io.github.joshsymonds.vada.gen.vada.v1.ListHeadlessResponse
+import io.github.joshsymonds.vada.gen.vada.v1.Pane as PaneProto
+import io.github.joshsymonds.vada.gen.vada.v1.PanesListResponse
+import io.github.joshsymonds.vada.gen.vada.v1.SessionsWatchConversationResponse
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -43,10 +43,10 @@ private const val NOW = 1_700_000_000L
 // The app's alert book is built on the device clock, which a test does not set, and keeps an alert timed at or after the cutoff
 // fourteen days before that clock. So these alerts are timed far past any clock a device reads, and stay in the book.
 private const val ALERT_TIME = 4_000_000_000L
-private const val PANES_PATH = "/orrery.v1.Panes/List"
-private const val HEADLESS_PATH = "/orrery.v1.Sessions/ListHeadless"
-private const val WATCH_PATH = "/orrery.v1.Sessions/WatchConversation"
-private const val NOTICES_PREFIX = "/orrery.v1.Notices/"
+private const val PANES_PATH = "/vada.v1.Panes/List"
+private const val HEADLESS_PATH = "/vada.v1.Sessions/ListHeadless"
+private const val WATCH_PATH = "/vada.v1.Sessions/WatchConversation"
+private const val NOTICES_PREFIX = "/vada.v1.Notices/"
 private const val BELL = "open-notices"
 private const val NOTICES_BACK = "notices-back"
 private const val SESSION_ID = "a1b2c3d4e5f60718293a4b5c6d7e8f90"
@@ -69,7 +69,7 @@ class MainActivityNoticesTest {
     @Before
     fun pointSettingsAtFakeServer() {
         context = ApplicationProvider.getApplicationContext()
-        context.getSharedPreferences("orrery-settings", Context.MODE_PRIVATE).edit().clear().commit()
+        context.getSharedPreferences("vada-settings", Context.MODE_PRIVATE).edit().clear().commit()
         server = FakeVadaServer()
         ServerSettings(context).saveServerUrl(server.baseUrl)
         inbox = FakeInbox(server)

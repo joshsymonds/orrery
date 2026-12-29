@@ -18,7 +18,7 @@ func spendOrWait(t *testing.T) *yard {
 	y.join(hostB())
 	y.enqueue(job("running", size(4, 8, 0)))
 	y.launch(admitted(t, y.round(), "running"))
-	paid := fleet.Host{ID: "paid", Platform: "linux/amd64", Capacity: size(4, 8, 0), Projects: []string{"orrery"},
+	paid := fleet.Host{ID: "paid", Platform: "linux/amd64", Capacity: size(4, 8, 0), Projects: []string{"vada"},
 		MicrosPerHour: 300_000}
 	y.join(hostA(), paid)
 	y.must(y.SetBudget(t.Context(), "design", 1_000_000))

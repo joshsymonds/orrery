@@ -7,7 +7,7 @@ import { act } from "preact/test-utils";
 
 import { App } from "./app";
 import { createClients, createTransport } from "./client";
-import { type Pane, PaneSchema } from "./gen/orrery/v1/orrery_pb";
+import { type Pane, PaneSchema } from "./gen/vada/v1/vada_pb";
 import { rowsFrom } from "./rows";
 import { assertNone, installTestDom, removeTestDom, teardownOnce } from "./testdom";
 

@@ -33,7 +33,7 @@ class PushPreferences(context: Context) {
     private fun postsKey(channelId: String): String = "posts:$channelId"
 
     private companion object {
-        const val PREFERENCES_NAME = "orrery-push"
+        const val PREFERENCES_NAME = "vada-push"
         const val REGISTERED_ADDRESS_KEY = "registered-address"
         const val DISTRIBUTOR_MISSING_KEY = "distributor-missing"
     }

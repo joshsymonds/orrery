@@ -83,11 +83,11 @@ func (q *Queries) MarkPriorStepWrites(ctx context.Context, arg MarkPriorStepWrit
 }
 
 const priorStepWrites = `-- name: PriorStepWrites :many
-SELECT (orrery_internal.project_json(p.payload)->>'promptId')::text AS prompt_id, p.write_id, p.seq
+SELECT (vada_internal.project_json(p.payload)->>'promptId')::text AS prompt_id, p.write_id, p.seq
 FROM events AS p
 WHERE p.session_id = $1 AND p.seq > 0 AND p.kind = 'engine_prompt'
-  AND orrery_internal.project_json(p.payload)->>'promptId' = ANY($2::text[])
-  AND orrery_internal.project_json(p.payload)->>'sender' = 'event'
+  AND vada_internal.project_json(p.payload)->>'promptId' = ANY($2::text[])
+  AND vada_internal.project_json(p.payload)->>'sender' = 'event'
 `
 
 type PriorStepWritesParams struct {
@@ -127,11 +127,11 @@ func (q *Queries) PriorStepWrites(ctx context.Context, arg PriorStepWritesParams
 }
 
 const promptWriteBy = `-- name: PromptWriteBy :one
-SELECT p.write_id, (orrery_internal.project_json(p.payload)->>'text')::text AS text
+SELECT p.write_id, (vada_internal.project_json(p.payload)->>'text')::text AS text
 FROM events AS p
 WHERE p.session_id = $1 AND p.kind = 'engine_prompt'
-  AND orrery_internal.project_json(p.payload)->>'promptId' = $2
-  AND COALESCE(orrery_internal.project_json(p.payload)->>'sender', '') = $3::text
+  AND vada_internal.project_json(p.payload)->>'promptId' = $2
+  AND COALESCE(vada_internal.project_json(p.payload)->>'sender', '') = $3::text
 ORDER BY p.seq LIMIT 1
 `
 
@@ -169,8 +169,8 @@ LEFT JOIN LATERAL (
 ) AS latest ON true
 WHERE p.session_id = $1 AND p.seq > $2
   AND p.kind = 'engine_prompt'
-  AND orrery_internal.project_json(p.payload)->>'promptId' = $3
-  AND orrery_internal.project_json(p.payload)->>'sender' = 'event'
+  AND vada_internal.project_json(p.payload)->>'promptId' = $3
+  AND vada_internal.project_json(p.payload)->>'sender' = 'event'
 `
 
 type WakeReceiptParams struct {

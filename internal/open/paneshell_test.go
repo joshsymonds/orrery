@@ -14,7 +14,7 @@ import (
 )
 
 // paneMarker is the variable the probe shell exports. A pane that runs through the probe has it in its environment.
-const paneMarker = "ORRERY_PANE_SHELL_MARKER"
+const paneMarker = "VADA_PANE_SHELL_MARKER"
 
 // probeShell writes an executable named name that exports paneMarker and then runs /bin/sh with its arguments.
 // It returns the path of the probe.

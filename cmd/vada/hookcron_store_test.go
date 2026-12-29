@@ -15,7 +15,7 @@ import (
 	"github.com/joshsymonds/vada/internal/storetest"
 )
 
-// cronStoreSession is the session ORRERY_SESSION names. The hook stores its jobs under it.
+// cronStoreSession is the session VADA_SESSION names. The hook stores its jobs under it.
 const cronStoreSession = "session-7"
 
 // cronStoreClaudeSession is the session_id the hook input carries. No job goes under it.
@@ -45,7 +45,7 @@ func cronStoreNow() time.Time {
 // openCronStore opens a store in a temporary directory. The store closes at cleanup.
 func openCronStore(t *testing.T) *store.Store {
 	t.Helper()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	storetest.Seed(t, path)
 	st, err := store.Open(t.Context(), path, storetest.NoSync())
 	if err != nil {
@@ -63,7 +63,7 @@ func openCronStore(t *testing.T) *store.Store {
 // socket path that `--socket` names. The server stops at cleanup.
 func serveCronAnswers(t *testing.T, st *store.Store) string {
 	t.Helper()
-	daemon := filepath.Join(t.TempDir(), "orreryd.sock")
+	daemon := filepath.Join(t.TempDir(), "vadad.sock")
 	serveCronAnswersAt(t, st, daemon)
 	return daemon
 }
@@ -77,7 +77,7 @@ func serveCronAnswersAt(t *testing.T, st *store.Store, daemon string) {
 }
 
 // cronHookInput returns the stdin of the PreToolUse hook for a call of tool with toolInput. Its session_id is
-// cronStoreClaudeSession, not the session ORRERY_SESSION names.
+// cronStoreClaudeSession, not the session VADA_SESSION names.
 func cronHookInput(t *testing.T, tool, toolUseID, toolInput string) string {
 	t.Helper()
 	raw, err := json.Marshal(map[string]any{
@@ -93,7 +93,7 @@ func cronHookInput(t *testing.T, tool, toolUseID, toolInput string) string {
 	return string(raw)
 }
 
-// runCronHook runs `vada --socket socket hook cron` for a call of tool with toolInput, with ORRERY_SESSION set to
+// runCronHook runs `vada --socket socket hook cron` for a call of tool with toolInput, with VADA_SESSION set to
 // cronStoreSession. It checks that the command exits 0, and returns the reason of its deny decision.
 func runCronHook(t *testing.T, socket, tool, toolUseID, toolInput string) string {
 	t.Helper()
@@ -118,7 +118,7 @@ func cronStoreJobs(t *testing.T, st *store.Store, session string) []store.CronJo
 }
 
 // TestCronTakeoverCommandCreateStoresJob runs `vada hook cron` on a CronCreate call and checks that the deny says the
-// job is scheduled with its id, cron, prompt and next run, and that the job is stored under ORRERY_SESSION, not under
+// job is scheduled with its id, cron, prompt and next run, and that the job is stored under VADA_SESSION, not under
 // the session_id of the hook input.
 func TestCronTakeoverCommandCreateStoresJob(t *testing.T) {
 	t.Parallel()
@@ -246,7 +246,7 @@ func TestCronTakeoverCommandRefusesUnknownID(t *testing.T) {
 func TestCronTakeoverCommandNoDaemonStoresNothing(t *testing.T) {
 	t.Parallel()
 	st := openCronStore(t)
-	daemon := filepath.Join(t.TempDir(), "orreryd.sock")
+	daemon := filepath.Join(t.TempDir(), "vadad.sock")
 	reason := runCronHook(t, daemon, cronToolCreate, "toolu_01", cronStoreCreateInput)
 	if !strings.Contains(reason, "the job was not scheduled") {
 		t.Fatalf("reason = %q, want it to say the job was not scheduled", reason)

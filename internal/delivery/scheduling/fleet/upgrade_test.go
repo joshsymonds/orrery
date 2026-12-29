@@ -42,7 +42,7 @@ func TestUpgradeSharedDispatch(t *testing.T) {
 	y.must(err)
 	project := func(id string) string {
 		if id == "checkout" {
-			return "orrery"
+			return "vada"
 		}
 		return id
 	}
@@ -59,7 +59,7 @@ func TestUpgradeSharedDispatch(t *testing.T) {
 		t.Fatal(s)
 	}
 	y.must(y.UpgradeIdentities(ctx, project, payer))
-	q.Project = "orrery"
+	q.Project = "vada"
 	y.enqueue(q)
 	s := y.snapshot()
 	want := fleet.BudgetStatus{ID: "sessions", LimitMicros: limit, SpentMicros: 10000, CommittedMicros: limit}

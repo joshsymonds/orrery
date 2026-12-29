@@ -29,20 +29,20 @@ import io.github.joshsymonds.vada.api.Reply
 import io.github.joshsymonds.vada.api.StreamEnd
 import io.github.joshsymonds.vada.awaitExactlyOne
 import io.github.joshsymonds.vada.awaitUntil
-import io.github.joshsymonds.orrery.gen.orrery.v1.ConversationItem as ConversationItemProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.ClientMessage
-import io.github.joshsymonds.orrery.gen.orrery.v1.ConversationState
-import io.github.joshsymonds.orrery.gen.orrery.v1.EngineText
-import io.github.joshsymonds.orrery.gen.orrery.v1.HeadlessSession
-import io.github.joshsymonds.orrery.gen.orrery.v1.MessageReceipt as MessageReceiptProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.OpenRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.ReceiptState as ReceiptStateProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.SeenRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.SeenResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.SessionsOlderRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.SessionsOlderResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.SessionsWatchConversationRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.SessionsWatchConversationResponse
+import io.github.joshsymonds.vada.gen.vada.v1.ConversationItem as ConversationItemProto
+import io.github.joshsymonds.vada.gen.vada.v1.ClientMessage
+import io.github.joshsymonds.vada.gen.vada.v1.ConversationState
+import io.github.joshsymonds.vada.gen.vada.v1.EngineText
+import io.github.joshsymonds.vada.gen.vada.v1.HeadlessSession
+import io.github.joshsymonds.vada.gen.vada.v1.MessageReceipt as MessageReceiptProto
+import io.github.joshsymonds.vada.gen.vada.v1.OpenRequest
+import io.github.joshsymonds.vada.gen.vada.v1.ReceiptState as ReceiptStateProto
+import io.github.joshsymonds.vada.gen.vada.v1.SeenRequest
+import io.github.joshsymonds.vada.gen.vada.v1.SeenResponse
+import io.github.joshsymonds.vada.gen.vada.v1.SessionsOlderRequest
+import io.github.joshsymonds.vada.gen.vada.v1.SessionsOlderResponse
+import io.github.joshsymonds.vada.gen.vada.v1.SessionsWatchConversationRequest
+import io.github.joshsymonds.vada.gen.vada.v1.SessionsWatchConversationResponse
 import io.github.joshsymonds.vada.mainThreadAndroidComposeRule
 import java.nio.ByteBuffer
 import java.util.concurrent.atomic.AtomicInteger
@@ -55,8 +55,8 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 private const val SESSION_ID = "0123456789abcdef0123456789abcdef"
-private const val WATCH_PATH = "/orrery.v1.Sessions/WatchConversation"
-private const val SEEN_PATH = "/orrery.v1.Control/Seen"
+private const val WATCH_PATH = "/vada.v1.Sessions/WatchConversation"
+private const val SEEN_PATH = "/vada.v1.Control/Seen"
 private const val FIXTURE_CHANGED = 4102444800L
 private const val FIXTURE_SEEN = 4102444900L
 private const val REPLY_TIME = 1_700_000_000L
@@ -227,7 +227,7 @@ class SessionScreenTest {
     @Test
     fun reachingTheTopFetchesThePreviousPageAndKeepsTheCurrentReplyInView() {
         FakeVadaServer().use { server ->
-            val path = "/orrery.v1.Sessions/Older"
+            val path = "/vada.v1.Sessions/Older"
             fun replies(range: IntRange) = range.map { item("reply", "Reply number $it") }
             val recent = delta(150, replies(101..150), stateOf("done")).toBuilder()
                 .setReset(true).setOldest(101).build()

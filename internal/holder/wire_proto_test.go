@@ -15,10 +15,10 @@ import (
 
 	"google.golang.org/protobuf/proto"
 
-	holderv1 "github.com/joshsymonds/vada/internal/gen/orrery/holder/v1"
+	holderv1 "github.com/joshsymonds/vada/internal/gen/vada/holder/v1"
 )
 
-// rawMessage reads one length-framed frame from raw and decodes it as an orrery.holder.v1 Frame, without FrameReader, so
+// rawMessage reads one length-framed frame from raw and decodes it as an vada.holder.v1 Frame, without FrameReader, so
 // the check is of the bytes a holder sends.
 func rawMessage(t *testing.T, raw *bufio.Reader) *holderv1.Frame {
 	t.Helper()
@@ -130,7 +130,7 @@ func everyKindFrames() []Frame {
 }
 
 // TestHolderWireProtobufFrames checks the frames of the holder's socket: every frame type is written as a length-framed
-// orrery.holder.v1 message, the frames a real holder sends decode as such, and a frame past MaxFrameBytes is refused.
+// vada.holder.v1 message, the frames a real holder sends decode as such, and a frame past MaxFrameBytes is refused.
 func TestHolderWireProtobufFrames(t *testing.T) {
 	t.Parallel()
 

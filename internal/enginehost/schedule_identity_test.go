@@ -10,7 +10,7 @@ import (
 	"testing/synctest"
 	"time"
 
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
 	"github.com/joshsymonds/vada/internal/holderhost"
 	"github.com/joshsymonds/vada/internal/hostexec"
 	"github.com/joshsymonds/vada/internal/protocol"
@@ -105,17 +105,17 @@ func TestPageProjectWithCreatorRunningElsewhere(t *testing.T) {
 	host, dir := otherHost, "/srv/other"
 	rig.create(
 		alphaSession,
-		&orreryv1.SchedulesCreateRequest{
+		&vadav1.SchedulesCreateRequest{
 			Timing:    recurring("0 10 * * *"),
-			Overrides: &orreryv1.ScheduleOverrides{Host: &host, Dir: &dir},
+			Overrides: &vadav1.ScheduleOverrides{Host: &host, Dir: &dir},
 		},
 	)
 	rig.fire("2027-01-04T10:00:00Z")
 	rig.wantStarts(1, "creator")
 	linked := alphaDir + ".worktrees/topic"
 	rig.starter.linked = map[string]string{linked: alphaDir}
-	req := &orreryv1.SchedulesCreateRequest{
-		Creator: rig.starter.starts[0].ID, Project: &orreryv1.ScheduleProject{Host: testHostName, Dir: linked},
+	req := &vadav1.SchedulesCreateRequest{
+		Creator: rig.starter.starts[0].ID, Project: &vadav1.ScheduleProject{Host: testHostName, Dir: linked},
 		Title: "Checkout", Prompt: cachePrompt, Timing: recurring("0 11 * * *"),
 	}
 	made, err := callWith(t.Context(), map[string]string{protocol.HeaderPage: "1"}, req, rig.Create)
@@ -133,8 +133,8 @@ func TestPageCheckoutDefaultHost(t *testing.T) {
 	rig.starter.placement = NewPlacement(PlacementConfig{Controller: testHostName, Default: otherHost})
 	linked := alphaDir + ".worktrees/topic"
 	rig.starter.linked = map[string]string{linked: alphaDir}
-	req := &orreryv1.SchedulesCreateRequest{
-		Project: &orreryv1.ScheduleProject{
+	req := &vadav1.SchedulesCreateRequest{
+		Project: &vadav1.ScheduleProject{
 			Dir: linked,
 		},
 		Title:  "Checkout",

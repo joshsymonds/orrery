@@ -12,8 +12,8 @@ import (
 	"time"
 
 	"github.com/joshsymonds/vada/internal/exectest"
-	fleetv1 "github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1"
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
+	fleetv1 "github.com/joshsymonds/vada/internal/gen/vada/fleet/v1"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
 	"github.com/joshsymonds/vada/internal/protocol"
 	"github.com/joshsymonds/vada/internal/tmuxctl"
 )
@@ -135,7 +135,7 @@ func TestPanesTmuxCallsWatchStep(t *testing.T) {
 	fixture := newTmuxCallsFixture(t)
 	count := installTmuxShim(t)
 
-	req := &orreryv1.WatchConversationRequest{Pane: fixture.working}
+	req := &vadav1.WatchConversationRequest{Pane: fixture.working}
 	stream := openConversation(t, panesClient(t, hostPanesHandler(fixture.tmux)), req)
 	msg := stream.next(t)
 	if got := msg.GetState().GetPane().GetId(); got != fixture.working {
@@ -156,7 +156,7 @@ func TestPanesTmuxCallsFields(t *testing.T) {
 	if len(panes) != 3 {
 		t.Fatalf("Panes.List has %d panes, want 3", len(panes))
 	}
-	byID := make(map[string]*orreryv1.Pane, len(panes))
+	byID := make(map[string]*vadav1.Pane, len(panes))
 	for _, pane := range panes {
 		byID[pane.GetId()] = pane
 	}

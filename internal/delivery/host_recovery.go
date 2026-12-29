@@ -18,7 +18,7 @@ import (
 	"github.com/joshsymonds/vada/internal/delivery/capture"
 	"github.com/joshsymonds/vada/internal/delivery/rollout"
 	"github.com/joshsymonds/vada/internal/delivery/workspace"
-	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
+	v1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
 	"github.com/joshsymonds/vada/internal/holder"
 )
 
@@ -328,11 +328,11 @@ func operationArgv(t *rollout.Transition, operation, incident string, call rollo
 	}
 	return slices.Concat([]string{
 		"env",
-		"ORRERY_OPERATION=" + operation,
-		"ORRERY_INCIDENT=" + incident,
-		"ORRERY_SUBJECT=" + t.Subject,
-		"ORRERY_CHANGES=" + string(data),
-		"ORRERY_START_BY=" + strconv.FormatInt(by.Unix(), 10),
+		"VADA_OPERATION=" + operation,
+		"VADA_INCIDENT=" + incident,
+		"VADA_SUBJECT=" + t.Subject,
+		"VADA_CHANGES=" + string(data),
+		"VADA_START_BY=" + strconv.FormatInt(by.Unix(), 10),
 	}, call.Argv())
 }
 

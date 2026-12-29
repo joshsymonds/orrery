@@ -9,7 +9,7 @@ import (
 	"time"
 
 	"github.com/joshsymonds/vada/internal/clientinbox"
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
 	"github.com/joshsymonds/vada/internal/store"
 )
 
@@ -18,7 +18,7 @@ import (
 // tells the listeners of it. It is safe for concurrent use.
 type Registry struct {
 	mu         sync.Mutex
-	devices    []*orreryv1.Device
+	devices    []*vadav1.Device
 	foreground map[string]bool
 	streams    map[string]int
 	listeners  map[int]func(clientinbox.RegistryEvent)
@@ -40,7 +40,7 @@ func NewRegistry() *Registry {
 }
 
 // SetDevice records device. Devices returns it for its User, and User and Foreground know it by its Id.
-func (r *Registry) SetDevice(device *orreryv1.Device) {
+func (r *Registry) SetDevice(device *vadav1.Device) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.devices = append(r.devices, device)
@@ -81,10 +81,10 @@ func (r *Registry) OpenStreams(device string) int {
 }
 
 // Devices returns the devices whose user is user.
-func (r *Registry) Devices(_ context.Context, user string) ([]*orreryv1.Device, error) {
+func (r *Registry) Devices(_ context.Context, user string) ([]*vadav1.Device, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	var devices []*orreryv1.Device
+	var devices []*vadav1.Device
 	for _, device := range r.devices {
 		if device.GetUser() == user {
 			devices = append(devices, device)

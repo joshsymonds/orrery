@@ -229,7 +229,7 @@ func TestNoHostDialNodeRefusesListen(t *testing.T) {
 	}
 }
 
-// TestNoHostDialNodeUnitPassesNoListen reads the orrery-node unit of the home-manager module. Its ExecStart passes no
+// TestNoHostDialNodeUnitPassesNoListen reads the vada-node unit of the home-manager module. Its ExecStart passes no
 // --listen, and the module still declares each fleet option that the base declares, with its type. A nix-config that uses
 // the module is not evaluated here.
 func TestNoHostDialNodeUnitPassesNoListen(t *testing.T) {
@@ -241,23 +241,23 @@ func TestNoHostDialNodeUnitPassesNoListen(t *testing.T) {
 
 	_, rest, ok := strings.Cut(src, "ExecStart = lib.escapeShellArgs (")
 	if !ok {
-		t.Fatal("the module has no ExecStart of the orrery-node unit")
+		t.Fatal("the module has no ExecStart of the vada-node unit")
 	}
 	unit, _, ok := strings.Cut(rest, "Restart = ")
 	if !ok {
 		t.Fatal("the module's ExecStart is not followed by Restart")
 	}
 	if strings.Contains(unit, "--listen") {
-		t.Errorf("the orrery-node ExecStart passes --listen, want the node to take no listen address")
+		t.Errorf("the vada-node ExecStart passes --listen, want the node to take no listen address")
 	}
 
-	start := strings.Index(src, "options.programs.orrery.node = {")
+	start := strings.Index(src, "options.programs.vada.node = {")
 	if start < 0 {
-		t.Fatal("the module declares no fleet options under programs.orrery.node")
+		t.Fatal("the module declares no fleet options under programs.vada.node")
 	}
 	fleet, _, ok := strings.Cut(src[start:], "config = lib.mkIf cfg.node.enable")
 	if !ok {
-		t.Fatal("the fleet options are not followed by the orrery-node config")
+		t.Fatal("the fleet options are not followed by the vada-node config")
 	}
 	if !regexp.MustCompile(`enable = lib\.mkEnableOption `).MatchString(fleet) {
 		t.Error("the fleet options lack enable, declared with lib.mkEnableOption")

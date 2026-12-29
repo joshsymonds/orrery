@@ -16,8 +16,8 @@ import (
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/proto"
 
-	v1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
-	"github.com/joshsymonds/vada/internal/gen/orrery/v1/orreryv1connect"
+	v1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
+	"github.com/joshsymonds/vada/internal/gen/vada/v1/vadav1connect"
 )
 
 // Like push subscriptions, this is private client state owned by serve.
@@ -27,7 +27,7 @@ type tabStore struct {
 }
 
 func mountTabs(mux *http.ServeMux, cfg Config) string {
-	path, handler := orreryv1connect.NewTabsHandler(&tabStore{dir: cfg.TabDir}, cfg.HandlerOptions...)
+	path, handler := vadav1connect.NewTabsHandler(&tabStore{dir: cfg.TabDir}, cfg.HandlerOptions...)
 	mux.Handle(path, handler)
 	return path
 }

@@ -7,7 +7,7 @@ import (
 
 	"google.golang.org/protobuf/proto"
 
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
 	"github.com/joshsymonds/vada/internal/store"
 )
 
@@ -16,7 +16,7 @@ func TestSessionItem(t *testing.T) {
 	tests := []struct {
 		name    string
 		event   store.EngineEvent
-		want    *orreryv1.ConversationItem
+		want    *vadav1.ConversationItem
 		wantOK  bool
 		wantErr bool
 	}{
@@ -28,7 +28,7 @@ func TestSessionItem(t *testing.T) {
 				At:      100,
 				Payload: `{"text":"fix the build","promptId":"p1"}`,
 			},
-			want:   &orreryv1.ConversationItem{Kind: "prompt", Time: 100, Text: "fix the build", PromptId: "p1"},
+			want:   &vadav1.ConversationItem{Kind: "prompt", Time: 100, Text: "fix the build", PromptId: "p1"},
 			wantOK: true,
 		},
 		{
@@ -39,7 +39,7 @@ func TestSessionItem(t *testing.T) {
 				At:      101,
 				Payload: `{"kind":"text","role":"assistant","text":"Done."}`,
 			},
-			want:   &orreryv1.ConversationItem{Kind: "reply", Time: 101, Text: "Done."},
+			want:   &vadav1.ConversationItem{Kind: "reply", Time: 101, Text: "Done."},
 			wantOK: true,
 		},
 		{
@@ -70,7 +70,7 @@ func TestSessionItem(t *testing.T) {
 				At:      104,
 				Payload: `{"kind":"tool_call","role":"assistant","parentToolUseId":"toolu_agent","toolUseId":"toolu_1","name":"Read","input":"{\"file_path\":\"/x\"}"}`,
 			},
-			want: &orreryv1.ConversationItem{
+			want: &vadav1.ConversationItem{
 				Kind:   "tool",
 				Time:   104,
 				Tool:   "Read",
@@ -88,7 +88,7 @@ func TestSessionItem(t *testing.T) {
 				At:      113,
 				Payload: `{"kind":"tool_result","role":"user","parentToolUseId":"toolu_agent","toolUseId":"toolu_1","content":"exit 1","isError":true}`,
 			},
-			want: &orreryv1.ConversationItem{
+			want: &vadav1.ConversationItem{
 				Kind:   "result",
 				Time:   113,
 				Id:     "toolu_1",
@@ -116,7 +116,7 @@ func TestSessionItem(t *testing.T) {
 				At:      106,
 				Payload: `{"kind":"tool_call","role":"assistant","toolUseId":"toolu_1","name":"Bash","input":"{\"command\":\"go test ./...\"}"}`,
 			},
-			want: &orreryv1.ConversationItem{
+			want: &vadav1.ConversationItem{
 				Kind:  "tool",
 				Time:  106,
 				Tool:  "Bash",
@@ -133,7 +133,7 @@ func TestSessionItem(t *testing.T) {
 				At:      107,
 				Payload: `{"kind":"tool_result","role":"user","toolUseId":"toolu_1","content":"exit 1","isError":true}`,
 			},
-			want:   &orreryv1.ConversationItem{Kind: "result", Time: 107, Id: "toolu_1", Text: "exit 1", Error: true},
+			want:   &vadav1.ConversationItem{Kind: "result", Time: 107, Id: "toolu_1", Text: "exit 1", Error: true},
 			wantOK: true,
 		},
 		{
@@ -164,7 +164,7 @@ func TestSessionItem(t *testing.T) {
 				At:      111,
 				Payload: `{"text":"fix the build","promptId":"p1","sender":"engine","round":2,"retired":"x"}`,
 			},
-			want: &orreryv1.ConversationItem{
+			want: &vadav1.ConversationItem{
 				Kind:     "prompt",
 				Time:     111,
 				Text:     "fix the build",
@@ -182,7 +182,7 @@ func TestSessionItem(t *testing.T) {
 				At:      112,
 				Payload: `{"text":"build the thing","sender":"brief"}`,
 			},
-			want:   &orreryv1.ConversationItem{Kind: "prompt", Time: 112, Text: "build the thing", Sender: "brief"},
+			want:   &vadav1.ConversationItem{Kind: "prompt", Time: 112, Text: "build the thing", Sender: "brief"},
 			wantOK: true,
 		},
 	}
@@ -214,14 +214,14 @@ func TestSessionRequest(t *testing.T) {
 	tests := []struct {
 		name    string
 		payload string
-		want    *orreryv1.OpenRequest
+		want    *vadav1.OpenRequest
 		wantOK  bool
 		wantErr bool
 	}{
 		{
 			name:    "permission request offers allow and deny",
 			payload: `{"kind":"permission","requestId":"req-1","toolUseId":"toolu_1","toolName":"Bash","input":"{\"command\":\"rm x\"}"}`,
-			want: &orreryv1.OpenRequest{
+			want: &vadav1.OpenRequest{
 				Id:       "req-1",
 				Kind:     "permission",
 				Question: "Bash",
@@ -232,7 +232,7 @@ func TestSessionRequest(t *testing.T) {
 		{
 			name:    "one single-select question offers its labels in order",
 			payload: `{"kind":"question","requestId":"req-2","input":"{\"questions\":[{\"question\":\"Which db?\",\"multiSelect\":false,\"options\":[{\"label\":\"sqlite\"},{\"label\":\"postgres\"}]}]}"}`,
-			want: &orreryv1.OpenRequest{
+			want: &vadav1.OpenRequest{
 				Id:       "req-2",
 				Kind:     "question",
 				Question: "Which db?",
@@ -243,19 +243,19 @@ func TestSessionRequest(t *testing.T) {
 		{
 			name:    "one multiSelect question shows its text and no options",
 			payload: `{"kind":"question","requestId":"req-3","input":"{\"questions\":[{\"question\":\"Which tags?\",\"multiSelect\":true,\"options\":[{\"label\":\"a\"},{\"label\":\"b\"}]}]}"}`,
-			want:    &orreryv1.OpenRequest{Id: "req-3", Kind: "question", Question: "Which tags?"},
+			want:    &vadav1.OpenRequest{Id: "req-3", Kind: "question", Question: "Which tags?"},
 			wantOK:  true,
 		},
 		{
 			name:    "two questions show the first text and no options",
 			payload: `{"kind":"question","requestId":"req-4","input":"{\"questions\":[{\"question\":\"First?\",\"options\":[{\"label\":\"x\"}]},{\"question\":\"Second?\",\"options\":[{\"label\":\"y\"}]}]}"}`,
-			want:    &orreryv1.OpenRequest{Id: "req-4", Kind: "question", Question: "First?"},
+			want:    &vadav1.OpenRequest{Id: "req-4", Kind: "question", Question: "First?"},
 			wantOK:  true,
 		},
 		{
 			name:    "question input that does not decode shows an empty question and no options",
 			payload: `{"kind":"question","requestId":"req-5","input":"not json"}`,
-			want:    &orreryv1.OpenRequest{Id: "req-5", Kind: "question"},
+			want:    &vadav1.OpenRequest{Id: "req-5", Kind: "question"},
 			wantOK:  true,
 		},
 		{

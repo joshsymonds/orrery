@@ -18,8 +18,8 @@ import (
 
 	"connectrpc.com/connect"
 
-	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
-	"github.com/joshsymonds/vada/internal/gen/orrery/engine/v1/enginev1connect"
+	v1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
+	"github.com/joshsymonds/vada/internal/gen/vada/engine/v1/enginev1connect"
 	"github.com/joshsymonds/vada/internal/protocol"
 	"github.com/joshsymonds/vada/internal/store"
 	"github.com/joshsymonds/vada/internal/storetest"
@@ -48,7 +48,7 @@ func hostMigrationEnv(t *testing.T, hostsFile string) (func(string) string, stri
 	})
 	config := filepath.Join(root, "config")
 	if hostsFile != "" {
-		dir := filepath.Join(config, "orrery")
+		dir := filepath.Join(config, "vada")
 		if err := os.MkdirAll(dir, 0o700); err != nil {
 			t.Fatalf("make hosts directory: %v", err)
 		}
@@ -243,7 +243,7 @@ func TestHostMigrationServeNamesPreMigrationRows(t *testing.T) {
 		t.Fatalf("store path: %v", err)
 	}
 	seedHostMigrationRows(t, path)
-	opts, err := parseFlags([]string{"--host", hostMigrationName, "--socket", filepath.Join(root, "orreryd.sock")},
+	opts, err := parseFlags([]string{"--host", hostMigrationName, "--socket", filepath.Join(root, "vadad.sock")},
 		getenv)
 	if err != nil {
 		t.Fatalf("parseFlags: %v", err)
@@ -270,7 +270,7 @@ func TestHostMigrationHeadlessStartCarriesHostName(t *testing.T) {
 		t.Fatalf("store path: %v", err)
 	}
 	seedHostMigrationRows(t, path)
-	socket := filepath.Join(root, "orreryd.sock")
+	socket := filepath.Join(root, "vadad.sock")
 	opts, err := parseFlags(hostMigrationSessionArgs(t, socket), getenv)
 	if err != nil {
 		t.Fatalf("parseFlags: %v", err)
@@ -299,7 +299,7 @@ func TestHostMigrationHostsFileNameIsTheControllerName(t *testing.T) {
 		t.Fatalf("store path: %v", err)
 	}
 	seedHostMigrationRows(t, path)
-	socket := filepath.Join(root, "orreryd.sock")
+	socket := filepath.Join(root, "vadad.sock")
 	opts, err := parseFlags(hostMigrationSessionArgs(t, socket), getenv)
 	if err != nil {
 		t.Fatalf("parseFlags: %v", err)
@@ -331,7 +331,7 @@ func TestHostMigrationHostsFileErrorFailsStartup(t *testing.T) {
 		t.Fatalf("store path: %v", err)
 	}
 	seedHostMigrationRows(t, path)
-	socket := filepath.Join(root, "orreryd.sock")
+	socket := filepath.Join(root, "vadad.sock")
 
 	var stderr bytes.Buffer
 	code := run([]string{"--host", hostMigrationName, "--socket", socket}, io.Discard, &stderr, getenv)

@@ -3,7 +3,7 @@
 
 import type { JSX } from "preact";
 
-import type { UsageSessionTotal } from "./gen/orrery/v1/usage_pb";
+import type { UsageSessionTotal } from "./gen/vada/v1/usage_pb";
 import { dollars, sessionSum } from "./usagefigures";
 
 export function UsageReadout({

@@ -26,7 +26,7 @@ import (
 
 const (
 	// childEnv names the spec file a picker pane reads. Only TestPickerPane reads it.
-	childEnv = "ORRERY_PICKER_SPEC"
+	childEnv = "VADA_PICKER_SPEC"
 	// noConfig keeps the user's tmux configuration out of the test servers.
 	noConfig = "/dev/null"
 	// paneWidth and paneHeight keep a list row on one line of the captured pane.
@@ -160,7 +160,7 @@ func newPickerServer(t *testing.T) (*tmuxctl.Client, string) {
 	if _, err := rand.Read(suffix[:]); err != nil {
 		t.Fatalf("random server name: %v", err)
 	}
-	name := fmt.Sprintf("orrery-test-picker-%d-%x", os.Getpid(), suffix)
+	name := fmt.Sprintf("vada-test-picker-%d-%x", os.Getpid(), suffix)
 	client, err := tmuxctl.New(tmuxctl.Server{Name: name})
 	if err != nil {
 		t.Fatalf("New(Name=%q): %v", name, err)
@@ -419,7 +419,7 @@ func (f *fixture) state(t *testing.T) string {
 	return strings.Join([]string{sessions, windows, strings.Join(names, " ")}, "\n")
 }
 
-// sessionDir returns the @orrery_dir option of session.
+// sessionDir returns the @vada_dir option of session.
 func (f *fixture) sessionDir(t *testing.T, session string) string {
 	t.Helper()
 	return trimLine(mustRun(t, f.client, "show-options", "-v", "-t", "="+session+":", protocol.OptionDir))

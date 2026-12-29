@@ -9,7 +9,7 @@ import (
 func TestHarnessIdentitySurvivesRestart(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openWriterAt(t, path)
 	caller := EngineAdd{
 		ID:              "caller",
@@ -116,7 +116,7 @@ func TestHarnessUsageReadsSearchByLedgerKey(t *testing.T) {
 func TestHarnessUsageByThreadWithoutClaudeRouting(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openWriterAt(t, path)
 	step := stepAddOf("worker")
 	step.Caller.Session = "caller"

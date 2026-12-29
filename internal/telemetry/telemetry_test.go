@@ -15,14 +15,14 @@ import (
 	"github.com/prometheus/common/expfmt"
 	"github.com/prometheus/common/model"
 
-	v1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
-	"github.com/joshsymonds/vada/internal/gen/orrery/v1/orreryv1connect"
+	v1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
+	"github.com/joshsymonds/vada/internal/gen/vada/v1/vadav1connect"
 	"github.com/joshsymonds/vada/internal/telemetry"
 )
 
 // unimplementedSessions serves the Sessions service with every RPC unimplemented, so each call answers UNIMPLEMENTED.
 type unimplementedSessions struct {
-	orreryv1connect.UnimplementedSessionsHandler
+	vadav1connect.UnimplementedSessionsHandler
 }
 
 func TestHandlerOptionsRecordProcedureAndCodeOnly(t *testing.T) {
@@ -32,10 +32,10 @@ func TestHandlerOptionsRecordProcedureAndCodeOnly(t *testing.T) {
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
-	_, handler := orreryv1connect.NewSessionsHandler(unimplementedSessions{}, p.HandlerOptions()...)
+	_, handler := vadav1connect.NewSessionsHandler(unimplementedSessions{}, p.HandlerOptions()...)
 	srv := httptest.NewServer(handler)
 	t.Cleanup(srv.Close)
-	client := orreryv1connect.NewSessionsClient(srv.Client(), srv.URL)
+	client := vadav1connect.NewSessionsClient(srv.Client(), srv.URL)
 
 	_, err = client.List(t.Context(), connect.NewRequest(&v1.ListRequest{}))
 	if got := connect.CodeOf(err); got != connect.CodeUnimplemented {
@@ -52,7 +52,7 @@ func TestHandlerOptionsRecordProcedureAndCodeOnly(t *testing.T) {
 	}
 	series := family.GetMetric()[0]
 	want := map[string]string{
-		"rpc_method":               "orrery.v1.Sessions/List",
+		"rpc_method":               "vada.v1.Sessions/List",
 		"rpc_response_status_code": "UNIMPLEMENTED",
 	}
 	if got := labelsOf(series.GetLabel()); !sameLabels(got, want) {
@@ -76,28 +76,28 @@ func TestNewDaemonHoldsEverySeriesAtZeroButStart(t *testing.T) {
 	}
 
 	families := scrape(t, p)
-	if got := sample(t, families, "orrery_start_timestamp_seconds", nil); got != unixSeconds(start) {
-		t.Fatalf("orrery_start_timestamp_seconds = %v, want %v", got, unixSeconds(start))
+	if got := sample(t, families, "vada_start_timestamp_seconds", nil); got != unixSeconds(start) {
+		t.Fatalf("vada_start_timestamp_seconds = %v, want %v", got, unixSeconds(start))
 	}
-	if got := sample(t, families, "orrery_ready_timestamp_seconds", nil); got != 0 {
-		t.Fatalf("orrery_ready_timestamp_seconds = %v, want 0 before Ready", got)
+	if got := sample(t, families, "vada_ready_timestamp_seconds", nil); got != 0 {
+		t.Fatalf("vada_ready_timestamp_seconds = %v, want 0 before Ready", got)
 	}
 	for _, class := range []string{"transport", "4xx", "5xx", "other"} {
-		if got := sample(t, families, "orrery_push_failures_total", map[string]string{"class": class}); got != 0 {
-			t.Fatalf("orrery_push_failures_total{class=%q} = %v, want 0", class, got)
+		if got := sample(t, families, "vada_push_failures_total", map[string]string{"class": class}); got != 0 {
+			t.Fatalf("vada_push_failures_total{class=%q} = %v, want 0", class, got)
 		}
 	}
-	if got := sample(t, families, "orrery_holder_losses_total", nil); got != 0 {
-		t.Fatalf("orrery_holder_losses_total = %v, want 0", got)
+	if got := sample(t, families, "vada_holder_losses_total", nil); got != 0 {
+		t.Fatalf("vada_holder_losses_total = %v, want 0", got)
 	}
-	if got := sample(t, families, "orrery_writer_wait_seconds_total", nil); got != 0 {
-		t.Fatalf("orrery_writer_wait_seconds_total = %v, want 0", got)
+	if got := sample(t, families, "vada_writer_wait_seconds_total", nil); got != 0 {
+		t.Fatalf("vada_writer_wait_seconds_total = %v, want 0", got)
 	}
-	if got := sample(t, families, "orrery_writer_backlog_age_seconds", nil); got != 0 {
-		t.Fatalf("orrery_writer_backlog_age_seconds = %v, want 0", got)
+	if got := sample(t, families, "vada_writer_backlog_age_seconds", nil); got != 0 {
+		t.Fatalf("vada_writer_backlog_age_seconds = %v, want 0", got)
 	}
-	if got := sample(t, families, "orrery_store_slow_calls_total", nil); got != 0 {
-		t.Fatalf("orrery_store_slow_calls_total = %v, want 0", got)
+	if got := sample(t, families, "vada_store_slow_calls_total", nil); got != 0 {
+		t.Fatalf("vada_store_slow_calls_total = %v, want 0", got)
 	}
 }
 
@@ -137,33 +137,33 @@ func TestDaemonMethodsMoveTheirSeries(t *testing.T) {
 		class string
 		want  float64
 	}{
-		{name: "orrery_push_failures_total", class: "transport", want: 1},
-		{name: "orrery_push_failures_total", class: "4xx", want: 2},
-		{name: "orrery_push_failures_total", class: "5xx", want: 1},
-		{name: "orrery_push_failures_total", class: "other", want: 1},
+		{name: "vada_push_failures_total", class: "transport", want: 1},
+		{name: "vada_push_failures_total", class: "4xx", want: 2},
+		{name: "vada_push_failures_total", class: "5xx", want: 1},
+		{name: "vada_push_failures_total", class: "other", want: 1},
 	}
 	for _, c := range checks {
 		if got := sample(t, families, c.name, map[string]string{"class": c.class}); got != c.want {
 			t.Fatalf("%s{class=%q} = %v, want %v", c.name, c.class, got, c.want)
 		}
 	}
-	if got := sample(t, families, "orrery_start_timestamp_seconds", nil); got != unixSeconds(start) {
-		t.Fatalf("orrery_start_timestamp_seconds = %v, want %v", got, unixSeconds(start))
+	if got := sample(t, families, "vada_start_timestamp_seconds", nil); got != unixSeconds(start) {
+		t.Fatalf("vada_start_timestamp_seconds = %v, want %v", got, unixSeconds(start))
 	}
-	if got := sample(t, families, "orrery_ready_timestamp_seconds", nil); got != unixSeconds(ready) {
-		t.Fatalf("orrery_ready_timestamp_seconds = %v, want %v", got, unixSeconds(ready))
+	if got := sample(t, families, "vada_ready_timestamp_seconds", nil); got != unixSeconds(ready) {
+		t.Fatalf("vada_ready_timestamp_seconds = %v, want %v", got, unixSeconds(ready))
 	}
-	if got := sample(t, families, "orrery_holder_losses_total", nil); got != 2 {
-		t.Fatalf("orrery_holder_losses_total = %v, want 2", got)
+	if got := sample(t, families, "vada_holder_losses_total", nil); got != 2 {
+		t.Fatalf("vada_holder_losses_total = %v, want 2", got)
 	}
-	if got := sample(t, families, "orrery_writer_wait_seconds_total", nil); got != 2 {
-		t.Fatalf("orrery_writer_wait_seconds_total = %v, want 2", got)
+	if got := sample(t, families, "vada_writer_wait_seconds_total", nil); got != 2 {
+		t.Fatalf("vada_writer_wait_seconds_total = %v, want 2", got)
 	}
-	if got := sample(t, families, "orrery_writer_backlog_age_seconds", nil); got != 7.5 {
-		t.Fatalf("orrery_writer_backlog_age_seconds = %v, want 7.5 (the latest WriterBacklog)", got)
+	if got := sample(t, families, "vada_writer_backlog_age_seconds", nil); got != 7.5 {
+		t.Fatalf("vada_writer_backlog_age_seconds = %v, want 7.5 (the latest WriterBacklog)", got)
 	}
-	if got := sample(t, families, "orrery_store_slow_calls_total", nil); got != 3 {
-		t.Fatalf("orrery_store_slow_calls_total = %v, want 3", got)
+	if got := sample(t, families, "vada_store_slow_calls_total", nil); got != 3 {
+		t.Fatalf("vada_store_slow_calls_total = %v, want 3", got)
 	}
 }
 

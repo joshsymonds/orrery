@@ -4,12 +4,12 @@ import (
 	"strings"
 	"testing"
 
-	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
+	v1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
 )
 
 func TestDeliveryJ3ExtraCommit(t *testing.T) {
 	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	e := p.direct(t, "")
 	submitted := e.commit(t, `sed -i 's/:-null/-/' list`)
 	e.act(t, "submit", "submit", fields{"id": "fixed", "changes": []string{"render"}})
@@ -26,7 +26,7 @@ func TestDeliveryJ3ExtraCommit(t *testing.T) {
 
 func TestDeliveryJ3NoSubmission(t *testing.T) {
 	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	e := p.direct(t, "")
 	e.commit(t, `sed -i 's/:-null/-/' list`)
 	e.finish(t, "ready", "Fixed the empty list")
@@ -40,7 +40,7 @@ func TestDeliveryJ3NoSubmission(t *testing.T) {
 
 func TestDeliveryJ3Blocked(t *testing.T) {
 	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	e := p.direct(t, "")
 	e.finish(t, "blocked", "The two Blueprints contradict each other for list 0. The Director must decide.")
 	s := p.returned(t, e.Session)
@@ -53,7 +53,7 @@ func TestDeliveryJ3Blocked(t *testing.T) {
 
 func TestDeliveryJ3Revise(t *testing.T) {
 	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	p.agree(t)
 	d := p.next(t, "Director", "agreement")
 
@@ -86,7 +86,7 @@ func TestDeliveryJ3Revise(t *testing.T) {
 
 func TestDeliveryJ7ProfileChange(t *testing.T) {
 	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	first := p.agreement()
 	delete(first, "destinations")
 	if code, body := p.request(t, "Agree", first); code != 200 {
@@ -154,7 +154,7 @@ func TestDeliveryJ7ProfileChange(t *testing.T) {
 
 func TestDeliveryJ2Wait(t *testing.T) {
 	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	p.agree(t)
 	d := p.next(t, "Director", "agreement")
 	d.act(
@@ -205,7 +205,7 @@ func TestDeliveryJ2Wait(t *testing.T) {
 
 func TestDeliveryJ6Concern(t *testing.T) {
 	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	p.repair(t)
 	r := p.next(t, "Reviewer", "candidate")
 	obs := r.act(t, "two", "observe", fields{"text": "Static trace predicts " + "[1]"}).Id
@@ -237,7 +237,7 @@ func TestDeliveryJ6Concern(t *testing.T) {
 
 func TestDeliveryJ12Historical(t *testing.T) {
 	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	p.repair(t)
 	p.accept(t)
 	d := p.ship(t)
@@ -263,7 +263,7 @@ func TestDeliveryJ12Historical(t *testing.T) {
 
 func TestDeliveryJ3Repository(t *testing.T) {
 	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	p.agree(t)
 	d := p.next(t, "Director", "agreement")
 	d.act(
@@ -283,7 +283,7 @@ func TestDeliveryJ3Repository(t *testing.T) {
 
 func TestDeliveryJ9OwnerMessage(t *testing.T) {
 	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	p.agree(t)
 	d := p.next(t, "Director", "agreement")
 	p.control(t, "clarify", "message", "What is planned for empty output?")
@@ -311,7 +311,7 @@ func TestDeliveryJ7Unneeded(t *testing.T) { retainAccepted(t, false) }
 func retainAccepted(t *testing.T, amended bool) {
 	t.Helper()
 	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	first := p.agreement()
 	delete(first, "destinations")
 	if code, body := p.request(t, "Agree", first); code != 200 {

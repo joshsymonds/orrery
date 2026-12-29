@@ -16,8 +16,8 @@ import { turn, until as waitUntil } from "./testwait";
 // test's name carries the token QueueLifecycle or WithdrawQueued.
 
 const now = 1000;
-const sessionWatchPath = "/orrery.v1.Sessions/WatchConversation";
-const withdrawPath = "/orrery.v1.Control/Withdraw";
+const sessionWatchPath = "/vada.v1.Sessions/WatchConversation";
+const withdrawPath = "/vada.v1.Control/Withdraw";
 const messageText = "queued words";
 const takesNextWhy = "Claude takes them at its next tool result";
 const alreadyTookNote = "Claude already took it in.";

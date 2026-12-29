@@ -7,7 +7,7 @@ import (
 	"github.com/joshsymonds/vada/internal/protocol"
 )
 
-// declineQuestion is the @orrery_question value of a waiting pane whose pending call is the synthetic Bash command.
+// declineQuestion is the @vada_question value of a waiting pane whose pending call is the synthetic Bash command.
 const declineQuestion = `{"tool":"Bash","input":{"command":"echo synthetic"}}`
 
 func TestDeclineWaitingPaneEndsOnInterruption(t *testing.T) {

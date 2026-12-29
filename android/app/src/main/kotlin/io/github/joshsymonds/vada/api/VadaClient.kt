@@ -1,9 +1,9 @@
 package io.github.joshsymonds.vada.api
 
 import androidx.annotation.VisibleForTesting
-import io.github.joshsymonds.orrery.gen.orrery.v1.TabsClient
-import io.github.joshsymonds.orrery.gen.orrery.v1.TabsSyncRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.TabsSyncResponse
+import io.github.joshsymonds.vada.gen.vada.v1.TabsClient
+import io.github.joshsymonds.vada.gen.vada.v1.TabsSyncRequest
+import io.github.joshsymonds.vada.gen.vada.v1.TabsSyncResponse
 import com.connectrpc.Code
 import com.connectrpc.ConnectException
 import com.connectrpc.ProtocolClientConfig
@@ -13,102 +13,102 @@ import com.connectrpc.extensions.GoogleJavaLiteProtobufStrategy
 import com.connectrpc.impl.ProtocolClient
 import com.connectrpc.okhttp.ConnectOkHttpClient
 import com.connectrpc.protocols.NetworkProtocol
-import io.github.joshsymonds.orrery.gen.orrery.v1.Account as AccountProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.AccountsAddRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.AccountsClient
-import io.github.joshsymonds.orrery.gen.orrery.v1.AccountsListRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.AccountsRemoveRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.AccountsRenameRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.AccountsSetDefaultRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.Alert as AlertProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.AlertAck as AlertAckProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.AlertAckState as AlertAckStateProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.AnswerRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.BackgroundTask as BackgroundTaskProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.BlockingCall as BlockingCallProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.BringBackRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.ControlClient
-import io.github.joshsymonds.orrery.gen.orrery.v1.ClientMessage as ClientMessageProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.ConversationAck as ConversationAckProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.ConversationContext as ConversationContextProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.ConversationItem as ConversationItemProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.ConversationRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.ConversationState as ConversationStateProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.DeclineRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.DeviceKind
-import io.github.joshsymonds.orrery.gen.orrery.v1.DevicesClient
-import io.github.joshsymonds.orrery.gen.orrery.v1.DevicesRegisterRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.EngineText as EngineTextProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.ArchiveRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.UnarchiveRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.EventsClient
-import io.github.joshsymonds.orrery.gen.orrery.v1.HostClient
-import io.github.joshsymonds.orrery.gen.orrery.v1.HostStat as HostStatProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.HeadlessSession as HeadlessSessionProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.OpenRequest as OpenRequestProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.HostStatusRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.InboxAckRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.InboxClient
-import io.github.joshsymonds.orrery.gen.orrery.v1.InboxListRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.InboxSendRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.InboxTakeRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.InboxTakeResponse as InboxTakeResponseProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.InterruptRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.ListHeadlessRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.ListRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.MarkSeenRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.MessageReceipt as MessageReceiptProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.NotNowRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.Pane as PaneProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.PanesClient
-import io.github.joshsymonds.orrery.gen.orrery.v1.PanesListRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.PanesRenameRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.PendingEvent as PendingEventProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.PickerClient
-import io.github.joshsymonds.orrery.gen.orrery.v1.ProposeRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.PresenceClient
-import io.github.joshsymonds.orrery.gen.orrery.v1.PresenceReportRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.PullQueuedRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.PushClient
-import io.github.joshsymonds.orrery.gen.orrery.v1.QueuedMessage as QueuedMessageProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.ReceiptState as ReceiptStateProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.RegisterRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.RenameRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.ResumeRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.RouteContext as RouteContextProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.RouteRegistry as RouteRegistryProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.RouteSeat as RouteSeatProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.RoutesClient
-import io.github.joshsymonds.orrery.gen.orrery.v1.RoutesGetRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.SayRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.SeenRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.SendKeysRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.SessionsClient
-import io.github.joshsymonds.orrery.gen.orrery.v1.SessionsOlderRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.SessionsWatchConversationRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.SessionsWatchConversationResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.SendTextRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.StartRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.StopRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.UnregisterRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.UsageAccountSnapshot
-import io.github.joshsymonds.orrery.gen.orrery.v1.UsageClient
-import io.github.joshsymonds.orrery.gen.orrery.v1.UsageReading as UsageReadingProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.UsageReadingsRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.UsageSeatSpend as UsageSeatSpendProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.UsageSessionTotal as UsageSessionTotalProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.UsageSessionTotalsRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.UsageSpendRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.WaitingMessage
-import io.github.joshsymonds.orrery.gen.orrery.v1.WatchRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.WatchResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.WithdrawRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.WatchConversationRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.WatchConversationResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.ListHeadlessResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.ListResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.PanesListResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.OlderRequest
+import io.github.joshsymonds.vada.gen.vada.v1.Account as AccountProto
+import io.github.joshsymonds.vada.gen.vada.v1.AccountsAddRequest
+import io.github.joshsymonds.vada.gen.vada.v1.AccountsClient
+import io.github.joshsymonds.vada.gen.vada.v1.AccountsListRequest
+import io.github.joshsymonds.vada.gen.vada.v1.AccountsRemoveRequest
+import io.github.joshsymonds.vada.gen.vada.v1.AccountsRenameRequest
+import io.github.joshsymonds.vada.gen.vada.v1.AccountsSetDefaultRequest
+import io.github.joshsymonds.vada.gen.vada.v1.Alert as AlertProto
+import io.github.joshsymonds.vada.gen.vada.v1.AlertAck as AlertAckProto
+import io.github.joshsymonds.vada.gen.vada.v1.AlertAckState as AlertAckStateProto
+import io.github.joshsymonds.vada.gen.vada.v1.AnswerRequest
+import io.github.joshsymonds.vada.gen.vada.v1.BackgroundTask as BackgroundTaskProto
+import io.github.joshsymonds.vada.gen.vada.v1.BlockingCall as BlockingCallProto
+import io.github.joshsymonds.vada.gen.vada.v1.BringBackRequest
+import io.github.joshsymonds.vada.gen.vada.v1.ControlClient
+import io.github.joshsymonds.vada.gen.vada.v1.ClientMessage as ClientMessageProto
+import io.github.joshsymonds.vada.gen.vada.v1.ConversationAck as ConversationAckProto
+import io.github.joshsymonds.vada.gen.vada.v1.ConversationContext as ConversationContextProto
+import io.github.joshsymonds.vada.gen.vada.v1.ConversationItem as ConversationItemProto
+import io.github.joshsymonds.vada.gen.vada.v1.ConversationRequest
+import io.github.joshsymonds.vada.gen.vada.v1.ConversationState as ConversationStateProto
+import io.github.joshsymonds.vada.gen.vada.v1.DeclineRequest
+import io.github.joshsymonds.vada.gen.vada.v1.DeviceKind
+import io.github.joshsymonds.vada.gen.vada.v1.DevicesClient
+import io.github.joshsymonds.vada.gen.vada.v1.DevicesRegisterRequest
+import io.github.joshsymonds.vada.gen.vada.v1.EngineText as EngineTextProto
+import io.github.joshsymonds.vada.gen.vada.v1.ArchiveRequest
+import io.github.joshsymonds.vada.gen.vada.v1.UnarchiveRequest
+import io.github.joshsymonds.vada.gen.vada.v1.EventsClient
+import io.github.joshsymonds.vada.gen.vada.v1.HostClient
+import io.github.joshsymonds.vada.gen.vada.v1.HostStat as HostStatProto
+import io.github.joshsymonds.vada.gen.vada.v1.HeadlessSession as HeadlessSessionProto
+import io.github.joshsymonds.vada.gen.vada.v1.OpenRequest as OpenRequestProto
+import io.github.joshsymonds.vada.gen.vada.v1.HostStatusRequest
+import io.github.joshsymonds.vada.gen.vada.v1.InboxAckRequest
+import io.github.joshsymonds.vada.gen.vada.v1.InboxClient
+import io.github.joshsymonds.vada.gen.vada.v1.InboxListRequest
+import io.github.joshsymonds.vada.gen.vada.v1.InboxSendRequest
+import io.github.joshsymonds.vada.gen.vada.v1.InboxTakeRequest
+import io.github.joshsymonds.vada.gen.vada.v1.InboxTakeResponse as InboxTakeResponseProto
+import io.github.joshsymonds.vada.gen.vada.v1.InterruptRequest
+import io.github.joshsymonds.vada.gen.vada.v1.ListHeadlessRequest
+import io.github.joshsymonds.vada.gen.vada.v1.ListRequest
+import io.github.joshsymonds.vada.gen.vada.v1.MarkSeenRequest
+import io.github.joshsymonds.vada.gen.vada.v1.MessageReceipt as MessageReceiptProto
+import io.github.joshsymonds.vada.gen.vada.v1.NotNowRequest
+import io.github.joshsymonds.vada.gen.vada.v1.Pane as PaneProto
+import io.github.joshsymonds.vada.gen.vada.v1.PanesClient
+import io.github.joshsymonds.vada.gen.vada.v1.PanesListRequest
+import io.github.joshsymonds.vada.gen.vada.v1.PanesRenameRequest
+import io.github.joshsymonds.vada.gen.vada.v1.PendingEvent as PendingEventProto
+import io.github.joshsymonds.vada.gen.vada.v1.PickerClient
+import io.github.joshsymonds.vada.gen.vada.v1.ProposeRequest
+import io.github.joshsymonds.vada.gen.vada.v1.PresenceClient
+import io.github.joshsymonds.vada.gen.vada.v1.PresenceReportRequest
+import io.github.joshsymonds.vada.gen.vada.v1.PullQueuedRequest
+import io.github.joshsymonds.vada.gen.vada.v1.PushClient
+import io.github.joshsymonds.vada.gen.vada.v1.QueuedMessage as QueuedMessageProto
+import io.github.joshsymonds.vada.gen.vada.v1.ReceiptState as ReceiptStateProto
+import io.github.joshsymonds.vada.gen.vada.v1.RegisterRequest
+import io.github.joshsymonds.vada.gen.vada.v1.RenameRequest
+import io.github.joshsymonds.vada.gen.vada.v1.ResumeRequest
+import io.github.joshsymonds.vada.gen.vada.v1.RouteContext as RouteContextProto
+import io.github.joshsymonds.vada.gen.vada.v1.RouteRegistry as RouteRegistryProto
+import io.github.joshsymonds.vada.gen.vada.v1.RouteSeat as RouteSeatProto
+import io.github.joshsymonds.vada.gen.vada.v1.RoutesClient
+import io.github.joshsymonds.vada.gen.vada.v1.RoutesGetRequest
+import io.github.joshsymonds.vada.gen.vada.v1.SayRequest
+import io.github.joshsymonds.vada.gen.vada.v1.SeenRequest
+import io.github.joshsymonds.vada.gen.vada.v1.SendKeysRequest
+import io.github.joshsymonds.vada.gen.vada.v1.SessionsClient
+import io.github.joshsymonds.vada.gen.vada.v1.SessionsOlderRequest
+import io.github.joshsymonds.vada.gen.vada.v1.SessionsWatchConversationRequest
+import io.github.joshsymonds.vada.gen.vada.v1.SessionsWatchConversationResponse
+import io.github.joshsymonds.vada.gen.vada.v1.SendTextRequest
+import io.github.joshsymonds.vada.gen.vada.v1.StartRequest
+import io.github.joshsymonds.vada.gen.vada.v1.StopRequest
+import io.github.joshsymonds.vada.gen.vada.v1.UnregisterRequest
+import io.github.joshsymonds.vada.gen.vada.v1.UsageAccountSnapshot
+import io.github.joshsymonds.vada.gen.vada.v1.UsageClient
+import io.github.joshsymonds.vada.gen.vada.v1.UsageReading as UsageReadingProto
+import io.github.joshsymonds.vada.gen.vada.v1.UsageReadingsRequest
+import io.github.joshsymonds.vada.gen.vada.v1.UsageSeatSpend as UsageSeatSpendProto
+import io.github.joshsymonds.vada.gen.vada.v1.UsageSessionTotal as UsageSessionTotalProto
+import io.github.joshsymonds.vada.gen.vada.v1.UsageSessionTotalsRequest
+import io.github.joshsymonds.vada.gen.vada.v1.UsageSpendRequest
+import io.github.joshsymonds.vada.gen.vada.v1.WaitingMessage
+import io.github.joshsymonds.vada.gen.vada.v1.WatchRequest
+import io.github.joshsymonds.vada.gen.vada.v1.WatchResponse
+import io.github.joshsymonds.vada.gen.vada.v1.WithdrawRequest
+import io.github.joshsymonds.vada.gen.vada.v1.WatchConversationRequest
+import io.github.joshsymonds.vada.gen.vada.v1.WatchConversationResponse
+import io.github.joshsymonds.vada.gen.vada.v1.ListHeadlessResponse
+import io.github.joshsymonds.vada.gen.vada.v1.ListResponse
+import io.github.joshsymonds.vada.gen.vada.v1.PanesListResponse
+import io.github.joshsymonds.vada.gen.vada.v1.OlderRequest
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -136,11 +136,11 @@ import kotlin.time.Duration.Companion.milliseconds
 
 private const val TIMEOUT_MS = 10_000
 // Servers record this value on prompts. Phone and web readers use it to identify messages sent from Android.
-private const val CLIENT_HEADER = "orrery-android"
-private val CLIENT_HEADERS: Map<String, List<String>> = mapOf("X-Orrery-Client" to listOf(CLIENT_HEADER))
+private const val CLIENT_HEADER = "vada-android"
+private val CLIENT_HEADERS: Map<String, List<String>> = mapOf("X-Vada-Client" to listOf(CLIENT_HEADER))
 
 /** The header that names the device a request is from, by the id the device minted. A client that names no device sends none. */
-private const val DEVICE_HEADER = "X-Orrery-Device"
+private const val DEVICE_HEADER = "X-Vada-Device"
 
 /** The Connect code that refuses a call as unregistered: the device it names is not registered, so the client registers it once. */
 private val UNREGISTERED = Code.UNAUTHENTICATED
@@ -176,7 +176,7 @@ data class Pane(
     val lastTurnEnd: Long = 0L,
     /** True for a headless session, whose [id] is the session's id; false for a tmux pane. */
     val headless: Boolean = false,
-    /** The pane's @orrery_id option, the id its session carries; "" when unset. A headless session's is its [id]. */
+    /** The pane's @vada_id option, the id its session carries; "" when unset. A headless session's is its [id]. */
     val vadaId: String = "",
     /** True while a headless session is archived, by its own flag; a tmux pane's flag comes from Sessions.List. */
     val archived: Boolean = false,
@@ -192,7 +192,7 @@ data class Pane(
     val started: Long = 0L,
     /** True when claude runs in the pane and no Claude session is bound to it. */
     val unbound: Boolean = false,
-    /** The pane's @orrery_claude_session option, the Claude session bound to it; "" when unset. */
+    /** The pane's @vada_claude_session option, the Claude session bound to it; "" when unset. */
     val claudeSession: String = "",
     /** True when the pane's host did not answer within its bound, so the pane is listed from its stored row alone. */
     val unreachable: Boolean = false,
@@ -273,7 +273,7 @@ data class ConversationItem(
     val added: Long = 0L,
     /** The lines a `result` item's successful file edit removed; 0 otherwise, or from an older server. */
     val removed: Long = 0L,
-    /** The X-Orrery-Client of a `prompt` item's prompt, such as orrery-android; "" on other kinds, when none was recorded, or from an older server. */
+    /** The X-Vada-Client of a `prompt` item's prompt, such as vada-android; "" on other kinds, when none was recorded, or from an older server. */
     val client: String = "",
     /**
      * The tool use id of the sub-agent call a `tool` or `result` item belongs to; "" for the conversation's own lines, or
@@ -668,7 +668,7 @@ class VadaClient(
     private val pickerReadTimeoutMillis: Int = 90_000,
     private val streamReadTimeoutMillis: Int = 10_000,
     internal val standardReadTimeoutMillis: Int = TIMEOUT_MS,
-    /** The device this client names on every call, in the X-Orrery-Device header, or null for none. */
+    /** The device this client names on every call, in the X-Vada-Device header, or null for none. */
     internal val device: ClientDevice? = null,
     cacheDir: File? = null,
     transport: OkHttpClient.Builder = OkHttpClient.Builder(),
@@ -1496,7 +1496,7 @@ class VadaClient(
             tool = tool,
             newestReply = newestReply,
             lastTurnEnd = lastTurnEnd,
-            vadaId = orreryId,
+            vadaId = vadaId,
             putOff = putOff,
             unbound = unbound,
             claudeSession = claudeSession,
@@ -1746,13 +1746,13 @@ class VadaClient(
         val url = root.toHttpUrl().newBuilder().addPathSegment("conversation-image")
             .addQueryParameter("session", session).addQueryParameter("host", host)
             .addQueryParameter("pane", pane).addQueryParameter("path", path).build()
-        val request = Request.Builder().url(url).header("X-Orrery-Client", CLIENT_HEADER).build()
+        val request = Request.Builder().url(url).header("X-Vada-Client", CLIENT_HEADER).build()
         return http.newBuilder().followRedirects(false).build().newCall(request).execute().use {
             if (it.isSuccessful) it.body.bytes() else null
         }
     }
 
-    /** This request with the X-Orrery-Device header of the device this client names, or unchanged when it names none. */
+    /** This request with the X-Vada-Device header of the device this client names, or unchanged when it names none. */
     private fun Request.withDeviceHeader(): Request =
         device?.let { newBuilder().header(DEVICE_HEADER, it.id).build() } ?: this
 

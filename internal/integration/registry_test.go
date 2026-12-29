@@ -19,10 +19,10 @@ import (
 	"github.com/joshsymonds/vada/internal/tmuxctl"
 )
 
-// claudeSession is one Claude session a test runs in a pane, as orreryd reads it: a live child process whose environment
+// claudeSession is one Claude session a test runs in a pane, as vadad reads it: a live child process whose environment
 // names the pane, the registry entry <home>/.claude/sessions/<pid>.json that names the child, and the session's
 // transcript, <home>/.claude/projects/<cwd>/<session id>.jsonl. The test writes the entry and appends to the transcript,
-// and orreryd derives the pane's state from both.
+// and vadad derives the pane's state from both.
 type claudeSession struct {
 	entry      string
 	transcript string
@@ -92,8 +92,8 @@ func randomSessionID(t *testing.T) string {
 }
 
 // setStatus writes the session's registry entry with status and waitingFor. The entry is written under a temporary name
-// and renamed over the entry, so orreryd never reads it torn. The first write binds the pane, and each later write
-// changes its state. orreryd applies the write a moment later, so a test waits for the pane's state to show it.
+// and renamed over the entry, so vadad never reads it torn. The first write binds the pane, and each later write
+// changes its state. vadad applies the write a moment later, so a test waits for the pane's state to show it.
 func (s *claudeSession) setStatus(t *testing.T, status, waitingFor string) {
 	t.Helper()
 	data, err := json.Marshal(paneregistry.Entry{
@@ -117,7 +117,7 @@ func (s *claudeSession) setStatus(t *testing.T, status, waitingFor string) {
 	}
 }
 
-// appendTranscript appends text to the session's transcript in one write, so orreryd reads only whole lines.
+// appendTranscript appends text to the session's transcript in one write, so vadad reads only whole lines.
 func (s *claudeSession) appendTranscript(t *testing.T, text string) {
 	t.Helper()
 	file, err := os.OpenFile(s.transcript, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
@@ -133,7 +133,7 @@ func (s *claudeSession) appendTranscript(t *testing.T, text string) {
 	}
 }
 
-// end removes the session's registry entry, as the end of a Claude session does. orreryd unbinds the pane once it reads
+// end removes the session's registry entry, as the end of a Claude session does. vadad unbinds the pane once it reads
 // the removal.
 func (s *claudeSession) end(t *testing.T) {
 	t.Helper()

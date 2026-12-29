@@ -25,7 +25,7 @@ func newName(t *testing.T) string {
 	if _, err := rand.Read(suffix[:]); err != nil {
 		t.Fatalf("random server name: %v", err)
 	}
-	return fmt.Sprintf("orrery-tmuxtest-%d-%x", os.Getpid(), suffix)
+	return fmt.Sprintf("vada-tmuxtest-%d-%x", os.Getpid(), suffix)
 }
 
 // startServer starts a detached session on server and stops that server at cleanup.
@@ -134,7 +134,7 @@ func TestStopWaitsForPaneProcesses(t *testing.T) {
 // server is gone. It then writes orphaned and exits only once release exists.
 const heldJobScript = `trap '' TERM
 echo $$ > '%[1]s/ready.tmp' && mv '%[1]s/ready.tmp' '%[1]s/ready'
-tmux -L '%[2]s' wait-for orrery-never
+tmux -L '%[2]s' wait-for vada-never
 : > '%[1]s/orphaned'
 until [ -e '%[1]s/release' ]; do sleep 0.05; done`
 
@@ -260,7 +260,7 @@ func TestStopZeroServer(t *testing.T) {
 }
 
 func TestStopSocketFlag(t *testing.T) {
-	socket := filepath.Join(t.TempDir(), "orrery.sock")
+	socket := filepath.Join(t.TempDir(), "vada.sock")
 	server := tmuxctl.Server{Socket: socket}
 	startServer(t, server)
 

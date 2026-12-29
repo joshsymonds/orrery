@@ -7,7 +7,7 @@ import { create } from "@bufbuild/protobuf";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 
-import { type ListedNotice, ListedNoticeSchema, type NoticeKey, NoticeKeySchema } from "./gen/orrery/v1/notice_pb";
+import { type ListedNotice, ListedNoticeSchema, type NoticeKey, NoticeKeySchema } from "./gen/vada/v1/notice_pb";
 import { NoticeCentre, type NoticeCentreProps } from "./noticecentre";
 import type { NoticeHead } from "./noticewords";
 import { assertNone, installTestDom, removeTestDom } from "./testdom";

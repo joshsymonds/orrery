@@ -19,9 +19,9 @@ import (
 // controller's socket absent. A usable marker prints its trimmed commit; any other prints unknown, never a guess.
 func TestVersionCLI(t *testing.T) {
 	t.Parallel()
-	built, err := exec.LookPath("orrery")
+	built, err := exec.LookPath("vada")
 	if err != nil {
-		t.Fatalf("find orrery on PATH: %v", err)
+		t.Fatalf("find vada on PATH: %v", err)
 	}
 	if !regexp.MustCompile(`(?m)^  version(\s|$)`).MatchString(usageText) {
 		t.Errorf("usage does not list the version subcommand:\n%s", usageText)
@@ -53,7 +53,7 @@ func TestVersionCLI(t *testing.T) {
 		stdout, stderr    string
 	}{
 		{name: "SHA-1", marker: full1 + "\n", stdout: full1 + "\n"},
-		{name: "orrery symlink", alias: true, marker: full1 + "\n", stdout: full1 + "\n"},
+		{name: "vada symlink", alias: true, marker: full1 + "\n", stdout: full1 + "\n"},
 		{name: "SHA-256", marker: full256 + "\n", stdout: full256 + "\n"},
 		{name: "without a newline", marker: full1, stdout: full1 + "\n"},
 		{name: "surrounding whitespace", marker: " \t\n" + full256 + "\r\n\n ", stdout: full256 + "\n"},
@@ -94,9 +94,9 @@ func TestVersionCLI(t *testing.T) {
 				t.Fatalf("link the installed vada: %v", err)
 			}
 			if tc.alias {
-				exe = filepath.Join(root, "bin", "orrery")
+				exe = filepath.Join(root, "bin", "vada")
 				if err := os.Symlink("vada", exe); err != nil {
-					t.Fatalf("link orrery to vada: %v", err)
+					t.Fatalf("link vada to vada: %v", err)
 				}
 			}
 			var err error
@@ -113,7 +113,7 @@ func TestVersionCLI(t *testing.T) {
 			cmd := exec.CommandContext(t.Context(), exe, append([]string{"version"}, tc.args...)...)
 			cmd.Dir = decoy
 			absent := filepath.Join(root, "absent")
-			cmd.Env = []string{"ORRERY_SOCKET=" + filepath.Join(absent, "orreryd.sock"), "XDG_RUNTIME_DIR=" + absent}
+			cmd.Env = []string{"VADA_SOCKET=" + filepath.Join(absent, "vadad.sock"), "XDG_RUNTIME_DIR=" + absent}
 			var stdout, stderr bytes.Buffer
 			cmd.Stdout, cmd.Stderr = &stdout, &stderr
 			code := exitOK

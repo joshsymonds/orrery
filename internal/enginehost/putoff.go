@@ -40,8 +40,8 @@ type PutOffStore interface {
 	BringBackQuestion(ctx context.Context, kind, host, session, question string) error
 }
 
-// PaneQuestion is what tmux reports of one pane: whether its @orrery_state is waiting, the protocol.QuestionHash of its
-// @orrery_question, and its @orrery_changed in unix seconds.
+// PaneQuestion is what tmux reports of one pane: whether its @vada_state is waiting, the protocol.QuestionHash of its
+// @vada_question, and its @vada_changed in unix seconds.
 type PaneQuestion struct {
 	Waiting bool
 	Hash    string

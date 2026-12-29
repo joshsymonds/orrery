@@ -11,7 +11,7 @@ import (
 
 func TestRecorderRateLimit(t *testing.T) {
 	t.Parallel()
-	const id = "orrery-session-7"
+	const id = "vada-session-7"
 	resets := time.Date(2026, 11, 14, 9, 30, 0, 0, time.UTC)
 	cases := []struct {
 		name  string

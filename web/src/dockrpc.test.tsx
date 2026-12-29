@@ -8,8 +8,8 @@ import { act } from "preact/test-utils";
 import { App } from "./app";
 import { createClients, createTransport } from "./client";
 import { FakeInbox, outboxThrough } from "./fakeinbox";
-import type { ClientMessage } from "./gen/orrery/v1/inbox_pb";
-import type { SayRequest } from "./gen/orrery/v1/orrery_pb";
+import type { ClientMessage } from "./gen/vada/v1/inbox_pb";
+import type { SayRequest } from "./gen/vada/v1/vada_pb";
 import type { Row } from "./rows";
 import { installTestDom, removeTestDom, teardownOnce } from "./testdom";
 import { turn, until as waitUntil } from "./testwait";
@@ -19,12 +19,12 @@ import { turn, until as waitUntil } from "./testwait";
 
 const now = 1000;
 const queuedText = "queued words";
-const sessionWatchPath = "/orrery.v1.Sessions/WatchConversation";
-const paneWatchPath = "/orrery.v1.Panes/WatchConversation";
-const sayPath = "/orrery.v1.Control/Say";
-const interruptPath = "/orrery.v1.Control/Interrupt";
-const resumePath = "/orrery.v1.Control/Resume";
-const pullPath = "/orrery.v1.Panes/PullQueued";
+const sessionWatchPath = "/vada.v1.Sessions/WatchConversation";
+const paneWatchPath = "/vada.v1.Panes/WatchConversation";
+const sayPath = "/vada.v1.Control/Say";
+const interruptPath = "/vada.v1.Control/Interrupt";
+const resumePath = "/vada.v1.Control/Resume";
+const pullPath = "/vada.v1.Panes/PullQueued";
 
 type Clients = ReturnType<typeof createClients>;
 

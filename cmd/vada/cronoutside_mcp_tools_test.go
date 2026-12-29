@@ -12,7 +12,7 @@ import (
 	"github.com/joshsymonds/vada/internal/store"
 )
 
-// cronMCPToolsStart runs `vada --socket socket mcp` with ORRERY_SESSION set to cronStoreSession, with pipes for stdin
+// cronMCPToolsStart runs `vada --socket socket mcp` with VADA_SESSION set to cronStoreSession, with pipes for stdin
 // and stdout. The command closes stdout when it returns.
 func cronMCPToolsStart(t *testing.T, socket string) *mcpRun {
 	t.Helper()

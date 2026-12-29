@@ -12,7 +12,7 @@ import (
 // openCallerStore opens a migrated store file and returns the store and the path of its file.
 func openCallerStore(t *testing.T) (*store.Store, string) {
 	t.Helper()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	storetest.Seed(t, path)
 	s, err := store.Open(context.Background(), path, store.NoSync())
 	if err != nil {

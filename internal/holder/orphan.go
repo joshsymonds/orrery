@@ -15,7 +15,7 @@ import (
 
 	"google.golang.org/protobuf/proto"
 
-	holderv1 "github.com/joshsymonds/vada/internal/gen/orrery/holder/v1"
+	holderv1 "github.com/joshsymonds/vada/internal/gen/vada/holder/v1"
 )
 
 // orphanPoll is how often StopOrphan checks whether the recorded child has stopped.

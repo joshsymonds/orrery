@@ -13,7 +13,7 @@ import {
   type HostEntry,
   HostStatusResponseSchema,
   type HostStatusResponse,
-} from "./gen/orrery/v1/orrery_pb";
+} from "./gen/vada/v1/vada_pb";
 import { heardAgo, heardWords, hostOffline, hostsToChoose, inboxWords, liveHosts, sightOf } from "./hostreach";
 import { Starter } from "./starter";
 import { assertNone, installTestDom, removeTestDom, teardownOnce } from "./testdom";

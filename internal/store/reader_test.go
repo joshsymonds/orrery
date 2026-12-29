@@ -56,7 +56,7 @@ func assertSnapshot(t *testing.T, got Snapshot, wantSessions []Session, wantSeq 
 func TestSnapshotReturnsWrittenRowsAndNewestSeq(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openWriterAt(t, path)
 	now := time.Unix(1_700_000_000, 0)
 
@@ -94,7 +94,7 @@ func TestSnapshotReturnsWrittenRowsAndNewestSeq(t *testing.T) {
 func TestSnapshotOmitsEngineRows(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openWriterAt(t, path)
 	now := time.Unix(1_700_000_000, 0)
 
@@ -120,7 +120,7 @@ func TestSnapshotOmitsEngineRows(t *testing.T) {
 
 func TestSnapshotSeqIsZeroWithNoEvents(t *testing.T) {
 	t.Parallel()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	openWriterAt(t, path)
 
 	assertSnapshot(t, snapshotOf(t, NewReader(path)), nil, 0)
@@ -129,7 +129,7 @@ func TestSnapshotSeqIsZeroWithNoEvents(t *testing.T) {
 func TestSnapshotIsConsistentWhileWriterWrites(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openWriterAt(t, path)
 	r := NewReader(path)
 	now := time.Unix(1_700_000_000, 0)
@@ -180,7 +180,7 @@ func TestSnapshotIsConsistentWhileWriterWrites(t *testing.T) {
 func TestSnapshotReturnsUnavailableWhenStoreIsMissing(t *testing.T) {
 	t.Parallel()
 	dir := filepath.Join(t.TempDir(), "absent")
-	path := filepath.Join(dir, "orrery.db")
+	path := filepath.Join(dir, "vada.db")
 
 	_, err := NewReader(path).Snapshot(context.Background())
 	if !errors.Is(err, ErrUnavailable) {
@@ -196,7 +196,7 @@ func TestSnapshotReturnsUnavailableWhenStoreIsMissing(t *testing.T) {
 
 func TestSnapshotIgnoresUncommittedWrites(t *testing.T) {
 	ctx := context.Background()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	seedMigrated(t, path)
 	s, err := Open(ctx, path, noSync())
 	if err != nil {
@@ -234,7 +234,7 @@ func TestSnapshotIgnoresUncommittedWrites(t *testing.T) {
 func TestSnapshotReopensReplacedStore(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	now := time.Unix(1_700_000_000, 0)
 
 	seedMigrated(t, path)
@@ -282,7 +282,7 @@ func TestSnapshotReopensReplacedStore(t *testing.T) {
 func TestSnapshotReplacedWhileReaderHasReadAndWriterOpen(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	now := time.Unix(1_700_000_000, 0)
 
 	seedMigrated(t, path)
@@ -328,7 +328,7 @@ func TestSnapshotReplacedWhileReaderHasReadAndWriterOpen(t *testing.T) {
 func TestReaderOpenRejectsWrites(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openWriterAt(t, path)
 	if err := s.SyncPane(ctx, "-L a", Pane{ID: "vada-1", Pane: "%1"}, time.Unix(1, 0)); err != nil {
 		t.Fatalf("SyncPane: %v", err)
@@ -356,7 +356,7 @@ func TestReaderOpenRejectsWrites(t *testing.T) {
 func TestSnapshotReopensStoreCreatedAfterMissingRead(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	r := NewReader(path)
 	if _, err := r.Snapshot(ctx); !errors.Is(err, ErrUnavailable) {
 		t.Fatalf("Snapshot before store exists: got %v, want ErrUnavailable", err)
@@ -376,7 +376,7 @@ func TestSnapshotReopensStoreCreatedAfterMissingRead(t *testing.T) {
 func TestSnapshotLeavesRowsAndEventsUnchanged(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openWriterAt(t, path)
 	now := time.Unix(1_700_000_000, 0)
 	if err := s.SyncServer(ctx, "", "-L a", []Pane{
@@ -397,7 +397,7 @@ func TestSnapshotLeavesRowsAndEventsUnchanged(t *testing.T) {
 }
 
 func TestReaderPoolRecoversAfterMissingLocation(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	r := NewPooledReader(path)
 	closeReader(t, r)
 	if _, err := r.Snapshot(t.Context()); !errors.Is(err, ErrUnavailable) {

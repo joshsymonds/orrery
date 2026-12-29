@@ -13,7 +13,7 @@ import (
 func TestQueueLifecycleRecordsStatesAndReadsThemUnderEachPromptID(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openWriterAt(t, path)
 
 	if err := s.ApplyEngine(ctx, []EngineOp{

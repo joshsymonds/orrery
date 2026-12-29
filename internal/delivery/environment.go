@@ -20,7 +20,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"github.com/joshsymonds/vada/internal/delivery/workspace"
-	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
+	v1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
 	"github.com/joshsymonds/vada/internal/holder"
 	"github.com/joshsymonds/vada/internal/portable"
 	"github.com/joshsymonds/vada/internal/store"
@@ -142,7 +142,7 @@ func (c *Controller) discover(ctx context.Context, s *state) {
 			return
 		}
 	}
-	for _, name := range []string{"flake.nix", "devenv.nix", ".envrc", "package.json", "Makefile", "justfile", ".orrery.json"} {
+	for _, name := range []string{"flake.nix", "devenv.nix", ".envrc", "package.json", "Makefile", "justfile", ".vada.json"} {
 		if exists(repo, name) {
 			env.Proposal = append(env.Proposal, name)
 		}
@@ -356,7 +356,7 @@ func (p *profile) bind(name, value string) error {
 }
 
 func protected(name string) bool {
-	return strings.HasPrefix(name, "ORRERY_") || strings.HasPrefix(name, "GIT_") || strings.HasPrefix(name, "LD_") ||
+	return strings.HasPrefix(name, "VADA_") || strings.HasPrefix(name, "GIT_") || strings.HasPrefix(name, "LD_") ||
 		slices.Contains(
 			[]string{pathName, "HOME", "SHELL", "PWD", "OLDPWD", "ENV", "BASH_ENV", "TMP", "TEMP", "TMPDIR"},
 			name,
@@ -539,7 +539,7 @@ func approveRevision(ctx context.Context, repo string, r *v1.ProjectRecipe) erro
 
 // Present declarations for inspection. Discovery never executes a recipe.
 func recipeProposal(repo string) []string {
-	data, err := privateFile(repo, ".orrery.json")
+	data, err := privateFile(repo, ".vada.json")
 	var r v1.ProjectRecipe
 	if err != nil || protojson.Unmarshal(data, &r) != nil || r.Bindings != nil {
 		return nil

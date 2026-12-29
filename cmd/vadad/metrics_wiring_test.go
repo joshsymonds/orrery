@@ -31,10 +31,10 @@ import (
 
 // Synthetic values only. The metrics address is a loopback port the test picks, and the rules file is the repository's.
 const (
-	metricsWiringRules = "../../observability/orrery-rules.yml"
-	metricsWiringStart = "orrery_start_timestamp_seconds"
-	metricsWiringReady = "orrery_ready_timestamp_seconds"
-	metricsWiringPush  = "orrery_push_failures_total"
+	metricsWiringRules = "../../observability/vada-rules.yml"
+	metricsWiringStart = "vada_start_timestamp_seconds"
+	metricsWiringReady = "vada_ready_timestamp_seconds"
+	metricsWiringPush  = "vada_push_failures_total"
 )
 
 // TestMetricsListenRefusesNonLoopback checks that run refuses a --metrics-listen that is not a loopback IP literal
@@ -45,7 +45,7 @@ func TestMetricsListenRefusesNonLoopback(t *testing.T) {
 		t.Run(addr, func(t *testing.T) {
 			t.Parallel()
 			getenv := metricsWiringEnv(t)
-			socket := filepath.Join(t.TempDir(), "orreryd.sock")
+			socket := filepath.Join(t.TempDir(), "vadad.sock")
 			var stderr bytes.Buffer
 			codes := make(chan int, 1)
 			go func() {
@@ -76,7 +76,7 @@ func TestMetricsServeBeforeReconcile(t *testing.T) {
 }
 
 // TestMetricsScrapeHoldsEveryRuleSeries checks that a scrape with no events holds every series the rules file reads,
-// with the four push classes, and that every orrery_ series is 0 except the start timestamp, which is the start time.
+// with the four push classes, and that every vada_ series is 0 except the start timestamp, which is the start time.
 func TestMetricsScrapeHoldsEveryRuleSeries(t *testing.T) {
 	t.Parallel()
 	before := time.Now()
@@ -86,16 +86,16 @@ func TestMetricsScrapeHoldsEveryRuleSeries(t *testing.T) {
 	// The slow-call counter counts store calls longer than 100 ms of real time, so it depends on the machine's load. It is
 	// exempt from the zero check, and bounded instead by the slow store call records the logger received: the store logs a
 	// slow call before it counts it, so a scrape never counts more calls than the logger has seen by the time it returns.
-	const slowCalls = "orrery_store_slow_calls_total"
+	const slowCalls = "vada_store_slow_calls_total"
 	// The inbox age gauge has a series for each online host, and this store has no host heard, so the scrape has no family
 	// for it. The daemon is wired with the inbox reader, as run wires it, so the family is absent for that reason alone.
-	const inboxAge = "orrery_host_inbox_oldest_age_seconds"
+	const inboxAge = "vada_host_inbox_oldest_age_seconds"
 	// The prompt series are absent until a prompt is built or refused: a labeled histogram or counter has no series before
 	// its first observation, so the scrape has no family for them, as for the inbox gauge. The rules read them from then on.
 	promptSeries := map[string]bool{
-		"orrery_prompt_bytes_bucket":  true,
-		"orrery_prompt_bytes_count":   true,
-		"orrery_prompt_refused_total": true,
+		"vada_prompt_bytes_bucket":  true,
+		"vada_prompt_bytes_count":   true,
+		"vada_prompt_refused_total": true,
 	}
 
 	for _, name := range metricsWiringRuleSeries(t) {
@@ -116,7 +116,7 @@ func TestMetricsScrapeHoldsEveryRuleSeries(t *testing.T) {
 		t.Errorf("%s = %v, want the start time between %v and %v", metricsWiringStart, start, low, high)
 	}
 	for name, family := range families {
-		if !strings.HasPrefix(name, "orrery_") || name == metricsWiringStart || name == slowCalls {
+		if !strings.HasPrefix(name, "vada_") || name == metricsWiringStart || name == slowCalls {
 			continue
 		}
 		for _, m := range family.GetMetric() {
@@ -205,8 +205,8 @@ func TestSessionsHandoffsMetricsToWriter(t *testing.T) {
 	}); err != nil {
 		t.Logf("commit of a dropped op: %v", err)
 	}
-	if got := metricsWiringScrapeValue(t, provider, "orrery_writer_wait_seconds_total"); got <= 0 {
-		t.Errorf("orrery_writer_wait_seconds_total = %v after a Commit, want more than 0: "+
+	if got := metricsWiringScrapeValue(t, provider, "vada_writer_wait_seconds_total"); got <= 0 {
+		t.Errorf("vada_writer_wait_seconds_total = %v after a Commit, want more than 0: "+
 			"the writer has no Daemon", got)
 	}
 	if err := host.stop(); err != nil {
@@ -315,7 +315,7 @@ func metricsWiringHeldLogged(t *testing.T, notify string) (string, string, chan 
 		t.Fatalf("store path: %v", err)
 	}
 	storetest.Seed(t, storePath)
-	socket := filepath.Join(t.TempDir(), "orreryd.sock")
+	socket := filepath.Join(t.TempDir(), "vadad.sock")
 	opts, err := parseFlags([]string{
 		"--sessions", "--session-shell", "/bin/sh",
 		"--socket", socket,

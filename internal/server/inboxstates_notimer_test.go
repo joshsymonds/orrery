@@ -4,7 +4,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/joshsymonds/vada/internal/gen/orrery/v1/orreryv1connect"
+	"github.com/joshsymonds/vada/internal/gen/vada/v1/vadav1connect"
 	"github.com/joshsymonds/vada/internal/store"
 )
 
@@ -62,7 +62,7 @@ func restrictTo[V any](flags, want map[string]V) map[string]V {
 // expectNoTimerLists fails the test unless sessions, read on the clock it was built with, gives the archived flags of
 // wantPane for the pane rows it names, and of wantHeadless for the headless rows it names.
 func expectNoTimerLists(
-	t *testing.T, sessions orreryv1connect.SessionsClient, wantPane, wantHeadless map[string]bool,
+	t *testing.T, sessions vadav1connect.SessionsClient, wantPane, wantHeadless map[string]bool,
 ) {
 	t.Helper()
 	expectArchived(t, "Sessions.List", restrictTo(archivedByID(listSessionRows(t, sessions)), wantPane), wantPane)

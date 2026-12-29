@@ -1,5 +1,5 @@
 import type { Conversation } from "./conversation";
-import type { ConversationItem } from "./gen/orrery/v1/orrery_pb";
+import type { ConversationItem } from "./gen/vada/v1/vada_pb";
 
 // SentText is a message a composer sent: its text and the id of the message it went under, which is the prompt id a
 // session's say carries and a pane's send_text carries as the id of its prompt item.

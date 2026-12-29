@@ -14,7 +14,7 @@ import (
 	"time"
 
 	"github.com/joshsymonds/vada/internal/clock"
-	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
+	v1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
 	"github.com/joshsymonds/vada/internal/store"
 	"github.com/joshsymonds/vada/internal/storetest"
 	"github.com/joshsymonds/vada/internal/waittest"
@@ -52,7 +52,7 @@ func newSerialCheckFixture(t *testing.T, script string, intervals clock.Clock) *
 		t.Fatal(err)
 	}
 	git("init", "-q", "-b", "main")
-	git("config", "--local", "orrery.environment", "host")
+	git("config", "--local", "vada.environment", "host")
 	git("commit", "-q", "--allow-empty", "-m", "Example")
 	return seedCheckFixture(t, dir, git("rev-parse", "HEAD"), script, intervals)
 }
@@ -355,7 +355,7 @@ func TestCaptureDeadline(t *testing.T) {
 func TestLegacySetupCannotRun(t *testing.T) {
 	f := newCheckFixture(t, "true")
 	repo := f.state(t).agreement().Repository
-	if err := exec.CommandContext(t.Context(), "git", "-C", repo, "config", "--local", "orrery.checkSetup", "exit 17").
+	if err := exec.CommandContext(t.Context(), "git", "-C", repo, "config", "--local", "vada.checkSetup", "exit 17").
 		Run(); err != nil {
 		t.Fatal(err)
 	}

@@ -9,9 +9,9 @@ import (
 
 	"connectrpc.com/connect"
 
-	enginev1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
-	orreryv1connect "github.com/joshsymonds/vada/internal/gen/orrery/v1/orreryv1connect"
+	enginev1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
+	vadav1connect "github.com/joshsymonds/vada/internal/gen/vada/v1/vadav1connect"
 	"github.com/joshsymonds/vada/internal/protocol"
 	"github.com/joshsymonds/vada/internal/rpcretry"
 )
@@ -22,7 +22,7 @@ const stepNotFound = "step not found"
 // stepsUnavailable is the fixed message for a Steps call when serve has no step client.
 const stepsUnavailable = "step service unavailable"
 
-// stepsServer answers orrery.v1.Steps by forwarding Hold, Nudge and Stop to steps. Each of them first asks StepStatus,
+// stepsServer answers vada.v1.Steps by forwarding Hold, Nudge and Stop to steps. Each of them first asks StepStatus,
 // and forwards only an id it finds. Result answers the row's result. A nil steps answers unavailable.
 type stepsServer struct {
 	steps   StepClient
@@ -33,8 +33,8 @@ type stepsServer struct {
 // Hold forwards a hold on a step to the engine.
 func (s stepsServer) Hold(
 	ctx context.Context,
-	req *connect.Request[orreryv1.StepsHoldRequest],
-) (*connect.Response[orreryv1.StepsHoldResponse], error) {
+	req *connect.Request[vadav1.StepsHoldRequest],
+) (*connect.Response[vadav1.StepsHoldResponse], error) {
 	id := req.Msg.GetId()
 	err := s.forward(ctx, id, rpcretry.Unavailable, func(ctx context.Context, steps StepClient) error {
 		_, err := steps.HoldStep(ctx, connect.NewRequest(&enginev1.HoldStepRequest{Id: id}))
@@ -43,15 +43,15 @@ func (s stepsServer) Hold(
 	if err != nil {
 		return nil, err
 	}
-	return connect.NewResponse(&orreryv1.StepsHoldResponse{}), nil
+	return connect.NewResponse(&vadav1.StepsHoldResponse{}), nil
 }
 
 // Nudge forwards the owner's text to a step. It is retried only when its connection was never made, so a nudge cut
 // mid-call, which the step may already have taken, is answered and not sent again.
 func (s stepsServer) Nudge(
 	ctx context.Context,
-	req *connect.Request[orreryv1.StepsNudgeRequest],
-) (*connect.Response[orreryv1.StepsNudgeResponse], error) {
+	req *connect.Request[vadav1.StepsNudgeRequest],
+) (*connect.Response[vadav1.StepsNudgeResponse], error) {
 	id := req.Msg.GetId()
 	text := req.Msg.GetText()
 	err := s.forward(ctx, id, rpcretry.NeverConnected, func(ctx context.Context, steps StepClient) error {
@@ -61,14 +61,14 @@ func (s stepsServer) Nudge(
 	if err != nil {
 		return nil, err
 	}
-	return connect.NewResponse(&orreryv1.StepsNudgeResponse{}), nil
+	return connect.NewResponse(&vadav1.StepsNudgeResponse{}), nil
 }
 
 // Stop forwards a stop on a step to the engine.
 func (s stepsServer) Stop(
 	ctx context.Context,
-	req *connect.Request[orreryv1.StepsStopRequest],
-) (*connect.Response[orreryv1.StepsStopResponse], error) {
+	req *connect.Request[vadav1.StepsStopRequest],
+) (*connect.Response[vadav1.StepsStopResponse], error) {
 	id := req.Msg.GetId()
 	err := s.forward(ctx, id, rpcretry.Unavailable, func(ctx context.Context, steps StepClient) error {
 		_, err := steps.StopStep(ctx, connect.NewRequest(&enginev1.StopStepRequest{Id: id}))
@@ -77,7 +77,7 @@ func (s stepsServer) Stop(
 	if err != nil {
 		return nil, err
 	}
-	return connect.NewResponse(&orreryv1.StepsStopResponse{}), nil
+	return connect.NewResponse(&vadav1.StepsStopResponse{}), nil
 }
 
 // forward answers unavailable for a nil client, asks StepStatus about id, and then runs call. A lookup that finds no
@@ -106,8 +106,8 @@ func (s stepsServer) forward(
 // Result answers the full result of a step. It asks StepStatus for the row and answers its result.
 func (s stepsServer) Result(
 	ctx context.Context,
-	req *connect.Request[orreryv1.StepsResultRequest],
-) (*connect.Response[orreryv1.StepsResultResponse], error) {
+	req *connect.Request[vadav1.StepsResultRequest],
+) (*connect.Response[vadav1.StepsResultResponse], error) {
 	if s.steps == nil {
 		return nil, listError(connect.CodeUnavailable, stepsUnavailable)
 	}
@@ -115,7 +115,7 @@ func (s stepsServer) Result(
 	if err != nil {
 		return nil, err
 	}
-	return connect.NewResponse(&orreryv1.StepsResultResponse{Result: step.GetResult()}), nil
+	return connect.NewResponse(&vadav1.StepsResultResponse{Result: step.GetResult()}), nil
 }
 
 // status returns the row StepStatus finds for id. It retries an unavailable answer. not_found answers not_found
@@ -153,7 +153,7 @@ func newStepsHandler(
 		timeout = defaultControlTimeout
 	}
 	options := append([]connect.HandlerOption{connect.WithReadMaxBytes(maxControlBody)}, opts...)
-	return orreryv1connect.NewStepsHandler(
+	return vadav1connect.NewStepsHandler(
 		stepsServer{steps: steps, timeout: timeout, clock: clock},
 		options...,
 	)

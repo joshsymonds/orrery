@@ -18,10 +18,10 @@ import io.github.joshsymonds.vada.api.VadaClient
 import io.github.joshsymonds.vada.api.Pane
 import io.github.joshsymonds.vada.api.SessionRequest
 import io.github.joshsymonds.vada.awaitUntil
-import io.github.joshsymonds.orrery.gen.orrery.v1.DeclineRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.DeclineResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.ArchiveRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.ArchiveResponse
+import io.github.joshsymonds.vada.gen.vada.v1.DeclineRequest
+import io.github.joshsymonds.vada.gen.vada.v1.DeclineResponse
+import io.github.joshsymonds.vada.gen.vada.v1.ArchiveRequest
+import io.github.joshsymonds.vada.gen.vada.v1.ArchiveResponse
 import io.github.joshsymonds.vada.mainThreadComposeRule
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -41,8 +41,8 @@ class AskDeclineTest {
         const val DAY = 86_400L
         const val PANE_ID = "%3"
         const val SESSION_ID = "00000000000000000000000000000005"
-        const val DECLINE = "/orrery.v1.Control/Decline"
-        const val ARCHIVE = "/orrery.v1.Control/Archive"
+        const val DECLINE = "/vada.v1.Control/Decline"
+        const val ARCHIVE = "/vada.v1.Control/Archive"
         const val BASH_QUESTION = """{"tool":"Bash","input":{"command":"echo synthetic"}}"""
     }
 

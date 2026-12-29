@@ -20,7 +20,7 @@ type Applied struct {
 	// and it is meaningful only when Changed is set.
 	Changed    bool
 	Transition Transition
-	// ID is the pane's @orrery_id after the update, or "" when the pane has none, and Fields are its mirrored options.
+	// ID is the pane's @vada_id after the update, or "" when the pane has none, and Fields are its mirrored options.
 	ID     string
 	Fields store.Fields
 }

@@ -1,5 +1,5 @@
 import type { Client } from "@connectrpc/connect";
-import type { Tabs } from "../gen/orrery/v1/tabs_pb";
+import type { Tabs } from "../gen/vada/v1/tabs_pb";
 import { createContext } from "preact";
 import type { WriteOutcome } from "../accountswrite";
 import type { SendOutcome } from "../actions";
@@ -45,6 +45,6 @@ export const DesktopContext = createContext<ViewContext | null>(null);
 
 declare global {
   interface Window {
-    orreryDesktop?: DesktopBridge;
+    vadaDesktop?: DesktopBridge;
   }
 }

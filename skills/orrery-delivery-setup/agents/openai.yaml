@@ -1,4 +1,0 @@
-interface:
-  display_name: "Vada Delivery Setup"
-  short_description: "Prepare a project delivery guide for a Vada Shipper"
-  default_prompt: "Use $orrery-delivery-setup to discover how this project reaches production, draft the Shipper’s guide, and rehearse a release on paper."

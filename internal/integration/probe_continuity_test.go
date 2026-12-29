@@ -28,7 +28,7 @@ func (f *probeFleet) working(t *testing.T, name, host string) (id, dir string) {
 	if host != "" {
 		args = append(args, "--host", host)
 	}
-	out := f.orrery(t, append(args, dir, "TRICKLEHELD")...)
+	out := f.vada(t, append(args, dir, "TRICKLEHELD")...)
 	wantExit(t, out, 0)
 	id = strings.TrimSpace(out.stdout)
 	f.waitForBlock(t, id, "fake trickle 1.59")
@@ -60,7 +60,7 @@ type runReceipt struct {
 func (f *probeFleet) remoteCommand(t *testing.T, id string, args ...string) runReceipt {
 	t.Helper()
 	// Transfer the disposable project, including its configured environment.
-	out := runCommandIn(t, f.repo, "orrery", "", f.env, append([]string{"run", "--id", id}, args...)...)
+	out := runCommandIn(t, f.repo, "vada", "", f.env, append([]string{"run", "--id", id}, args...)...)
 	wantExit(t, out, 0)
 	var r runReceipt
 	if err := json.Unmarshal([]byte(out.stdout), &r); err != nil {
@@ -176,10 +176,10 @@ func (f *probeFleet) repeatedResult(t *testing.T, id string) {
 		t.Fatal(err)
 	}
 	for _, query := range []string{
-		"SELECT orrery_internal.begin_write()",
+		"SELECT vada_internal.begin_write()",
 		`INSERT INTO events (session_id, kind, at, payload, answered) SELECT session_id, kind, at, payload, answered
 		 FROM events WHERE kind = 'engine_turn_ended' AND session_id = '` + id + "'",
-		"SELECT orrery_internal.finish_write()",
+		"SELECT vada_internal.finish_write()",
 	} {
 		if _, err = tx.ExecContext(t.Context(), query); err != nil {
 			t.Fatal(err)
@@ -329,8 +329,8 @@ func probeReleaseLosses(t *testing.T, old, now map[string]any) []string {
 	const load = `
 import importlib.machinery, importlib.util, json, sys
 sys.dont_write_bytecode = True
-loader = importlib.machinery.SourceFileLoader("orrery_probe", sys.argv[1])
-spec = importlib.util.spec_from_loader("orrery_probe", loader)
+loader = importlib.machinery.SourceFileLoader("vada_probe", sys.argv[1])
+spec = importlib.util.spec_from_loader("vada_probe", loader)
 probe = importlib.util.module_from_spec(spec)
 loader.exec_module(probe)
 print(json.dumps(list(probe.release_losses(json.loads(sys.argv[2]), json.loads(sys.argv[3])))))

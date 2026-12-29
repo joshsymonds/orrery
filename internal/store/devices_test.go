@@ -101,7 +101,7 @@ func seqsOf(items []store.DeviceItem) []int64 {
 func TestStoreDeviceRegister(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openDeviceStore(t, path)
 	raw := rawStore(t, path)
 	created := time.Unix(1700000000, 0)
@@ -182,7 +182,7 @@ func TestStoreDeviceRegister(t *testing.T) {
 func TestStoreDeviceItems(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openDeviceStore(t, path)
 	raw := rawStore(t, path)
 	created := time.Unix(1700000000, 0)
@@ -274,7 +274,7 @@ func TestStoreDeviceItems(t *testing.T) {
 func TestStoreDeviceAck(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openDeviceStore(t, path)
 	raw := rawStore(t, path)
 	created := time.Unix(1700000000, 0)
@@ -342,7 +342,7 @@ func TestStoreDeviceForget(t *testing.T) {
 	t.Run("ForgetDevices", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()
-		path := filepath.Join(t.TempDir(), "orrery.db")
+		path := filepath.Join(t.TempDir(), "vada.db")
 		s := openDeviceStore(t, path)
 		raw := rawStore(t, path)
 		for _, id := range []string{"open-old", "gone-old", "idle-old"} {
@@ -413,7 +413,7 @@ func TestStoreDeviceForget(t *testing.T) {
 	t.Run("PruneAckedDeviceItems", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()
-		path := filepath.Join(t.TempDir(), "orrery.db")
+		path := filepath.Join(t.TempDir(), "vada.db")
 		s := openDeviceStore(t, path)
 		raw := rawStore(t, path)
 		if _, err := s.RegisterDevice(ctx, "dev-p", "alice@example.com", "web", "Laptop", base); err != nil {
@@ -464,7 +464,7 @@ func TestStoreDeviceForget(t *testing.T) {
 func TestStoreDeviceReader(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openDeviceStore(t, path)
 	created := time.Unix(1700000000, 0)
 	if _, err := s.RegisterDevice(ctx, "dev-r", "alice@example.com", "web", "Desk", created); err != nil {

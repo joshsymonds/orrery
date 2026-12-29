@@ -15,7 +15,7 @@ import {
   type OpenRequest,
   type Pane,
   type HeadlessSession,
-} from "./gen/orrery/v1/orrery_pb";
+} from "./gen/vada/v1/vada_pb";
 import { rowsFrom, type Row } from "./rows";
 
 const refusedWords = "Not answered: the question changed before your answer arrived. This is what it asks now.";

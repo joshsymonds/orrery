@@ -6,7 +6,7 @@ import (
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/proto"
 
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
 )
 
 // TestRoutesRoundTripEveryLiveField replaces an invented route registry through serve, one that uses every field the
@@ -16,9 +16,9 @@ func TestRoutesRoundTripEveryLiveField(t *testing.T) {
 	t.Parallel()
 	h := newAccountsHarness(t)
 
-	want := &orreryv1.RouteRegistry{
+	want := &vadav1.RouteRegistry{
 		DefaultContext: "alpha",
-		Seats: []*orreryv1.RouteSeat{
+		Seats: []*vadav1.RouteSeat{
 			{
 				Id:                     "fwd-seat",
 				AuthMode:               "forward",
@@ -62,7 +62,7 @@ func TestRoutesRoundTripEveryLiveField(t *testing.T) {
 				MaxInputTokens:  50000,
 			},
 		},
-		Contexts: []*orreryv1.RouteContext{
+		Contexts: []*vadav1.RouteContext{
 			{
 				Id:          "alpha",
 				DefaultSeat: "fwd-seat",
@@ -71,7 +71,7 @@ func TestRoutesRoundTripEveryLiveField(t *testing.T) {
 					"example-model":       "inject-http",
 					"example-sigv4-model": "sigv4-seat",
 				},
-				Subagents: &orreryv1.RouteSubagents{
+				Subagents: &vadav1.RouteSubagents{
 					DefaultSeat: "sigv4-seat",
 					AgentTypes: map[string]string{
 						"Explore":       "fwd-seat",
@@ -85,7 +85,7 @@ func TestRoutesRoundTripEveryLiveField(t *testing.T) {
 			{
 				Id:          "beta",
 				DefaultSeat: "inject-https",
-				Subagents:   &orreryv1.RouteSubagents{DefaultSeat: "inject-https"},
+				Subagents:   &vadav1.RouteSubagents{DefaultSeat: "inject-https"},
 			},
 			{
 				Id:          "gamma",
@@ -95,7 +95,7 @@ func TestRoutesRoundTripEveryLiveField(t *testing.T) {
 		},
 	}
 
-	replaced, err := h.Routes.Replace(t.Context(), connect.NewRequest(&orreryv1.RoutesReplaceRequest{Registry: want}))
+	replaced, err := h.Routes.Replace(t.Context(), connect.NewRequest(&vadav1.RoutesReplaceRequest{Registry: want}))
 	if err != nil {
 		t.Fatalf("Replace: %v", err)
 	}
@@ -104,7 +104,7 @@ func TestRoutesRoundTripEveryLiveField(t *testing.T) {
 		t.Fatalf("Replace answered %v, want %v", replaced.Msg.GetRegistry(), want)
 	}
 
-	got, err := h.Routes.Get(t.Context(), connect.NewRequest(&orreryv1.RoutesGetRequest{}))
+	got, err := h.Routes.Get(t.Context(), connect.NewRequest(&vadav1.RoutesGetRequest{}))
 	if err != nil {
 		t.Fatalf("Get: %v", err)
 	}

@@ -29,7 +29,7 @@ import (
 // cost is known; ledgerUnpricedModel is named by no card. ledgerStarted and ledgerCompleted are the synthetic times a
 // request starts and completes at. ledgerPinHeader is the header a loopback caller pins an account with.
 const (
-	ledgerPinHeader      = "X-Orrery-Account"
+	ledgerPinHeader      = "X-Vada-Account"
 	ledgerContextAccount = "example-account"
 	ledgerPinnedAccount  = "example-pinned-account"
 	ledgerPinnedGrant    = "example-pinned-grant"

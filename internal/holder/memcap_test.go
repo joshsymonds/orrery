@@ -9,7 +9,7 @@ import (
 )
 
 // fakeScopeGroup is the cgroup a fake memory cap names for the holder: a holder scope, as Launch names one.
-const fakeScopeGroup = "/user.slice/app.slice/orrery-hold-" + testSession + "-0123456789abcdef.scope"
+const fakeScopeGroup = "/user.slice/app.slice/vada-hold-" + testSession + "-0123456789abcdef.scope"
 
 // fakeMemoryCap returns a memoryCap over a fake /proc/self/cgroup that names group, and a fake cgroup root that holds
 // group's directory with memory.events giving oomKills and memory.max giving limit. It returns the memory.events path
@@ -44,7 +44,7 @@ func writeMemoryEvents(t *testing.T, path, oomKills string) {
 }
 
 // TestHolderCommandLeavesTheScopesMemoryToTheHost checks that a scoped holder's systemd-run argv sets no memory
-// property, so the host's drop-in for orrery-hold-*.scope units caps the scope, and that a plain holder's argv carries
+// property, so the host's drop-in for vada-hold-*.scope units caps the scope, and that a plain holder's argv carries
 // none either.
 func TestHolderCommandLeavesTheScopesMemoryToTheHost(t *testing.T) {
 	t.Parallel()
@@ -52,7 +52,7 @@ func TestHolderCommandLeavesTheScopesMemoryToTheHost(t *testing.T) {
 		{Scope: "/run/systemd-run", Session: testSession},
 		{Session: testSession},
 	} {
-		_, argv := holderCommand(cfg, "/bin/orrery", "/state", "orrery-hold-unit")
+		_, argv := holderCommand(cfg, "/bin/vada", "/state", "vada-hold-unit")
 		for _, arg := range argv {
 			if strings.HasPrefix(arg, "Memory") {
 				t.Fatalf("holder argv %q (scope %q) carries a memory property", argv, cfg.Scope)
@@ -75,7 +75,7 @@ func TestMemoryCapReadsTheScopesKillsAndLimit(t *testing.T) {
 
 func TestMemoryCapReadsNothingOutsideAHolderScope(t *testing.T) {
 	t.Parallel()
-	mem, _ := fakeMemoryCap(t, "/user.slice/app.slice/orreryd.service", "2", "max")
+	mem, _ := fakeMemoryCap(t, "/user.slice/app.slice/vadad.service", "2", "max")
 	if kills, ok := mem.kills(); ok {
 		t.Fatalf("kills = %d, true; want none read outside a holder scope", kills)
 	}
@@ -114,7 +114,7 @@ func TestMemoryCapReadsNothingInAScopeItsParentRunsIn(t *testing.T) {
 func TestMemoryCapReadsTheScopeItsParentRunsOutside(t *testing.T) {
 	t.Parallel()
 	mem, _ := fakeMemoryCap(t, fakeScopeGroup, "2", "8589934592")
-	mem.parent = writeParentCgroup(t, "/user.slice/app.slice/orreryd.service")
+	mem.parent = writeParentCgroup(t, "/user.slice/app.slice/vadad.service")
 	kills, ok := mem.kills()
 	if !ok || kills != 2 {
 		t.Fatalf("kills = %d, %v; want 2, true", kills, ok)

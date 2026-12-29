@@ -19,7 +19,7 @@ import {
   PaneSchema,
   SayRequestSchema,
   SendTextRequestSchema,
-} from "./gen/orrery/v1/orrery_pb";
+} from "./gen/vada/v1/vada_pb";
 import { type Row, rowsFrom } from "./rows";
 import { installTestDom, removeTestDom, teardownOnce } from "./testdom";
 import { turn, until as waitUntil } from "./testwait";
@@ -37,8 +37,8 @@ const serving = "halyard";
 const den = "den";
 const heardSecondsAgo = 180;
 
-const pullPath = "/orrery.v1.Panes/PullQueued";
-const interruptPath = "/orrery.v1.Control/Interrupt";
+const pullPath = "/vada.v1.Panes/PullQueued";
+const interruptPath = "/vada.v1.Control/Interrupt";
 const sentText = "keep going";
 
 // status is the host status the app reads: the serving host, which answers, and den, whose last hearing was 3 minutes ago.

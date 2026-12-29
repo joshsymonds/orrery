@@ -8,7 +8,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/joshsymonds/vada/internal/gen/orrery/engine/v1/enginev1connect"
+	"github.com/joshsymonds/vada/internal/gen/vada/engine/v1/enginev1connect"
 	"github.com/joshsymonds/vada/internal/rpcretry"
 )
 

@@ -5,13 +5,13 @@ import (
 	"strings"
 	"testing"
 
-	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
+	v1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
 	"github.com/joshsymonds/vada/internal/waittest"
 )
 
 func TestDeliveryAmendCorrection(t *testing.T) {
 	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	p.repair(t)
 	r := p.next(t, "Reviewer", "candidate")
@@ -65,7 +65,7 @@ func TestDeliveryAwaitOwnAcceptance(t *testing.T) {
 
 func TestDeliveryPausedAmendment(t *testing.T) {
 	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	p.direct(t, "")
 	p.control(t, "pause", "execution", "EXECUTION_INTENT_PAUSED")
@@ -96,7 +96,7 @@ func (p *deliveryProject) resumeAmendment(t *testing.T) *deliveryPeer {
 
 func TestDeliveryEngineerLaunch(t *testing.T) {
 	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	a := p.agreement()
 	profiles, ok := a["profiles"].(map[string]string)
@@ -128,7 +128,7 @@ func TestDeliveryEngineerLaunch(t *testing.T) {
 
 func TestDeliveryPartialAmend(t *testing.T) {
 	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	rejected := p.repair(t)
 	r := p.next(t, "Reviewer", "candidate")
@@ -142,7 +142,7 @@ func TestDeliveryPartialAmend(t *testing.T) {
 	s := p.returned(t, e.Session)
 	i := s.Invocations[2]
 	wantExit(t, daemon.stop(t), 0)
-	daemon = p.startOrreryd(t, true)
+	daemon = p.startVadad(t, true)
 	p.control(t, "online", "signal", fields{"event": "device", "detail": "phone ready"})
 	next := p.next(t, "Engineer", "device")
 	head := next.run(t, fields{"argv": []string{"git", "rev-parse", "HEAD"}}, true)
@@ -152,7 +152,7 @@ func TestDeliveryPartialAmend(t *testing.T) {
 }
 func TestDeliveryRestoreReplaced(t *testing.T) {
 	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	p.repair(t)
 	p.accept(t)
@@ -180,7 +180,7 @@ func TestDeliveryRestoreReplaced(t *testing.T) {
 func TestDeliveryAwaitAssembly(t *testing.T) {
 	p := newDeliveryProject(t)
 	held := p.holdFirstCheck(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	p.agree(t)
 	d := p.next(t, "Director", "agreement")
@@ -252,7 +252,7 @@ func TestDeliveryAwaitAssembly(t *testing.T) {
 
 func TestDeliveryReleaseOverlap(t *testing.T) {
 	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	e := p.direct(t, "")
 	e.commit(t, "sed -i 's/:-null/-/' list")

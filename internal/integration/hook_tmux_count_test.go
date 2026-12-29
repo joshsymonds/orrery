@@ -26,7 +26,7 @@ type updateCalls struct {
 	viewing int // reads of the server's clients, which a done's viewing check makes
 }
 
-// TestRegistryUpdateTmuxInvocations counts the tmux processes orreryd runs for each session registry update through a
+// TestRegistryUpdateTmuxInvocations counts the tmux processes vadad runs for each session registry update through a
 // counting tmux on its PATH: an update reads its pane's state once and writes every option it changes in one
 // invocation, and a done checks its pane's viewing once, for its notice and its seen mark together. The mirror's reads
 // of the pane are not counted: one runs in the update's write when the mirror lock is free and in an invocation of its
@@ -36,7 +36,7 @@ type updateCalls struct {
 // summary runs.
 //
 // Each counted update is followed by an update of a sentinel session in a second pane, whose state changes on every
-// call. orreryd applies updates in order, so once the sentinel's state has changed, every invocation of the counted
+// call. vadad applies updates in order, so once the sentinel's state has changed, every invocation of the counted
 // update is logged. The sentinel's own invocations name its pane, not the counted one.
 func TestRegistryUpdateTmuxInvocations(t *testing.T) {
 	t.Parallel()
@@ -55,11 +55,11 @@ func TestRegistryUpdateTmuxInvocations(t *testing.T) {
 	calls := filepath.Join(dir, "tmux.calls")
 	script := strings.NewReplacer("CALLS", shellQuote(calls), "REAL", shellQuote(realTmux)).Replace(tmuxCountScript)
 	writeFile(t, filepath.Join(bin, "tmux"), script, 0o700)
-	socket := filepath.Join(dir, "orreryd.sock")
+	socket := filepath.Join(dir, "vadad.sock")
 	path := bin + string(os.PathListSeparator) + os.Getenv("PATH")
 	stateHome := t.TempDir()
-	storetest.Seed(t, filepath.Join(stateHome, "orrery", "orrery.db"))
-	daemon := startBinary(t, "orreryd",
+	storetest.Seed(t, filepath.Join(stateHome, "vada", "vada.db"))
+	daemon := startBinary(t, "vadad",
 		scrubbedEnv("XDG_STATE_HOME="+stateHome, "HOME="+dir, "PATH="+path),
 		"-L", name, "--socket", socket, "--judge-delay", "1h")
 	daemon.waitForListener(t, socket)
@@ -125,11 +125,11 @@ func countUpdateCalls(lines []string, pane string) updateCalls {
 			continue
 		}
 		switch {
-		case strings.Contains(line, "set-option") && !strings.Contains(line, "@orrery_id "):
+		case strings.Contains(line, "set-option") && !strings.Contains(line, "@vada_id "):
 			got.writes++
 		case strings.Contains(line, "list-clients"):
 			got.viewing++
-		case strings.Contains(line, "#{@orrery_state}") && !strings.Contains(line, "#{@orrery_id}"):
+		case strings.Contains(line, "#{@vada_state}") && !strings.Contains(line, "#{@vada_id}"):
 			got.reads++
 		}
 	}

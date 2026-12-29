@@ -42,8 +42,8 @@ if [[ $mode == merge ]]; then
     exit 0
 fi
 
-dir=$(mktemp -d /var/tmp/orrery-tmux.XXXXXX)
-export ORRERY_TEST_HOLDER_DIR="$dir"
+dir=$(mktemp -d /var/tmp/vada-tmux.XXXXXX)
+export VADA_TEST_HOLDER_DIR="$dir"
 trap 'rm -rf "$dir"' EXIT
 # The eight-minute timeout guards against a hung binary. Keep its logs for diagnosis.
 artifacts="$PWD/test-artifacts"
@@ -55,19 +55,19 @@ case "$mode" in
     all|resume)
         profile="$PWD/coverage.out"
         executor="$PWD/scripts/coverage-resume.py"
-        ORRERY_COVER_DIR=$(git rev-parse --path-format=absolute --git-path orrery-coverage)
-        mkdir -p "$ORRERY_COVER_DIR"
-        unset ORRERY_COVER_READ
-        if [[ $mode == resume && -f $ORRERY_COVER_DIR/complete ]]; then
-            export ORRERY_COVER_READ=1
+        VADA_COVER_DIR=$(git rev-parse --path-format=absolute --git-path vada-coverage)
+        mkdir -p "$VADA_COVER_DIR"
+        unset VADA_COVER_READ
+        if [[ $mode == resume && -f $VADA_COVER_DIR/complete ]]; then
+            export VADA_COVER_READ=1
         else
             # Fresh runs never inherit successes from a prior attempt.
-            find "$ORRERY_COVER_DIR" -maxdepth 1 -type f -name '*.gz' -delete
+            find "$VADA_COVER_DIR" -maxdepth 1 -type f -name '*.gz' -delete
         fi
-        rm -f "$ORRERY_COVER_DIR/complete"
-        ORRERY_COVER_INPUTS=$(scripts/test-budget.sh coverage-inputs)
-        ORRERY_COVER_FIXTURES=$(scripts/test-budget.sh fixture-inputs)
-        export ORRERY_COVER_DIR ORRERY_COVER_INPUTS ORRERY_COVER_FIXTURES
+        rm -f "$VADA_COVER_DIR/complete"
+        VADA_COVER_INPUTS=$(scripts/test-budget.sh coverage-inputs)
+        VADA_COVER_FIXTURES=$(scripts/test-budget.sh fixture-inputs)
+        export VADA_COVER_DIR VADA_COVER_INPUTS VADA_COVER_FIXTURES
         # These tests build another command outside their own Go dependencies.
         go list -test -f '{{.Dir}}|{{join .Deps " "}}' ./... |
             awk -F'|' '$2 ~ /\/internal\/holdertest( |$)/ {print $1}' >"$artifacts/holders"
@@ -87,9 +87,9 @@ case "$mode" in
 esac
 inputs=$(scripts/test-budget.sh inputs)
 : >"$record"
-export ORRERY_COVER_ALL="$inputs"
+export VADA_COVER_ALL="$inputs"
 status=0
-env -u TMUX -u TMUX_PANE TMPDIR=/var/tmp TMUX_TMPDIR="$dir" ORRERY_TEST_CPU_FILE="$record" scripts/test-deadline.sh go test -exec "$executor" -timeout=8m -count=1 "${instrumentation[@]}" -coverprofile="$profile" -artifacts -outputdir "$artifacts" "$@" || status=$?
+env -u TMUX -u TMUX_PANE TMPDIR=/var/tmp TMUX_TMPDIR="$dir" VADA_TEST_CPU_FILE="$record" scripts/test-deadline.sh go test -exec "$executor" -timeout=8m -count=1 "${instrumentation[@]}" -coverprofile="$profile" -artifacts -outputdir "$artifacts" "$@" || status=$?
 
 if [[ $mode == shard ]]; then
     (( status == 0 )) || exit "$status"
@@ -116,7 +116,7 @@ if [[ $mode != shard ]]; then
         echo 'coverage: no profile for the current statement map' >&2
         exit 1
     fi
-    touch "$ORRERY_COVER_DIR/complete"
+    touch "$VADA_COVER_DIR/complete"
     if [[ -s $artifacts/reused ]]; then
         echo "coverage: reused $(wc -l <"$artifacts/reused") package results including recorded CPU times"
         sort "$artifacts/reused"

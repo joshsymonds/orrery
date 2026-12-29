@@ -104,7 +104,7 @@ func startCallerWiringHost(
 ) *sessionHost {
 	t.Helper()
 	opts := options{
-		socket:            filepath.Join(t.TempDir(), "orreryd.sock"),
+		socket:            filepath.Join(t.TempDir(), "vadad.sock"),
 		callerEventPassed: func() { passed <- struct{}{} },
 		callerEventTimer:  neverFiringTimer, // A retry must not stand in for a missing wake.
 	}

@@ -6,7 +6,7 @@ import (
 
 	"connectrpc.com/connect"
 
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
 	"github.com/joshsymonds/vada/internal/ledger"
 	"github.com/joshsymonds/vada/internal/store"
 )
@@ -17,8 +17,8 @@ import (
 // sessions reader answers unavailable.
 func (u usageServer) SessionTotals(
 	ctx context.Context,
-	req *connect.Request[orreryv1.UsageSessionTotalsRequest],
-) (*connect.Response[orreryv1.UsageSessionTotalsResponse], error) {
+	req *connect.Request[vadav1.UsageSessionTotalsRequest],
+) (*connect.Response[vadav1.UsageSessionTotalsResponse], error) {
 	if u.ledger == nil || u.sessions == nil {
 		return nil, listError(connect.CodeUnavailable, usageUnavailable)
 	}
@@ -33,7 +33,7 @@ func (u usageServer) SessionTotals(
 		return nil, listError(connect.CodeNotFound, "session not found")
 	}
 	if claudeSession == "" {
-		return connect.NewResponse(&orreryv1.UsageSessionTotalsResponse{}), nil
+		return connect.NewResponse(&vadav1.UsageSessionTotalsResponse{}), nil
 	}
 	owners, err := usageOwners(ctx, u.sessions)
 	if err != nil {
@@ -43,15 +43,15 @@ func (u usageServer) SessionTotals(
 	if err != nil {
 		return nil, listError(connect.CodeInternal, "read session totals")
 	}
-	return connect.NewResponse(&orreryv1.UsageSessionTotalsResponse{Totals: usageTotalMessages(totals)}), nil
+	return connect.NewResponse(&vadav1.UsageSessionTotalsResponse{Totals: usageTotalMessages(totals)}), nil
 }
 
 // usageTotalMessages converts each total to its proto message, in the order given. A per-kind list cost the total
 // leaves nil is unset in its message.
-func usageTotalMessages(totals []ledger.SessionTotal) []*orreryv1.UsageSessionTotal {
-	messages := make([]*orreryv1.UsageSessionTotal, 0, len(totals))
+func usageTotalMessages(totals []ledger.SessionTotal) []*vadav1.UsageSessionTotal {
+	messages := make([]*vadav1.UsageSessionTotal, 0, len(totals))
 	for _, total := range totals {
-		messages = append(messages, &orreryv1.UsageSessionTotal{
+		messages = append(messages, &vadav1.UsageSessionTotal{
 			Account:               total.Account,
 			Model:                 total.Model,
 			AgentType:             total.AgentType,

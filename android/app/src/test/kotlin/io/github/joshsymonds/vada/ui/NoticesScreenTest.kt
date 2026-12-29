@@ -31,12 +31,12 @@ import io.github.joshsymonds.vada.api.NoticeRow
 import io.github.joshsymonds.vada.api.VadaClient
 import io.github.joshsymonds.vada.api.Quiescence
 import io.github.joshsymonds.vada.awaitUntil
-import io.github.joshsymonds.orrery.gen.orrery.v1.Alert
-import io.github.joshsymonds.orrery.gen.orrery.v1.AlertAckState as AlertAckStateProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.HeadlessSession
-import io.github.joshsymonds.orrery.gen.orrery.v1.ListHeadlessResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.Pane as PaneProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.PanesListResponse
+import io.github.joshsymonds.vada.gen.vada.v1.Alert
+import io.github.joshsymonds.vada.gen.vada.v1.AlertAckState as AlertAckStateProto
+import io.github.joshsymonds.vada.gen.vada.v1.HeadlessSession
+import io.github.joshsymonds.vada.gen.vada.v1.ListHeadlessResponse
+import io.github.joshsymonds.vada.gen.vada.v1.Pane as PaneProto
+import io.github.joshsymonds.vada.gen.vada.v1.PanesListResponse
 import io.github.joshsymonds.vada.mainThreadComposeRule
 import java.time.LocalDateTime
 import java.time.ZoneOffset
@@ -62,13 +62,13 @@ class NoticesScreenTest {
         const val ALERT_KEY = "disk-full"
         const val ACCOUNT_KEY = "work-account@1700000000"
         const val ACCOUNT_TITLE = "Work account"
-        const val NOTICES_PREFIX = "/orrery.v1.Notices/"
-        const val INBOX_LIST = "/orrery.v1.Inbox/List"
-        const val PANES_LIST = "/orrery.v1.Panes/List"
-        const val LIST_HEADLESS = "/orrery.v1.Sessions/ListHeadless"
+        const val NOTICES_PREFIX = "/vada.v1.Notices/"
+        const val INBOX_LIST = "/vada.v1.Inbox/List"
+        const val PANES_LIST = "/vada.v1.Panes/List"
+        const val LIST_HEADLESS = "/vada.v1.Sessions/ListHeadless"
         const val UNREAD_WORDS = "unread"
         const val SIXTY_SECONDS = 60_000L
-        const val ALERT_PREFERENCES = "orrery-alerts"
+        const val ALERT_PREFERENCES = "vada-alerts"
         const val NO_NOTICES = "No notices."
         const val NOTHING_COLLECTS = "Questions, endings and failures from sessions you are not looking at collect here."
         const val FAILED = "The notices could not be read."

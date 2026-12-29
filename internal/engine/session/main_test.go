@@ -58,7 +58,7 @@ func cmdlineArgs(t *testing.T, pid int) []string {
 
 // TestStartRunsChildUnderHolderForSession pins that Start runs the child under vada holder for the session:
 // the child's parent is the holder process, with the session's name in its argv. The config names no scope, so
-// the holder is started plainly, using the orrery alias installed by holdertest.
+// the holder is started plainly, using the vada alias installed by holdertest.
 func TestStartRunsChildUnderHolderForSession(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
@@ -69,8 +69,8 @@ func TestStartRunsChildUnderHolderForSession(t *testing.T) {
 	holder := parentPID(t, claude)
 	argv := cmdlineArgs(t, holder)
 	want := []string{"holder", "--session", cfg.Name}
-	if len(argv) < 4 || filepath.Base(argv[0]) != "orrery" || !slices.Equal(argv[1:4], want) {
-		t.Fatalf("child pid %d has parent pid %d with argv %q, want orrery holder --session %s ...",
+	if len(argv) < 4 || filepath.Base(argv[0]) != "vada" || !slices.Equal(argv[1:4], want) {
+		t.Fatalf("child pid %d has parent pid %d with argv %q, want vada holder --session %s ...",
 			claude, holder, argv, cfg.Name)
 	}
 }

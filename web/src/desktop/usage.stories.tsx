@@ -4,7 +4,7 @@ import type { Stories } from "../catalog/story";
 import { at } from "../fixtures/clock";
 import { createFixtureTransport } from "../fixtures/transport";
 import { usageSpend } from "../fixtures/usage";
-import { AccountSchema } from "../gen/orrery/v1/accounts_pb";
+import { AccountSchema } from "../gen/vada/v1/accounts_pb";
 import { noUsage } from "../usagedata";
 import { bandRows, spendTotals } from "../usagemodel";
 import { UsageDetail as Detail, UsageStrip as Strip, usageGroups } from "./usage";

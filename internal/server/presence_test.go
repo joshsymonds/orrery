@@ -10,8 +10,8 @@ import (
 
 	"connectrpc.com/connect"
 
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
-	"github.com/joshsymonds/vada/internal/gen/orrery/v1/orreryv1connect"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
+	"github.com/joshsymonds/vada/internal/gen/vada/v1/vadav1connect"
 	"github.com/joshsymonds/vada/internal/protocol"
 	"github.com/joshsymonds/vada/internal/server"
 )
@@ -21,7 +21,7 @@ const presenceEpochAge int64 = readFixtureAt * 1000
 
 // newPresenceClient builds the guarded handler that admits allowedLogin, dates inputs at readFixtureAt, and reports
 // each input to report. It returns a Presence client whose requests carry allowedLogin and the client header.
-func newPresenceClient(t *testing.T, report server.InputReporter) orreryv1connect.PresenceClient {
+func newPresenceClient(t *testing.T, report server.InputReporter) vadav1connect.PresenceClient {
 	t.Helper()
 	handler, err := server.New(server.Config{
 		Logins:      []string{allowedLogin},
@@ -36,7 +36,7 @@ func newPresenceClient(t *testing.T, report server.InputReporter) orreryv1connec
 	srv := httptest.NewServer(handler)
 	t.Cleanup(srv.Close)
 	httpClient := &http.Client{Transport: headerTransport{base: http.DefaultTransport, login: allowedLogin}}
-	return orreryv1connect.NewPresenceClient(httpClient, srv.URL)
+	return vadav1connect.NewPresenceClient(httpClient, srv.URL)
 }
 
 func TestPresenceReportDatesInputByClock(t *testing.T) {
@@ -59,7 +59,7 @@ func TestPresenceReportDatesInputByClock(t *testing.T) {
 			client := newPresenceClient(t, func(input int64, _ protocol.ViewKey) { got = append(got, input) })
 			_, err := client.Report(
 				t.Context(),
-				connect.NewRequest(&orreryv1.PresenceReportRequest{InputAgeMs: tc.age}),
+				connect.NewRequest(&vadav1.PresenceReportRequest{InputAgeMs: tc.age}),
 			)
 			if err != nil {
 				t.Fatalf("Report(%d): %v", tc.age, err)
@@ -75,7 +75,7 @@ func TestPresenceReportRefusesNegativeAge(t *testing.T) {
 	t.Parallel()
 	var got []int64
 	client := newPresenceClient(t, func(input int64, _ protocol.ViewKey) { got = append(got, input) })
-	_, err := client.Report(t.Context(), connect.NewRequest(&orreryv1.PresenceReportRequest{InputAgeMs: -1}))
+	_, err := client.Report(t.Context(), connect.NewRequest(&vadav1.PresenceReportRequest{InputAgeMs: -1}))
 	if err == nil {
 		t.Fatal("Report(-1) answered OK, want invalid_argument")
 	}
@@ -90,7 +90,7 @@ func TestPresenceReportRefusesNegativeAge(t *testing.T) {
 func TestPresenceReportWithoutReporterAnswersOK(t *testing.T) {
 	t.Parallel()
 	client := newPresenceClient(t, nil)
-	_, err := client.Report(t.Context(), connect.NewRequest(&orreryv1.PresenceReportRequest{InputAgeMs: 1500}))
+	_, err := client.Report(t.Context(), connect.NewRequest(&vadav1.PresenceReportRequest{InputAgeMs: 1500}))
 	if err != nil {
 		t.Fatalf("Report(1500) with no reporter: %v", err)
 	}
@@ -106,26 +106,26 @@ func TestPresenceReportViewingKeyPassesToReporter(t *testing.T) {
 	t.Parallel()
 	cases := []struct {
 		name string
-		req  *orreryv1.PresenceReportRequest
+		req  *vadav1.PresenceReportRequest
 		want protocol.ViewKey
 	}{
 		{
 			"viewing pane",
-			&orreryv1.PresenceReportRequest{
+			&vadav1.PresenceReportRequest{
 				InputAgeMs: 1500,
-				Viewing:    &orreryv1.PresenceReportRequest_ViewingPane{ViewingPane: "%synthetic"},
+				Viewing:    &vadav1.PresenceReportRequest_ViewingPane{ViewingPane: "%synthetic"},
 			},
 			protocol.ViewKey{Pane: "%synthetic"},
 		},
 		{
 			"viewing session",
-			&orreryv1.PresenceReportRequest{
+			&vadav1.PresenceReportRequest{
 				InputAgeMs: 1500,
-				Viewing:    &orreryv1.PresenceReportRequest_ViewingSession{ViewingSession: "synthetic-session"},
+				Viewing:    &vadav1.PresenceReportRequest_ViewingSession{ViewingSession: "synthetic-session"},
 			},
 			protocol.ViewKey{Session: "synthetic-session"},
 		},
-		{"no viewing key", &orreryv1.PresenceReportRequest{InputAgeMs: 1500}, protocol.ViewKey{}},
+		{"no viewing key", &vadav1.PresenceReportRequest{InputAgeMs: 1500}, protocol.ViewKey{}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

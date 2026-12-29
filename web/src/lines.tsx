@@ -9,7 +9,7 @@ import { useContext, useLayoutEffect, useState } from "preact/hooks";
 
 import { elapsed } from "./dockwords";
 import { useFlash } from "./flash";
-import type { ConversationItem } from "./gen/orrery/v1/orrery_pb";
+import type { ConversationItem } from "./gen/vada/v1/vada_pb";
 import { Icon, type IconName } from "./glyphs";
 import { MarkedText, ReplyText } from "./text";
 

@@ -15,23 +15,20 @@ android {
     buildToolsVersion = "36.0.0"
 
     defaultConfig {
-        applicationId = "io.github.joshsymonds.orrery"
+        applicationId = "io.github.joshsymonds.vada"
         minSdk = 34
         targetSdk = 36
         versionCode = 1
         // Settings shows the newest tag passed by `just android-install`, or dev when unset.
-        versionName = providers.gradleProperty("vada.version")
-            .orElse(providers.gradleProperty("orrery.version")).orElse("dev").get().trim()
+        versionName = providers.gradleProperty("vada.version").orElse("dev").get().trim()
         // A fresh install asks for the server unless built with `-Pvada.defaultServer=https://host:8490`.
-        val defaultServer = providers.gradleProperty("vada.defaultServer")
-            .orElse(providers.gradleProperty("orrery.defaultServer")).orElse("").get().trim()
+        val defaultServer = providers.gradleProperty("vada.defaultServer").orElse("").get().trim()
         buildConfigField("String", "DEFAULT_SERVER_URL", javaString(defaultServer))
     }
 
     sourceSets.getByName("main").assets {
         directories.add("../../web/diagram")
         val mermaid = providers.environmentVariable("VADA_MERMAID")
-            .orElse(providers.environmentVariable("ORRERY_MERMAID"))
         directories.add(mermaid.get())
     }
 
@@ -113,7 +110,7 @@ val usageReplay = file("../../testdata/usage/replay.json")
 tasks.withType<org.gradle.api.tasks.testing.Test>().configureEach {
     // Partition Gradle's normal class discovery without assuming a naming convention.
     // Keep nested classes and their enclosing test on the same runner.
-    val testShard = providers.gradleProperty("vada.testShard").orElse(providers.gradleProperty("orrery.testShard"))
+    val testShard = providers.gradleProperty("vada.testShard")
     testShard.orNull?.let { shard ->
         val (index, count) = shard.split('/').map(String::toInt)
         require(index in 0 until count) { "Invalid test shard $shard" }
@@ -124,7 +121,6 @@ tasks.withType<org.gradle.api.tasks.testing.Test>().configureEach {
     }
     // Robolectric fetches the instrumented Android image outside Gradle.
     val repository = providers.environmentVariable("VADA_ROBOLECTRIC_REPOSITORY")
-        .orElse(providers.environmentVariable("ORRERY_ROBOLECTRIC_REPOSITORY"))
     repository.orNull?.let { mirror ->
         systemProperty("robolectric.dependency.repo.url", mirror)
     }

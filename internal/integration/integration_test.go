@@ -1,5 +1,5 @@
-// Package integration_test builds the orrery and orreryd binaries and proves each orrery subcommand
-// by running the built orrery against private tmux servers and a listening test socket.
+// Package integration_test builds the vada and vadad binaries and proves each vada subcommand
+// by running the built vada against private tmux servers and a listening test socket.
 package integration_test
 
 import (
@@ -45,8 +45,8 @@ import (
 	"github.com/joshsymonds/vada/internal/clock"
 	"github.com/joshsymonds/vada/internal/deskstream"
 	"github.com/joshsymonds/vada/internal/exectest"
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
-	"github.com/joshsymonds/vada/internal/gen/orrery/v1/orreryv1connect"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
+	"github.com/joshsymonds/vada/internal/gen/vada/v1/vadav1connect"
 	"github.com/joshsymonds/vada/internal/help"
 	"github.com/joshsymonds/vada/internal/paneregistry"
 	"github.com/joshsymonds/vada/internal/protocol"
@@ -61,32 +61,32 @@ import (
 )
 
 const (
-	binDirEnv       = "ORRERY_TEST_BIN_DIR"
+	binDirEnv       = "VADA_TEST_BIN_DIR"
 	noConfig        = "/dev/null"
 	exampleQuestion = "example question? yes or no"
 	exampleHookJSON = `{"event":"example"}`
 	exampleContext  = "http://example.invalid/ctx/example-context"
 	sentinelKey     = "z"
 	pollEvery       = 10 * time.Millisecond
-	// testHost is the host name every orreryd a test starts runs with, through its --host test seam.
+	// testHost is the host name every vadad a test starts runs with, through its --host test seam.
 	testHost = "synthetic-host"
 	// judgeDelay is the --judge-delay test seam the daemons of the notice tests run with, so a plain done is judged at
 	// once and not after route.JudgeDelay of real time. route's own tests check that wait on fake timers.
 	judgeDelay = "0s"
 	// judgeTimeout is the --judge-timeout test seam the push daemons run with: a bound no judge of a passing run reaches, so
 	// a judge that a loaded machine runs slowly is not cut off as late, as the 15-second default would.
-	// Their tests stop orreryd only once its judges have answered. The other daemons keep the default, since a test
-	// that stops orreryd with a judge still in flight waits on it at shutdown. route's own tests check the default bound
+	// Their tests stop vadad only once its judges have answered. The other daemons keep the default, since a test
+	// that stops vadad with a judge still in flight waits on it at shutdown. route's own tests check the default bound
 	// on fake timers.
 	judgeTimeout = "1h"
 	// controlTimeout is the --control-timeout test seam every serve a test starts runs with: a bound no forward of a
-	// passing run reaches, so a command that orreryd carries out slowly on a loaded machine, as a session start that
+	// passing run reaches, so a command that vadad carries out slowly on a loaded machine, as a session start that
 	// spawns a holder and a claude is, is not cut off as late, as the 10-second default would.
 	// server's own tests check the default bound and the answer of a forward that outlives it.
 	controlTimeout = "1h"
-	// openTreeErrorLog starts the line an attached orrery open writes when its tree's popup command fails.
+	// openTreeErrorLog starts the line an attached vada open writes when its tree's popup command fails.
 	openTreeErrorLog = "vada open: tree: "
-	// serveListeningLog starts the stderr line orrery serve writes once its API listener is bound, before the address.
+	// serveListeningLog starts the stderr line vada serve writes once its API listener is bound, before the address.
 	serveListeningLog = "vada serve: listening on "
 )
 
@@ -94,7 +94,7 @@ const (
 // for a test that ended early, not an assertion: no test fails when it fires.
 const cleanupGrace = 10 * time.Second
 
-// TestMain builds the binaries the tests run. Every test runs in parallel: each starts its own tmux server, orreryd and
+// TestMain builds the binaries the tests run. Every test runs in parallel: each starts its own tmux server, vadad and
 // directories, and much of the package's time is idle waiting, such as a session start retrying an absent socket for
 // rpcretry.Window. No test sets the process environment: a test that needs its own HOME, PATH or XDG directories
 // passes them to the processes it starts, as openEnv does.
@@ -110,9 +110,9 @@ func TestMain(m *testing.M) {
 	os.Exit(runWithBinaries(m))
 }
 
-// runWithBinaries builds orrery and orreryd into a fresh directory, points the tests at it, and runs them.
+// runWithBinaries builds vada and vadad into a fresh directory, points the tests at it, and runs them.
 func runWithBinaries(m *testing.M) int {
-	dir, err := os.MkdirTemp("", "orrery-bin-")
+	dir, err := os.MkdirTemp("", "vada-bin-")
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "make binary directory: %v\n", err)
 		return 1
@@ -126,17 +126,17 @@ func runWithBinaries(m *testing.M) int {
 	}
 	// The write end stays open until the test binary exits, which is what ends the reaper's wait.
 	defer runtime.KeepAlive(reaperStdin)
-	// The isolation comes next: it unsets every ORRERY_ variable, and the test's own ones are set after it.
-	pgTemp := os.Getenv("ORRERY_TEST_PG_TMPDIR")
+	// The isolation comes next: it unsets every VADA_ variable, and the test's own ones are set after it.
+	pgTemp := os.Getenv("VADA_TEST_PG_TMPDIR")
 	guard, err := isolateFromHost(dir)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "isolate the tests from the host: %v\n", err)
 		return 1
 	}
 	// Keep the test cluster on the requested scratch filesystem. Child
-	// environments still filter out all host ORRERY_ settings.
+	// environments still filter out all host VADA_ settings.
 	if pgTemp != "" {
-		if err := os.Setenv("ORRERY_TEST_PG_TMPDIR", pgTemp); err != nil {
+		if err := os.Setenv("VADA_TEST_PG_TMPDIR", pgTemp); err != nil {
 			fmt.Fprintf(os.Stderr, "set test cluster directory: %v\n", err)
 			return 1
 		}
@@ -153,7 +153,7 @@ func runWithBinaries(m *testing.M) int {
 		return 1
 	}
 	if buildErr != nil {
-		fmt.Fprintf(os.Stderr, "build orrery and orreryd: %v\n%s", buildErr, out)
+		fmt.Fprintf(os.Stderr, "build vada and vadad: %v\n%s", buildErr, out)
 		return 1
 	}
 	if err = os.Setenv(binDirEnv, dir); err != nil {
@@ -172,7 +172,7 @@ func runWithBinaries(m *testing.M) int {
 }
 
 // isolateFromHost keeps test processes away from the developer's daemon, store and providers.
-// Run it before setting any of the suite's own ORRERY_ variables.
+// Run it before setting any of the suite's own VADA_ variables.
 func isolateFromHost(dir string) (exectest.ProviderGuard, error) {
 	for name, subdir := range map[string]string{
 		"XDG_RUNTIME_DIR": "runtime",
@@ -189,7 +189,7 @@ func isolateFromHost(dir string) (exectest.ProviderGuard, error) {
 	}
 	for _, entry := range os.Environ() {
 		name, _, _ := strings.Cut(entry, "=")
-		if strings.HasPrefix(name, "ORRERY_") || name == "NOTIFY_SOCKET" {
+		if strings.HasPrefix(name, "VADA_") || name == "NOTIFY_SOCKET" {
 			if err := os.Unsetenv(name); err != nil {
 				return exectest.ProviderGuard{}, fmt.Errorf("unset %s: %w", name, err)
 			}
@@ -205,17 +205,17 @@ func isolateFromHost(dir string) (exectest.ProviderGuard, error) {
 	return exectest.IsolateProviders(dir)
 }
 
-// outcome is what one orrery run printed and how it exited.
+// outcome is what one vada run printed and how it exited.
 type outcome struct {
 	stdout string
 	stderr string
 	code   int
 }
 
-// runOrrery runs the built orrery with args, stdin, and env added to the test's environment.
-func runOrrery(t *testing.T, stdin string, env []string, args ...string) outcome {
+// runVada runs the built vada with args, stdin, and env added to the test's environment.
+func runVada(t *testing.T, stdin string, env []string, args ...string) outcome {
 	t.Helper()
-	return runCommand(t, "orrery", stdin, append(os.Environ(), env...), args...)
+	return runCommand(t, "vada", stdin, append(os.Environ(), env...), args...)
 }
 
 // runCommand runs the built binary name with args in the test's directory and env, which is the whole environment,
@@ -246,13 +246,13 @@ func runCommandIn(t *testing.T, dir, name, stdin string, env []string, args ...s
 	return outcome{stdout: stdout.String(), stderr: stderr.String(), code: code}
 }
 
-// scrubbedEnv returns the test's environment without the variables orreryd and the hook read from a developer's
+// scrubbedEnv returns the test's environment without the variables vadad and the hook read from a developer's
 // shell, plus extra. NOTIFY_SOCKET is dropped too, so a test daemon never notifies the systemd that runs the tests.
 // A test that starts a daemon or a hook passes every value it relies on in extra.
 func scrubbedEnv(extra ...string) []string {
 	var env []string
 	for _, entry := range os.Environ() {
-		if strings.HasPrefix(entry, "ORRERY_") || strings.HasPrefix(entry, "ANTHROPIC_BASE_URL=") ||
+		if strings.HasPrefix(entry, "VADA_") || strings.HasPrefix(entry, "ANTHROPIC_BASE_URL=") ||
 			strings.HasPrefix(entry, "TMUX=") || strings.HasPrefix(entry, "TMUX_PANE=") ||
 			strings.HasPrefix(entry, "XDG_RUNTIME_DIR=") || strings.HasPrefix(entry, "NOTIFY_SOCKET=") {
 			continue
@@ -262,10 +262,10 @@ func scrubbedEnv(extra ...string) []string {
 	return append(env, extra...)
 }
 
-// orreryProcess is one binary started by a test. done closes once the process has exited, and waitErr is set
+// vadaProcess is one binary started by a test. done closes once the process has exited, and waitErr is set
 // before done closes. asked is set before the test, or its cleanup, makes the process end or waits for it to, and
 // mayExit marks a process the test starts expecting it to exit on its own.
-type orreryProcess struct {
+type vadaProcess struct {
 	name   string
 	cmd    *exec.Cmd
 	stderr lockedBuffer
@@ -276,14 +276,14 @@ type orreryProcess struct {
 	waitErr error
 	asked   atomic.Bool
 	mayExit bool
-	// node is the controller's node beside an orreryd, which runs the pane summaries and notices that the orreryd's
-	// panes produce. It is nil for any other process, and for an orreryd whose start found a node an earlier start of the
+	// node is the controller's node beside an vadad, which runs the pane summaries and notices that the vadad's
+	// panes produce. It is nil for any other process, and for an vadad whose start found a node an earlier start of the
 	// test had launched.
-	node *orreryProcess
+	node *vadaProcess
 }
 
 // stopIfFailed ends the test at once when it has already failed. Every wait that polls with no deadline of its own
-// calls it on each round, so a failure reported from another goroutine, such as an orreryd that exited while the test
+// calls it on each round, so a failure reported from another goroutine, such as an vadad that exited while the test
 // still needed it, ends the wait in place of a hang until the test binary's timeout.
 func stopIfFailed(t *testing.T) {
 	t.Helper()
@@ -312,50 +312,50 @@ func (b *lockedBuffer) String() string {
 	return b.buf.String()
 }
 
-// startBinary starts the built binary name with args and env and kills it at cleanup if it is still running. An orreryd
+// startBinary starts the built binary name with args and env and kills it at cleanup if it is still running. An vadad
 // that exits before the test asks it to fails the test from its watcher, and the test's next poll ends it (see
 // stopIfFailed).
-func startBinary(t *testing.T, name string, env []string, args ...string) *orreryProcess {
+func startBinary(t *testing.T, name string, env []string, args ...string) *vadaProcess {
 	t.Helper()
 	return startProcess(t, name, env, false, nil, args...)
 }
 
-// startExitingOrreryd is startBinary for an orreryd the test expects to exit on its own, as one refused at start does.
+// startExitingVadad is startBinary for an vadad the test expects to exit on its own, as one refused at start does.
 // Its exit fails nothing.
-func startExitingOrreryd(t *testing.T, env []string, args ...string) *orreryProcess {
+func startExitingVadad(t *testing.T, env []string, args ...string) *vadaProcess {
 	t.Helper()
-	return startProcess(t, "orreryd", env, true, nil, args...)
+	return startProcess(t, "vadad", env, true, nil, args...)
 }
 
 // runsUntilStopped reports whether the built binary name, run with args, serves until its test stops it, so that an exit
-// before then fails the test: orreryd, orrery serve, and the orrery node beside an orreryd.
+// before then fails the test: vadad, vada serve, and the vada node beside an vadad.
 func runsUntilStopped(name string, args []string) bool {
 	name = filepath.Base(name)
-	return name == "orreryd" || (name == "orrery" && (slices.Contains(args, "serve") || slices.Contains(args, "node")))
+	return name == "vadad" || (name == "vada" && (slices.Contains(args, "serve") || slices.Contains(args, "node")))
 }
 
 // startNodeBeside starts the controller's node that serves the daemon socket, unless a node already serves it, and returns
-// the node it started, or nil when one already served it. A node outlives an orreryd restart, as the controller's node
-// does in production, so a restarted orreryd finds the node its first start launched. The node runs as the controller's
-// machine runs it: orrery node --controller testHost
+// the node it started, or nil when one already served it. A node outlives an vadad restart, as the controller's node
+// does in production, so a restarted vadad finds the node its first start launched. The node runs as the controller's
+// machine runs it: vada node --controller testHost
 // --session-socket sessions.sock --root <the test's directory> (see nodeRoots), with the tmux server and daemon socket of
-// args and the environment of the orreryd,
-// except NOTIFY_SOCKET, which would make the node notify the test's systemd. orreryd binds no hook socket and no notices
-// socket, so the node binds both, and the hooks, seen marks and desk of the controller's machine reach orreryd through
-// it. With --sessions the node starts once sessions.sock listens: the node dials it, and orreryd writes the Gradle
+// args and the environment of the vadad,
+// except NOTIFY_SOCKET, which would make the node notify the test's systemd. vadad binds no hook socket and no notices
+// socket, so the node binds both, and the hooks, seen marks and desk of the controller's machine reach vadad through
+// it. With --sessions the node starts once sessions.sock listens: the node dials it, and vadad writes the Gradle
 // environment before it listens. SHELL is the daemon's --session-shell, or /bin/sh when args name none, since the node
 // requires SHELL to be absolute and starts its sessions with it. The node's summaries
 // and holders run claude from its PATH, as the controller's machine does, so when args name a --claude, the node's PATH
 // leads with a claude that runs that binary.
-func startNodeBeside(t *testing.T, daemon *orreryProcess, socket string, env, args []string) *orreryProcess {
+func startNodeBeside(t *testing.T, daemon *vadaProcess, socket string, env, args []string) *vadaProcess {
 	t.Helper()
-	return startNodeBesideFrom(t, "orrery", daemon, socket, env, args)
+	return startNodeBesideFrom(t, "vada", daemon, socket, env, args)
 }
 
 // startNodeBesideFrom is startNodeBeside with the node run from the binary bin, named relative to the test binaries.
 func startNodeBesideFrom(
-	t *testing.T, bin string, daemon *orreryProcess, socket string, env, args []string,
-) *orreryProcess {
+	t *testing.T, bin string, daemon *vadaProcess, socket string, env, args []string,
+) *vadaProcess {
 	t.Helper()
 	if nodeServes(t, socket) {
 		return nil
@@ -420,13 +420,13 @@ func nodeServes(t *testing.T, socket string) bool {
 	return true
 }
 
-// daemonSocketOf returns the daemon socket that an orreryd started with args and env serves, as protocol.SocketPath
+// daemonSocketOf returns the daemon socket that an vadad started with args and env serves, as protocol.SocketPath
 // resolves it.
 func daemonSocketOf(t *testing.T, args, env []string) string {
 	t.Helper()
 	socket, err := protocol.SocketPath(flagValue(args, "--socket"), envLookup(env))
 	if err != nil {
-		t.Fatalf("daemon socket of orreryd %v: %v", args, err)
+		t.Fatalf("daemon socket of vadad %v: %v", args, err)
 	}
 	return socket
 }
@@ -467,24 +467,24 @@ func withoutEnv(env []string, name string) []string {
 }
 
 // startProcess starts the built binary name with args and env and kills it at cleanup if it is still running. mayExit is
-// whether it may exit before the test asks. An orreryd that is not expected to exit gets the controller's node beside it,
-// which the test ends after the orreryd. An orreryd that exits before the test asks it to fails the test from its
+// whether it may exit before the test asks. An vadad that is not expected to exit gets the controller's node beside it,
+// which the test ends after the vadad. An vadad that exits before the test asks it to fails the test from its
 // watcher, and the test's next poll ends it (see stopIfFailed).
 func startProcess(
 	t *testing.T, name string, env []string, mayExit bool, nodeClock *clock.Driver, args ...string,
-) *orreryProcess {
+) *vadaProcess {
 	t.Helper()
-	if name == "orreryd" {
-		// Every orreryd a test starts names testHost as its host, so no desk line or notice carries the
+	if name == "vadad" {
+		// Every vadad a test starts names testHost as its host, so no desk line or notice carries the
 		// machine's own name.
 		args = append([]string{"--host", testHost}, args...)
 	}
 	var socket string
-	var node *orreryProcess
-	if name == "orreryd" && !mayExit {
+	var node *vadaProcess
+	if name == "vadad" && !mayExit {
 		socket = daemonSocketOf(t, args, env)
-		// Registered before the orreryd's own cleanup, so the cleanups run in the other order: the orreryd ends first, and
-		// then the node this start launched, which outlives the orreryd beside it. A start that found a node launches none.
+		// Registered before the vadad's own cleanup, so the cleanups run in the other order: the vadad ends first, and
+		// then the node this start launched, which outlives the vadad beside it. A start that found a node launches none.
 		t.Cleanup(func() {
 			if node != nil {
 				terminate(node)
@@ -517,9 +517,9 @@ func startProcess(
 
 // launchProcess starts the built binary name with args and env, and registers no cleanup: its caller ends it. mayExit is
 // whether it may exit before the test asks.
-func launchProcess(t *testing.T, name string, env []string, mayExit bool, args ...string) *orreryProcess {
+func launchProcess(t *testing.T, name string, env []string, mayExit bool, args ...string) *vadaProcess {
 	t.Helper()
-	p := &orreryProcess{
+	p := &vadaProcess{
 		name:    name,
 		cmd:     exec.Command(filepath.Join(os.Getenv(binDirEnv), name), args...),
 		done:    make(chan struct{}),
@@ -560,11 +560,11 @@ func processLog(t *testing.T, name string) *os.File {
 }
 
 // terminate stops p when it is still running at its test's cleanup, as the test would have: SIGTERM, then the wait for
-// its exit. On SIGTERM an orreryd stops its sessions and ends its summary and judge runs before it exits, so
+// its exit. On SIGTERM an vadad stops its sessions and ends its summary and judge runs before it exits, so
 // none of them writes into the test's directories once terminate returns. SIGKILL would skip that, and a run still
 // writing then races the removal of the test's temporary directory. When p has not exited cleanupGrace after SIGTERM,
 // it gets SIGKILL.
-func terminate(p *orreryProcess) {
+func terminate(p *vadaProcess) {
 	p.asked.Store(true)
 	select {
 	case <-p.done:
@@ -583,7 +583,7 @@ func terminate(p *orreryProcess) {
 
 // waitForListener polls the unix socket at address until a client connects, failing the test if the process exits
 // first. It has no deadline of its own.
-func (p *orreryProcess) waitForListener(t *testing.T, address string) {
+func (p *vadaProcess) waitForListener(t *testing.T, address string) {
 	t.Helper()
 	ticker := time.NewTicker(pollEvery)
 	defer ticker.Stop()
@@ -605,7 +605,7 @@ func (p *orreryProcess) waitForListener(t *testing.T, address string) {
 }
 
 // stop sends SIGTERM and returns the exit outcome. It has no deadline of its own.
-func (p *orreryProcess) stop(t *testing.T) outcome {
+func (p *vadaProcess) stop(t *testing.T) outcome {
 	t.Helper()
 	p.asked.Store(true)
 	if err := p.cmd.Process.Signal(syscall.SIGTERM); err != nil {
@@ -617,7 +617,7 @@ func (p *orreryProcess) stop(t *testing.T) outcome {
 // waitForStoreOpen polls the process's stderr until it holds storeOpenLog, failing the test if the process exits
 // first. It sets no deadline of its own: it waits for an event whose timing the product does not bound, and the test
 // binary's timeout ends a wait that never ends.
-func (p *orreryProcess) waitForStoreOpen(t *testing.T) {
+func (p *vadaProcess) waitForStoreOpen(t *testing.T) {
 	t.Helper()
 	line := storeOpenLog
 	ticker := time.NewTicker(pollEvery)
@@ -637,7 +637,7 @@ func (p *orreryProcess) waitForStoreOpen(t *testing.T) {
 }
 
 // exitOutcome returns the exit outcome once the process exits. It has no deadline of its own.
-func (p *orreryProcess) exitOutcome(t *testing.T) outcome {
+func (p *vadaProcess) exitOutcome(t *testing.T) outcome {
 	t.Helper()
 	p.asked.Store(true)
 	<-p.done
@@ -666,7 +666,7 @@ func newServerName(t *testing.T) string {
 	if _, err := rand.Read(suffix[:]); err != nil {
 		t.Fatalf("random server name: %v", err)
 	}
-	return fmt.Sprintf("orrery-integration-%d-%x", os.Getpid(), suffix)
+	return fmt.Sprintf("vada-integration-%d-%x", os.Getpid(), suffix)
 }
 
 // newServer returns a client for a unique private tmux server, killed at cleanup.
@@ -753,7 +753,7 @@ func waitForCommand(t *testing.T, client *tmuxctl.Client, pane, want string) {
 // refused key sent before the sentinel would already be on screen; the check then finds no typed "1".
 func assertNothingTyped(t *testing.T, client *tmuxctl.Client, name, pane string) {
 	t.Helper()
-	wantExit(t, runOrrery(t, "", nil, "-L", name, "send", "--pane", pane, "--keys", sentinelKey), 0)
+	wantExit(t, runVada(t, "", nil, "-L", name, "send", "--pane", pane, "--keys", sentinelKey), 0)
 	waitForScreen(t, client, pane, sentinelKey)
 	if got := screen(t, client, pane); strings.Contains(got, "1") {
 		t.Fatalf("pane %s shows a typed 1:\n%s", pane, got)
@@ -763,7 +763,7 @@ func assertNothingTyped(t *testing.T, client *tmuxctl.Client, name, pane string)
 func TestHookAbsentSocketIsSilentWithJunkArgs(t *testing.T) {
 	t.Parallel()
 	absent := filepath.Join(t.TempDir(), "absent.sock")
-	out := runOrrery(t, exampleHookJSON, nil, "--socket", absent, "hook", "--junk", "-x", "extra")
+	out := runVada(t, exampleHookJSON, nil, "--socket", absent, "hook", "--junk", "-x", "extra")
 	wantExit(t, out, 0)
 	if out.stdout != "" || out.stderr != "" {
 		t.Fatalf("hook printed stdout %q stderr %q, want nothing", out.stdout, out.stderr)
@@ -779,7 +779,7 @@ func TestHookExitsSilentlyWhenGlobalFlagsFail(t *testing.T) {
 	}{
 		{name: "unknown flag before hook", args: []string{"--bogus", "hook"}},
 		{name: "-L and -S together before hook", args: []string{
-			"-L", "orrery-integration-unused", "-S", "/dev/null", "hook",
+			"-L", "vada-integration-unused", "-S", "/dev/null", "hook",
 		}},
 		{name: "flag value consumes hook", args: []string{"-L", "hook"}},
 		{name: "socket twice and unknown flag before hook", args: []string{
@@ -789,7 +789,7 @@ func TestHookExitsSilentlyWhenGlobalFlagsFail(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			out := runOrrery(t, exampleHookJSON, nil, tc.args...)
+			out := runVada(t, exampleHookJSON, nil, tc.args...)
 			wantExit(t, out, 0)
 			if out.stdout != "" || out.stderr != "" {
 				t.Fatalf("hook printed stdout %q stderr %q, want nothing", out.stdout, out.stderr)
@@ -803,7 +803,7 @@ func TestListJSONPrintsPanes(t *testing.T) {
 	client, name := newServer(t)
 	pane := startPane(t, client, "sleep 300")
 
-	out := runOrrery(t, "", nil, "-L", name, "list", "--json")
+	out := runVada(t, "", nil, "-L", name, "list", "--json")
 	wantExit(t, out, 0)
 	if out.stderr != "" {
 		t.Fatalf("list wrote stderr %q", out.stderr)
@@ -827,11 +827,11 @@ func TestListJSONPrintsPanes(t *testing.T) {
 	}
 }
 
-// seenDaemonEnv points orreryd's socket under the test's temp dir, so `orrery seen` never reaches the owner's
+// seenDaemonEnv points vadad's socket under the test's temp dir, so `vada seen` never reaches the owner's
 // live daemon. The socket has no listener here, which ReportSeen treats as no daemon.
 func seenDaemonEnv(t *testing.T) []string {
 	t.Helper()
-	return []string{"ORRERY_SOCKET=" + filepath.Join(t.TempDir(), "orreryd.sock")}
+	return []string{"VADA_SOCKET=" + filepath.Join(t.TempDir(), "vadad.sock")}
 }
 
 func TestSeenSetsOption(t *testing.T) {
@@ -840,7 +840,7 @@ func TestSeenSetsOption(t *testing.T) {
 	pane := startPane(t, client, "sleep 300")
 
 	before := time.Now().Unix()
-	wantExit(t, runOrrery(t, "", seenDaemonEnv(t), "-L", name, "seen", "--pane", pane), 0)
+	wantExit(t, runVada(t, "", seenDaemonEnv(t), "-L", name, "seen", "--pane", pane), 0)
 	after := time.Now().Unix()
 
 	got, ok, err := client.PaneOption(t.Context(), pane, protocol.OptionSeen)
@@ -864,7 +864,7 @@ func TestSeenReportsSeenFrame(t *testing.T) {
 	client, name := newServer(t)
 	pane := startPane(t, client, "sleep 300")
 
-	socket := filepath.Join(t.TempDir(), "orreryd.sock")
+	socket := filepath.Join(t.TempDir(), "vadad.sock")
 	listener, err := net.Listen("unix", socket)
 	if err != nil {
 		t.Fatalf("listen: %v", err)
@@ -888,7 +888,7 @@ func TestSeenReportsSeenFrame(t *testing.T) {
 		frames <- frame
 	}()
 
-	wantExit(t, runOrrery(t, "", []string{"ORRERY_SOCKET=" + socket}, "-L", name, "seen", "--pane", pane), 0)
+	wantExit(t, runVada(t, "", []string{"VADA_SOCKET=" + socket}, "-L", name, "seen", "--pane", pane), 0)
 
 	got, ok, err := client.PaneOption(t.Context(), pane, protocol.OptionSeen)
 	if err != nil {
@@ -929,7 +929,7 @@ func TestSendRefusesSendFlagsAfterKeys(t *testing.T) {
 	}
 	for _, extra := range refused {
 		args := append([]string{"-L", name, "send", "--pane", pane, "--keys", "1"}, extra...)
-		out := runOrrery(t, "", nil, args...)
+		out := runVada(t, "", nil, args...)
 		wantExit(t, out, 2)
 		if !strings.HasPrefix(out.stderr, "vada: ") {
 			t.Fatalf("args %v: stderr %q, want vada: prefix", args, out.stderr)
@@ -950,7 +950,7 @@ func TestSendGuardedKeysRequireMatchingQuestion(t *testing.T) {
 	waitForCommand(t, client, pane, "cat")
 
 	wrong := protocol.QuestionHash("example other question?")
-	out := runOrrery(t, "", nil, "-L", name, "send", "--pane", pane, "--expect-question", wrong, "--keys", "1")
+	out := runVada(t, "", nil, "-L", name, "send", "--pane", pane, "--expect-question", wrong, "--keys", "1")
 	wantExit(t, out, 3)
 	if out.stdout != "" {
 		t.Fatalf("refused send printed stdout %q", out.stdout)
@@ -958,7 +958,7 @@ func TestSendGuardedKeysRequireMatchingQuestion(t *testing.T) {
 	assertNothingTyped(t, client, name, pane)
 
 	right := protocol.QuestionHash(exampleQuestion)
-	wantExit(t, runOrrery(t, "", nil, "-L", name, "send", "--pane", pane, "--expect-question", right,
+	wantExit(t, runVada(t, "", nil, "-L", name, "send", "--pane", pane, "--expect-question", right,
 		"--keys", "1"), 0)
 	waitForScreen(t, client, pane, "1")
 }
@@ -979,7 +979,7 @@ func TestDebugSummarizeWritesSummaryAndLabel(t *testing.T) {
 	script := "#!/bin/sh\ncat >/dev/null\nprintf 'summary: example session in progress\\nlabel: example task name\\n'\n"
 	exectest.WriteFile(t, fakeClaude, []byte(script), 0o700)
 
-	out := runOrrery(t, "", []string{"ANTHROPIC_BASE_URL=" + exampleContext},
+	out := runVada(t, "", []string{"ANTHROPIC_BASE_URL=" + exampleContext},
 		"-L", name, "debug", "summarize", "--pane", pane, "--transcript", transcript, "--claude", fakeClaude)
 	wantExit(t, out, 0)
 	if out.stdout != "" || out.stderr != "" {
@@ -1017,7 +1017,7 @@ func TestDebugQueueReplayPrintsCountsOnly(t *testing.T) {
 		t.Fatalf("write transcript: %v", err)
 	}
 
-	out := runOrrery(t, "", nil, "debug", "queue-replay", "--before", "2026-01-01T00:00:00Z", "--root", root)
+	out := runVada(t, "", nil, "debug", "queue-replay", "--before", "2026-01-01T00:00:00Z", "--root", root)
 	wantExit(t, out, 0)
 	if out.stderr != "" {
 		t.Fatalf("debug queue-replay stderr %q, want nothing", out.stderr)
@@ -1061,7 +1061,7 @@ func TestDebugQueueReplayExitCodes(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			out := runOrrery(t, "", tc.env, tc.args...)
+			out := runVada(t, "", tc.env, tc.args...)
 			wantExit(t, out, tc.code)
 			if !strings.HasPrefix(out.stderr, "vada: ") {
 				t.Fatalf("stderr %q, want vada: prefix", out.stderr)
@@ -1085,7 +1085,7 @@ func TestHookExitSilenceIsLimitedToHookCommands(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			out := runOrrery(t, "", nil, tc.args...)
+			out := runVada(t, "", nil, tc.args...)
 			wantExit(t, out, 2)
 			if !strings.HasPrefix(out.stderr, "vada: ") {
 				t.Fatalf("stderr %q, want vada: prefix", out.stderr)
@@ -1097,7 +1097,7 @@ func TestHookExitSilenceIsLimitedToHookCommands(t *testing.T) {
 func TestUsageAndFailureExitCodes(t *testing.T) {
 	t.Parallel()
 	// No server is started here: every case exits before any tmux call.
-	const name = "orrery-integration-unused"
+	const name = "vada-integration-unused"
 	cases := []struct {
 		name string
 		args []string
@@ -1124,7 +1124,7 @@ func TestUsageAndFailureExitCodes(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			out := runOrrery(t, "", nil, tc.args...)
+			out := runVada(t, "", nil, tc.args...)
 			wantExit(t, out, tc.code)
 			if !strings.HasPrefix(out.stderr, "vada: ") {
 				t.Fatalf("stderr %q, want vada: prefix", out.stderr)
@@ -1177,7 +1177,7 @@ D=$(dirname "$0")
 mkdir -p "$D/calls"
 R=$(mktemp -d "$D/calls/run.XXXXXX")
 printf '%s\n' "$@" > "$R/args"
-env | grep -E '^(ANTHROPIC_BASE_URL|ORRERY_SUMMARIZER)=' > "$R/env"
+env | grep -E '^(ANTHROPIC_BASE_URL|VADA_SUMMARIZER)=' > "$R/env"
 cat > "$R/stdin"
 ` + judgeRunScript + `printf 'summary: example summary\n'
 : > "$R/done"
@@ -1188,7 +1188,7 @@ D=$(dirname "$0")
 mkdir -p "$D/calls"
 R=$(mktemp -d "$D/calls/run.XXXXXX")
 printf '%s\n' "$@" > "$R/args"
-env | grep -E '^(ANTHROPIC_BASE_URL|ORRERY_SUMMARIZER)=' > "$R/env"
+env | grep -E '^(ANTHROPIC_BASE_URL|VADA_SUMMARIZER)=' > "$R/env"
 cat > "$R/stdin"
 ` + judgeRunScript + `printf 'summary: example summary\nlabel: example label\n'
 : > "$R/done"
@@ -1202,14 +1202,14 @@ type notice struct {
 	body  string
 }
 
-// noticeReader is an `orrery notices` process relaying one daemon's notices socket. Its stdin is a pipe the test holds
+// noticeReader is an `vada notices` process relaying one daemon's notices socket. Its stdin is a pipe the test holds
 // open, so the process keeps relaying until the reader closes it. Each line it prints is queued on lines in order, and
 // lines closes once the process has exited, which it does when the stream ends.
 type noticeReader struct {
 	lines chan []byte
 }
 
-// startNoticeReader starts `orrery --socket socket notices` with env, waits for the stream's hello line, and stops the
+// startNoticeReader starts `vada --socket socket notices` with env, waits for the stream's hello line, and stops the
 // process at cleanup.
 func startNoticeReader(t *testing.T, env []string, socket string) *noticeReader {
 	t.Helper()
@@ -1221,7 +1221,7 @@ func startNoticeReader(t *testing.T, env []string, socket string) *noticeReader 
 	if err != nil {
 		t.Fatalf("make notices stdout: %v", err)
 	}
-	cmd := exec.Command(filepath.Join(os.Getenv(binDirEnv), "orrery"), "--socket", socket, "notices")
+	cmd := exec.Command(filepath.Join(os.Getenv(binDirEnv), "vada"), "--socket", socket, "notices")
 	cmd.Env = env
 	cmd.Stdin = stdinR
 	cmd.Stdout = stdoutW
@@ -1231,7 +1231,7 @@ func startNoticeReader(t *testing.T, env []string, socket string) *noticeReader 
 		t.Fatalf("close notices pipe ends: %v", closeErr)
 	}
 	if err != nil {
-		t.Fatalf("start orrery notices: %v", err)
+		t.Fatalf("start vada notices: %v", err)
 	}
 	done := make(chan struct{})
 	go func() {
@@ -1278,7 +1278,7 @@ func (r *noticeReader) receive(t *testing.T) deskstream.Line {
 }
 
 // finish waits until the stream has ended and returns the notices not yet read. It has no deadline of its own.
-// A test calls it after orreryd exits, since orreryd's streams end when it does.
+// A test calls it after vadad exits, since vadad's streams end when it does.
 func (r *noticeReader) finish(t *testing.T) []notice {
 	t.Helper()
 	var got []notice
@@ -1330,7 +1330,7 @@ func readOption(t *testing.T, client *tmuxctl.Client, pane, name string) string 
 // run's. It has no deadline of its own, and fails at once when daemon exits first and option still does not read want.
 // A registry update's options are applied a moment after the update is written, so a test waits for them here too.
 // requireOption reads an option that is already set.
-func waitForOption(t *testing.T, daemon *orreryProcess, client *tmuxctl.Client, pane, name, want string) {
+func waitForOption(t *testing.T, daemon *vadaProcess, client *tmuxctl.Client, pane, name, want string) {
 	t.Helper()
 	ticker := time.NewTicker(pollEvery)
 	defer ticker.Stop()
@@ -1472,7 +1472,7 @@ func assertSummaryRun(t *testing.T, run, model string) {
 	}
 }
 
-func TestOrrerydDrivesHooksEndToEnd(t *testing.T) {
+func TestVadadDrivesHooksEndToEnd(t *testing.T) {
 	t.Parallel()
 	client, name := newServer(t)
 	pane := startPane(t, client, "sleep 300")
@@ -1484,11 +1484,11 @@ func TestOrrerydDrivesHooksEndToEnd(t *testing.T) {
 	if err := os.Mkdir(project, 0o700); err != nil {
 		t.Fatalf("make project: %v", err)
 	}
-	socket := filepath.Join(dir, "orreryd.sock")
+	socket := filepath.Join(dir, "vadad.sock")
 
 	stateHome := t.TempDir()
-	storetest.Seed(t, filepath.Join(stateHome, "orrery", "orrery.db"))
-	daemon := startBinary(t, "orreryd", scrubbedEnv("XDG_STATE_HOME="+stateHome, "HOME="+dir),
+	storetest.Seed(t, filepath.Join(stateHome, "vada", "vada.db"))
+	daemon := startBinary(t, "vadad", scrubbedEnv("XDG_STATE_HOME="+stateHome, "HOME="+dir),
 		append(sessionFlags(t), "-L", name, "--socket", socket, "--judge-delay", judgeDelay,
 			"--claude", fakeClaude, "--summary-model", exampleContextName+"="+exampleModel)...)
 	daemon.waitForListener(t, socket)
@@ -1525,7 +1525,7 @@ func TestOrrerydDrivesHooksEndToEnd(t *testing.T) {
 
 	// The summarizer's own session changes nothing: its waiting entry must not bind the pane that is done, since a
 	// leaked one would notify from that pane. A sentinel session in a second pane then waits for permission and notifies
-	// exactly once, and its waiting state marks the sentinel applied. orreryd reads registry entries in order, so the
+	// exactly once, and its waiting state marks the sentinel applied. vadad reads registry entries in order, so the
 	// summarizer's entry was read before the sentinel's.
 	sentinelPane := splitPane(t, client, pane)
 	summarizer := startClaudeSession(t, client, dir, pane, project,
@@ -1538,8 +1538,8 @@ func TestOrrerydDrivesHooksEndToEnd(t *testing.T) {
 		toolUseLine(t, "toolu_sentinel", "example-sentinel-tool", map[string]any{"command": "example"}))
 	sentinel.setStatus(t, paneregistry.StatusWaiting, paneregistry.WaitingPermission)
 	waitForOption(t, daemon, client, sentinelPane, protocol.OptionState, string(protocol.StateWaiting))
-	// The pane's state is written before its transition reaches orreryd, so the sentinel's question is awaited on the
-	// stream rather than stopping orreryd at the state. It is the first notice after the done: a summarizer's leaked
+	// The pane's state is written before its transition reaches vadad, so the sentinel's question is awaited on the
+	// stream rather than stopping vadad at the state. It is the first notice after the done: a summarizer's leaked
 	// notice, read first, would come before it and fail this check.
 	sentinelQuestion := nextNotice(t, notices)
 	if sentinelQuestion.state != string(protocol.StateWaiting) || sentinelQuestion.title != exampleTitle ||
@@ -1551,7 +1551,7 @@ func TestOrrerydDrivesHooksEndToEnd(t *testing.T) {
 		)
 	}
 
-	// orreryd writes every queued notice to its open streams before it exits, so once the stream has ended the reader
+	// vadad writes every queued notice to its open streams before it exits, so once the stream has ended the reader
 	// holds every notice the run produced.
 	wantExit(t, daemon.stop(t), 0)
 	if got := notices.finish(t); len(got) != 0 {
@@ -1567,9 +1567,9 @@ func writeFile(t *testing.T, path, content string, perm os.FileMode) {
 	exectest.WriteFile(t, path, []byte(content), perm)
 }
 
-// sessionFlags returns the flags that enable the session service of an orreryd a test starts. Panes reach orreryd only
+// sessionFlags returns the flags that enable the session service of an vadad a test starts. Panes reach vadad only
 // through the controller's node, which reports them and reads the desk through sessions.sock, so a test that drives
-// hooks and expects their notices, summaries or desk streams starts its orreryd with these.
+// hooks and expects their notices, summaries or desk streams starts its vadad with these.
 func sessionFlags(t *testing.T) []string {
 	t.Helper()
 	shell, err := exec.LookPath("sh")
@@ -1579,24 +1579,24 @@ func sessionFlags(t *testing.T) []string {
 	return []string{"--sessions", "--session-shell", shell}
 }
 
-// startSummaryDaemon starts orreryd on a socket in a fresh directory, with script as the summarizer's claude binary,
+// startSummaryDaemon starts vadad on a socket in a fresh directory, with script as the summarizer's claude binary,
 // and waits for its listener. It returns the daemon, its socket, and the directory that holds the fake claude's runs.
-func startSummaryDaemon(t *testing.T, server, script string) (*orreryProcess, string, string) {
+func startSummaryDaemon(t *testing.T, server, script string) (*vadaProcess, string, string) {
 	t.Helper()
 	dir := t.TempDir()
 	fakeClaude := filepath.Join(dir, "fake-claude.sh")
 	writeFile(t, fakeClaude, script, 0o700)
-	socket := filepath.Join(dir, "orreryd.sock")
+	socket := filepath.Join(dir, "vadad.sock")
 	// HOME is dir, so the daemon's session registry is the test's own and not the developer's.
-	storetest.Seed(t, filepath.Join(dir, "orrery", "orrery.db"))
-	daemon := startBinary(t, "orreryd", scrubbedEnv("XDG_STATE_HOME="+dir, "HOME="+dir),
+	storetest.Seed(t, filepath.Join(dir, "vada", "vada.db"))
+	daemon := startBinary(t, "vadad", scrubbedEnv("XDG_STATE_HOME="+dir, "HOME="+dir),
 		slices.Concat([]string{"-L", server, "--socket", socket, "--judge-delay", judgeDelay,
 			"--claude", fakeClaude, "--summary-model", exampleContextName + "=" + exampleModel}, sessionFlags(t))...)
 	daemon.waitForListener(t, socket)
 	return daemon, socket, dir
 }
 
-func TestOrrerydForgetsPaneOnSessionEnd(t *testing.T) {
+func TestVadadForgetsPaneOnSessionEnd(t *testing.T) {
 	t.Parallel()
 	client, name := newServer(t)
 	pane := startPane(t, client, "sleep 300")
@@ -1621,7 +1621,7 @@ func TestOrrerydForgetsPaneOnSessionEnd(t *testing.T) {
 
 	writeFile(t, filepath.Join(dir, summaryReleaseFile), "", 0o600)
 	// Once the controller's node has logged that it dropped the run's reply, the run can write nothing, and the Stop's
-	// request went with the SessionEnd, so no later run writes either. The node runs the pane's summaries, not orreryd.
+	// request went with the SessionEnd, so no later run writes either. The node runs the pane's summaries, not vadad.
 	daemon.node.waitForForgottenRun(t, client, pane)
 	for _, option := range []string{protocol.OptionSummary, protocol.OptionLabel} {
 		requireOption(t, client, pane, option, "")
@@ -1632,7 +1632,7 @@ func TestOrrerydForgetsPaneOnSessionEnd(t *testing.T) {
 // waitForForgottenRun waits until p logs summary.ForgottenRunLog for pane, which it does once a run in flight at the
 // pane's SessionEnd has finished and written nothing. It has no deadline of its own, and fails at once when the run
 // ends any other way: p logs summary.FailedRunLog for pane, or the run writes the pane's summary, or p exits.
-func (p *orreryProcess) waitForForgottenRun(t *testing.T, client *tmuxctl.Client, pane string) {
+func (p *vadaProcess) waitForForgottenRun(t *testing.T, client *tmuxctl.Client, pane string) {
 	t.Helper()
 	ticker := time.NewTicker(pollEvery)
 	defer ticker.Stop()
@@ -1661,7 +1661,7 @@ func (p *orreryProcess) waitForForgottenRun(t *testing.T, client *tmuxctl.Client
 	}
 }
 
-func TestOrrerydAsksLabelAfterSessionEnd(t *testing.T) {
+func TestVadadAsksLabelAfterSessionEnd(t *testing.T) {
 	t.Parallel()
 	client, name := newServer(t)
 	pane := startPane(t, client, "sleep 300")
@@ -1808,10 +1808,10 @@ func (v viewer) typeKey(t *testing.T) {
 	})
 }
 
-// TestOrrerydMarksViewedPaneSeenOnDone drives the built orreryd while a client shows window 0 of s1 and has just
+// TestVadadMarksViewedPaneSeenOnDone drives the built vadad while a client shows window 0 of s1 and has just
 // typed. paneA in window 0 is marked seen when it finishes. paneB in window 1, which the client does not show, stays
 // unseen when it finishes.
-func TestOrrerydMarksViewedPaneSeenOnDone(t *testing.T) {
+func TestVadadMarksViewedPaneSeenOnDone(t *testing.T) {
 	t.Parallel()
 	inner, name := newServer(t)
 	paneA := startPane(t, inner, "sleep 300")
@@ -1854,15 +1854,15 @@ func TestOrrerydMarksViewedPaneSeenOnDone(t *testing.T) {
 	}
 }
 
-func TestOrrerydUsageExitCodes(t *testing.T) {
+func TestVadadUsageExitCodes(t *testing.T) {
 	t.Parallel()
 	// Every case exits before any tmux call or socket use, so the socket below is never created.
-	socket := filepath.Join(t.TempDir(), "orreryd.sock")
+	socket := filepath.Join(t.TempDir(), "vadad.sock")
 	cases := []struct {
 		name string
 		args []string
 	}{
-		{name: "no socket", args: []string{"-L", "orrery-integration-unused"}},
+		{name: "no socket", args: []string{"-L", "vada-integration-unused"}},
 		{name: "summary model without =", args: []string{"--socket", socket, "--summary-model", exampleContextName}},
 		{name: "summary model with empty context", args: []string{
 			"--socket", socket, "--summary-model", "=" + exampleModel,
@@ -1876,14 +1876,14 @@ func TestOrrerydUsageExitCodes(t *testing.T) {
 			"--summary-model", exampleContextName + "=other-model",
 		}},
 		{name: "-L and -S", args: []string{
-			"--socket", socket, "-L", "orrery-integration-unused", "-S", "/dev/null",
+			"--socket", socket, "-L", "vada-integration-unused", "-S", "/dev/null",
 		}},
 		{name: "unexpected argument", args: []string{"--socket", socket, "extra"}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			out := runCommand(t, "orreryd", "", scrubbedEnv("XDG_STATE_HOME="+t.TempDir()), tc.args...)
+			out := runCommand(t, "vadad", "", scrubbedEnv("XDG_STATE_HOME="+t.TempDir()), tc.args...)
 			wantExit(t, out, 2)
 			if !strings.HasPrefix(out.stderr, "vadad: ") {
 				t.Fatalf("stderr %q, want vadad: prefix", out.stderr)
@@ -2065,7 +2065,7 @@ func TestShellOpensPopupOnInvokingClient(t *testing.T) {
 			invoking := attachClient(t, client, name, "s1", 80, 24)
 			other := attachClient(t, client, name, "s1", 200, 60)
 
-			wantExit(t, runOrrery(t, "", nil, "-L", name, "shell", "--dir", dir, "--client", invoking), 0)
+			wantExit(t, runVada(t, "", nil, "-L", name, "shell", "--dir", dir, "--client", invoking), 0)
 
 			sessionName := shell.Name(dir)
 			if _, err := client.Run(t.Context(), "has-session", "-t", "="+sessionName); err != nil {
@@ -2088,7 +2088,7 @@ func TestShellOpensPopupOnInvokingClient(t *testing.T) {
 func TestShellRefusesBadCommandLines(t *testing.T) {
 	t.Parallel()
 	// Every case exits before any tmux call that needs a server, so the server name below is never started.
-	const name = "orrery-integration-unused"
+	const name = "vada-integration-unused"
 	cases := []struct {
 		name string
 		args []string
@@ -2102,7 +2102,7 @@ func TestShellRefusesBadCommandLines(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			out := runOrrery(t, "", nil, append([]string{"-L", name}, tc.args...)...)
+			out := runVada(t, "", nil, append([]string{"-L", name}, tc.args...)...)
 			wantExit(t, out, 2)
 			if !strings.Contains(out.stderr, "usage: vada") ||
 				!strings.Contains(out.stderr, "shell --dir DIR --client TTY") {
@@ -2117,7 +2117,7 @@ func TestShellRelativeDirExitsOneWithoutSession(t *testing.T) {
 	client, name := newServer(t)
 	startPane(t, client, "sleep 300")
 
-	out := runOrrery(t, "", nil, "-L", name, "shell", "--dir", "example/relative", "--client", "/dev/pts/example")
+	out := runVada(t, "", nil, "-L", name, "shell", "--dir", "example/relative", "--client", "/dev/pts/example")
 	wantExit(t, out, 1)
 	if !strings.HasPrefix(out.stderr, "vada: ") {
 		t.Fatalf("stderr %q, want vada: prefix", out.stderr)
@@ -2136,16 +2136,16 @@ func TestShellRelativeDirExitsOneWithoutSession(t *testing.T) {
 func TestTmuxConfPrintsPluginForBinaryPath(t *testing.T) {
 	t.Parallel()
 	// os.Executable resolves symlinks, so the expected path is the resolved path of the built binary.
-	exe, err := filepath.EvalSymlinks(filepath.Join(os.Getenv(binDirEnv), "orrery"))
+	exe, err := filepath.EvalSymlinks(filepath.Join(os.Getenv(binDirEnv), "vada"))
 	if err != nil {
-		t.Fatalf("resolve orrery binary: %v", err)
+		t.Fatalf("resolve vada binary: %v", err)
 	}
 	var want bytes.Buffer
 	if err = tmuxconf.Print(&want, exe); err != nil {
 		t.Fatalf("tmuxconf.Print(%s): %v", exe, err)
 	}
 
-	out := runOrrery(t, "", nil, "tmux-conf")
+	out := runVada(t, "", nil, "tmux-conf")
 	wantExit(t, out, 0)
 	if out.stdout != want.String() {
 		t.Fatalf("stdout %q, want tmuxconf.Print output %q", out.stdout, want.String())
@@ -2158,16 +2158,16 @@ func TestTmuxConfPrintsPluginForBinaryPath(t *testing.T) {
 func TestTmuxConfPluginSourcesOnPrivateServer(t *testing.T) {
 	t.Parallel()
 	// tmux binds prefix Space to next-layout by default, so only the plugin's binding names the binary.
-	exe, err := filepath.EvalSymlinks(filepath.Join(os.Getenv(binDirEnv), "orrery"))
+	exe, err := filepath.EvalSymlinks(filepath.Join(os.Getenv(binDirEnv), "vada"))
 	if err != nil {
-		t.Fatalf("resolve orrery binary: %v", err)
+		t.Fatalf("resolve vada binary: %v", err)
 	}
 	client, _ := newServer(t)
 	startPane(t, client, "sleep 300")
 
-	out := runOrrery(t, "", nil, "tmux-conf")
+	out := runVada(t, "", nil, "tmux-conf")
 	wantExit(t, out, 0)
-	plugin := filepath.Join(t.TempDir(), "orrery.tmux")
+	plugin := filepath.Join(t.TempDir(), "vada.tmux")
 	writeFile(t, plugin, out.stdout, 0o600)
 	if _, err = client.Run(t.Context(), "source-file", plugin); err != nil {
 		t.Fatalf("source-file %s: %v", plugin, err)
@@ -2190,7 +2190,7 @@ func TestTmuxConfPluginSourcesOnPrivateServer(t *testing.T) {
 func TestTmuxConfRefusesStrayArgument(t *testing.T) {
 	t.Parallel()
 	// The exit happens before any tmux call, so no server is started.
-	out := runOrrery(t, "", nil, "tmux-conf", "extra")
+	out := runVada(t, "", nil, "tmux-conf", "extra")
 	wantExit(t, out, 2)
 	if !strings.Contains(out.stderr, "usage: vada") || !strings.Contains(out.stderr, "\n  tmux-conf ") {
 		t.Fatalf("stderr %q, want usage text listing tmux-conf", out.stderr)
@@ -2224,7 +2224,7 @@ func TestHelpPrintsCardWithServerPrefix(t *testing.T) {
 	t.Parallel()
 	name := prefixServer(t)
 
-	out := runOrrery(t, "", nil, "-L", name, "help")
+	out := runVada(t, "", nil, "-L", name, "help")
 	wantExit(t, out, 0)
 	if want := helpGolden(t, "card.golden"); out.stdout != want {
 		t.Fatalf("stdout does not match card.golden:\n%s", out.stdout)
@@ -2238,7 +2238,7 @@ func TestHelpHTMLPrintsPageWithServerPrefix(t *testing.T) {
 	t.Parallel()
 	name := prefixServer(t)
 
-	out := runOrrery(t, "", nil, "-L", name, "help", "--html")
+	out := runVada(t, "", nil, "-L", name, "help", "--html")
 	wantExit(t, out, 0)
 	if want := helpGolden(t, "page.golden"); out.stdout != want {
 		t.Fatalf("stdout does not match page.golden:\n%s", out.stdout)
@@ -2265,7 +2265,7 @@ func TestHelpWithoutServerPrintsCardWithoutPrefix(t *testing.T) {
 		_ = tmuxtest.Stop(t, tmuxctl.Server{Name: name})
 	})
 
-	out := runOrrery(t, "", nil, "-L", name, "help")
+	out := runVada(t, "", nil, "-L", name, "help")
 	wantExit(t, out, 0)
 	if out.stdout != want.String() {
 		t.Fatalf("stdout %q, want help.Card with an empty prefix %q", out.stdout, want.String())
@@ -2281,7 +2281,7 @@ func TestHelpWithoutServerPrintsCardWithoutPrefix(t *testing.T) {
 func TestHelpRefusesExtraArgument(t *testing.T) {
 	t.Parallel()
 	// The exit happens before any tmux call, so no server is started.
-	out := runOrrery(t, "", nil, "help", "extra")
+	out := runVada(t, "", nil, "help", "extra")
 	wantExit(t, out, 2)
 	if !strings.Contains(out.stderr, "usage: vada") || !strings.Contains(out.stderr, "\n  help ") {
 		t.Fatalf("stderr %q, want usage text listing help", out.stderr)
@@ -2438,7 +2438,7 @@ type treeWorld struct {
 	env       openEnv
 }
 
-// setupTree builds a treeWorld in a new openEnv and starts orrery tree in a pane of s1 for the invoking client.
+// setupTree builds a treeWorld in a new openEnv and starts vada tree in a pane of s1 for the invoking client.
 func setupTree(t *testing.T) treeWorld {
 	t.Helper()
 	return setupTreeIn(t, newOpenEnv(t))
@@ -2456,8 +2456,8 @@ func setupTreeIn(t *testing.T, env openEnv) treeWorld {
 	newSession(t, client, "s3", t.TempDir())
 	other := attachClient(t, client, name, "s3", 100, 30)
 
-	orrery := filepath.Join(os.Getenv(binDirEnv), "orrery")
-	tree := env.splitPane(t, name, "s1", fmt.Sprintf("%s -L %s tree --client %s", orrery, name, invoking))
+	vada := filepath.Join(os.Getenv(binDirEnv), "vada")
+	tree := env.splitPane(t, name, "s1", fmt.Sprintf("%s -L %s tree --client %s", vada, name, invoking))
 	waitForCursor(t, client, tree, "waiting")
 	return treeWorld{
 		client: client, invoking: invoking, other: other, target: target, targetDir: targetDir, tree: tree,
@@ -2560,7 +2560,7 @@ func TestTreeEscInPickerChangesNothing(t *testing.T) {
 
 func TestTreeRefusesMissingClient(t *testing.T) {
 	t.Parallel()
-	out := runOrrery(t, "", nil, "-L", "orrery-integration-unused", "tree")
+	out := runVada(t, "", nil, "-L", "vada-integration-unused", "tree")
 	wantExit(t, out, 2)
 	if !strings.Contains(out.stderr, "usage: vada") || !strings.Contains(out.stderr, "tree --client TTY") {
 		t.Fatalf("stderr %q, want usage text listing tree --client TTY", out.stderr)
@@ -2587,7 +2587,7 @@ func TestTreeXArchivesClaudePaneBeforeClose(t *testing.T) {
 	sendKeys(t, w.client, w.tree, true, "y")
 	waitUntil(t, func() bool { return !paneListed(t, w.client, w.target) })
 
-	records, err := archive.ForDir(filepath.Join(stateHome, "orrery", "archive.jsonl"), w.targetDir)
+	records, err := archive.ForDir(filepath.Join(stateHome, "vada", "archive.jsonl"), w.targetDir)
 	if err != nil {
 		t.Fatalf("archive.ForDir: %v", err)
 	}
@@ -2633,15 +2633,15 @@ func paneListed(t *testing.T, client *tmuxctl.Client, pane string) bool {
 	return slices.Contains(strings.Fields(out), pane)
 }
 
-// orreryPath returns the built orrery binary.
-func orreryPath() string {
-	return filepath.Join(os.Getenv(binDirEnv), "orrery")
+// vadaPath returns the built vada binary.
+func vadaPath() string {
+	return filepath.Join(os.Getenv(binDirEnv), "vada")
 }
 
 // openEnv is the environment an open or tree test gives each process it starts: a fake claude leads PATH, and HOME,
-// XDG_STATE_HOME, XDG_CONFIG_HOME and XDG_RUNTIME_DIR are the test's own temp directories. No orreryd listens under
-// that XDG_RUNTIME_DIR, so orrery finds no daemon. The test starts its tmux server in it, so every pane inherits it,
-// and passes it to each orrery it runs outside tmux. The test sets no process environment, so it runs in parallel.
+// XDG_STATE_HOME, XDG_CONFIG_HOME and XDG_RUNTIME_DIR are the test's own temp directories. No vadad listens under
+// that XDG_RUNTIME_DIR, so vada finds no daemon. The test starts its tmux server in it, so every pane inherits it,
+// and passes it to each vada it runs outside tmux. The test sets no process environment, so it runs in parallel.
 type openEnv struct {
 	claude     fakeTool
 	path       string
@@ -2721,19 +2721,19 @@ func (e openEnv) splitPane(t *testing.T, name, pane, command string) string {
 	return strings.TrimSpace(string(out))
 }
 
-// writeRoots writes content to the orrery roots file under env's XDG_CONFIG_HOME and returns the file's path.
+// writeRoots writes content to the vada roots file under env's XDG_CONFIG_HOME and returns the file's path.
 func (e openEnv) writeRoots(t *testing.T, content string) string {
 	t.Helper()
-	if err := os.Mkdir(filepath.Join(e.configHome, "orrery"), 0o700); err != nil {
-		t.Fatalf("make orrery config directory: %v", err)
+	if err := os.Mkdir(filepath.Join(e.configHome, "vada"), 0o700); err != nil {
+		t.Fatalf("make vada config directory: %v", err)
 	}
-	path := filepath.Join(e.configHome, "orrery", "roots")
+	path := filepath.Join(e.configHome, "vada", "roots")
 	writeFile(t, path, content, 0o600)
 	return path
 }
 
 // openWorld is a private server for the open tests. Session s1 is the invoking client's session and holds the pane
-// that runs orrery. Session s2 is the existing session NAME. Session s3 is the other client's session.
+// that runs vada. Session s2 is the existing session NAME. Session s3 is the other client's session.
 type openWorld struct {
 	client   *tmuxctl.Client
 	name     string
@@ -2767,24 +2767,24 @@ func setupOpenIn(t *testing.T, env openEnv, cols int) openWorld {
 	return openWorld{client: client, name: name, invoking: invoking, other: other, claude: env.claude, env: env}
 }
 
-// runInPane starts orrery with args in a new pane of s1, so the command runs with TMUX set. The pane then prints
+// runInPane starts vada with args in a new pane of s1, so the command runs with TMUX set. The pane then prints
 // "exit STATUS" and waits. It returns the pane's ID.
 func (w openWorld) runInPane(t *testing.T, args string) string {
 	t.Helper()
-	command := fmt.Sprintf("%s -L %s %s; echo exit $?; sleep 300", orreryPath(), w.name, args)
+	command := fmt.Sprintf("%s -L %s %s; echo exit $?; sleep 300", vadaPath(), w.name, args)
 	return w.env.splitPane(t, w.name, "s1", command)
 }
 
-// runBareInPane is runInPane with orrery's PATH set to bare for that one command, so the pane's shell keeps its PATH.
+// runBareInPane is runInPane with vada's PATH set to bare for that one command, so the pane's shell keeps its PATH.
 func (w openWorld) runBareInPane(t *testing.T, bare, args string) string {
 	t.Helper()
-	command := fmt.Sprintf("PATH='%s' %s -L %s %s; echo exit $?; sleep 300", bare, orreryPath(), w.name, args)
+	command := fmt.Sprintf("PATH='%s' %s -L %s %s; echo exit $?; sleep 300", bare, vadaPath(), w.name, args)
 	return w.env.splitPane(t, w.name, "s1", command)
 }
 
 // barePath returns a directory holding only tmux, through a symlink, and claude, a script that runs the fake claude.
-// orrery runs with this directory as its whole PATH in the bare-PATH tests, so it finds tmux and claude and no other
-// tool. tmux gives each pane that orrery creates the PATH of the client that created it, so claude restores the test's
+// vada runs with this directory as its whole PATH in the bare-PATH tests, so it finds tmux and claude and no other
+// tool. tmux gives each pane that vada creates the PATH of the client that created it, so claude restores the test's
 // PATH before it runs the fake, as a user's claude runs with the user's PATH.
 func barePath(t *testing.T, env openEnv) string {
 	t.Helper()
@@ -2909,7 +2909,7 @@ func TestOpenOutsideTmuxAttachesNamedSession(t *testing.T) {
 	env := newOpenEnv(t)
 	client, name := env.startServer(t, "s2", t.TempDir())
 	known := knownClients(t, client)
-	sc := startScript(t, fmt.Sprintf("stty cols 80 rows 24; %s -L %s open s2", orreryPath(), name), env.vars()...)
+	sc := startScript(t, fmt.Sprintf("stty cols 80 rows 24; %s -L %s open s2", vadaPath(), name), env.vars()...)
 	waitForNewClient(t, client, "s2", known, sc)
 }
 
@@ -2921,7 +2921,7 @@ func TestOpenNewSessionOutsideTmuxCreatesDirectoryAndAttaches(t *testing.T) {
 	client, name := env.startServer(t, "s1", t.TempDir())
 	known := knownClients(t, client)
 	sc := startScript(t, fmt.Sprintf("stty cols 80 rows 24; %s -L %s open new example-new --root %s",
-		orreryPath(), name, root), env.vars()...)
+		vadaPath(), name, root), env.vars()...)
 	waitForNewClient(t, client, "example-new", known, sc)
 
 	dir := filepath.Join(root, "example-new")
@@ -2949,7 +2949,7 @@ func TestOpenNewSessionDefaultsToPersonalUnderHome(t *testing.T) {
 	}
 	client, name := env.startServer(t, "s1", t.TempDir())
 	known := knownClients(t, client)
-	sc := startScript(t, fmt.Sprintf("stty cols 80 rows 24; %s -L %s open new example-new", orreryPath(), name),
+	sc := startScript(t, fmt.Sprintf("stty cols 80 rows 24; %s -L %s open new example-new", vadaPath(), name),
 		env.vars()...)
 	waitForNewClient(t, client, "example-new", known, sc)
 
@@ -3061,7 +3061,7 @@ func TestBarePathOpenMissingPathExitsOne(t *testing.T) {
 	w := setupOpen(t)
 	before := sessionNames(t, w.client)
 	missing := filepath.Join(t.TempDir(), "example-missing")
-	out := runOrrery(t, "", append(w.env.vars(), "PATH="+barePath(t, w.env)), "-L", w.name, "open", missing)
+	out := runVada(t, "", append(w.env.vars(), "PATH="+barePath(t, w.env)), "-L", w.name, "open", missing)
 	wantExit(t, out, 1)
 	if !strings.Contains(out.stderr, missing) {
 		t.Fatalf("stderr %q, want the path %s", out.stderr, missing)
@@ -3186,7 +3186,7 @@ func TestOpenIntentMalformedRootsFileRefuses(t *testing.T) {
 	claude := env.claude
 	_, name := env.startServer(t, "s1", t.TempDir())
 
-	out := runOrrery(t, "", env.vars(), "-L", name, "open", "--intent", "two words")
+	out := runVada(t, "", env.vars(), "-L", name, "open", "--intent", "two words")
 	wantExit(t, out, 1)
 	if !strings.Contains(out.stderr, roots) || !strings.Contains(out.stderr, "line 1") {
 		t.Fatalf("stderr %q, want the roots file %s and line 1", out.stderr, roots)
@@ -3201,7 +3201,7 @@ func TestOpenRemoteDotRefusesWithoutCreating(t *testing.T) {
 	env := newOpenEnv(t)
 	client, name := env.startServer(t, "s1", t.TempDir())
 	before := sessionNames(t, client)
-	out := runOrrery(t, "", env.vars(), "-L", name, "open", "--remote", ".")
+	out := runVada(t, "", env.vars(), "-L", name, "open", "--remote", ".")
 	wantExit(t, out, 1)
 	if !strings.Contains(out.stderr, "open .: the current directory is on the remote host") {
 		t.Fatalf("stderr %q, want the open . remote refusal", out.stderr)
@@ -3213,7 +3213,7 @@ func TestOpenRemoteDotRefusesWithoutCreating(t *testing.T) {
 
 func TestOpenRefusesIntentWithArgs(t *testing.T) {
 	t.Parallel()
-	out := runOrrery(t, "", nil, "-L", "orrery-integration-unused", "open", "--intent", "two words", "NAME")
+	out := runVada(t, "", nil, "-L", "vada-integration-unused", "open", "--intent", "two words", "NAME")
 	wantExit(t, out, 2)
 	if !strings.Contains(out.stderr, "--intent takes no ARGS") || !strings.Contains(out.stderr, "usage: vada") {
 		t.Fatalf("stderr %q, want the --intent refusal with usage text", out.stderr)
@@ -3267,7 +3267,7 @@ func serverSocket(t *testing.T, client *tmuxctl.Client) string {
 	return strings.TrimSpace(out)
 }
 
-// treePIDs returns the IDs of the tree processes orrery starts for tty on the tmux server at socket: each process whose
+// treePIDs returns the IDs of the tree processes vada starts for tty on the tmux server at socket: each process whose
 // command line ends in tree --client TTY and whose TMUX names socket. A pts number is reused, by the next test and by
 // other test binaries on the machine, so a tree is matched on its server as well as its client: matched on tty alone, a
 // test would find, and its cleanup kill, the tree another test's popup runs on the same pts.
@@ -3458,7 +3458,7 @@ func TestOpenNoArgumentOutsideTmuxAttachesRecentAndShowsTree(t *testing.T) {
 	client, name := env.startServer(t, "s1", t.TempDir())
 	newRecentSession(t, client, "s2")
 	known := knownClients(t, client)
-	sc := startScript(t, fmt.Sprintf("stty cols 80 rows 24; %s -L %s open", orreryPath(), name), env.vars()...)
+	sc := startScript(t, fmt.Sprintf("stty cols 80 rows 24; %s -L %s open", vadaPath(), name), env.vars()...)
 	tty := waitForNewClient(t, client, "s2", known, sc)
 	killTreesAtCleanup(t, client, tty)
 	waitForTreePopup(t, client, tty, sc)
@@ -3543,10 +3543,10 @@ func (ep *pushEndpoint) subscription() push.Subscription {
 	}
 }
 
-// registerPush stores the subscriptions for endpoints in the push store under stateHome, where orreryd reads them.
+// registerPush stores the subscriptions for endpoints in the push store under stateHome, where vadad reads them.
 func registerPush(t *testing.T, stateHome string, endpoints ...*pushEndpoint) {
 	t.Helper()
-	store, err := push.NewStore(filepath.Join(stateHome, "orrery", "push.json"), []string{"127.0.0.1"})
+	store, err := push.NewStore(filepath.Join(stateHome, "vada", "push.json"), []string{"127.0.0.1"})
 	if err != nil {
 		t.Fatalf("open push store: %v", err)
 	}
@@ -3557,7 +3557,7 @@ func registerPush(t *testing.T, stateHome string, endpoints ...*pushEndpoint) {
 	}
 }
 
-// startPushDaemon starts orreryd for server with the fake claude script, the push store under stateHome, and
+// startPushDaemon starts vadad for server with the fake claude script, the push store under stateHome, and
 // SSL_CERT_FILE trusting the certificate of ep's server, with the session service on (sessionFlags), since the pushes
 // it tests are sent for the panes the controller's node reports. extra is passed as more flags. It waits for the
 // listener and returns the daemon and socket.
@@ -3566,22 +3566,22 @@ func startPushDaemon(
 	server, dir, stateHome string,
 	ep *pushEndpoint,
 	extra ...string,
-) (*orreryProcess, string) {
+) (*vadaProcess, string) {
 	t.Helper()
-	storetest.Seed(t, filepath.Join(stateHome, "orrery", "orrery.db"))
+	storetest.Seed(t, filepath.Join(stateHome, "vada", "vada.db"))
 	fakeClaude := filepath.Join(dir, "fake-claude.sh")
 	writeFile(t, fakeClaude, fakeClaudeScript, 0o700)
 	roots := filepath.Join(dir, "push-roots.pem")
 	writeFile(t, roots, string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: ep.server.Certificate().Raw})),
 		0o600)
-	socket := filepath.Join(dir, "orreryd.sock")
+	socket := filepath.Join(dir, "vadad.sock")
 	args := slices.Concat([]string{
 		"-L", server, "--socket", socket, "--judge-delay", judgeDelay, "--judge-timeout", judgeTimeout,
 		"--claude", fakeClaude, "--summary-model", exampleContextName + "=" + exampleModel, "--push-host", "127.0.0.1",
 	}, sessionFlags(t), extra)
 	// HOME is dir, so the daemon's session registry is the test's own and not the developer's, whose live sessions would
 	// otherwise bind this server's panes.
-	daemon := startBinary(t, "orreryd",
+	daemon := startBinary(t, "vadad",
 		scrubbedEnv("XDG_STATE_HOME="+stateHome, "SSL_CERT_FILE="+roots, "HOME="+dir), args...)
 	daemon.waitForListener(t, socket)
 	return daemon, socket
@@ -3694,7 +3694,7 @@ func decryptPush(t *testing.T, body []byte, uaPrivate *ecdh.PrivateKey, authSecr
 	return padded[:len(padded)-1]
 }
 
-func TestOrrerydPushesEncryptedNotifications(t *testing.T) {
+func TestVadadPushesEncryptedNotifications(t *testing.T) {
 	t.Parallel()
 	client, name := newServer(t)
 	pane := startPane(t, client, "sleep 300")
@@ -3718,14 +3718,14 @@ func TestOrrerydPushesEncryptedNotifications(t *testing.T) {
 	}
 	assertPushed(t, endpoint, pane, protocol.StateDone)
 
-	// orreryd awaits every notification before it exits, so a request still queued after the stop is an extra one.
+	// vadad awaits every notification before it exits, so a request still queued after the stop is an extra one.
 	wantExit(t, daemon.stop(t), 0)
 	if extra := len(endpoint.requests); extra != 0 {
 		t.Fatalf("%d push requests beyond one per transition", extra)
 	}
 }
 
-func TestOrrerydPushFailureHidesEndpointURL(t *testing.T) {
+func TestVadadPushFailureHidesEndpointURL(t *testing.T) {
 	t.Parallel()
 	client, name := newServer(t)
 	pane := startPane(t, client, "sleep 300")
@@ -3753,17 +3753,17 @@ func TestOrrerydPushFailureHidesEndpointURL(t *testing.T) {
 	}
 }
 
-func TestOrrerydWithoutPushStoreExitsOne(t *testing.T) {
+func TestVadadWithoutPushStoreExitsOne(t *testing.T) {
 	t.Parallel()
-	// Without XDG_STATE_HOME or HOME the push store has no path, so orreryd exits before it listens.
+	// Without XDG_STATE_HOME or HOME the push store has no path, so vadad exits before it listens.
 	var env []string
 	for _, entry := range scrubbedEnv() {
 		if !strings.HasPrefix(entry, "XDG_STATE_HOME=") && !strings.HasPrefix(entry, "HOME=") {
 			env = append(env, entry)
 		}
 	}
-	socket := filepath.Join(t.TempDir(), "orreryd.sock")
-	daemon := startExitingOrreryd(t, env, "--socket", socket)
+	socket := filepath.Join(t.TempDir(), "vadad.sock")
+	daemon := startExitingVadad(t, env, "--socket", socket)
 	out := daemon.exitOutcome(t)
 	wantExit(t, out, 1)
 	if !strings.Contains(out.stderr, "push store") {
@@ -3782,7 +3782,7 @@ const (
 	servePushHost = "push.example.test"
 	serveEndpoint = "https://" + servePushHost + "/synthetic-topic"
 	serveClient   = "example-client"
-	unusedServer  = "orrery-integration-unused"
+	unusedServer  = "vada-integration-unused"
 )
 
 // loopbackListen returns a --listen address on a random loopback IP with port 0, for serve to bind a port of its own
@@ -3801,7 +3801,7 @@ func loopbackListen(t *testing.T) string {
 
 // serveAddr waits until serve has written the address it bound to stderr, and returns it. It has no deadline of its
 // own, and fails at once when serve exits first.
-func (p *orreryProcess) serveAddr(t *testing.T) string {
+func (p *vadaProcess) serveAddr(t *testing.T) string {
 	t.Helper()
 	ticker := time.NewTicker(pollEvery)
 	defer ticker.Stop()
@@ -3820,12 +3820,12 @@ func (p *orreryProcess) serveAddr(t *testing.T) string {
 	}
 }
 
-// startServe starts the built orrery serving the API for tmux server name, with one --allow-login per login and
+// startServe starts the built vada serving the API for tmux server name, with one --allow-login per login and
 // XDG_STATE_HOME under stateHome, on a port of its own choosing (see serveAddr). It returns the process and the
 // address serve bound.
-// startServe starts orrery serve for tmux server name, with the store under stateHome, the hosts file under configHome,
-// and the controller's orreryd on socket, which serve's panes reach through its session socket.
-func startServe(t *testing.T, stateHome, configHome, socket, name string, logins ...string) (*orreryProcess, string) {
+// startServe starts vada serve for tmux server name, with the store under stateHome, the hosts file under configHome,
+// and the controller's vadad on socket, which serve's panes reach through its session socket.
+func startServe(t *testing.T, stateHome, configHome, socket, name string, logins ...string) (*vadaProcess, string) {
 	t.Helper()
 	loginFlags := make([]string, 0, 2*len(logins))
 	for _, login := range logins {
@@ -3833,7 +3833,7 @@ func startServe(t *testing.T, stateHome, configHome, socket, name string, logins
 	}
 	args := slices.Concat([]string{"-L", name, "--socket", socket, "serve", "--listen", loopbackListen(t),
 		"--control-timeout", controlTimeout, "--push-host", servePushHost}, loginFlags)
-	p := startBinary(t, "orrery", scrubbedEnv("XDG_STATE_HOME="+stateHome, "XDG_CONFIG_HOME="+configHome), args...)
+	p := startBinary(t, "vada", scrubbedEnv("XDG_STATE_HOME="+stateHome, "XDG_CONFIG_HOME="+configHome), args...)
 	addr := p.serveAddr(t)
 	return p, addr
 }
@@ -3893,10 +3893,10 @@ func guardHeaders(login string) map[string]string {
 // so the calls that follow pass the device check. It fails the test when a registration is refused.
 func registerServeDevices(t *testing.T, base string, logins ...string) {
 	t.Helper()
-	devices := orreryv1connect.NewDevicesClient(&http.Client{}, base)
+	devices := vadav1connect.NewDevicesClient(&http.Client{}, base)
 	for _, login := range logins {
-		req := withHeaders(&orreryv1.DevicesRegisterRequest{
-			Id: deviceOf(login), Kind: orreryv1.DeviceKind_DEVICE_KIND_ANDROID, Name: "synthetic phone",
+		req := withHeaders(&vadav1.DevicesRegisterRequest{
+			Id: deviceOf(login), Kind: vadav1.DeviceKind_DEVICE_KIND_ANDROID, Name: "synthetic phone",
 		}, guardHeaders(login))
 		if _, err := devices.Register(t.Context(), req); err != nil {
 			t.Fatalf("Devices.Register for %s: %v", login, err)
@@ -3942,7 +3942,7 @@ func freshSubscription(t *testing.T, endpoint string) push.Subscription {
 // registerBody returns the binary Push.Register request that stores sub.
 func registerBody(t *testing.T, sub push.Subscription) string {
 	t.Helper()
-	raw, err := proto.Marshal(&orreryv1.RegisterRequest{Endpoint: sub.Endpoint, P256Dh: sub.P256dh, Auth: sub.Auth})
+	raw, err := proto.Marshal(&vadav1.RegisterRequest{Endpoint: sub.Endpoint, P256Dh: sub.P256dh, Auth: sub.Auth})
 	if err != nil {
 		t.Fatalf("encode subscription: %v", err)
 	}
@@ -3954,9 +3954,9 @@ func registerBody(t *testing.T, sub push.Subscription) string {
 func assertServeAPI(t *testing.T, base, pane string) {
 	t.Helper()
 	ctx := t.Context()
-	panes := orreryv1connect.NewPanesClient(&http.Client{}, base)
+	panes := vadav1connect.NewPanesClient(&http.Client{}, base)
 	for _, login := range []string{exampleLogin, otherLogin} {
-		listed, err := panes.List(ctx, withHeaders(&orreryv1.PanesListRequest{}, guardHeaders(login)))
+		listed, err := panes.List(ctx, withHeaders(&vadav1.PanesListRequest{}, guardHeaders(login)))
 		if err != nil {
 			t.Fatalf("Panes.List for %s: %v", login, err)
 		}
@@ -3964,13 +3964,13 @@ func assertServeAPI(t *testing.T, base, pane string) {
 			t.Fatalf("panes %v for %s, want exactly pane %s", got, login, pane)
 		}
 	}
-	listPath := base + orreryv1connect.PanesListProcedure
+	listPath := base + vadav1connect.PanesListProcedure
 	noLogin := map[string]string{server.HeaderClient: serveClient}
 	wantStatus(t, apiDo(t, http.MethodGet, listPath, "", noLogin), http.StatusForbidden)
 	wantStatus(t, apiDo(t, http.MethodGet, listPath, "", guardHeaders(strangerLogin)), http.StatusForbidden)
 
 	// A pane call names the host the listing gave the pane, which for the controller's own pane is testHost.
-	screen, err := panes.Screen(ctx, withHeaders(&orreryv1.ScreenRequest{Pane: pane, Host: testHost},
+	screen, err := panes.Screen(ctx, withHeaders(&vadav1.ScreenRequest{Pane: pane, Host: testHost},
 		guardHeaders(exampleLogin)))
 	if err != nil {
 		t.Fatalf("Panes.Screen: %v", err)
@@ -3984,7 +3984,7 @@ func assertServeAPI(t *testing.T, base, pane string) {
 // header and its device, and that the guard refuses the same call without the header and stores nothing.
 func assertServeWrites(t *testing.T, base, stateHome string) {
 	t.Helper()
-	target := base + orreryv1connect.PushRegisterProcedure
+	target := base + vadav1connect.PushRegisterProcedure
 	writeHeaders := map[string]string{
 		server.HeaderLogin:       exampleLogin,
 		server.HeaderClient:      serveClient,
@@ -3998,7 +3998,7 @@ func assertServeWrites(t *testing.T, base, stateHome string) {
 	withoutClient := map[string]string{server.HeaderLogin: exampleLogin, "Content-Type": "application/proto"}
 	wantStatus(t, apiDo(t, http.MethodPost, target, forged, withoutClient), http.StatusForbidden)
 
-	stored, err := push.NewStore(filepath.Join(stateHome, "orrery", "push.json"), []string{servePushHost})
+	stored, err := push.NewStore(filepath.Join(stateHome, "vada", "push.json"), []string{servePushHost})
 	if err != nil {
 		t.Fatalf("open push store: %v", err)
 	}
@@ -4011,17 +4011,17 @@ func assertServeWrites(t *testing.T, base, stateHome string) {
 	}
 }
 
-// startControllerDaemon starts orreryd on a socket in dir, for tmux server server with its store under stateHome, and
+// startControllerDaemon starts vadad on a socket in dir, for tmux server server with its store under stateHome, and
 // returns it with its socket. startProcess starts the controller's node beside it, so the controller's panes reach the
 // store and its calls reach the node, as they do on the controller's machine.
-func startControllerDaemon(t *testing.T, server, dir, stateHome string) (*orreryProcess, string) {
+func startControllerDaemon(t *testing.T, server, dir, stateHome string) (*vadaProcess, string) {
 	t.Helper()
-	storetest.Seed(t, filepath.Join(stateHome, "orrery", "orrery.db"))
+	storetest.Seed(t, filepath.Join(stateHome, "vada", "vada.db"))
 	fakeClaude := filepath.Join(dir, "fake-claude.sh")
 	writeFile(t, fakeClaude, fakeClaudeScript, 0o700)
-	socket := filepath.Join(dir, "orreryd.sock")
+	socket := filepath.Join(dir, "vadad.sock")
 	args := slices.Concat([]string{"-L", server, "--socket", socket, "--claude", fakeClaude}, sessionFlags(t))
-	daemon := startBinary(t, "orreryd", scrubbedEnv("XDG_STATE_HOME="+stateHome, "HOME="+dir), args...)
+	daemon := startBinary(t, "vadad", scrubbedEnv("XDG_STATE_HOME="+stateHome, "HOME="+dir), args...)
 	daemon.waitForListener(t, socket)
 	return daemon, socket
 }
@@ -4030,12 +4030,12 @@ func startControllerDaemon(t *testing.T, server, dir, stateHome string) (*orrery
 // the pane to the store.
 func waitForServePane(t *testing.T, base, pane string) {
 	t.Helper()
-	panes := orreryv1connect.NewPanesClient(&http.Client{}, base)
+	panes := vadav1connect.NewPanesClient(&http.Client{}, base)
 	ticker := time.NewTicker(pollEvery)
 	defer ticker.Stop()
 	for {
 		stopIfFailed(t)
-		listed, err := panes.List(t.Context(), withHeaders(&orreryv1.PanesListRequest{}, guardHeaders(exampleLogin)))
+		listed, err := panes.List(t.Context(), withHeaders(&vadav1.PanesListRequest{}, guardHeaders(exampleLogin)))
 		if err != nil {
 			t.Fatalf("Panes.List for %s: %v", exampleLogin, err)
 		}
@@ -4054,9 +4054,9 @@ func TestServeServesAPIOnLoopback(t *testing.T) {
 	pane := startPane(t, client, "echo example-screen; sleep 300")
 	waitForScreen(t, client, pane, "example-screen")
 	stateHome := t.TempDir()
-	// serve names its controller by the hosts file's name, which is the name the controller's orreryd and node carry.
+	// serve names its controller by the hosts file's name, which is the name the controller's vadad and node carry.
 	configHome := t.TempDir()
-	hostsDir := filepath.Join(configHome, "orrery")
+	hostsDir := filepath.Join(configHome, "vada")
 	if err := os.Mkdir(hostsDir, 0o700); err != nil {
 		t.Fatalf("make hosts directory: %v", err)
 	}
@@ -4083,7 +4083,7 @@ func TestServeRefusesNonLoopbackListen(t *testing.T) {
 			t.Parallel()
 			// The config is the test's own, so a hosts.toml on the machine cannot refuse serve before Listen does.
 			env := scrubbedEnv("XDG_STATE_HOME="+t.TempDir(), "XDG_CONFIG_HOME="+t.TempDir())
-			out := runCommand(t, "orrery", "", env, "-L", unusedServer, "serve",
+			out := runCommand(t, "vada", "", env, "-L", unusedServer, "serve",
 				"--listen", listen, "--allow-login", exampleLogin)
 			wantExit(t, out, 1)
 			if !strings.Contains(out.stderr, "is not a loopback IP literal") {
@@ -4109,7 +4109,7 @@ func TestServeUsageExitCodes(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			args := append([]string{"-L", unusedServer, "serve"}, tc.args...)
-			out := runCommand(t, "orrery", "", scrubbedEnv("XDG_STATE_HOME="+t.TempDir()), args...)
+			out := runCommand(t, "vada", "", scrubbedEnv("XDG_STATE_HOME="+t.TempDir()), args...)
 			wantExit(t, out, 2)
 			if !strings.HasPrefix(out.stderr, "vada: ") || !strings.Contains(out.stderr, "  serve --listen ADDR") {
 				t.Fatalf("stderr %q, want a vada: message and usage text that lists serve", out.stderr)
@@ -4120,7 +4120,7 @@ func TestServeUsageExitCodes(t *testing.T) {
 
 // fakeClaudeEnv names the environment variable TestMain sets to the path of the wrapper that runs the fake claude with
 // git on its PATH. An environment variable rather than a package variable carries it, as GIT_CONFIG_GLOBAL is carried.
-const fakeClaudeEnv = "ORRERY_TEST_FAKE_CLAUDE"
+const fakeClaudeEnv = "VADA_TEST_FAKE_CLAUDE"
 
 // writeFakeClaudeWrapper writes, in dir, a script that puts the directory of the git on the test's PATH first on PATH
 // and then runs the fake claude at script, and returns the script's path. A session's login shell rebuilds PATH from

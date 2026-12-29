@@ -24,7 +24,7 @@ import {
   InboxTakeResponseSchema,
   MessageReceiptSchema,
   ReceiptState,
-} from "../gen/orrery/v1/inbox_pb";
+} from "../gen/vada/v1/inbox_pb";
 import {
   AskResponseSchema,
   Control,
@@ -36,7 +36,7 @@ import {
   Sessions,
   type SessionsWatchConversationResponse,
   type WatchConversationResponse,
-} from "../gen/orrery/v1/orrery_pb";
+} from "../gen/vada/v1/vada_pb";
 import { accountsServe } from "./accounts";
 import { schedulesServe, type SchedulesFake } from "./schedules";
 import { type Slices, sampleSlices } from "./slices";
@@ -49,7 +49,7 @@ export type FixtureTransport = {
   readonly schedules: SchedulesFake;
   readonly transport: Transport;
   readonly clients: ReturnType<typeof createClients>;
-  // unserved lists the procedure of each refused call, in the order the calls came, as "orrery.v1.Picker/Ask". It grows
+  // unserved lists the procedure of each refused call, in the order the calls came, as "vada.v1.Picker/Ask". It grows
   // as calls come, and the fixture is the only writer.
   readonly unserved: readonly string[];
   // onUnserved registers a listener, called with the procedure each time one is added to unserved. It returns the

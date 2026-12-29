@@ -17,7 +17,7 @@ import (
 	"testing"
 
 	"github.com/joshsymonds/vada/internal/enginehost"
-	"github.com/joshsymonds/vada/internal/gen/orrery/engine/v1/enginev1connect"
+	"github.com/joshsymonds/vada/internal/gen/vada/engine/v1/enginev1connect"
 )
 
 // cronCallPath is the RPC of cron_list and cron_delete, which the tests make fail.
@@ -93,7 +93,7 @@ func startToolDaemon(t *testing.T, fake http.Handler) string {
 			t.Errorf("serve session socket: %v", err)
 		}
 	})
-	return filepath.Join(dir, "orreryd.sock")
+	return filepath.Join(dir, "vadad.sock")
 }
 
 // toolStdin returns a file holding text, rewound, for a command's stdin.
@@ -258,7 +258,7 @@ func callEveryTool(t *testing.T, getenv func(string) string) []toolCall {
 // bodies, and prints the same text: on stdout with exit 0, or, for a tool error, on stderr with exit 1.
 func TestToolEntryRunsEveryToolLikeToolsCall(t *testing.T) {
 	// Both entry points run model_list in this process. Keep it independent of installed provider CLIs.
-	t.Setenv("ORRERY_MODEL_CATALOG", `{"antigravity":[{"id":"example-a"}],"muse":[{"id":"example-b"}]}`)
+	t.Setenv("VADA_MODEL_CATALOG", `{"antigravity":[{"id":"example-a"}],"muse":[{"id":"example-b"}]}`)
 	calls := callEveryTool(t, envFrom(nil))
 	made := 0
 	for _, call := range calls {

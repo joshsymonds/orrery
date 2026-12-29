@@ -4,8 +4,8 @@ import (
 	"context"
 	"errors"
 
-	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
-	"github.com/joshsymonds/vada/internal/gen/orrery/engine/v1/enginev1connect"
+	v1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
+	"github.com/joshsymonds/vada/internal/gen/vada/engine/v1/enginev1connect"
 )
 
 const commandInstructions = `
@@ -26,7 +26,7 @@ func commandTools(set serverOptions) ([]Tool, error) {
 	switch set.deliveryRole {
 	case "":
 		description = "Run literal argv here or on a specific host. Cross-host copies are disposable. " +
-			"Use schedule:{} for .orrery.toml defaults. For first use or expanded access, cite the latest owner message in full as ownerInstruction only when it requests project scheduling. " +
+			"Use schedule:{} for .vada.toml defaults. For first use or expanded access, cite the latest owner message in full as ownerInstruction only when it requests project scheduling. " +
 			"For Director evidence add designId and generation " +
 			"with revision (accepted Candidate ID) or release and destination."
 	case directorRole, engineerRole, "Implementer", shipperRole, "delivery":

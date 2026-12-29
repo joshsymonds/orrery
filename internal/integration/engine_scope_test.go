@@ -28,17 +28,17 @@ func scopedFixture(t *testing.T) (*engineFixture, string, string) {
 	return f, scope, argsFile
 }
 
-// TestEngineHolderScopeSurvivesStop proves the --holder-scope path end to end. A session an orreryd started with the flag
-// runs its holder under the fake systemd-run, with the scope's argv, and orreryd's state
-// directory. Stopping that orreryd
+// TestEngineHolderScopeSurvivesStop proves the --holder-scope path end to end. A session an vadad started with the flag
+// runs its holder under the fake systemd-run, with the scope's argv, and vadad's state
+// directory. Stopping that vadad
 // detaches the session and records nothing for it, so its fake claude keeps running and its row stays working with its
-// unfinished text. A restarted orreryd re-adopts the session at its reconcile: the fake still runs, the row is working with
+// unfinished text. A restarted vadad re-adopts the session at its reconcile: the fake still runs, the row is working with
 // the same text, and the session stops when it is asked to.
 func TestEngineHolderScopeSurvivesStop(t *testing.T) {
 	t.Parallel()
 	f, scope, argsFile := scopedFixture(t)
 
-	daemon := f.startOrreryd(t, true, "--holder-scope", scope)
+	daemon := f.startVadad(t, true, "--holder-scope", scope)
 	stateDir := filepath.Dir(f.dbPath)
 	dir := f.sessionDir(t, "scope")
 	id := f.start(t, dir, stallPrompt)
@@ -47,13 +47,13 @@ func TestEngineHolderScopeSurvivesStop(t *testing.T) {
 	f.waitForUnfinishedText(t, id)
 	pid := fakeClaudePID(t, dir)
 
-	orreryBin := filepath.Join(os.Getenv(binDirEnv), "orrery")
+	vadaBin := filepath.Join(os.Getenv(binDirEnv), "vada")
 	argv := recordedArgv(t, argsFile)
 	unit := scopeUnitOf(t, argv, id)
 	wantPrefix := []string{
 		"--user", "--scope", "--collect", "--expand-environment=no", "-p", "OOMPolicy=continue",
 		"--unit", unit,
-		orreryBin, "holder", "--session", id, "--state-dir", stateDir, "--",
+		vadaBin, "holder", "--session", id, "--state-dir", stateDir, "--",
 	}
 	if len(argv) <= len(wantPrefix) || !slices.Equal(argv[:len(wantPrefix)], wantPrefix) {
 		t.Fatalf("systemd-run argv %q does not start with %q", argv, wantPrefix)
@@ -74,7 +74,7 @@ func TestEngineHolderScopeSurvivesStop(t *testing.T) {
 		t.Fatalf("unfinished text rows of %s after stop = %d, want 1", id, n)
 	}
 
-	restarted := f.startOrreryd(t, true, "--holder-scope", scope)
+	restarted := f.startVadad(t, true, "--holder-scope", scope)
 	requireProcessRunning(t, pid)
 	if got := f.stateOf(t, id); got != "working" {
 		t.Fatalf("state of %s after restart = %q, want working", id, got)
@@ -89,12 +89,12 @@ func TestEngineHolderScopeSurvivesStop(t *testing.T) {
 	wantExit(t, restarted.stop(t), 0)
 }
 
-// TestEngineHolderScopeSigkillReadoptsStalledTurn proves that a restart after orreryd is killed mid-turn re-adopts the
+// TestEngineHolderScopeSigkillReadoptsStalledTurn proves that a restart after vadad is killed mid-turn re-adopts the
 // session: its holder and fake claude keep running, and its row stays working with the stalled text.
 func TestEngineHolderScopeSigkillReadoptsStalledTurn(t *testing.T) {
 	t.Parallel()
 	f, scope, _ := scopedFixture(t)
-	daemon := f.startOrreryd(t, true, "--holder-scope", scope)
+	daemon := f.startVadad(t, true, "--holder-scope", scope)
 	stateDir := filepath.Dir(f.dbPath)
 	dir := f.sessionDir(t, "readopt-stall")
 	id := f.start(t, dir, stallPrompt)
@@ -102,8 +102,8 @@ func TestEngineHolderScopeSigkillReadoptsStalledTurn(t *testing.T) {
 	f.waitForUnfinished(t, id, "fake stalling 1")
 	pid := fakeClaudePID(t, dir)
 
-	killOrreryd(t, daemon)
-	restarted := f.startOrreryd(t, true, "--holder-scope", scope)
+	killVadad(t, daemon)
+	restarted := f.startVadad(t, true, "--holder-scope", scope)
 
 	requireProcessRunning(t, pid)
 	if got := f.stateOf(t, id); got != "working" {
@@ -119,12 +119,12 @@ func TestEngineHolderScopeSigkillReadoptsStalledTurn(t *testing.T) {
 	wantExit(t, restarted.stop(t), 0)
 }
 
-// TestEngineHolderScopeSigkillReadoptsAskedQuestion proves that a restart after orreryd is killed while a question waits
+// TestEngineHolderScopeSigkillReadoptsAskedQuestion proves that a restart after vadad is killed while a question waits
 // re-adopts the session: the question is still open, the answer reaches the fake claude, and the turn finishes.
 func TestEngineHolderScopeSigkillReadoptsAskedQuestion(t *testing.T) {
 	t.Parallel()
 	f, scope, _ := scopedFixture(t)
-	daemon := f.startOrreryd(t, true, "--holder-scope", scope)
+	daemon := f.startVadad(t, true, "--holder-scope", scope)
 	stateDir := filepath.Dir(f.dbPath)
 	dir := f.sessionDir(t, "readopt-ask")
 	id := f.start(t, dir, "ASK")
@@ -132,27 +132,27 @@ func TestEngineHolderScopeSigkillReadoptsAskedQuestion(t *testing.T) {
 	f.waitForEvent(t, id, store.EventEngineRequest, `"requestId":"ask-1"`)
 	pid := fakeClaudePID(t, dir)
 
-	killOrreryd(t, daemon)
-	restarted := f.startOrreryd(t, true, "--holder-scope", scope)
+	killVadad(t, daemon)
+	restarted := f.startVadad(t, true, "--holder-scope", scope)
 
 	requireProcessRunning(t, pid)
 	f.waitForHistory(t, id, func(h store.EngineHistory) bool {
 		return h.State == "waiting" && h.Question == "Which color?"
 	})
 	// The stored question reads waiting before the restart re-adopts the session, so the answer is retried until the
-	// restarted orreryd holds it, which its controller's node being heard sets off. A held question takes the answer.
+	// restarted vadad holds it, which its controller's node being heard sets off. A held question takes the answer.
 	wantExit(t, f.untilHeld(t, "session", "answer", id, "ask-1", "red"), 0)
 	f.waitForBlock(t, id, "fake answered 1")
 	f.stopSession(t, id, dir)
 	wantExit(t, restarted.stop(t), 0)
 }
 
-// killOrreryd sends SIGKILL to the orreryd daemon the test started and waits for it to exit. Its holders keep running.
-func killOrreryd(t *testing.T, daemon *orreryProcess) {
+// killVadad sends SIGKILL to the vadad daemon the test started and waits for it to exit. Its holders keep running.
+func killVadad(t *testing.T, daemon *vadaProcess) {
 	t.Helper()
 	daemon.asked.Store(true)
 	if err := daemon.cmd.Process.Signal(syscall.SIGKILL); err != nil {
-		t.Fatalf("kill orreryd: %v", err)
+		t.Fatalf("kill vadad: %v", err)
 	}
 	daemon.exitOutcome(t)
 }
@@ -180,8 +180,8 @@ func scopeUnitOf(t *testing.T, argv []string, id string) string {
 		t.Fatalf("systemd-run argv %q has no --unit", argv)
 	}
 	unit := argv[i+1]
-	if !regexp.MustCompile("^orrery-hold-" + regexp.QuoteMeta(id) + "-[0-9a-f]{16}$").MatchString(unit) {
-		t.Fatalf("scope unit %q, want orrery-hold-%s with a 16-digit hex nonce", unit, id)
+	if !regexp.MustCompile("^vada-hold-" + regexp.QuoteMeta(id) + "-[0-9a-f]{16}$").MatchString(unit) {
+		t.Fatalf("scope unit %q, want vada-hold-%s with a 16-digit hex nonce", unit, id)
 	}
 	return unit
 }

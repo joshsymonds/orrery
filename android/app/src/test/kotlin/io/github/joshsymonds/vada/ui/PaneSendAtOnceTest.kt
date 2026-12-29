@@ -20,13 +20,13 @@ import io.github.joshsymonds.vada.api.Reply
 import io.github.joshsymonds.vada.api.StreamEnd
 import io.github.joshsymonds.vada.awaitExactlyOne
 import io.github.joshsymonds.vada.awaitUntil
-import io.github.joshsymonds.orrery.gen.orrery.v1.ConversationItem as ConversationItemProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.ConversationResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.MarkSeenResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.MessageReceipt as MessageReceiptProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.Pane as PaneProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.PanesListResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.ReceiptState as ReceiptStateProto
+import io.github.joshsymonds.vada.gen.vada.v1.ConversationItem as ConversationItemProto
+import io.github.joshsymonds.vada.gen.vada.v1.ConversationResponse
+import io.github.joshsymonds.vada.gen.vada.v1.MarkSeenResponse
+import io.github.joshsymonds.vada.gen.vada.v1.MessageReceipt as MessageReceiptProto
+import io.github.joshsymonds.vada.gen.vada.v1.Pane as PaneProto
+import io.github.joshsymonds.vada.gen.vada.v1.PanesListResponse
+import io.github.joshsymonds.vada.gen.vada.v1.ReceiptState as ReceiptStateProto
 import io.github.joshsymonds.vada.mainThreadAndroidComposeRule
 import java.util.concurrent.CountDownLatch
 import org.junit.Assert.assertEquals
@@ -55,10 +55,10 @@ class PaneSendAtOnceTest {
         const val SENDING = "SENDING"
         const val YOU = "YOU"
         const val FAILED_REASON = "the pane is gone"
-        const val PANES_PATH = "/orrery.v1.Panes/List"
-        const val CONVERSATION_PATH = "/orrery.v1.Panes/Conversation"
-        const val SEEN_PATH = "/orrery.v1.Panes/MarkSeen"
-        const val STREAM_PATH = "/orrery.v1.Panes/WatchConversation"
+        const val PANES_PATH = "/vada.v1.Panes/List"
+        const val CONVERSATION_PATH = "/vada.v1.Panes/Conversation"
+        const val SEEN_PATH = "/vada.v1.Panes/MarkSeen"
+        const val STREAM_PATH = "/vada.v1.Panes/WatchConversation"
     }
 
     @Test

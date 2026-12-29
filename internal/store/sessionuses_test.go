@@ -17,7 +17,7 @@ import (
 // invented rows of a test into the file.
 func openUsageStore(t *testing.T) (*sql.DB, string) {
 	t.Helper()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	storetest.Seed(t, path)
 	raw := pgtest.Admin(t, path)
 	t.Cleanup(func() {

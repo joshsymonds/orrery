@@ -4,14 +4,14 @@ import (
 	"slices"
 	"testing"
 
-	fleetv1 "github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1"
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
+	fleetv1 "github.com/joshsymonds/vada/internal/gen/vada/fleet/v1"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
 )
 
 // watchWorkAt is the watch_conversation Work with id, which watches pane %3.
 func watchWorkAt(id string) *fleetv1.Work {
 	return &fleetv1.Work{Id: id, Kind: &fleetv1.Work_WatchConversation{
-		WatchConversation: &orreryv1.WatchConversationRequest{Pane: "%3"},
+		WatchConversation: &vadav1.WatchConversationRequest{Pane: "%3"},
 	}}
 }
 
@@ -21,7 +21,7 @@ func watchWorkAt(id string) *fleetv1.Work {
 func TestPaneWorkMessagesNodeNumbersDeltas(t *testing.T) {
 	t.Parallel()
 	panes := newPanesService()
-	panes.deltas = []*orreryv1.WatchConversationResponse{watchDelta(1), watchDelta(2), watchDelta(3)}
+	panes.deltas = []*vadav1.WatchConversationResponse{watchDelta(1), watchDelta(2), watchDelta(3)}
 	panes.hold = true
 	controller := newPaneController(nil, takeStream{
 		works: []*fleetv1.Work{watchWorkAt("5"), watchWorkAt("6")},

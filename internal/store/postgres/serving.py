@@ -17,9 +17,9 @@ import subprocess
 import tempfile
 
 
-HBA = """local all orrery_writer reject
-local all orrery_owner peer map=controller
-local orrery orrery_reader peer map=controller
+HBA = """local all vada_writer reject
+local all vada_owner peer map=controller
+local vada vada_reader peer map=controller
 """
 
 
@@ -62,8 +62,8 @@ class Serving:
         self.location = locator.read_bytes()
         location = json.loads(self.location)
         self.socket = location["Socket"]
-        if (not os.path.isabs(self.socket) or "," in self.socket or location["Database"] != "orrery"
-                or location["Writer"] != "orrery_writer" or location["Reader"] != "orrery_reader"):
+        if (not os.path.isabs(self.socket) or "," in self.socket or location["Database"] != "vada"
+                or location["Writer"] != "vada_writer" or location["Reader"] != "vada_reader"):
             raise ValueError("unexpected controller location")
 
     def _save(self, state, **changes):
@@ -105,16 +105,16 @@ class Serving:
 
     def _psql(self, role, query):
         return ["psql", "-XAtqw", "-v", "ON_ERROR_STOP=1", "-h", self.socket, "-p", "5432",
-                "-U", role, "-d", "orrery", "-c", query]
+                "-U", role, "-d", "vada", "-c", query]
 
     def _live(self, data):
         query = """SELECT json_build_object('system', system_identifier::text, 'database', current_database(),
             'schema', version || ' ' || digest, 'data', current_setting('data_directory'),
             'hba', current_setting('hba_file'), 'start', pg_postmaster_start_time(),
             'tcp', current_setting('listen_addresses'), 'socket', current_setting('unix_socket_directories'),
-            'writer', EXISTS (SELECT FROM pg_stat_activity WHERE usename='orrery_writer'))
-            FROM pg_control_system(), orrery_internal.controller_schema"""
-        row = json.loads(self._run(*self._psql("orrery_owner", query)))
+            'writer', EXISTS (SELECT FROM pg_stat_activity WHERE usename='vada_writer'))
+            FROM pg_control_system(), vada_internal.controller_schema"""
+        row = json.loads(self._run(*self._psql("vada_owner", query)))
         if not data.samefile(row["data"]):
             raise ValueError("unexpected serving directory")
         return row
@@ -183,7 +183,7 @@ class Serving:
                 or row["hba"] != str(self.hba) or self.hba.read_text() != HBA
                 or row["tcp"] or row["socket"] != self.socket or row["writer"]):
             raise ValueError("unexpected target or writer fence")
-        attempt = subprocess.run(self._psql("orrery_writer", "SELECT 1"), env=self.env,
+        attempt = subprocess.run(self._psql("vada_writer", "SELECT 1"), env=self.env,
                                  text=True, capture_output=True)
         if attempt.returncode != 2 or "pg_hba.conf rejects connection" not in attempt.stderr:
             raise ValueError("no live writer rejection")

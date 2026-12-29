@@ -94,8 +94,8 @@ func (q *Queries) ClearLLMAccountGroup(ctx context.Context, groupID string) erro
 const countEnginePrompts = `-- name: CountEnginePrompts :one
 SELECT COUNT(*) FROM events AS prompts
 WHERE prompts.session_id = $1 AND prompts.kind = 'engine_prompt'
-  AND (orrery_internal.project_json(prompts.payload) #>> '{promptId}') = $2
-  AND NOT (COALESCE((orrery_internal.project_json(prompts.payload) #>> '{sender}'), '') = 'event' AND EXISTS (
+  AND (vada_internal.project_json(prompts.payload) #>> '{promptId}') = $2
+  AND NOT (COALESCE((vada_internal.project_json(prompts.payload) #>> '{sender}'), '') = 'event' AND EXISTS (
       SELECT 1 FROM prompt_states AS states
       WHERE states.session_id = prompts.session_id AND states.write_id = prompts.write_id
         AND states.state IN ('canceled', 'discarded')
@@ -163,7 +163,7 @@ func (q *Queries) CountLLMAccount(ctx context.Context, id string) (int64, error)
 const countOwnerPromptsOfWrite = `-- name: CountOwnerPromptsOfWrite :one
 SELECT COUNT(*) FROM events
 WHERE session_id = $1 AND kind = 'engine_prompt' AND write_id = $2
-  AND COALESCE((orrery_internal.project_json(payload) #>> '{sender}'), '') = 'owner'
+  AND COALESCE((vada_internal.project_json(payload) #>> '{sender}'), '') = 'owner'
 `
 
 type CountOwnerPromptsOfWriteParams struct {
@@ -570,7 +570,7 @@ INSERT INTO prompt_states (session_id, write_id, state)
 SELECT prompts.session_id, prompts.write_id, 'discarded' FROM events AS prompts
 WHERE prompts.session_id = $1 AND prompts.kind = 'engine_prompt' AND prompts.write_id <> ''
   AND prompts.seq > (SELECT sessions.prompts_from FROM sessions WHERE sessions.id = $1)
-  AND (COALESCE((orrery_internal.project_json(prompts.payload) #>> '{sender}'), '') <> 'owner'
+  AND (COALESCE((vada_internal.project_json(prompts.payload) #>> '{sender}'), '') <> 'owner'
        OR (SELECT sessions.kind FROM sessions WHERE sessions.id = $1) = 'step')
   AND NOT EXISTS (
       SELECT 1 FROM prompt_states AS states
@@ -985,7 +985,7 @@ SELECT sessions.id, sessions.dir, sessions.title, sessions.conversation_summary,
     SELECT MAX(events.at) FROM events
     WHERE events.session_id = sessions.id AND events.kind = 'engine_turn_ended'
 ), 0) AS BIGINT) AS turn_at, CAST(COALESCE((
-    SELECT (orrery_internal.project_json(events.payload) #>> '{text}') FROM events
+    SELECT (vada_internal.project_json(events.payload) #>> '{text}') FROM events
     WHERE events.session_id = sessions.id AND events.kind = 'engine_prompt'
     ORDER BY events.seq LIMIT 1
 ), '') AS TEXT) AS first_prompt
@@ -1270,11 +1270,11 @@ func (q *Queries) GetPlacedSession(ctx context.Context, id string) (PlacedSessio
 }
 
 const getPromptWrite = `-- name: GetPromptWrite :one
-SELECT events.write_id, CAST((orrery_internal.project_json(events.payload) #>> '{text}') AS TEXT) AS text,
-       CAST(COALESCE((orrery_internal.project_json(events.payload) #>> '{sender}'), '') AS TEXT) AS sender
+SELECT events.write_id, CAST((vada_internal.project_json(events.payload) #>> '{text}') AS TEXT) AS text,
+       CAST(COALESCE((vada_internal.project_json(events.payload) #>> '{sender}'), '') AS TEXT) AS sender
 FROM events
 WHERE events.session_id = $1 AND events.kind = 'engine_prompt'
-  AND (orrery_internal.project_json(events.payload) #>> '{promptId}') = $2
+  AND (vada_internal.project_json(events.payload) #>> '{promptId}') = $2
 ORDER BY events.seq
 LIMIT 1
 `
@@ -1360,7 +1360,7 @@ func (q *Queries) GetSession(ctx context.Context, id string) (Session, error) {
 
 const getUntitledEngineSession = `-- name: GetUntitledEngineSession :one
 SELECT sessions.id, sessions.dir, CAST(COALESCE((
-    SELECT (orrery_internal.project_json(events.payload) #>> '{text}') FROM events
+    SELECT (vada_internal.project_json(events.payload) #>> '{text}') FROM events
     WHERE events.session_id = sessions.id AND events.kind = 'engine_prompt'
     ORDER BY events.seq LIMIT 1
 ), '') AS TEXT) AS first_prompt
@@ -2077,7 +2077,7 @@ func (q *Queries) InsertUserIfMissing(ctx context.Context, arg InsertUserIfMissi
 
 const lastTurnEnds = `-- name: LastTurnEnds :many
 SELECT events.session_id, CAST(MAX(events.at) AS BIGINT) AS at FROM events
-WHERE events.kind = 'session_changed' AND (orrery_internal.project_json(events.payload) #>> '{fields,state}') = 'done'
+WHERE events.kind = 'session_changed' AND (vada_internal.project_json(events.payload) #>> '{fields,state}') = 'done'
 GROUP BY events.session_id
 ORDER BY events.session_id
 `
@@ -2713,7 +2713,7 @@ SELECT sessions.id, sessions.dir, sessions.title, sessions.conversation_summary,
     SELECT MAX(events.at) FROM events
     WHERE events.session_id = sessions.id AND events.kind = 'engine_turn_ended'
 ), 0) AS BIGINT) AS turn_at, CAST(COALESCE((
-    SELECT (orrery_internal.project_json(events.payload) #>> '{text}') FROM events
+    SELECT (vada_internal.project_json(events.payload) #>> '{text}') FROM events
     WHERE events.session_id = sessions.id AND events.kind = 'engine_prompt'
     ORDER BY events.seq LIMIT 1
 ), '') AS TEXT) AS first_prompt
@@ -2768,9 +2768,9 @@ func (q *Queries) ListHeadlineDueSessions(ctx context.Context) ([]ListHeadlineDu
 }
 
 const listHolderPrompts = `-- name: ListHolderPrompts :many
-SELECT events.write_id, CAST((orrery_internal.project_json(events.payload) #>> '{text}') AS TEXT) AS text,
-       CASE WHEN orrery_internal.project_json(events.payload)->>'sender' = 'event'
-            THEN COALESCE(orrery_internal.project_json(events.payload)->>'promptId','') ELSE '' END::text AS event_id FROM events
+SELECT events.write_id, CAST((vada_internal.project_json(events.payload) #>> '{text}') AS TEXT) AS text,
+       CASE WHEN vada_internal.project_json(events.payload)->>'sender' = 'event'
+            THEN COALESCE(vada_internal.project_json(events.payload)->>'promptId','') ELSE '' END::text AS event_id FROM events
 WHERE events.session_id = $1 AND events.kind = 'engine_prompt' AND events.write_id <> ''
   AND (events.seq > (SELECT sessions.prompts_from FROM sessions WHERE sessions.id = $1)
        OR events.write_id IN (SELECT value FROM json_array_elements_text((SELECT sessions.carried FROM sessions WHERE sessions.id = $1)::json) AS item(value)))
@@ -3298,11 +3298,11 @@ WITH queued AS MATERIALIZED (
     ) AS latest
     WHERE latest.state = 'queued'
 )
-SELECT prompts.write_id, CAST(COALESCE((orrery_internal.project_json(prompts.payload) #>> '{promptId}'), '') AS TEXT) AS prompt_id,
-       CAST((orrery_internal.project_json(prompts.payload) #>> '{text}') AS TEXT) AS text
+SELECT prompts.write_id, CAST(COALESCE((vada_internal.project_json(prompts.payload) #>> '{promptId}'), '') AS TEXT) AS prompt_id,
+       CAST((vada_internal.project_json(prompts.payload) #>> '{text}') AS TEXT) AS text
 FROM events AS prompts
 WHERE prompts.session_id = $1 AND prompts.kind = 'engine_prompt' AND prompts.write_id <> ''
-  AND COALESCE((orrery_internal.project_json(prompts.payload) #>> '{sender}'), '') = 'owner'
+  AND COALESCE((vada_internal.project_json(prompts.payload) #>> '{sender}'), '') = 'owner'
   AND NOT EXISTS (SELECT 1 FROM sessions WHERE sessions.id = $1 AND sessions.kind = 'step')
   AND EXISTS (SELECT 1 FROM queued)
   AND prompts.write_id IN (SELECT queued.write_id FROM queued)
@@ -3492,9 +3492,9 @@ func (q *Queries) ListPendingNotices(ctx context.Context) ([]PendingNotice, erro
 }
 
 const listPromptStates = `-- name: ListPromptStates :many
-SELECT CAST(COALESCE((orrery_internal.project_json(prompts.payload) #>> '{promptId}'), '') AS TEXT) AS prompt_id,
-       CAST((orrery_internal.project_json(prompts.payload) #>> '{text}') AS TEXT) AS text,
-       CAST(COALESCE((orrery_internal.project_json(prompts.payload) #>> '{sender}'), '') AS TEXT) AS sender,
+SELECT CAST(COALESCE((vada_internal.project_json(prompts.payload) #>> '{promptId}'), '') AS TEXT) AS prompt_id,
+       CAST((vada_internal.project_json(prompts.payload) #>> '{text}') AS TEXT) AS text,
+       CAST(COALESCE((vada_internal.project_json(prompts.payload) #>> '{sender}'), '') AS TEXT) AS sender,
        states.state
 FROM prompt_states AS states
 JOIN events AS prompts ON prompts.session_id = states.session_id AND prompts.kind = 'engine_prompt'
@@ -3541,9 +3541,9 @@ func (q *Queries) ListPromptStates(ctx context.Context, id string) ([]ListPrompt
 }
 
 const listPromptsOfWrites = `-- name: ListPromptsOfWrites :many
-SELECT events.write_id, CAST(COALESCE((orrery_internal.project_json(events.payload) #>> '{promptId}'), '') AS TEXT) AS prompt_id,
-       CAST((orrery_internal.project_json(events.payload) #>> '{text}') AS TEXT) AS text,
-       CAST(COALESCE((orrery_internal.project_json(events.payload) #>> '{sender}'), '') AS TEXT) AS sender
+SELECT events.write_id, CAST(COALESCE((vada_internal.project_json(events.payload) #>> '{promptId}'), '') AS TEXT) AS prompt_id,
+       CAST((vada_internal.project_json(events.payload) #>> '{text}') AS TEXT) AS text,
+       CAST(COALESCE((vada_internal.project_json(events.payload) #>> '{sender}'), '') AS TEXT) AS sender
 FROM events
 WHERE events.session_id = $1 AND events.kind = 'engine_prompt'
   AND events.write_id IN (SELECT value FROM json_array_elements_text($2::text::json) AS item(value))
@@ -3678,8 +3678,8 @@ WHERE sessions.kind = 'engine' AND EXISTS (
       AND interrupts.seq > COALESCE((
           SELECT MAX(owners.seq) FROM events AS owners
           WHERE owners.session_id = sessions.id AND ((owners.kind = 'engine_prompt'
-            AND COALESCE((orrery_internal.project_json(owners.payload) #>> '{sender}'), '') IN ('owner', 'engine'))
-            OR (owners.kind = 'engine_changed' AND orrery_internal.project_json(owners.payload) #>> '{fields,goalResumed}' = 'true'))
+            AND COALESCE((vada_internal.project_json(owners.payload) #>> '{sender}'), '') IN ('owner', 'engine'))
+            OR (owners.kind = 'engine_changed' AND vada_internal.project_json(owners.payload) #>> '{fields,goalResumed}' = 'true'))
       ), 0)
 )
 ORDER BY sessions.id
@@ -3710,14 +3710,14 @@ func (q *Queries) ListQuietSessions(ctx context.Context) ([]string, error) {
 
 const listRecentTurns = `-- name: ListRecentTurns :many
 SELECT CAST(CASE WHEN events.kind = 'engine_prompt' THEN 'user' ELSE 'assistant' END AS TEXT) AS role,
-       CAST((orrery_internal.project_json(events.payload) #>> '{text}') AS TEXT) AS text
+       CAST((vada_internal.project_json(events.payload) #>> '{text}') AS TEXT) AS text
 FROM events
 WHERE events.session_id = $1
   AND (events.kind = 'engine_prompt' OR (
       events.kind = 'engine_block'
-      AND (orrery_internal.project_json(events.payload) #>> '{kind}') = 'text'
-      AND (orrery_internal.project_json(events.payload) #>> '{role}') = 'assistant'
-      AND COALESCE((orrery_internal.project_json(events.payload) #>> '{parentToolUseId}'), '') = ''
+      AND (vada_internal.project_json(events.payload) #>> '{kind}') = 'text'
+      AND (vada_internal.project_json(events.payload) #>> '{role}') = 'assistant'
+      AND COALESCE((vada_internal.project_json(events.payload) #>> '{parentToolUseId}'), '') = ''
   ))
 ORDER BY events.seq DESC
 LIMIT $2::bigint
@@ -4125,9 +4125,9 @@ func (q *Queries) ListStaleEngineSessionIDs(ctx context.Context, arg ListStaleEn
 }
 
 const listTurnCallBlocks = `-- name: ListTurnCallBlocks :many
-SELECT CAST((orrery_internal.project_json(events.payload) #>> '{toolUseId}') AS TEXT) AS tool_use_id, events.at FROM events
-WHERE events.session_id = $1 AND events.kind = 'engine_block' AND (orrery_internal.project_json(events.payload) #>> '{kind}') = 'tool_call'
-  AND COALESCE((orrery_internal.project_json(events.payload) #>> '{parentToolUseId}'), '') = ''
+SELECT CAST((vada_internal.project_json(events.payload) #>> '{toolUseId}') AS TEXT) AS tool_use_id, events.at FROM events
+WHERE events.session_id = $1 AND events.kind = 'engine_block' AND (vada_internal.project_json(events.payload) #>> '{kind}') = 'tool_call'
+  AND COALESCE((vada_internal.project_json(events.payload) #>> '{parentToolUseId}'), '') = ''
   AND events.seq > (
       SELECT CAST(COALESCE(MAX(turns.seq), 0) AS BIGINT) FROM events AS turns
       WHERE turns.session_id = $1 AND turns.kind = 'engine_turn_ended'
@@ -4164,7 +4164,7 @@ func (q *Queries) ListTurnCallBlocks(ctx context.Context, id string) ([]ListTurn
 }
 
 const listTurnCallLongs = `-- name: ListTurnCallLongs :many
-SELECT CAST((orrery_internal.project_json(events.payload) #>> '{toolUseId}') AS TEXT) AS tool_use_id FROM events
+SELECT CAST((vada_internal.project_json(events.payload) #>> '{toolUseId}') AS TEXT) AS tool_use_id FROM events
 WHERE events.session_id = $1 AND events.kind = 'engine_call_long'
   AND events.seq > (
       SELECT CAST(COALESCE(MAX(turns.seq), 0) AS BIGINT) FROM events AS turns
@@ -4197,11 +4197,11 @@ func (q *Queries) ListTurnCallLongs(ctx context.Context, id string) ([]string, e
 }
 
 const listTurnRequests = `-- name: ListTurnRequests :many
-SELECT CAST((orrery_internal.project_json(events.payload) #>> '{requestId}') AS TEXT) AS request_id,
-       CAST((orrery_internal.project_json(events.payload) #>> '{toolUseId}') AS TEXT) AS tool_use_id, events.at
+SELECT CAST((vada_internal.project_json(events.payload) #>> '{requestId}') AS TEXT) AS request_id,
+       CAST((vada_internal.project_json(events.payload) #>> '{toolUseId}') AS TEXT) AS tool_use_id, events.at
 FROM events
 WHERE events.session_id = $1 AND events.kind = 'engine_request'
-  AND COALESCE(((orrery_internal.project_json(events.payload) #>> '{refused}')::boolean::integer), 0) = 0
+  AND COALESCE(((vada_internal.project_json(events.payload) #>> '{refused}')::boolean::integer), 0) = 0
   AND events.seq > (
       SELECT CAST(COALESCE(MAX(turns.seq), 0) AS BIGINT) FROM events AS turns
       WHERE turns.session_id = $1 AND turns.kind = 'engine_turn_ended'
@@ -4469,7 +4469,7 @@ func (q *Queries) ListUnsettledInboxAllByID(ctx context.Context) ([]HostInbox, e
 
 const listUntitledEngineSessions = `-- name: ListUntitledEngineSessions :many
 SELECT sessions.id, sessions.dir, CAST(COALESCE((
-    SELECT (orrery_internal.project_json(events.payload) #>> '{text}') FROM events
+    SELECT (vada_internal.project_json(events.payload) #>> '{text}') FROM events
     WHERE events.session_id = sessions.id AND events.kind = 'engine_prompt'
     ORDER BY events.seq LIMIT 1
 ), '') AS TEXT) AS first_prompt

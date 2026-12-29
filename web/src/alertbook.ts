@@ -1,6 +1,6 @@
 import { create } from "@bufbuild/protobuf";
 
-import type { Alert, InboxTakeResponse } from "./gen/orrery/v1/inbox_pb";
+import type { Alert, InboxTakeResponse } from "./gen/vada/v1/inbox_pb";
 import {
   type InAppNotice,
   InAppNoticeSchema,
@@ -8,7 +8,7 @@ import {
   ListedNoticeSchema,
   type NoticeKey,
   NoticeKeySchema,
-} from "./gen/orrery/v1/notice_pb";
+} from "./gen/vada/v1/notice_pb";
 import { noticeKey } from "./noticewords";
 
 // AlertBook is the page's alerts from the client inbox: each alert once, with the marks the page keeps on it. An alert is

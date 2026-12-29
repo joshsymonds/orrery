@@ -14,8 +14,8 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"github.com/joshsymonds/vada/internal/daemon"
-	fleetv1 "github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1"
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
+	fleetv1 "github.com/joshsymonds/vada/internal/gen/vada/fleet/v1"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
 	"github.com/joshsymonds/vada/internal/protocol"
 	"github.com/joshsymonds/vada/internal/store"
 )
@@ -78,7 +78,7 @@ func newNohostFixture(t *testing.T, seed func(*testing.T, *store.Store)) *nohost
 		t.Setenv(key, value)
 	}
 	getenv := func(key string) string { return env[key] }
-	writeRoutingFile(t, filepath.Join(config, "orrery", "hosts.toml"), fmt.Sprintf(
+	writeRoutingFile(t, filepath.Join(config, "vada", "hosts.toml"), fmt.Sprintf(
 		"name = %q\n\n[[hosts]]\nname = %q\naddress = %q\n",
 		nohostController, nohostRemote, net.JoinHostPort(nohostRemoteIP, "1"),
 	))
@@ -88,7 +88,7 @@ func newNohostFixture(t *testing.T, seed func(*testing.T, *store.Store)) *nohost
 	notify := listenReady(t, root, ready)
 	return &nohostFixture{
 		getenv: getenv, shell: testShell(t), claude: testClaude(t),
-		socket: filepath.Join(root, "orreryd.sock"), relay: relayFreeAddr(t), notify: notify, ready: ready,
+		socket: filepath.Join(root, "vadad.sock"), relay: relayFreeAddr(t), notify: notify, ready: ready,
 		clock: &nohostClock{},
 	}
 }
@@ -241,8 +241,8 @@ func nohostSeedDone(t *testing.T, st *store.Store) {
 	t.Helper()
 	ctx := t.Context()
 	heartbeat := &fleetv1.Heartbeat{Panes: []*fleetv1.HostPane{{
-		Pane: &orreryv1.Pane{
-			Id: nohostPane, OrreryId: "nohost-pane-id", Session: "nohost-session", Cwd: nohostDir,
+		Pane: &vadav1.Pane{
+			Id: nohostPane, VadaId: "nohost-pane-id", Session: "nohost-session", Cwd: nohostDir,
 			State: string(protocol.StateDone), Changed: nohostStamp - 10,
 		},
 	}}}

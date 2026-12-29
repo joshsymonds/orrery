@@ -16,8 +16,8 @@ import (
 
 	"github.com/joshsymonds/vada/internal/clock"
 	"github.com/joshsymonds/vada/internal/engine/codex"
-	fleetv1 "github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1"
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
+	fleetv1 "github.com/joshsymonds/vada/internal/gen/vada/fleet/v1"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
 	"github.com/joshsymonds/vada/internal/hostrelay"
 	"github.com/joshsymonds/vada/internal/protocol"
 	"github.com/joshsymonds/vada/internal/roles"
@@ -129,7 +129,7 @@ func (s *Schedules) includes(ctx context.Context, scope project, host, dir strin
 func (s *Schedules) named(
 	ctx context.Context,
 	caller scheduleCaller,
-	wire *orreryv1.ScheduleProject,
+	wire *vadav1.ScheduleProject,
 ) (project, bool, error) {
 	if wire.GetDir() == "" {
 		if wire.GetHost() != "" {
@@ -156,7 +156,7 @@ func (s *Schedules) named(
 
 // A project action selects the checkout shown on the page. Its path can
 // differ from the permission scope shared with a verified primary worktree.
-func (c scheduleCaller) checkout(wire *orreryv1.ScheduleProject, scope project) string {
+func (c scheduleCaller) checkout(wire *vadav1.ScheduleProject, scope project) string {
 	if c.page && wire.GetDir() != "" {
 		if dir := filepath.Clean(wire.GetDir()); dir != scope.dir {
 			return dir
@@ -167,8 +167,8 @@ func (c scheduleCaller) checkout(wire *orreryv1.ScheduleProject, scope project) 
 
 // Create saves a new schedule.
 func (s *Schedules) Create(
-	ctx context.Context, req *connect.Request[orreryv1.SchedulesCreateRequest],
-) (*connect.Response[orreryv1.SchedulesCreateResponse], error) {
+	ctx context.Context, req *connect.Request[vadav1.SchedulesCreateRequest],
+) (*connect.Response[vadav1.SchedulesCreateResponse], error) {
 	caller, err := s.caller(ctx, req.Header())
 	if err != nil {
 		return nil, err
@@ -235,12 +235,12 @@ func (s *Schedules) Create(
 
 func (s *Schedules) created(
 	ctx context.Context, row store.Schedule,
-) (*connect.Response[orreryv1.SchedulesCreateResponse], error) {
+) (*connect.Response[vadav1.SchedulesCreateResponse], error) {
 	wire, err := s.view(ctx, row)
 	if err != nil {
 		return nil, err
 	}
-	return connect.NewResponse(&orreryv1.SchedulesCreateResponse{Schedule: wire}), nil
+	return connect.NewResponse(&vadav1.SchedulesCreateResponse{Schedule: wire}), nil
 }
 
 // idOrNew returns the id a client chose, or a new one when it chose none.
@@ -260,7 +260,7 @@ func idOrNew(id string) (string, error) {
 // saved returns the schedule that an earlier try of a create stored under id, or store.ErrNoSchedule. An id that is taken
 // outside the project the create names, or outside the caller's reach, is refused.
 func (s *Schedules) saved(
-	ctx context.Context, caller scheduleCaller, id string, wire *orreryv1.ScheduleProject,
+	ctx context.Context, caller scheduleCaller, id string, wire *vadav1.ScheduleProject,
 ) (store.Schedule, error) {
 	row, err := s.cfg.Store.Schedule(ctx, id)
 	if err != nil {
@@ -315,12 +315,12 @@ func (s *Schedules) create(
 		return row, scheduleError(err)
 	}
 	s.changed()
-	return s.saved(ctx, caller, row.ID, &orreryv1.ScheduleProject{Host: row.ProjectHost, Dir: row.ProjectDir})
+	return s.saved(ctx, caller, row.ID, &vadav1.ScheduleProject{Host: row.ProjectHost, Dir: row.ProjectDir})
 }
 
 // Only owner runs without a creator or explicit host take the fleet default.
 // The project still determines which callers reach the schedule.
-func (s *Schedules) runDefault(caller scheduleCaller, msg *orreryv1.SchedulesCreateRequest) string {
+func (s *Schedules) runDefault(caller scheduleCaller, msg *vadav1.SchedulesCreateRequest) string {
 	if caller.owner && caller.session == "" && msg.GetCreator() == "" &&
 		msg.GetProject().GetHost() == "" && msg.GetOverrides().GetHost() == "" {
 		return s.cfg.Starter.DefaultHost()
@@ -331,7 +331,7 @@ func (s *Schedules) runDefault(caller scheduleCaller, msg *orreryv1.SchedulesCre
 // origin returns the project of a new schedule, the selection it inherits, and the creator's actual place
 // for page admission. Without a creator every page selection needs admission.
 func (s *Schedules) origin(
-	ctx context.Context, caller scheduleCaller, msg *orreryv1.SchedulesCreateRequest, defaultHost, creator string,
+	ctx context.Context, caller scheduleCaller, msg *vadav1.SchedulesCreateRequest, defaultHost, creator string,
 ) (where project, inherited schedule.Selection, running project, err error) {
 	where, found, err := s.named(ctx, caller, msg.GetProject())
 	if err != nil {
@@ -437,7 +437,7 @@ func (s *Schedules) settle(projectDir string, state schedule.State) (project, er
 func (s *Schedules) admitPage(
 	ctx context.Context,
 	where, runs project,
-	wire *orreryv1.ScheduleProject,
+	wire *vadav1.ScheduleProject,
 	state schedule.State,
 ) error {
 	if wire.GetHost() == "" && state.Checkout != "" && runs.host == where.host && runs.dir == state.Checkout {
@@ -473,7 +473,7 @@ func (s *Schedules) admit(ctx context.Context, projectDir string, state schedule
 // that no longer resolves holds the run up and says so, and does not stand in the way of other edits. It reports whether the
 // runs moved to another host or folder. Only then does the caller decide whether they are bounded.
 func (s *Schedules) reselect(
-	caller scheduleCaller, projectDir string, state *schedule.State, wire *orreryv1.ScheduleOverrides,
+	caller scheduleCaller, projectDir string, state *schedule.State, wire *vadav1.ScheduleOverrides,
 ) (moved bool, err error) {
 	before, was := state.Overrides, state.Effective(projectDir)
 	if applyOverrides(&state.Overrides, wire); state.Overrides == before {
@@ -525,8 +525,8 @@ func (s *Schedules) projectDirs(ctx context.Context, scope project) ([]string, e
 
 // List returns the schedules the caller asked for and reaches.
 func (s *Schedules) List(
-	ctx context.Context, req *connect.Request[orreryv1.SchedulesListRequest],
-) (*connect.Response[orreryv1.SchedulesListResponse], error) {
+	ctx context.Context, req *connect.Request[vadav1.SchedulesListRequest],
+) (*connect.Response[vadav1.SchedulesListResponse], error) {
 	caller, err := s.caller(ctx, req.Header())
 	if err != nil {
 		return nil, err
@@ -535,7 +535,7 @@ func (s *Schedules) List(
 	if err != nil {
 		return nil, err
 	}
-	resp := &orreryv1.SchedulesListResponse{}
+	resp := &vadav1.SchedulesListResponse{}
 	var rows []store.Schedule
 	var dirs []string
 	if found {
@@ -544,7 +544,7 @@ func (s *Schedules) List(
 			return nil, err
 		}
 		dir := cmp.Or(caller.checkout(req.Msg.GetProject(), where), where.dir)
-		resp.Project = &orreryv1.ScheduleProject{Host: where.host, Dir: dir}
+		resp.Project = &vadav1.ScheduleProject{Host: where.host, Dir: dir}
 	}
 	switch {
 	case req.Msg.IndexOffset != nil:
@@ -588,8 +588,8 @@ func (s *Schedules) List(
 // A job saved while its host was away may have no stored primary. Use
 // the same passive checkout reports as the Shipper inventory for display
 // only. Access checks and launches still use the original schedule.
-func (s *Schedules) pageCheckouts(ctx context.Context, schedules []*orreryv1.Schedule) error {
-	pending := make(map[string][]*orreryv1.Schedule)
+func (s *Schedules) pageCheckouts(ctx context.Context, schedules []*vadav1.Schedule) error {
+	pending := make(map[string][]*vadav1.Schedule)
 	for _, job := range schedules {
 		host := s.host(job.Project.Host)
 		if host != s.cfg.Host && job.PrimaryDir == "" {
@@ -634,8 +634,8 @@ func reportedPrimary(checkouts map[string]string, dir string) string {
 
 // Get returns one schedule and a page of its runs.
 func (s *Schedules) Get(
-	ctx context.Context, req *connect.Request[orreryv1.SchedulesGetRequest],
-) (*connect.Response[orreryv1.SchedulesGetResponse], error) {
+	ctx context.Context, req *connect.Request[vadav1.SchedulesGetRequest],
+) (*connect.Response[vadav1.SchedulesGetResponse], error) {
 	limit := cmp.Or(req.Msg.GetRunsLimit(), scheduleRunsDefault)
 	if limit < 1 || limit > scheduleRunsMax || req.Msg.GetRunsBefore() < 0 {
 		return nil, refuse(
@@ -655,7 +655,7 @@ func (s *Schedules) Get(
 	if err != nil {
 		return nil, scheduleError(err)
 	}
-	resp := &orreryv1.SchedulesGetResponse{Schedule: wire}
+	resp := &vadav1.SchedulesGetResponse{Schedule: wire}
 	for _, run := range runs {
 		resp.Runs = append(resp.Runs, runWire(run))
 	}
@@ -686,7 +686,7 @@ func (s *Schedules) reached(
 func (s *Schedules) change(
 	ctx context.Context, header http.Header, id string, version int64,
 	edit func(row store.Schedule, state *schedule.State, now time.Time) (due int64, changed bool, err error),
-) (*orreryv1.Schedule, error) {
+) (*vadav1.Schedule, error) {
 	if _, _, err := s.reached(ctx, header, id); err != nil {
 		return nil, err
 	}
@@ -728,8 +728,8 @@ func (s *Schedules) change(
 
 // Update changes the fields the request sets.
 func (s *Schedules) Update(
-	ctx context.Context, req *connect.Request[orreryv1.SchedulesUpdateRequest],
-) (*connect.Response[orreryv1.SchedulesUpdateResponse], error) {
+	ctx context.Context, req *connect.Request[vadav1.SchedulesUpdateRequest],
+) (*connect.Response[vadav1.SchedulesUpdateResponse], error) {
 	msg := req.Msg
 	caller, stored, err := s.reached(ctx, req.Header(), msg.GetId())
 	if err != nil {
@@ -756,7 +756,7 @@ func (s *Schedules) Update(
 	if err != nil {
 		return nil, err
 	}
-	return connect.NewResponse(&orreryv1.SchedulesUpdateResponse{Schedule: wire}), nil
+	return connect.NewResponse(&vadav1.SchedulesUpdateResponse{Schedule: wire}), nil
 }
 
 // edit applies msg to state, the state of row, and returns the new due time.
@@ -764,7 +764,7 @@ func (s *Schedules) edit(
 	caller scheduleCaller,
 	row store.Schedule,
 	state *schedule.State,
-	msg *orreryv1.SchedulesUpdateRequest,
+	msg *vadav1.SchedulesUpdateRequest,
 	now time.Time,
 ) (int64, error) {
 	if state.Status == schedule.Cancelled {
@@ -797,8 +797,8 @@ func (s *Schedules) edit(
 
 // Pause suppresses a schedule's runs.
 func (s *Schedules) Pause(
-	ctx context.Context, req *connect.Request[orreryv1.SchedulesPauseRequest],
-) (*connect.Response[orreryv1.SchedulesPauseResponse], error) {
+	ctx context.Context, req *connect.Request[vadav1.SchedulesPauseRequest],
+) (*connect.Response[vadav1.SchedulesPauseResponse], error) {
 	wire, err := s.change(ctx, req.Header(), req.Msg.GetId(), req.Msg.GetVersion(),
 		func(row store.Schedule, state *schedule.State, _ time.Time) (int64, bool, error) {
 			switch state.Status {
@@ -816,13 +816,13 @@ func (s *Schedules) Pause(
 	if err != nil {
 		return nil, err
 	}
-	return connect.NewResponse(&orreryv1.SchedulesPauseResponse{Schedule: wire}), nil
+	return connect.NewResponse(&vadav1.SchedulesPauseResponse{Schedule: wire}), nil
 }
 
 // Resume lets a paused schedule run again.
 func (s *Schedules) Resume(
-	ctx context.Context, req *connect.Request[orreryv1.SchedulesResumeRequest],
-) (*connect.Response[orreryv1.SchedulesResumeResponse], error) {
+	ctx context.Context, req *connect.Request[vadav1.SchedulesResumeRequest],
+) (*connect.Response[vadav1.SchedulesResumeResponse], error) {
 	wire, err := s.change(ctx, req.Header(), req.Msg.GetId(), req.Msg.GetVersion(),
 		func(row store.Schedule, state *schedule.State, now time.Time) (int64, bool, error) {
 			switch state.Status {
@@ -848,13 +848,13 @@ func (s *Schedules) Resume(
 	if err != nil {
 		return nil, err
 	}
-	return connect.NewResponse(&orreryv1.SchedulesResumeResponse{Schedule: wire}), nil
+	return connect.NewResponse(&vadav1.SchedulesResumeResponse{Schedule: wire}), nil
 }
 
 // Cancel ends a schedule for good.
 func (s *Schedules) Cancel(
-	ctx context.Context, req *connect.Request[orreryv1.SchedulesCancelRequest],
-) (*connect.Response[orreryv1.SchedulesCancelResponse], error) {
+	ctx context.Context, req *connect.Request[vadav1.SchedulesCancelRequest],
+) (*connect.Response[vadav1.SchedulesCancelResponse], error) {
 	wire, err := s.change(ctx, req.Header(), req.Msg.GetId(), req.Msg.GetVersion(),
 		func(_ store.Schedule, state *schedule.State, _ time.Time) (int64, bool, error) {
 			changed := state.Status != schedule.Cancelled
@@ -864,13 +864,13 @@ func (s *Schedules) Cancel(
 	if err != nil {
 		return nil, err
 	}
-	return connect.NewResponse(&orreryv1.SchedulesCancelResponse{Schedule: wire}), nil
+	return connect.NewResponse(&vadav1.SchedulesCancelResponse{Schedule: wire}), nil
 }
 
 // RunNow starts a conversation at once. A session id that already is a run of the schedule answers with that run.
 func (s *Schedules) RunNow(
-	ctx context.Context, req *connect.Request[orreryv1.SchedulesRunNowRequest],
-) (*connect.Response[orreryv1.SchedulesRunNowResponse], error) {
+	ctx context.Context, req *connect.Request[vadav1.SchedulesRunNowRequest],
+) (*connect.Response[vadav1.SchedulesRunNowResponse], error) {
 	_, row, err := s.reached(ctx, req.Header(), req.Msg.GetId())
 	if err != nil {
 		return nil, err
@@ -903,11 +903,11 @@ func (s *Schedules) RunNow(
 	if err != nil {
 		return nil, err
 	}
-	return connect.NewResponse(&orreryv1.SchedulesRunNowResponse{Schedule: wire, Run: runWire(run)}), nil
+	return connect.NewResponse(&vadav1.SchedulesRunNowResponse{Schedule: wire, Run: runWire(run)}), nil
 }
 
 // retime resolves timing at now into state and returns the first run's unix seconds.
-func retime(state *schedule.State, timing *orreryv1.ScheduleTiming, now time.Time) (int64, error) {
+func retime(state *schedule.State, timing *vadav1.ScheduleTiming, now time.Time) (int64, error) {
 	resolved, err := schedule.Resolve(schedule.Request{
 		At: timing.GetAt(), After: timing.GetAfter(), Cron: timing.GetCron(), Zone: timing.GetTimeZone(),
 	}, now)
@@ -923,7 +923,7 @@ func retime(state *schedule.State, timing *orreryv1.ScheduleTiming, now time.Tim
 }
 
 // applyOverrides sets the overrides that wire sets. An empty value drops one.
-func applyOverrides(overrides *schedule.Selection, wire *orreryv1.ScheduleOverrides) {
+func applyOverrides(overrides *schedule.Selection, wire *vadav1.ScheduleOverrides) {
 	if wire == nil {
 		return
 	}
@@ -943,7 +943,7 @@ func applyOverrides(overrides *schedule.Selection, wire *orreryv1.ScheduleOverri
 }
 
 // view returns row as the API shows it.
-func (s *Schedules) view(ctx context.Context, row store.Schedule) (*orreryv1.Schedule, error) {
+func (s *Schedules) view(ctx context.Context, row store.Schedule) (*vadav1.Schedule, error) {
 	wires, err := s.views(ctx, []store.Schedule{row})
 	if err != nil {
 		return nil, err
@@ -952,7 +952,7 @@ func (s *Schedules) view(ctx context.Context, row store.Schedule) (*orreryv1.Sch
 }
 
 // views returns rows as the API shows them. It reads their newest runs and the provider routing once for all of them.
-func (s *Schedules) views(ctx context.Context, rows []store.Schedule) ([]*orreryv1.Schedule, error) {
+func (s *Schedules) views(ctx context.Context, rows []store.Schedule) ([]*vadav1.Schedule, error) {
 	ids := make([]string, 0, len(rows))
 	for _, row := range rows {
 		ids = append(ids, row.ID)
@@ -962,7 +962,7 @@ func (s *Schedules) views(ctx context.Context, rows []store.Schedule) ([]*orrery
 		return nil, scheduleError(err)
 	}
 	resolve := s.cfg.Starter.SelectionResolver()
-	wires := make([]*orreryv1.Schedule, 0, len(rows))
+	wires := make([]*vadav1.Schedule, 0, len(rows))
 	for _, row := range rows {
 		wire, viewErr := scheduleWire(row, resolve)
 		if viewErr != nil {
@@ -979,7 +979,7 @@ func (s *Schedules) views(ctx context.Context, rows []store.Schedule) ([]*orrery
 // scheduleWire returns row as the API shows it, without its newest run.
 func scheduleWire(
 	row store.Schedule, resolve func(schedule.Selection) (schedule.Selection, error),
-) (*orreryv1.Schedule, error) {
+) (*vadav1.Schedule, error) {
 	state, err := decodeSchedule(row)
 	if err != nil {
 		return nil, err
@@ -992,12 +992,12 @@ func scheduleWire(
 	inherited := state.Inherited
 	projectDir := cmp.Or(state.Checkout, row.ProjectDir)
 	inherited.Dir = cmp.Or(inherited.Dir, projectDir)
-	timing := &orreryv1.ScheduleTiming{Cron: state.Timing.Cron, TimeZone: state.Timing.Zone}
+	timing := &vadav1.ScheduleTiming{Cron: state.Timing.Cron, TimeZone: state.Timing.Zone}
 	if state.Timing.Cron == "" {
 		timing.At = state.Timing.Stamp(time.Unix(state.Timing.At, 0))
 	}
-	wire := &orreryv1.Schedule{
-		Id: row.ID, Project: &orreryv1.ScheduleProject{Host: row.ProjectHost, Dir: projectDir},
+	wire := &vadav1.Schedule{
+		Id: row.ID, Project: &vadav1.ScheduleProject{Host: row.ProjectHost, Dir: projectDir},
 		Title: state.Title, Prompt: state.Prompt, Timing: timing, Status: state.Status, NextRun: row.Due,
 		Creator: state.Creator, Inherited: selectionWire(inherited), Overrides: overridesWire(state.Overrides),
 		Effective: selectionWire(effective), Problem: state.Problem, ProblemSince: state.ProblemSince,
@@ -1012,21 +1012,21 @@ func scheduleWire(
 	return wire, nil
 }
 
-func selectionWire(selection schedule.Selection) *orreryv1.ScheduleSelection {
-	return &orreryv1.ScheduleSelection{
+func selectionWire(selection schedule.Selection) *vadav1.ScheduleSelection {
+	return &vadav1.ScheduleSelection{
 		Host: selection.Host, Dir: selection.Dir, Harness: selection.Harness, Model: selection.Model,
 	}
 }
 
 // overridesWire sets only the overrides in force.
-func overridesWire(overrides schedule.Selection) *orreryv1.ScheduleOverrides {
+func overridesWire(overrides schedule.Selection) *vadav1.ScheduleOverrides {
 	set := func(value string) *string {
 		if value == "" {
 			return nil
 		}
 		return &value
 	}
-	return &orreryv1.ScheduleOverrides{
+	return &vadav1.ScheduleOverrides{
 		Host: set(
 			overrides.Host,
 		),
@@ -1036,7 +1036,7 @@ func overridesWire(overrides schedule.Selection) *orreryv1.ScheduleOverrides {
 	}
 }
 
-func runWire(run store.ScheduleRun) *orreryv1.ScheduleRun {
+func runWire(run store.ScheduleRun) *vadav1.ScheduleRun {
 	trigger, failure := "scheduled", ""
 	if run.Due == 0 {
 		trigger = "manual"
@@ -1044,14 +1044,14 @@ func runWire(run store.ScheduleRun) *orreryv1.ScheduleRun {
 	if run.State == stateFailed {
 		failure = run.FailedReason
 	}
-	return &orreryv1.ScheduleRun{
+	return &vadav1.ScheduleRun{
 		Number:    run.Number,
 		Session:   run.Session,
 		Trigger:   trigger,
 		Due:       run.Due,
 		Started:   run.Started,
 		Missed:    run.Missed,
-		Selection: &orreryv1.ScheduleSelection{Host: run.Host, Dir: run.Dir, Harness: run.Harness, Model: run.Model},
+		Selection: &vadav1.ScheduleSelection{Host: run.Host, Dir: run.Dir, Harness: run.Harness, Model: run.Model},
 		Title:     run.Title,
 		State:     run.State,
 		Failure:   failure,

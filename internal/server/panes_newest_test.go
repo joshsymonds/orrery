@@ -11,7 +11,7 @@ import (
 
 	"connectrpc.com/connect"
 
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
 	"github.com/joshsymonds/vada/internal/protocol"
 )
 
@@ -177,7 +177,7 @@ func TestServePanesNewestReadError(t *testing.T) {
 	conversationPane(t, tmux, liveOptions(filepath.Join(file, "under.jsonl")))
 
 	_, err := hostPanesClient(t, tmux, "synthetic-host").List(
-		t.Context(), connect.NewRequest(&orreryv1.PanesListRequest{}),
+		t.Context(), connect.NewRequest(&vadav1.PanesListRequest{}),
 	)
 	var connectErr *connect.Error
 	if !errors.As(err, &connectErr) {

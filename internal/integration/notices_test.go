@@ -26,7 +26,7 @@ func nextDeskLine(t *testing.T, r *bufio.Reader) deskstream.Line {
 	return line
 }
 
-func TestOrrerydStreamsNoticesToTheDesk(t *testing.T) {
+func TestVadadStreamsNoticesToTheDesk(t *testing.T) {
 	t.Parallel()
 	client, name := newServer(t)
 	pane := startPane(t, client, "sleep 300")

@@ -8,7 +8,7 @@ import (
 	"github.com/joshsymonds/vada/internal/server"
 )
 
-// TestOldNoticeCallsGoneServe checks that serve no longer serves the orrery.v1.Notices calls. It builds the handler the
+// TestOldNoticeCallsGoneServe checks that serve no longer serves the vada.v1.Notices calls. It builds the handler the
 // way serve mounts it, over a fake vadad Engine, and POSTs each call to its path. Each answers what a POST to a path
 // serve never served answers: the same status and the same body.
 func TestOldNoticeCallsGoneServe(t *testing.T) {
@@ -25,15 +25,15 @@ func TestOldNoticeCallsGoneServe(t *testing.T) {
 	}
 
 	header := connectHeader(allowedLogin, "application/json", true)
-	want := serve(t, handler, http.MethodPost, "/orrery.v1.Nowhere/Call", header, "{}")
+	want := serve(t, handler, http.MethodPost, "/vada.v1.Nowhere/Call", header, "{}")
 	if want.Code != http.StatusNotFound {
-		t.Fatalf("POST /orrery.v1.Nowhere/Call: status = %d, want %d for a path serve never served",
+		t.Fatalf("POST /vada.v1.Nowhere/Call: status = %d, want %d for a path serve never served",
 			want.Code, http.StatusNotFound)
 	}
 	for _, call := range []string{"Watch", "Seen", "List", "ReadAll"} {
 		t.Run(call, func(t *testing.T) {
 			t.Parallel()
-			path := "/orrery.v1.Notices/" + call
+			path := "/vada.v1.Notices/" + call
 			rec := serve(t, handler, http.MethodPost, path, header, "{}")
 			if rec.Code != want.Code || rec.Body.String() != want.Body.String() {
 				t.Fatalf("POST %s: status = %d, body = %q; want status %d, body %q as for a path serve never served",

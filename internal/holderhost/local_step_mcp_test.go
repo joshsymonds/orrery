@@ -60,20 +60,20 @@ func TestLocalHostStepMCPServerRunsClientOfLaunchingHost(t *testing.T) {
 		t.Fatalf("decode --mcp-config: %v", err)
 	}
 	if len(doc.MCPServers) != 1 {
-		t.Fatalf("--mcp-config servers = %+v, want only orrery", doc.MCPServers)
+		t.Fatalf("--mcp-config servers = %+v, want only vada", doc.MCPServers)
 	}
-	server, ok := doc.MCPServers["orrery"]
+	server, ok := doc.MCPServers["vada"]
 	if !ok {
-		t.Fatalf("--mcp-config servers = %+v, want orrery", doc.MCPServers)
+		t.Fatalf("--mcp-config servers = %+v, want vada", doc.MCPServers)
 	}
 	if server.Command != binary {
-		t.Errorf("orrery server runs %q, want the launching host's %q", server.Command, binary)
+		t.Errorf("vada server runs %q, want the launching host's %q", server.Command, binary)
 	}
 	if want := []string{"mcp", "--step"}; !slices.Equal(server.Args, want) {
-		t.Errorf("orrery server args = %q, want %q", server.Args, want)
+		t.Errorf("vada server args = %q, want %q", server.Args, want)
 	}
 	if server.Env != nil {
-		t.Errorf("orrery server env = %+v, want none", server.Env)
+		t.Errorf("vada server env = %+v, want none", server.Env)
 	}
 }
 

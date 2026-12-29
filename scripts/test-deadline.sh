@@ -2,7 +2,7 @@
 # go test -exec program: runs a test binary with the arguments go test gives it. No test run has a wall-clock deadline;
 # the hang guard is go test's own -timeout, which the recipes set.
 #
-# With $ORRERY_TEST_CPU_FILE set, it also appends one line to that file once the binary ends: the package, as the
+# With $VADA_TEST_CPU_FILE set, it also appends one line to that file once the binary ends: the package, as the
 # binary's directory relative to the top of this checkout (go test runs each binary in its package's directory), and
 # the user+sys CPU seconds the binary and the children it waited for used, "internal/store 158.420".
 # scripts/test-budget.sh compares those lines with the baseline. The time is this shell's children's time, so nothing
@@ -14,7 +14,7 @@
 set -u
 bin="$1"
 shift
-if [ -z "${ORRERY_TEST_CPU_FILE:-}" ]; then
+if [ -z "${VADA_TEST_CPU_FILE:-}" ]; then
     exec "$bin" "$@"
 fi
 
@@ -26,7 +26,7 @@ fi
 select_pg_scratch() {
     local dir=/dev/shm type block free stats
     reason=explicit
-    [[ -z ${ORRERY_TEST_PG_TMPDIR:-} ]] || return 0
+    [[ -z ${VADA_TEST_PG_TMPDIR:-} ]] || return 0
     reason=filesystem
     [[ -d $dir && -w $dir && -x $dir ]] || return 0
     reason=packages
@@ -45,7 +45,7 @@ select_pg_scratch() {
     [[ $headroom != unknown ]] || return 0
     [[ $headroom == unlimited ]] || (( headroom / 2048 >= packages )) || return 0
     reason=tmpfs
-    export ORRERY_TEST_PG_TMPDIR="$dir"
+    export VADA_TEST_PG_TMPDIR="$dir"
 }
 
 # Report memory even when an override or the filesystem decides scratch.
@@ -131,7 +131,7 @@ report_tests() {
             if (!length(failed)) exit
             split(budget, lines, "\n")
             for (i in lines) if (split(lines[i], f) == 2) base[f[1]] = f[2]
-            while ((getline < ENVIRON["ORRERY_TEST_CPU_FILE"]) > 0)
+            while ((getline < ENVIRON["VADA_TEST_CPU_FILE"]) > 0)
                 if (++row > prior) cpu[$1] = $2
             if (peer) timing("slowest pass", peer, elapsed)
             for (p in failed) {
@@ -176,7 +176,7 @@ if [[ $bin == go && ${1:-} == test ]]; then
     helper="${BASH_SOURCE[0]%/*}/../internal/store/pgtest/scratch.sh"
     if [[ -f $helper ]]; then
         source "$helper"
-        reap_pg_scratch "${ORRERY_TEST_PG_TMPDIR:-/dev/shm}"
+        reap_pg_scratch "${VADA_TEST_PG_TMPDIR:-/dev/shm}"
     fi
     unset packages parallel
     read -r -a flags <<<"${GOFLAGS:-}"
@@ -196,10 +196,10 @@ if [[ $bin == go && ${1:-} == test ]]; then
     memory_headroom
     select_pg_scratch "$packages"
     printf -v settings 'go test -p=%q -parallel=%q pg_scratch=%q reason=%s' \
-        "$packages" "$parallel" "${ORRERY_TEST_PG_TMPDIR:-/tmp}" "$reason"
+        "$packages" "$parallel" "${VADA_TEST_PG_TMPDIR:-/tmp}" "$reason"
     printf '%s\n' "$settings" >&2
     # Several batches can append to the same CPU record.
-    prior=$(wc -l 2>/dev/null <"$ORRERY_TEST_CPU_FILE") || prior=0
+    prior=$(wc -l 2>/dev/null <"$VADA_TEST_CPU_FILE") || prior=0
     declare -A totals start
     started=${EPOCHREALTIME//[!0-9]/}
     pressure
@@ -231,7 +231,7 @@ rc=0
 
 # times prints the shell's own user and sys time, then its children's, each as <minutes>m<seconds>.<millis>s; the
 # decimal point follows the locale, so only digits are kept.
-scratch="$ORRERY_TEST_CPU_FILE.$$"
+scratch="$VADA_TEST_CPU_FILE.$$"
 times >"$scratch"
 {
     read -r _
@@ -247,5 +247,5 @@ cpu=$(($(millis "$user") + $(millis "$sys")))
 root="${0%/scripts/*}"
 pkg="${PWD#"$root"/}"
 [ "$PWD" != "$root" ] || pkg="."
-printf '%s %d.%03d\n' "$pkg" $((cpu / 1000)) $((cpu % 1000)) >>"$ORRERY_TEST_CPU_FILE"
+printf '%s %d.%03d\n' "$pkg" $((cpu / 1000)) $((cpu % 1000)) >>"$VADA_TEST_CPU_FILE"
 exit "$rc"

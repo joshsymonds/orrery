@@ -19,15 +19,15 @@ import androidx.compose.ui.test.performTextReplacement
 import io.github.joshsymonds.vada.api.FakeVadaServer
 import io.github.joshsymonds.vada.api.VadaClient
 import com.connectrpc.Code
-import io.github.joshsymonds.orrery.gen.orrery.v1.HostEntry
-import io.github.joshsymonds.orrery.gen.orrery.v1.HostStatusResponse
+import io.github.joshsymonds.vada.gen.vada.v1.HostEntry
+import io.github.joshsymonds.vada.gen.vada.v1.HostStatusResponse
 import io.github.joshsymonds.vada.api.RecordedRequest
 import io.github.joshsymonds.vada.api.Reply
 import io.github.joshsymonds.vada.awaitUntil
-import io.github.joshsymonds.orrery.gen.orrery.v1.ListHeadlessResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.PanesListResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.StartRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.StartResponse
+import io.github.joshsymonds.vada.gen.vada.v1.ListHeadlessResponse
+import io.github.joshsymonds.vada.gen.vada.v1.PanesListResponse
+import io.github.joshsymonds.vada.gen.vada.v1.StartRequest
+import io.github.joshsymonds.vada.gen.vada.v1.StartResponse
 import io.github.joshsymonds.vada.mainThreadComposeRule
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
@@ -45,10 +45,10 @@ import java.util.concurrent.atomic.AtomicReference
 @Config(sdk = [35], qualifiers = "w400dp-h1200dp")
 class PickerPanelTest {
     private companion object {
-        const val PROPOSE_PATH = "/orrery.v1.Picker/Propose"
-        const val START_PATH = "/orrery.v1.Control/Start"
-        const val PANES_LIST = "/orrery.v1.Panes/List"
-        const val LIST_HEADLESS = "/orrery.v1.Sessions/ListHeadless"
+        const val PROPOSE_PATH = "/vada.v1.Picker/Propose"
+        const val START_PATH = "/vada.v1.Control/Start"
+        const val PANES_LIST = "/vada.v1.Panes/List"
+        const val LIST_HEADLESS = "/vada.v1.Sessions/ListHeadless"
         const val FULL_FOLDER = "/home/user/projects/synthetic-workspace/nested/deeper/folder-that-is-long"
         const val OTHER_FOLDER = "/home/user/projects/synthetic-workspace/another-folder"
         const val ANSWERED_ID = "fedcba9876543210fedcba9876543210"
@@ -84,7 +84,7 @@ class PickerPanelTest {
     }
 
     private fun fillPanel(server: FakeVadaServer) {
-        server.respond("/orrery.v1.Host/Status", HostStatusResponse.newBuilder().setHost("halyard").build())
+        server.respond("/vada.v1.Host/Status", HostStatusResponse.newBuilder().setHost("halyard").build())
         setPanel(server)
         fill()
     }
@@ -192,7 +192,7 @@ class PickerPanelTest {
     @Test
     fun failedStatusRetryLetsTheServerAdmitTheExplicitHostAndFullPath() {
         FakeVadaServer().use { server ->
-            val statusPath = "/orrery.v1.Host/Status"
+            val statusPath = "/vada.v1.Host/Status"
             server.respond(statusPath, HostStatusResponse.newBuilder().setHost("A")
                 .addHosts(HostEntry.newBuilder().setName("B").setReachable(false)).build())
             composeRule.setContent {

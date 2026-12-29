@@ -14,8 +14,8 @@ import (
 	"github.com/joshsymonds/vada/internal/delivery/workspace"
 	"github.com/joshsymonds/vada/internal/enginehost"
 	"github.com/joshsymonds/vada/internal/fleettest"
-	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
-	wire "github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1"
+	v1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
+	wire "github.com/joshsymonds/vada/internal/gen/vada/fleet/v1"
 	"github.com/joshsymonds/vada/internal/store"
 )
 
@@ -35,7 +35,7 @@ func TestRemoteProjectScheduling(t *testing.T) {
 	y.git("init", "-q", "-b", "main")
 	y.write("notes", "original")
 	ctx := t.Context()
-	y.write(".orrery.toml", projectTOML)
+	y.write(".vada.toml", projectTOML)
 	y.git("add", ".")
 	y.git("-c", "user.name=Example", "-c", "user.email=a@example.test", "commit", "-qm", "project")
 	y.steps = enginehost.NewSteps(enginehost.StepsConfig{Host: y.host, Hosts: nodes.Hosts})
@@ -129,7 +129,7 @@ func TestRemoteProjectScheduling(t *testing.T) {
 	if ids, failure := y.db.OpenDeliveryIDs(ctx); failure != nil || len(ids) != 0 {
 		t.Fatalf("unexpected Design %v: %v", ids, failure)
 	}
-	y.write(".orrery.toml", strings.Replace(projectTOML, `"builder"`, `"builder","desk"`, 1))
+	y.write(".vada.toml", strings.Replace(projectTOML, `"builder"`, `"builder","desk"`, 1))
 	y.git("-c", "user.name=Example", "-c", "user.email=a@example.test", "commit", "-qam", "more hosts")
 	q.OperationId = "third"
 	if _, err = run(); err == nil {
@@ -461,7 +461,7 @@ func TestExistingProjectSchedule(t *testing.T) {
 	if err := f.save(ctx, s); err != nil {
 		t.Fatal(err)
 	}
-	f.shell(t, "echo invalid > .orrery.toml")
+	f.shell(t, "echo invalid > .vada.toml")
 	q := &v1.RunCommandRequest{
 		OperationId: "pin",
 		Argv:        []string{"true"},

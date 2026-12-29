@@ -5,7 +5,7 @@ import { AccountsTable as AccountsTableView } from "./accountstable";
 import type { Stories } from "./catalog/story";
 import { accounts, registry } from "./fixtures/accounts";
 import { createFixtureTransport } from "./fixtures/transport";
-import type { RouteRegistry } from "./gen/orrery/v1/accounts_pb";
+import type { RouteRegistry } from "./gen/vada/v1/accounts_pb";
 
 const clients = createFixtureTransport().clients;
 

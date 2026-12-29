@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
+	v1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
 	"github.com/joshsymonds/vada/internal/protocol"
 	"github.com/joshsymonds/vada/internal/store"
 	"github.com/joshsymonds/vada/internal/waittest"
@@ -62,12 +62,12 @@ func endCallerStepWith(t *testing.T, s *store.Store, add store.StepAdd, result, 
 // wantStepEndBlock returns the block the end of step-1 sends a caller whose return is result, for a step of the
 // implementer agent, ended done and passed for the reason checks passed.
 func wantStepEndBlock(result string) string {
-	return "<orrery-event kind=\"step_end\" id=\"step:step-1\" agent=\"implementer\" end=\"done\" status=\"passed\">\n" +
+	return "<vada-event kind=\"step_end\" id=\"step:step-1\" agent=\"implementer\" end=\"done\" status=\"passed\">\n" +
 		"Return: " + result + "\n" +
 		"Not shown: none\n" +
 		"Reason: checks passed\n" +
 		"More: step_result id step-1\n" +
-		"</orrery-event>"
+		"</vada-event>"
 }
 
 // stepEndTextToPane starts the step add under a pane, ends it with the result all green and the reason checks passed, and
@@ -81,8 +81,8 @@ func stepEndTextToPane(t *testing.T, s *store.Store, add store.StepAdd) string {
 // stepEndTextOfEndToPane is stepEndTextToPane for a step that ends with result and reason.
 func stepEndTextOfEndToPane(t *testing.T, s *store.Store, add store.StepAdd, result, reason string) string {
 	t.Helper()
-	const server, pane = "-S /tmp/tmux-1000/orrery", "%7"
-	if err := s.SyncPane(t.Context(), server, store.Pane{ID: "orrery-1", Pane: pane}, fixedClock()); err != nil {
+	const server, pane = "-S /tmp/tmux-1000/vada", "%7"
+	if err := s.SyncPane(t.Context(), server, store.Pane{ID: "vada-1", Pane: pane}, fixedClock()); err != nil {
 		t.Fatalf("SyncPane: %v", err)
 	}
 	add.Caller = store.Caller{Server: server, Pane: pane}
@@ -510,8 +510,8 @@ func TestPaneWakeLeavesWakeInspectionAndCronFree(t *testing.T) {
 func TestPaneWakeStepHeldUntilKeysSentThenMarked(t *testing.T) {
 	t.Parallel()
 	s, _ := openStore(t)
-	const server, pane = "-S /tmp/tmux-1000/orrery", "%7"
-	if err := s.SyncPane(t.Context(), server, store.Pane{ID: "orrery-1", Pane: pane}, fixedClock()); err != nil {
+	const server, pane = "-S /tmp/tmux-1000/vada", "%7"
+	if err := s.SyncPane(t.Context(), server, store.Pane{ID: "vada-1", Pane: pane}, fixedClock()); err != nil {
 		t.Fatalf("SyncPane: %v", err)
 	}
 	addEndedCallerStep(t, s, store.Caller{Server: server, Pane: pane}, "all green")
@@ -539,7 +539,7 @@ func TestPaneWakeStepHeldUntilKeysSentThenMarked(t *testing.T) {
 	if len(woken) != 1 {
 		t.Fatalf("wakes while the pane is not idle = %d, want 1", len(woken))
 	}
-	if eventMarked(t, s, "orrery-1") {
+	if eventMarked(t, s, "vada-1") {
 		t.Fatalf("step end marked while its pane was not idle")
 	}
 
@@ -551,7 +551,7 @@ func TestPaneWakeStepHeldUntilKeysSentThenMarked(t *testing.T) {
 	if woken[1] != wantStepEndBlock("all green") {
 		t.Fatalf("woken text = %q, want the step end block", woken[1])
 	}
-	if !eventMarked(t, s, "orrery-1") {
+	if !eventMarked(t, s, "vada-1") {
 		t.Fatalf("step end not marked after its keys were sent")
 	}
 
@@ -567,12 +567,12 @@ func TestStepEventBriefSentToPane(t *testing.T) {
 	t.Parallel()
 	s, _ := openStore(t)
 	got := stepEndTextToPane(t, s, store.StepAdd{ID: callerStepID, Agent: "reviewer", Prompt: "check it"})
-	want := "<orrery-event kind=\"step_end\" id=\"step:step-1\" agent=\"reviewer\" end=\"done\" status=\"passed\">\n" +
+	want := "<vada-event kind=\"step_end\" id=\"step:step-1\" agent=\"reviewer\" end=\"done\" status=\"passed\">\n" +
 		"Return: all green\n" +
 		"Not shown: none\n" +
 		"Reason: checks passed\n" +
 		"More: step_result id step-1\n" +
-		"</orrery-event>"
+		"</vada-event>"
 	if got != want {
 		t.Fatalf("step end text = %q, want %q", got, want)
 	}

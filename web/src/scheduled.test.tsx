@@ -6,7 +6,7 @@ import { type JSX, render } from "preact";
 import { act } from "preact/test-utils";
 
 import { makeRun, makeSchedule, schedulesServe, type SchedulesFake } from "./fixtures/schedules";
-import { type Schedule, Schedules } from "./gen/orrery/v1/schedules_pb";
+import { type Schedule, Schedules } from "./gen/vada/v1/schedules_pb";
 import { Scheduled } from "./scheduled";
 import { ScheduleForm, type ScheduleTarget } from "./scheduleform";
 import { schedulesOf, useSchedules } from "./schedules";

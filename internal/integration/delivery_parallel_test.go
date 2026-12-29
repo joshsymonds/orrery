@@ -7,7 +7,7 @@ import (
 
 	"google.golang.org/protobuf/encoding/protojson"
 
-	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
+	v1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
 )
 
 func (p *deliveryProject) pair(t *testing.T, role, cause, first string) (*deliveryPeer, *deliveryPeer) {
@@ -68,7 +68,7 @@ func (p *deliveryProject) parallel(t *testing.T) (*deliveryPeer, *deliveryPeer, 
 
 func TestDeliveryJ2(t *testing.T) {
 	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	a, b, left, right := p.parallel(t)
 	right.commit(t, "echo receipt >right")
 	right.finish(t, "done", "Right marker ready")
@@ -201,7 +201,7 @@ func independentReleases(t *testing.T, shared bool) {
 	t.Helper()
 	p := newDeliveryProject(t)
 	p.extra = p.target + "-second"
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	p.agree(t)
 	d := p.next(t, "Director", "agreement")
 	for _, id := range []string{"one", "two"} {
@@ -350,7 +350,7 @@ func independentReleases(t *testing.T, shared bool) {
 
 func TestDeliveryJ2ForeignEdit(t *testing.T) {
 	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	a, b, _, _ := p.parallel(t)
 	revision := b.commit(t, "echo receipt >wire")
 	b.finish(t, "ready", "Wire")
@@ -385,7 +385,7 @@ func TestDeliveryJ2ForeignEdit(t *testing.T) {
 
 func TestDeliveryParallelShippers(t *testing.T) {
 	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	p.agree(t)
 	d := p.next(t, "Director", "agreement")
@@ -424,7 +424,7 @@ func TestDeliveryParallelShippers(t *testing.T) {
 
 func TestDeliveryContributorScratch(t *testing.T) {
 	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	p.agree(t)
 	d := p.next(t, "Director", "agreement")

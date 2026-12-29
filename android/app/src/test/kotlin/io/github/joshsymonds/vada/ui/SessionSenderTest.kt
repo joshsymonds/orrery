@@ -8,11 +8,11 @@ import io.github.joshsymonds.vada.api.NoAnswerException
 import io.github.joshsymonds.vada.api.VadaCallException
 import io.github.joshsymonds.vada.api.VadaClient
 import io.github.joshsymonds.vada.api.Reply
-import io.github.joshsymonds.orrery.gen.orrery.v1.ClientMessage
-import io.github.joshsymonds.orrery.gen.orrery.v1.InboxSendResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.MessageReceipt as MessageReceiptProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.ReceiptState
-import io.github.joshsymonds.orrery.gen.orrery.v1.SayRequest
+import io.github.joshsymonds.vada.gen.vada.v1.ClientMessage
+import io.github.joshsymonds.vada.gen.vada.v1.InboxSendResponse
+import io.github.joshsymonds.vada.gen.vada.v1.MessageReceipt as MessageReceiptProto
+import io.github.joshsymonds.vada.gen.vada.v1.ReceiptState
+import io.github.joshsymonds.vada.gen.vada.v1.SayRequest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
 import org.junit.Test

@@ -7,14 +7,14 @@ import (
 
 	"connectrpc.com/connect"
 
-	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
-	"github.com/joshsymonds/vada/internal/gen/orrery/engine/v1/enginev1connect"
+	v1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
+	"github.com/joshsymonds/vada/internal/gen/vada/engine/v1/enginev1connect"
 	"github.com/joshsymonds/vada/internal/protocol"
 	"github.com/joshsymonds/vada/internal/store"
 )
 
 // TestPaneCallerLocalSocketStampsControllerHost has a pane call the session socket of the controller ctl with a forged
-// Orrery-Host. The socket names this controller, so the call's caller is the pane on ctl.
+// Vada-Host. The socket names this controller, so the call's caller is the pane on ctl.
 func TestPaneCallerLocalSocketStampsControllerHost(t *testing.T) {
 	t.Parallel()
 	sock := filepath.Join(t.TempDir(), "sessions.sock")
@@ -45,14 +45,14 @@ func TestPaneCallerLocalSocketStampsControllerHost(t *testing.T) {
 	})
 
 	req := connect.NewRequest(&v1.StepStatusRequest{})
-	req.Header().Set(protocol.HeaderTmux, "/tmp/tmux-1000/orrery,4242,0")
+	req.Header().Set(protocol.HeaderTmux, "/tmp/tmux-1000/vada,4242,0")
 	req.Header().Set(protocol.HeaderTmuxPane, "%3")
 	req.Header().Set(protocol.HeaderHost, "b")
 	client := enginev1connect.NewStepsClient(unixHTTPClient(t, sock), "http://engine.invalid")
 	if _, err := client.StepStatus(t.Context(), req); connect.CodeOf(err) != connect.CodeUnavailable {
 		t.Fatalf("StepStatus with no steps served = %v, want unavailable", err)
 	}
-	want := store.Caller{Server: "-S /tmp/tmux-1000/orrery", Pane: "%3", Host: "ctl"}
+	want := store.Caller{Server: "-S /tmp/tmux-1000/vada", Pane: "%3", Host: "ctl"}
 	if got := <-callers; got != want {
 		t.Fatalf("caller = %+v, want %+v", got, want)
 	}

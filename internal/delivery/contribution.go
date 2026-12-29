@@ -3,7 +3,7 @@ package delivery
 import (
 	"slices"
 
-	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
+	v1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
 )
 
 // A ready return can serve several assemblers and explicit waiters. Offer it

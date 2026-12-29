@@ -19,7 +19,7 @@ func TestInboxUnsettledIndexInQueryPlan(t *testing.T) {
 	if !ok {
 		t.Fatalf("query ListUnsettledInbox is not defined in %s", queryPlanSource)
 	}
-	s := openWriterAt(t, filepath.Join(t.TempDir(), "orrery.db"))
+	s := openWriterAt(t, filepath.Join(t.TempDir(), "vada.db"))
 	details := planDetails(t, s.read.DB, "ListUnsettledInbox", text)
 	t.Logf("EXPLAIN of ListUnsettledInbox:\n%s", strings.Join(details, "\n"))
 	if !slices.ContainsFunc(details, func(detail string) bool {

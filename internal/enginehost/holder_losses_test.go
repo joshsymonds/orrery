@@ -20,7 +20,7 @@ import (
 )
 
 // holderLossesSeries is the counter of holder losses in a scrape.
-const holderLossesSeries = "orrery_holder_losses_total"
+const holderLossesSeries = "vada_holder_losses_total"
 
 // newLossDaemon returns a telemetry Daemon on a fresh provider, and the provider its series are scraped from.
 func newLossDaemon(t *testing.T) (*telemetry.Provider, *telemetry.Daemon) {

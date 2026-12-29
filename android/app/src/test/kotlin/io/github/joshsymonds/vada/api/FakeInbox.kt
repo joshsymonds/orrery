@@ -1,30 +1,30 @@
 package io.github.joshsymonds.vada.api
 
-import io.github.joshsymonds.orrery.gen.orrery.v1.Alert
-import io.github.joshsymonds.orrery.gen.orrery.v1.AlertCleared
-import io.github.joshsymonds.orrery.gen.orrery.v1.ClientMessage
-import io.github.joshsymonds.orrery.gen.orrery.v1.Device
-import io.github.joshsymonds.orrery.gen.orrery.v1.DevicesRegisterRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.DevicesRegisterResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.InboxAckRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.InboxAckResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.InboxListResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.InboxSendRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.InboxSendResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.InboxTakeResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.MessageReceipt as MessageReceiptProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.PresenceReportRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.PresenceReportResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.ReceiptState as ReceiptStateProto
+import io.github.joshsymonds.vada.gen.vada.v1.Alert
+import io.github.joshsymonds.vada.gen.vada.v1.AlertCleared
+import io.github.joshsymonds.vada.gen.vada.v1.ClientMessage
+import io.github.joshsymonds.vada.gen.vada.v1.Device
+import io.github.joshsymonds.vada.gen.vada.v1.DevicesRegisterRequest
+import io.github.joshsymonds.vada.gen.vada.v1.DevicesRegisterResponse
+import io.github.joshsymonds.vada.gen.vada.v1.InboxAckRequest
+import io.github.joshsymonds.vada.gen.vada.v1.InboxAckResponse
+import io.github.joshsymonds.vada.gen.vada.v1.InboxListResponse
+import io.github.joshsymonds.vada.gen.vada.v1.InboxSendRequest
+import io.github.joshsymonds.vada.gen.vada.v1.InboxSendResponse
+import io.github.joshsymonds.vada.gen.vada.v1.InboxTakeResponse
+import io.github.joshsymonds.vada.gen.vada.v1.MessageReceipt as MessageReceiptProto
+import io.github.joshsymonds.vada.gen.vada.v1.PresenceReportRequest
+import io.github.joshsymonds.vada.gen.vada.v1.PresenceReportResponse
+import io.github.joshsymonds.vada.gen.vada.v1.ReceiptState as ReceiptStateProto
 import java.util.concurrent.CopyOnWriteArrayList
 
-private const val DEVICES_REGISTER = "/orrery.v1.Devices/Register"
-private const val INBOX_TAKE = "/orrery.v1.Inbox/Take"
-private const val INBOX_ACK = "/orrery.v1.Inbox/Ack"
-private const val INBOX_SEND = "/orrery.v1.Inbox/Send"
-private const val INBOX_LIST = "/orrery.v1.Inbox/List"
-private const val EVENTS_WATCH = "/orrery.v1.Events/Watch"
-private const val PRESENCE_REPORT = "/orrery.v1.Presence/Report"
+private const val DEVICES_REGISTER = "/vada.v1.Devices/Register"
+private const val INBOX_TAKE = "/vada.v1.Inbox/Take"
+private const val INBOX_ACK = "/vada.v1.Inbox/Ack"
+private const val INBOX_SEND = "/vada.v1.Inbox/Send"
+private const val INBOX_LIST = "/vada.v1.Inbox/List"
+private const val EVENTS_WATCH = "/vada.v1.Events/Watch"
+private const val PRESENCE_REPORT = "/vada.v1.Presence/Report"
 
 /**
  * The inbox procedures of a [FakeVadaServer], scripted. Devices.Register, Inbox.Send, Inbox.Ack and Presence.Report

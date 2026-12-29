@@ -4,7 +4,7 @@ import (
 	"strconv"
 	"testing"
 
-	fleetv1 "github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1"
+	fleetv1 "github.com/joshsymonds/vada/internal/gen/vada/fleet/v1"
 )
 
 // TestAbsenceEndsNothingStopAway stops a session on b while b is away. The stop ends the session's row at once, as a stop of a

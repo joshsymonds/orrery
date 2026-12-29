@@ -106,11 +106,11 @@ scans='
 
 # The journeys, in the same form.
 journeys='
-./internal/integration ^TestDeliverySource ^\.orrery/helpers/source/
-./internal/integration ^TestRelease ^\.orrery/helpers/source/
+./internal/integration ^TestDeliverySource ^\.vada/helpers/source/
+./internal/integration ^TestRelease ^\.vada/helpers/source/
 ./internal/integration ^TestProbe ^scripts/delivery/probes/
-./internal/integration ^TestDeliveryFleet ^(\.orrery/helpers|scripts/delivery)/fleet/
-./internal/integration ^TestRollout ^(\.orrery/helpers/fleet|scripts/delivery/(fleet|probes))/
+./internal/integration ^TestDeliveryFleet ^(\.vada/helpers|scripts/delivery)/fleet/
+./internal/integration ^TestRollout ^(\.vada/helpers/fleet|scripts/delivery/(fleet|probes))/
 '
 
 # Fast feedback only. Check directly edited Go packages without expanding to their importers.
@@ -156,7 +156,7 @@ all_go=no
 # Generated Go edits seed their own importer graph. Keep schema and generator
 # configuration changes global. The consistency checks below still run in both cases.
 if has '^(go\.mod|go\.sum|sqlc\.yaml)$' \
-    || printf '%s\n' "$changed" | grep -E '^(proto/|internal/store/.*\.sql$)' | grep -Ev '^(proto/orrery/.+\.proto|internal/store/queries(/.+)?\.sql)$' >/dev/null \
+    || printf '%s\n' "$changed" | grep -E '^(proto/|internal/store/.*\.sql$)' | grep -Ev '^(proto/vada/.+\.proto|internal/store/queries(/.+)?\.sql)$' >/dev/null \
     || has '^(flake\.nix|flake\.lock|devenv\.nix|devenv-base\.nix|devenv\.yaml|devenv\.lock|\.golangci\.yml|justfile|scripts/in-devenv)$'; then
     all_go=yes
 fi
@@ -256,8 +256,8 @@ if [ -n "$pkgs" ] || [ -n "$scan_runs" ]; then
         # shellcheck disable=SC2086 # word splitting is the package list
         scripts/lint.sh $pkgs
     fi
-    dir=$(mktemp -d /var/tmp/orrery-tmux.XXXXXX)
-    export ORRERY_TEST_HOLDER_DIR="$dir"
+    dir=$(mktemp -d /var/tmp/vada-tmux.XXXXXX)
+    export VADA_TEST_HOLDER_DIR="$dir"
     trap 'rm -rf "$dir"' EXIT
     # Each test's artifact directory, which holds the logs of the processes it starts, is kept under test-artifacts,
     # so a run that fails or times out leaves them on disk.
@@ -275,7 +275,7 @@ if [ -n "$pkgs" ] || [ -n "$scan_runs" ]; then
         calls=$((calls + 1))
         local call_record="$artifacts/test-budget.call$calls.record"
         : >"$call_record"
-        env -u TMUX -u TMUX_PANE TMPDIR=/var/tmp TMUX_TMPDIR="$dir" ORRERY_TEST_CPU_FILE="$call_record" \
+        env -u TMUX -u TMUX_PANE TMPDIR=/var/tmp TMUX_TMPDIR="$dir" VADA_TEST_CPU_FILE="$call_record" \
             scripts/test-deadline.sh go test -exec "$PWD/scripts/test-deadline.sh" -timeout=8m -count=1 -race -artifacts \
             -outputdir "$artifacts" "$@"
     }
@@ -312,7 +312,7 @@ if has '^docs/' || has '\.go$'; then just doc-cites; fi
 if has '^internal/store/.*\.sql$' || has '^sqlc\.yaml$'; then just sqlc-diff; fi
 if has '^(internal/store/|devenv-base\.nix$|flake\.nix$|sqlc\.yaml$)'; then just postgres-test; fi
 if has '^proto/'; then just proto-lint proto-breaking gen-diff; fi
-if printf '%s\n' "$changed" | grep -E '^(scripts/(build-web|ensure-web-modules|gen-stories)\.sh$|web/|android/app/src/main/kotlin/io/github/joshsymonds/orrery/ui/)' | grep -vE '^web/build/' >/dev/null; then just web-check web-page; fi
+if printf '%s\n' "$changed" | grep -E '^(scripts/(build-web|ensure-web-modules|gen-stories)\.sh$|web/|android/app/src/main/kotlin/io/github/joshsymonds/vada/ui/)' | grep -vE '^web/build/' >/dev/null; then just web-check web-page; fi
 if has '^observability/'; then just alert-check; fi
 if has '^scripts/lint(-test)?\.sh$'; then just lint-test; fi
 if has '^(scripts/lint-cache-test\.sh|devenv-base\.nix)$'; then just lint-cache-test; fi

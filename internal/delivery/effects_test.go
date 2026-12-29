@@ -17,7 +17,7 @@ import (
 	"github.com/joshsymonds/vada/internal/delivery/rollout"
 	"github.com/joshsymonds/vada/internal/enginehost"
 	"github.com/joshsymonds/vada/internal/fleettest"
-	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
+	v1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
 	"github.com/joshsymonds/vada/internal/holder"
 )
 
@@ -28,11 +28,11 @@ const (
 	changeTool = `#!/bin/sh
 set -eu
 world=$1; shift
-echo "$ORRERY_OPERATION" >>"$world/starts"
-[ "$(date +%s)" -lt "$ORRERY_START_BY" ] || exit 4
-echo "$ORRERY_OPERATION" >>"$world/writes"
+echo "$VADA_OPERATION" >>"$world/starts"
+[ "$(date +%s)" -lt "$VADA_START_BY" ] || exit 4
+echo "$VADA_OPERATION" >>"$world/writes"
 while [ $# -gt 0 ]; do
-	case $ORRERY_CHANGES in *"\"id\":\"$1\",\"expect\":\"$2\",\"desired\":\"$3\""*) ;; *) exit 5 ;; esac
+	case $VADA_CHANGES in *"\"id\":\"$1\",\"expect\":\"$2\",\"desired\":\"$3\""*) ;; *) exit 5 ;; esac
 	[ "$(cat "$world/$1")" = "$2" ] || exit 3
 	[ -e "$world/skip-$1" ] || echo "$3" >"$world/$1"
 	shift 3
@@ -583,10 +583,10 @@ func TestGuardedAdapterIsToldItsLimits(t *testing.T) {
 	w.set("api", "v1")
 	w.write("tools/change", `#!/bin/sh
 set -eu
-[ "$(date +%s)" -lt "$ORRERY_START_BY" ]
-echo "$ORRERY_OPERATION" >>"$1/writes"
-printf '%s %s' "$ORRERY_START_BY" "$ORRERY_CHANGES" >"$1/told"
-echo "$ORRERY_INCIDENT" >>"$1/incidents"
+[ "$(date +%s)" -lt "$VADA_START_BY" ]
+echo "$VADA_OPERATION" >>"$1/writes"
+printf '%s %s' "$VADA_START_BY" "$VADA_CHANGES" >"$1/told"
+echo "$VADA_INCIDENT" >>"$1/incidents"
 [ ! -e "$1/fail" ] || exit 7
 echo v2 >"$1/api"
 `)
@@ -1060,7 +1060,7 @@ func TestGuardedGitPublication(t *testing.T) {
 	const push = `#!/bin/sh
 set -eu
 [ ! -e "$1/../interfere" ] || "$1/../interfere" "$1"
-echo "$ORRERY_OPERATION" >>"$1/../world/writes"
+echo "$VADA_OPERATION" >>"$1/../world/writes"
 exec git push --quiet --atomic --force-with-lease="refs/heads/main:$2" --force-with-lease=refs/tags/v2: \
 	"$1" "$3:refs/heads/main" "$3:refs/tags/v2"
 `

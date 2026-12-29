@@ -13,9 +13,9 @@ import (
 
 	"github.com/joshsymonds/vada/internal/conversation"
 	"github.com/joshsymonds/vada/internal/enginehost"
-	enginev1connect "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1/enginev1connect"
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
-	orreryv1connect "github.com/joshsymonds/vada/internal/gen/orrery/v1/orreryv1connect"
+	enginev1connect "github.com/joshsymonds/vada/internal/gen/vada/engine/v1/enginev1connect"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
+	vadav1connect "github.com/joshsymonds/vada/internal/gen/vada/v1/vadav1connect"
 	"github.com/joshsymonds/vada/internal/server"
 	"github.com/joshsymonds/vada/internal/store"
 	"github.com/joshsymonds/vada/internal/tmuxctl"
@@ -24,12 +24,12 @@ import (
 const (
 	// echoSendAt is the unix second the echo tests' phone sends are recorded at.
 	echoSendAt = 1_800_000_000
-	// sendClient is the client of the phone's sends in the echo tests, which orrery-android sends as its client header.
-	sendClient = "orrery-android"
+	// sendClient is the client of the phone's sends in the echo tests, which vada-android sends as its client header.
+	sendClient = "vada-android"
 	// echoPhoneText is the text the phone sends in the echo tests, and the text a desk prompt repeats.
 	echoPhoneText = "synthetic phone prompt"
-	// echoWebClient is the X-Orrery-Client of the Vada web sends of the echo tests, which is no phone client.
-	echoWebClient = "orrery web"
+	// echoWebClient is the X-Vada-Client of the Vada web sends of the echo tests, which is no phone client.
+	echoWebClient = "vada web"
 	// echoWebText is the text Vada web sends in the echo tests.
 	echoWebText = "synthetic web prompt"
 	// echoHost is the host the echo tests' panes are on: the phone's sends are routed to it, and its node reads them.
@@ -58,7 +58,7 @@ type echoEnv struct {
 // newEchoEnv returns the setup of an echo test, with an empty store at a new path in t.TempDir.
 func newEchoEnv(t *testing.T) echoEnv {
 	t.Helper()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	feed, changes := startChanges(t, nil)
 	return echoEnv{
 		tmux:    newTmuxServer(t),
@@ -71,7 +71,7 @@ func newEchoEnv(t *testing.T) echoEnv {
 
 // node returns the Panes client of echoHost's node over the env's tmux. The node's echo marks read the sends that
 // reader holds, and its streams wake on the env's change feed.
-func (e echoEnv) node(t *testing.T, reader *store.Reader) orreryv1connect.PanesClient {
+func (e echoEnv) node(t *testing.T, reader *store.Reader) vadav1connect.PanesClient {
 	t.Helper()
 	return panesClient(t, hostPanesMux(server.HostPanesConfig{
 		Tmux: e.tmux, Host: echoHost, NewTimer: echoNoTimer, Sends: echoSendsOf(reader), Changes: e.changes,
@@ -161,7 +161,7 @@ type echoWant struct {
 }
 
 // assertEchoItems fails the test unless items hold the wants, in order, each with its text and its client.
-func assertEchoItems(t *testing.T, items []*orreryv1.ConversationItem, want ...echoWant) {
+func assertEchoItems(t *testing.T, items []*vadav1.ConversationItem, want ...echoWant) {
 	t.Helper()
 	got := make([]echoWant, 0, len(items))
 	for _, item := range items {
@@ -172,7 +172,7 @@ func assertEchoItems(t *testing.T, items []*orreryv1.ConversationItem, want ...e
 	}
 }
 
-// TestPromptClientPhoneSendMarksItsEchoOnEachRead checks that a prompt the phone sent carries orrery-android on every
+// TestPromptClientPhoneSendMarksItsEchoOnEachRead checks that a prompt the phone sent carries vada-android on every
 // read that returns it: Conversation, the first delta of WatchConversation, and Older.
 func TestPromptClientPhoneSendMarksItsEchoOnEachRead(t *testing.T) {
 	t.Parallel()
@@ -191,20 +191,20 @@ func TestPromptClientPhoneSendMarksItsEchoOnEachRead(t *testing.T) {
 		{echoReplyTwo, ""},
 	}
 
-	conv, err := node.Conversation(t.Context(), connect.NewRequest(&orreryv1.ConversationRequest{Pane: pane}))
+	conv, err := node.Conversation(t.Context(), connect.NewRequest(&vadav1.ConversationRequest{Pane: pane}))
 	if err != nil {
 		t.Fatalf("Panes.Conversation: %v", err)
 	}
 	assertEchoItems(t, conv.Msg.GetItems(), want...)
 
-	stream := openConversation(t, node, &orreryv1.WatchConversationRequest{Pane: pane})
+	stream := openConversation(t, node, &vadav1.WatchConversationRequest{Pane: pane})
 	first := stream.next(t)
 	if !first.GetReset_() {
 		t.Fatal("first delta is not a reset, want the reset that holds the whole conversation")
 	}
 	assertEchoItems(t, first.GetItems(), want...)
 
-	older, err := node.Older(t.Context(), connect.NewRequest(&orreryv1.OlderRequest{
+	older, err := node.Older(t.Context(), connect.NewRequest(&vadav1.OlderRequest{
 		Pane: pane, Transcript: filepath.Base(path), Before: starts[1], Limit: 5,
 	}))
 	if err != nil {
@@ -215,7 +215,7 @@ func TestPromptClientPhoneSendMarksItsEchoOnEachRead(t *testing.T) {
 
 // echoItemsDelta returns the next delta of stream that holds items, skipping any state-only delta. It has no deadline
 // of its own.
-func echoItemsDelta(t *testing.T, stream *convStream) *orreryv1.WatchConversationResponse {
+func echoItemsDelta(t *testing.T, stream *convStream) *vadav1.WatchConversationResponse {
 	t.Helper()
 	for {
 		if delta := stream.nextDelta(t); len(delta.GetItems()) > 0 {
@@ -236,7 +236,7 @@ func TestPromptClientWatchDeltaMarksEchoOncePerSend(t *testing.T) {
 	node := env.node(t, store.NewReader(env.path))
 	echoSend(t, env.writer, pane, sendClient, echoPhoneText, echoSendAt)
 
-	stream := openConversation(t, node, &orreryv1.WatchConversationRequest{Pane: pane})
+	stream := openConversation(t, node, &vadav1.WatchConversationRequest{Pane: pane})
 	assertEchoItems(t, stream.next(t).GetItems(), echoWant{echoReplyZero, ""})
 
 	appendTranscript(t, path, echoPrompt(echoPhoneText, echoSendAt+5))
@@ -267,7 +267,7 @@ func TestPromptClientQueuedSendEchoedLaterIsMarked(t *testing.T) {
 	node := env.node(t, store.NewReader(env.path))
 	echoSend(t, env.writer, pane, sendClient, echoPhoneText, echoSendAt)
 
-	conv, err := node.Conversation(t.Context(), connect.NewRequest(&orreryv1.ConversationRequest{Pane: pane}))
+	conv, err := node.Conversation(t.Context(), connect.NewRequest(&vadav1.ConversationRequest{Pane: pane}))
 	if err != nil {
 		t.Fatalf("Panes.Conversation: %v", err)
 	}
@@ -279,7 +279,7 @@ func TestPromptClientQueuedSendEchoedLaterIsMarked(t *testing.T) {
 }
 
 // TestPromptClientDeskTextOutsideBoundAndWebSendAreNotPhone checks that a desk prompt with the phone's text, written
-// after the echo bound, carries no client, and that a send from Vada web marks its echo "orrery web", not the phone
+// after the echo bound, carries no client, and that a send from Vada web marks its echo "vada web", not the phone
 // client.
 func TestPromptClientDeskTextOutsideBoundAndWebSendAreNotPhone(t *testing.T) {
 	t.Parallel()
@@ -294,7 +294,7 @@ func TestPromptClientDeskTextOutsideBoundAndWebSendAreNotPhone(t *testing.T) {
 	echoSend(t, env.writer, pane, echoWebClient, echoWebText, echoSendAt+10)
 
 	conv, err := node.Conversation(
-		t.Context(), connect.NewRequest(&orreryv1.ConversationRequest{Pane: pane}),
+		t.Context(), connect.NewRequest(&vadav1.ConversationRequest{Pane: pane}),
 	)
 	if err != nil {
 		t.Fatalf("Panes.Conversation: %v", err)
@@ -315,7 +315,7 @@ func TestPromptClientUnavailableStoreLeavesReadWithoutClients(t *testing.T) {
 	missing := store.NewReader(filepath.Join(t.TempDir(), "missing.db"))
 	node := env.node(t, missing)
 
-	conv, err := node.Conversation(t.Context(), connect.NewRequest(&orreryv1.ConversationRequest{Pane: pane}))
+	conv, err := node.Conversation(t.Context(), connect.NewRequest(&vadav1.ConversationRequest{Pane: pane}))
 	if err != nil {
 		t.Fatalf("Panes.Conversation with an unavailable store: %v", err)
 	}

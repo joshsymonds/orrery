@@ -32,7 +32,7 @@ original checkout’s project rules on compatible enrolled hosts. Later Designs 
 automatic configuration. An explicit Delivery environment takes precedence and remains under
 owner control. When the policy names a branch under `refs/heads/` or `refs/remotes/`, Vada
 stages the branch tip on submission and advances the shared ref only upon agreement. A divergent branch requires reconciliation. The optional
-`.orrery/shipping.json` still controls queue policy. Neither configuration file grants publication
+`.vada/shipping.json` still controls queue policy. Neither configuration file grants publication
 authority. Starting a Design and delegating publication retain their existing owner controls.
 
 ## Talking to the Shipper
@@ -167,7 +167,7 @@ is defined.
 
 ## The policy file
 
-Track `.orrery/shipping.json` in the project. Vada reads it **at the base of an agreed Design**, never from a
+Track `.vada/shipping.json` in the project. Vada reads it **at the base of an agreed Design**, never from a
 Candidate, so a Candidate cannot widen its own permissions. The newest agreed base that descends from the one in
 force supplies the policy for the whole repository. The view names its Git blob as the version.
 
@@ -408,13 +408,13 @@ Engineer does. A combination stays open until its hosted checks end.
 
 ## Shipping Vada itself
 
-Vada's [policy](../../.orrery/shipping.json) uses [`orrery-release`](orrery-source.md#binding-it-to-a-release)
+Vada's [policy](../../.vada/shipping.json) uses [`vada-release`](vada-source.md#binding-it-to-a-release)
 as integrator and binds the signed source, tag and pin operations. Its guarded service stages run in order
-on Vermissian, Gnomon and Ultraviolet through [`orrery-rollout`](orrery-fleet.md#binding-it-to-a-release).
-The owner approves and installs the [host configuration](../../.orrery/helpers/fleet/site.md) separately.
+on Vermissian, Gnomon and Ultraviolet through [`vada-rollout`](vada-fleet.md#binding-it-to-a-release).
+The owner approves and installs the [host configuration](../../.vada/helpers/fleet/site.md) separately.
 Each write still needs a grant covering its effect.
 
-By default, follow the [delivery guide](../../.orrery/delivery.md) and record the audience once at rollout
+By default, follow the [delivery guide](../../.vada/delivery.md) and record the audience once at rollout
 selection using live online evidence. An excluded machine can still pick up the pin through an ordinary NixOS switch.
 A selected machine that disconnects remains owed. The first online workstation serves as canary, builder
 and independent watch for the controller.

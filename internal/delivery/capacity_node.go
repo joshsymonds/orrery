@@ -14,8 +14,8 @@ import (
 
 	"github.com/joshsymonds/vada/internal/delivery/scheduling/transport"
 	"github.com/joshsymonds/vada/internal/delivery/workspace"
-	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
-	wire "github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1"
+	v1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
+	wire "github.com/joshsymonds/vada/internal/gen/vada/fleet/v1"
 	"github.com/joshsymonds/vada/internal/holder"
 )
 
@@ -43,7 +43,7 @@ func nodeSample(root string, out *wire.CommandAnswer, request *wire.CommandWork)
 	var s hostSample
 	if request.GetDirectory() != identityOnly {
 		proc := "/"
-		if simulated := os.Getenv("ORRERY_PROC"); simulated != "" {
+		if simulated := os.Getenv("VADA_PROC"); simulated != "" {
 			proc = simulated
 		}
 		var err error

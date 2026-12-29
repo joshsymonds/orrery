@@ -20,12 +20,12 @@ wait
 printf 'summary: example summary\n'
 `
 
-// TestOrrerydLeftRunningEndsItsRunsAtCleanup ends with its orreryd running and a summary run in flight, as a test that
-// never stops its daemon ends. The cleanup of the daemon stops orreryd, which ends its runs before it exits, so once
-// the cleanup has run, the run's sleep is gone or dying (exectest.KilledOrGone): nothing orreryd started can write into
-// the test's directories while they are removed. A cleanup that SIGKILLed orreryd would leave the sleep running. The check is the test's first cleanup, so it runs last, after the
+// TestVadadLeftRunningEndsItsRunsAtCleanup ends with its vadad running and a summary run in flight, as a test that
+// never stops its daemon ends. The cleanup of the daemon stops vadad, which ends its runs before it exits, so once
+// the cleanup has run, the run's sleep is gone or dying (exectest.KilledOrGone): nothing vadad started can write into
+// the test's directories while they are removed. A cleanup that SIGKILLed vadad would leave the sleep running. The check is the test's first cleanup, so it runs last, after the
 // daemon's.
-func TestOrrerydLeftRunningEndsItsRunsAtCleanup(t *testing.T) {
+func TestVadadLeftRunningEndsItsRunsAtCleanup(t *testing.T) {
 	t.Parallel()
 	var sleep int
 	t.Cleanup(func() {

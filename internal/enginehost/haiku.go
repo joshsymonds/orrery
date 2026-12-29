@@ -326,7 +326,7 @@ func haikuArgv(model, schema, settings string) []string {
 	}
 }
 
-// haikuEnv returns environ without ANTHROPIC_BASE_URL and ORRERY_SUMMARIZER, plus baseURL as ANTHROPIC_BASE_URL
+// haikuEnv returns environ without ANTHROPIC_BASE_URL and VADA_SUMMARIZER, plus baseURL as ANTHROPIC_BASE_URL
 // when it is set and the summarizer sentinel.
 func haikuEnv(environ []string, baseURL string) []string {
 	env := make([]string, 0, len(environ)+2)

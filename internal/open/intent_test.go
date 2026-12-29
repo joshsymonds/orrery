@@ -109,7 +109,7 @@ func startLabelledPane(t *testing.T, client *tmuxctl.Client, name, state, label,
 }
 
 // startDefaultPane starts session name as vadad records a default-context pane: the pane options a Pane reads
-// are set, and @orrery_context is set to "". It returns the pane ID.
+// are set, and @vada_context is set to "". It returns the pane ID.
 func startDefaultPane(t *testing.T, client *tmuxctl.Client, name, state, label, summary string) string {
 	t.Helper()
 	id := startLabelledPane(t, client, name, state, label, summary, "")
@@ -759,7 +759,7 @@ func TestExecuteActionPaneCreatesSessionWithDirAndNoPrompt(t *testing.T) {
 		t.Errorf("ExecuteAction(pane) = %+v, want %+v", got, want)
 	}
 	if got := dirOption(t, client, "example-dir"); got != dir {
-		t.Errorf("@orrery_dir = %q, want %q", got, dir)
+		t.Errorf("@vada_dir = %q, want %q", got, dir)
 	}
 	run := waitClaudeRun(t, claude)
 	if run.cwd != dir {
@@ -817,7 +817,7 @@ func TestExecuteActionClaudeKindsCreateSessionWithDirAndArgv(t *testing.T) {
 				t.Errorf("ExecuteAction(%s) = %+v, want %+v", kind, got, want)
 			}
 			if got := dirOption(t, client, "example-dir"); got != dir {
-				t.Errorf("@orrery_dir = %q, want %q", got, dir)
+				t.Errorf("@vada_dir = %q, want %q", got, dir)
 			}
 			run := waitClaudeRun(t, claude)
 			if run.cwd != dir {
@@ -951,7 +951,7 @@ const literalDirName = "example-#{session_name}#dir"
 const literalPrompt = "example prompt #{session_name};"
 
 // assertLiteralRun checks the Claude pane that ran for session: its directory and argv exactly as given, and
-// the @orrery_dir of session exactly as given.
+// the @vada_dir of session exactly as given.
 func assertLiteralRun(t *testing.T, client *tmuxctl.Client, claude, session, dir string) {
 	t.Helper()
 	run := waitClaudeRun(t, claude)
@@ -962,7 +962,7 @@ func assertLiteralRun(t *testing.T, client *tmuxctl.Client, claude, session, dir
 		t.Errorf("claude argv = %q, want %q", run.args, want)
 	}
 	if got := dirOption(t, client, session); got != dir {
-		t.Errorf("@orrery_dir of %s = %q, want %q", session, got, dir)
+		t.Errorf("@vada_dir of %s = %q, want %q", session, got, dir)
 	}
 }
 

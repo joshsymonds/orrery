@@ -15,8 +15,8 @@ import (
 )
 
 const (
-	launchArg  = "orrery-capture-launch"
-	witnessArg = "orrery-capture-witness"
+	launchArg  = "vada-capture-launch"
+	witnessArg = "vada-capture-witness"
 	self       = "/proc/self/exe"
 	reportFD   = 4
 )
@@ -34,7 +34,7 @@ func init() {
 	switch os.Args[0] {
 	case witnessArg:
 		name, readErr := os.Readlink("/proc/self/fd/3")
-		if readErr != nil || !strings.HasPrefix(name, "/memfd:witness-orrery-") {
+		if readErr != nil || !strings.HasPrefix(name, "/memfd:witness-vada-") {
 			os.Exit(1)
 		}
 		for {

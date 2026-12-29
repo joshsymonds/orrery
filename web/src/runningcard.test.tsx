@@ -4,7 +4,7 @@ import { test } from "node:test";
 import { create } from "@bufbuild/protobuf";
 import { render } from "preact";
 
-import { ConversationItemSchema } from "./gen/orrery/v1/orrery_pb";
+import { ConversationItemSchema } from "./gen/vada/v1/vada_pb";
 import { RunningCard, runningThingOf, runningTitle } from "./runningcard";
 import { installTestDom, removeTestDom } from "./testdom";
 import type { ActivityLine } from "./work";

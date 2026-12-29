@@ -11,7 +11,7 @@ import (
 	"connectrpc.com/connect"
 
 	"github.com/joshsymonds/vada/internal/fleettest"
-	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
+	v1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
 )
 
 func directorCommandFixture(t *testing.T) (*captureFixture, context.Context, string, *v1.RunCommandRequest) {

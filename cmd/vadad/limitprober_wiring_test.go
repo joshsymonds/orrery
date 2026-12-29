@@ -133,7 +133,7 @@ func startLimitProbeWiringHost(t *testing.T, gateway string, rec *limitProbeWiri
 	}
 	logs := &logBuffer{}
 	opts := options{
-		socket:       filepath.Join(t.TempDir(), "orreryd.sock"),
+		socket:       filepath.Join(t.TempDir(), "vadad.sock"),
 		claude:       testClaude(t),
 		sessionShell: testShell(t),
 		gateway:      gateway,

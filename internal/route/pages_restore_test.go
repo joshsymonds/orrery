@@ -16,7 +16,7 @@ import (
 func raisedRowStored(t *testing.T) *store.Store {
 	t.Helper()
 	ctx := t.Context()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openStore(t, path)
 	first := newFake()
 	r1 := newRestoreRouter(first, &fakeInbox{}, nil, nil)

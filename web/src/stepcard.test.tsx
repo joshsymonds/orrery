@@ -12,7 +12,7 @@ import {
   ConversationItemSchema,
   ConversationStateSchema,
   PendingEventSchema,
-} from "./gen/orrery/v1/orrery_pb";
+} from "./gen/vada/v1/vada_pb";
 import { clock, Reader } from "./reader";
 import { StepCard, stepEventOf } from "./stepcard";
 import { assertNone, installTestDom, removeTestDom } from "./testdom";
@@ -23,7 +23,7 @@ import { turn, until } from "./testwait";
 // stepBlock is the block of step's end: its attributes after the id, its brief, then the line that points to the return.
 function stepBlock(step: string, attributes: string, brief: string[]): string {
   const lines = [...brief, `More: step_result id ${step}`];
-  return `<orrery-event kind="step_end" id="step:${step}"${attributes}>\n${lines.join("\n")}\n</orrery-event>`;
+  return `<vada-event kind="step_end" id="step:${step}"${attributes}>\n${lines.join("\n")}\n</vada-event>`;
 }
 
 const doneBlock = stepBlock("s1", ' agent="builder" end="done" status="passed"', ["Added the index.", "Ran the suite."]);

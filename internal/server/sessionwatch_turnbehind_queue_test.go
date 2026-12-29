@@ -7,23 +7,23 @@ import (
 
 	"google.golang.org/protobuf/proto"
 
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
 	"github.com/joshsymonds/vada/internal/store"
 )
 
 // nextChange returns the next message that changes what the client holds: one with items or state, or with an
 // unfinished or queued set other than the message before it's. A keepalive repeats the sets of the message before it,
 // so it is read past. It has no deadline of its own.
-func nextChange(t *testing.T, stream *sessionStream) *orreryv1.SessionsWatchConversationResponse {
+func nextChange(t *testing.T, stream *sessionStream) *vadav1.SessionsWatchConversationResponse {
 	t.Helper()
 	for {
 		prev := stream.last
 		msg := stream.next(t)
 		same := len(msg.GetItems()) == 0 && msg.GetState() == nil &&
-			slices.EqualFunc(msg.GetUnfinished(), prev.GetUnfinished(), func(a, b *orreryv1.EngineText) bool {
+			slices.EqualFunc(msg.GetUnfinished(), prev.GetUnfinished(), func(a, b *vadav1.EngineText) bool {
 				return proto.Equal(a, b)
 			}) &&
-			slices.EqualFunc(msg.GetQueued(), prev.GetQueued(), func(a, b *orreryv1.QueuedMessage) bool {
+			slices.EqualFunc(msg.GetQueued(), prev.GetQueued(), func(a, b *vadav1.QueuedMessage) bool {
 				return proto.Equal(a, b)
 			})
 		if !same {
@@ -36,7 +36,7 @@ func nextChange(t *testing.T, stream *sessionStream) *orreryv1.SessionsWatchConv
 // working. The first delta serves it with waits turn, since Claude takes it at the turn's next tool result.
 func TestSessionWatchTurnBehindQueuedWaitsTurnWhileWorking(t *testing.T) {
 	t.Parallel()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openEventStore(t, path)
 	addEngine(t, s)
 	applyEngineOps(t, s,
@@ -47,7 +47,7 @@ func TestSessionWatchTurnBehindQueuedWaitsTurnWhileWorking(t *testing.T) {
 	client := sessionsWatchClient(t, sessionsHandler(t, store.NewReader(path), nil, nil, 0))
 
 	msg := openSessionStream(t, client, sessionReq(eventEngine, 0, 0)).next(t)
-	wantQueued(t, msg.GetQueued(), []*orreryv1.QueuedMessage{
+	wantQueued(t, msg.GetQueued(), []*vadav1.QueuedMessage{
 		queuedMessage("p-1", "fix the bug", store.PromptQueued, "turn"),
 	})
 }
@@ -57,7 +57,7 @@ func TestSessionWatchTurnBehindQueuedWaitsTurnWhileWorking(t *testing.T) {
 // no turn runs to take it.
 func TestSessionWatchTurnBehindQueuedWaitsStartWhenTurnEnds(t *testing.T) {
 	t.Parallel()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openEventStore(t, path)
 	addEngine(t, s)
 	applyEngineOpsAt(t, s, turnBehindStartAt,
@@ -70,7 +70,7 @@ func TestSessionWatchTurnBehindQueuedWaitsStartWhenTurnEnds(t *testing.T) {
 	stream.next(t)
 
 	applyEngineOpsAt(t, s, turnBehindMidAt, interruptMarkSetState("idle"))
-	wantQueued(t, nextChange(t, stream).GetQueued(), []*orreryv1.QueuedMessage{
+	wantQueued(t, nextChange(t, stream).GetQueued(), []*vadav1.QueuedMessage{
 		queuedMessage("p-1", "fix the bug", store.PromptQueued, "start"),
 	})
 }
@@ -81,7 +81,7 @@ func TestSessionWatchTurnBehindQueuedWaitsStartWhenTurnEnds(t *testing.T) {
 // the prompt states after the events. Once its started state is recorded, the next delta no longer serves it.
 func TestSessionWatchTurnBehindSayWhileTurnRunsQueuesAtOnce(t *testing.T) {
 	t.Parallel()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openEventStore(t, path)
 	addEngine(t, s)
 	applyEngineOps(t, s, interruptMarkSetState("working"))
@@ -95,7 +95,7 @@ func TestSessionWatchTurnBehindSayWhileTurnRunsQueuesAtOnce(t *testing.T) {
 		setPromptState("w-1", store.PromptQueued),
 	)
 	said := nextChange(t, stream)
-	wantQueued(t, said.GetQueued(), []*orreryv1.QueuedMessage{
+	wantQueued(t, said.GetQueued(), []*vadav1.QueuedMessage{
 		queuedMessage("p-1", "also check the spool", store.PromptQueued, "turn"),
 	})
 	if len(said.GetItems()) == 0 {

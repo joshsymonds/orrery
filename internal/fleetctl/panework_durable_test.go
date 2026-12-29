@@ -9,7 +9,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"github.com/joshsymonds/vada/internal/fleetctl"
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
 	"github.com/joshsymonds/vada/internal/store"
 	"github.com/joshsymonds/vada/internal/waittest"
 )
@@ -203,8 +203,8 @@ func TestPaneWorkMessagesDeltasNeverWaitOnAsker(t *testing.T) {
 	rig := newPaneRig(t)
 	ctx := t.Context()
 	cancelTake, works, takeErr := startOpenTake(t, rig.keeper)
-	pushed := make(chan *orreryv1.WatchConversationResponse)
-	watchErr := startWatch(ctx, rig.keeper, func(delta *orreryv1.WatchConversationResponse) error {
+	pushed := make(chan *vadav1.WatchConversationResponse)
+	watchErr := startWatch(ctx, rig.keeper, func(delta *vadav1.WatchConversationResponse) error {
 		pushed <- delta
 		return nil
 	})
@@ -234,8 +234,8 @@ func TestPaneWorkMessagesDeltasInSeqOrder(t *testing.T) {
 	rig := newPaneRig(t)
 	ctx := t.Context()
 	cancelTake, works, takeErr := startOpenTake(t, rig.keeper)
-	pushed := make(chan *orreryv1.WatchConversationResponse, 16)
-	watchErr := startWatch(ctx, rig.keeper, func(delta *orreryv1.WatchConversationResponse) error {
+	pushed := make(chan *vadav1.WatchConversationResponse, 16)
+	watchErr := startWatch(ctx, rig.keeper, func(delta *vadav1.WatchConversationResponse) error {
 		pushed <- delta
 		return nil
 	})
@@ -268,7 +268,7 @@ func TestPaneWorkMessagesAskerGoneCancelsWatch(t *testing.T) {
 		t.Parallel()
 		rig := newPaneRig(t)
 		watchCtx, leave := context.WithCancel(t.Context())
-		watchErr := startWatch(watchCtx, rig.keeper, func(*orreryv1.WatchConversationResponse) error {
+		watchErr := startWatch(watchCtx, rig.keeper, func(*vadav1.WatchConversationResponse) error {
 			return nil
 		})
 		watchID := awaitUnsettled(t, rig.store, rig.queued, 1)[0]
@@ -299,7 +299,7 @@ func TestPaneWorkMessagesAskerGoneCancelsWatch(t *testing.T) {
 		rig := newPaneRig(t)
 		cancelTake, works, takeErr := startOpenTake(t, rig.keeper)
 		watchCtx, leave := context.WithCancel(t.Context())
-		watchErr := startWatch(watchCtx, rig.keeper, func(*orreryv1.WatchConversationResponse) error {
+		watchErr := startWatch(watchCtx, rig.keeper, func(*vadav1.WatchConversationResponse) error {
 			return nil
 		})
 		watchID := (<-works).GetId()

@@ -13,10 +13,10 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// readyDatagram is the one datagram orreryd sends systemd once it serves.
+// readyDatagram is the one datagram vadad sends systemd once it serves.
 const readyDatagram = "READY=1"
 
-// readyFailedLog is the message orreryd logs when its READY=1 send fails.
+// readyFailedLog is the message vadad logs when its READY=1 send fails.
 const readyFailedLog = "notify systemd, serving anyway"
 
 // notifySocket is a unixgram socket a test binds as NOTIFY_SOCKET, the way systemd's notify socket receives READY=1.
@@ -46,7 +46,7 @@ func (s *notifySocket) read(t *testing.T) string {
 	t.Helper()
 	for {
 		// The read deadline only paces the loop: a read that finds nothing by then is tried again, after a check that
-		// the test has not failed, as it does when its orreryd exits without sending.
+		// the test has not failed, as it does when its vadad exits without sending.
 		if err := s.conn.SetReadDeadline(time.Now().Add(pollEvery)); err != nil {
 			t.Fatalf("set notify read deadline: %v", err)
 		}
@@ -112,15 +112,15 @@ func (f *engineFixture) notifyEnv(path string) []string {
 	return append(slices.Clone(f.env), "NOTIFY_SOCKET="+path)
 }
 
-// startReady starts orreryd on the fixture's tmux server with env, running claude, and with the session service when
+// startReady starts vadad on the fixture's tmux server with env, running claude, and with the session service when
 // sessions is set. It waits only for the daemon socket, so a test that reads READY=1 does not wait for sessions.sock.
-func (f *engineFixture) startReady(t *testing.T, env []string, claude string, sessions bool) *orreryProcess {
+func (f *engineFixture) startReady(t *testing.T, env []string, claude string, sessions bool) *vadaProcess {
 	t.Helper()
 	args := []string{"-L", f.server, "--socket", f.socket, "--claude", claude}
 	if sessions {
 		args = append(args, "--sessions", "--session-shell", f.shell)
 	}
-	daemon := startBinary(t, "orreryd", env, args...)
+	daemon := startBinary(t, "vadad", env, args...)
 	daemon.waitForListener(t, f.socket)
 	return daemon
 }
@@ -132,9 +132,9 @@ func hasEnvVar(recorded, name string) bool {
 	})
 }
 
-// TestOrrerydReadyWithSessions proves that orreryd with --sessions sends READY=1 once, and that sessions.sock accepts a
+// TestVadadReadyWithSessions proves that vadad with --sessions sends READY=1 once, and that sessions.sock accepts a
 // connection when the datagram arrives.
-func TestOrrerydReadyWithSessions(t *testing.T) {
+func TestVadadReadyWithSessions(t *testing.T) {
 	t.Parallel()
 	f := newEngineFixture(t)
 	notify := bindNotifySocket(t, f.root)
@@ -150,9 +150,9 @@ func TestOrrerydReadyWithSessions(t *testing.T) {
 	}
 }
 
-// TestOrrerydReadyWithoutSessions proves that orreryd without --sessions sends READY=1 once after its store opens, and
+// TestVadadReadyWithoutSessions proves that vadad without --sessions sends READY=1 once after its store opens, and
 // once after the store fails to open.
-func TestOrrerydReadyWithoutSessions(t *testing.T) {
+func TestVadadReadyWithoutSessions(t *testing.T) {
 	t.Parallel()
 	cases := []struct {
 		name    string
@@ -190,9 +190,9 @@ func TestOrrerydReadyWithoutSessions(t *testing.T) {
 	}
 }
 
-// TestOrrerydReadyFailedSendServesAnyway proves that a READY=1 send to a socket nobody listens on is logged, and that
-// orreryd keeps serving.
-func TestOrrerydReadyFailedSendServesAnyway(t *testing.T) {
+// TestVadadReadyFailedSendServesAnyway proves that a READY=1 send to a socket nobody listens on is logged, and that
+// vadad keeps serving.
+func TestVadadReadyFailedSendServesAnyway(t *testing.T) {
 	t.Parallel()
 	f := newEngineFixture(t)
 	missing := filepath.Join(f.root, "no-listener.sock")
@@ -206,9 +206,9 @@ func TestOrrerydReadyFailedSendServesAnyway(t *testing.T) {
 	wantExit(t, daemon.stop(t), 0)
 }
 
-// TestOrrerydReadyEmptySocketSendsNothing proves that an empty NOTIFY_SOCKET names no socket: orreryd serves and
+// TestVadadReadyEmptySocketSendsNothing proves that an empty NOTIFY_SOCKET names no socket: vadad serves and
 // logs no failed send.
-func TestOrrerydReadyEmptySocketSendsNothing(t *testing.T) {
+func TestVadadReadyEmptySocketSendsNothing(t *testing.T) {
 	t.Parallel()
 	f := newEngineFixture(t)
 	daemon := f.startReady(t, f.notifyEnv(""), f.fakeClaude, false)
@@ -221,9 +221,9 @@ func TestOrrerydReadyEmptySocketSendsNothing(t *testing.T) {
 	}
 }
 
-// TestOrrerydReadyFailedSessionsStartSendsNothing proves that a --sessions orreryd whose session socket cannot be
+// TestVadadReadyFailedSessionsStartSendsNothing proves that a --sessions vadad whose session socket cannot be
 // listened on exits without sending READY=1.
-func TestOrrerydReadyFailedSessionsStartSendsNothing(t *testing.T) {
+func TestVadadReadyFailedSessionsStartSendsNothing(t *testing.T) {
 	t.Parallel()
 	f := newEngineFixture(t)
 	held, err := net.Listen("unix", f.sessions)
@@ -237,7 +237,7 @@ func TestOrrerydReadyFailedSessionsStartSendsNothing(t *testing.T) {
 		"-L", f.server, "--socket", f.socket, "--claude", f.fakeClaude,
 		"--sessions", "--session-shell", f.shell,
 	}
-	daemon := startExitingOrreryd(t, f.notifyEnv(notify.path), args...)
+	daemon := startExitingVadad(t, f.notifyEnv(notify.path), args...)
 	out := daemon.exitOutcome(t)
 	if out.code == 0 {
 		t.Fatalf("exit 0, want a non-zero exit when the session socket is held; stderr %q", out.stderr)
@@ -247,14 +247,14 @@ func TestOrrerydReadyFailedSessionsStartSendsNothing(t *testing.T) {
 	}
 }
 
-// The race: the wrapper ran `env > child.env` for every claude orreryd started, one-shot runs included, so each run
+// The race: the wrapper ran `env > child.env` for every claude vadad started, one-shot runs included, so each run
 // truncated and rewrote child.env, and the read below could see it empty or partial and find no HOME. The wrapper now
 // writes its environment to a temporary file beside child.env and mv's it onto child.env, so the read sees one whole
 // environment of some claude run and cannot lose the race by construction.
 
-// TestOrrerydReadyKeepsNotifySocketFromChildren proves that a session's claude does not inherit NOTIFY_SOCKET, though
-// orreryd was started with it set.
-func TestOrrerydReadyKeepsNotifySocketFromChildren(t *testing.T) {
+// TestVadadReadyKeepsNotifySocketFromChildren proves that a session's claude does not inherit NOTIFY_SOCKET, though
+// vadad was started with it set.
+func TestVadadReadyKeepsNotifySocketFromChildren(t *testing.T) {
 	t.Parallel()
 	f := newEngineFixture(t)
 	notify := bindNotifySocket(t, f.root)

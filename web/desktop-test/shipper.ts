@@ -16,10 +16,10 @@ function assertHold(reply: string) {
 async function run() {
   const phase = process.argv[2];
   assert.ok(phase === "early" || phase === "ask" || phase === "lift" || phase === "detach");
-  const baseUrl = process.env.ORRERY_TEST_URL ?? "";
+  const baseUrl = process.env.VADA_TEST_URL ?? "";
   assert.match(baseUrl, /^http:\/\/(127\.0\.0\.1|\[::1\]):[0-9]+\/?$/);
-  const repository = process.env.ORRERY_TEST_REPOSITORY_ID;
-  assert.ok(repository, "Set ORRERY_TEST_REPOSITORY_ID to the fixture repository ID");
+  const repository = process.env.VADA_TEST_REPOSITORY_ID;
+  assert.ok(repository, "Set VADA_TEST_REPOSITORY_ID to the fixture repository ID");
   // Use the web suite's per-test hang budget across discovery, send and
   // watch, including a connected stream that never delivers an answer.
   const deadline = AbortSignal.timeout(120_000);
@@ -48,8 +48,8 @@ async function run() {
 
   const row = await discover();
   if (phase === "detach") {
-    const id = process.env.ORRERY_TEST_EARLY_ID!;
-    const barrier = process.env.ORRERY_TEST_DETACH!;
+    const id = process.env.VADA_TEST_EARLY_ID!;
+    const barrier = process.env.VADA_TEST_DETACH!;
     assert.match(barrier, /^http:\/\/127\.0\.0\.1:[0-9]+$/);
     async function read(held: Conversation | null) {
       const after = held?.seq ?? 0n;
@@ -71,13 +71,13 @@ async function run() {
     assert.match(joined.items[5].text, /Lifted hold/);
     assert.equal((await fetch(barrier, {method:"POST", redirect:"error", signal:deadline})).status, 204);
     const detached = await read(joined);
-    assert.equal(detached.state?.session?.repositoryId, process.env.ORRERY_TEST_REMOTE);
+    assert.equal(detached.state?.session?.repositoryId, process.env.VADA_TEST_REMOTE);
     assert.equal(detached.items.length, 1);
     const older = await clients.sessions.older({id, before:detached.oldest});
     const shown = shownConversation(prependOlder(detached, older))!;
     assert.equal(shown.more, false);
     assert.deepEqual(shown.items, joined.items.slice(0, 2));
-    assert.equal(shown.items[0].promptId, process.env.ORRERY_TEST_EARLY_PROMPT);
+    assert.equal(shown.items[0].promptId, process.env.VADA_TEST_EARLY_PROMPT);
     console.log("Electron resumed", id, "after", joined.seq, "and paged only its original exchange");
     return;
   }
@@ -99,11 +99,11 @@ async function run() {
         if (phase === "early") {
           assert.equal(turns.length, 0);
           assert.match(row.roleStatus, /Unconfigured/);
-        } else if (phase === "ask" && process.env.ORRERY_TEST_EARLY_PROMPT) {
+        } else if (phase === "ask" && process.env.VADA_TEST_EARLY_PROMPT) {
           assert.equal(row.unseen, false, "Android marked the early reply seen");
           assert.ok(row.seen > 0);
           assert.equal(turns.length, 2);
-          assert.equal(turns[0].promptId, process.env.ORRERY_TEST_EARLY_PROMPT);
+          assert.equal(turns[0].promptId, process.env.VADA_TEST_EARLY_PROMPT);
           assert.match(turns[1].text, /no verified mapping/);
         }
         if (phase === "lift") {
@@ -113,7 +113,7 @@ async function run() {
           assert.ok(prior.promptId, "missing original prompt ID on reconnect");
           assert.equal(answer?.kind, "reply");
           assertHold(answer.text);
-          if (process.env.ORRERY_TEST_EARLY_ID) {
+          if (process.env.VADA_TEST_EARLY_ID) {
             assert.equal(row.unseen, true);
             await markSeen(clients, row);
             assert.equal((await discover()).unseen, false);

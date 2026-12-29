@@ -19,7 +19,7 @@ import (
 )
 
 // storeFixture is one private tmux server with a pane, a fake claude, and the socket and project a session needs.
-// orreryd started from it keeps its store under stateHome, reads the session registry under home, and its notices are
+// vadad started from it keeps its store under stateHome, reads the session registry under home, and its notices are
 // read from notices once it listens. session is the Claude session the pane runs.
 type storeFixture struct {
 	client     *tmuxctl.Client
@@ -49,13 +49,13 @@ func newStoreFixture(t *testing.T) *storeFixture {
 		client:     client,
 		server:     name,
 		pane:       pane,
-		socket:     filepath.Join(dir, "orreryd.sock"),
+		socket:     filepath.Join(dir, "vadad.sock"),
 		project:    filepath.Join(dir, exampleProjectName),
 		home:       dir,
 		host:       "fixture-host",
 		fakeClaude: filepath.Join(dir, "fake-claude.sh"),
 		stateHome:  stateHome,
-		dbPath:     filepath.Join(stateHome, "orrery", "orrery.db"),
+		dbPath:     filepath.Join(stateHome, "vada", "vada.db"),
 	}
 	pgtest.Seed(t, f.dbPath)
 	exectest.WriteFile(t, f.fakeClaude, []byte(fakeClaudeScript), 0o700)
@@ -66,22 +66,22 @@ func newStoreFixture(t *testing.T) *storeFixture {
 	return f
 }
 
-// startOrreryd starts orreryd against the fixture's tmux server with XDG_STATE_HOME set to its state home and HOME to
+// startVadad starts vadad against the fixture's tmux server with XDG_STATE_HOME set to its state home and HOME to
 // the fixture's home, so the session registry it reads is the test's own. It waits for its socket to listen, and starts
 // reading its notices. extra is passed as more flags.
-func (f *storeFixture) startOrreryd(t *testing.T, extra ...string) *orreryProcess {
+func (f *storeFixture) startVadad(t *testing.T, extra ...string) *vadaProcess {
 	t.Helper()
 	args := append(sessionFlags(t), append([]string{
 		"-L", f.server, "--socket", f.socket, "--host", f.host,
 		"--claude", f.fakeClaude, "--summary-model", exampleContextName + "=" + exampleModel,
 	}, extra...)...)
-	daemon := startBinary(t, "orreryd", scrubbedEnv("XDG_STATE_HOME="+f.stateHome, "HOME="+f.home), args...)
+	daemon := startBinary(t, "vadad", scrubbedEnv("XDG_STATE_HOME="+f.stateHome, "HOME="+f.home), args...)
 	daemon.waitForListener(t, f.socket)
 	f.notices = startNoticeReader(t, scrubbedEnv(), f.socket)
 	return daemon
 }
 
-// paneRow returns the store row that pane's @orrery_id names, and the row the pane's mirrored options describe.
+// paneRow returns the store row that pane's @vada_id names, and the row the pane's mirrored options describe.
 // ok is false while the pane has no id or the store has no row for it.
 func (f *storeFixture) paneRow(t *testing.T, db *sql.DB, pane string) (got, want sqlcgen.Session, ok bool) {
 	t.Helper()
@@ -244,7 +244,7 @@ func fileMode(t *testing.T, path string) os.FileMode {
 func TestStoreMirrorsHooksIntoRowsAndEvents(t *testing.T) {
 	t.Parallel()
 	f := newStoreFixture(t)
-	daemon := f.startOrreryd(t)
+	daemon := f.startVadad(t)
 	// The inspection connection reads the store's tables, so the session's updates follow the store-open line.
 	daemon.waitForStoreOpen(t)
 

@@ -101,7 +101,7 @@ func TestCompiledWorkspaceServers(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			for name, data := range map[string][]byte{fixture.file: nil, "src.rs": nil, "main.cs": nil, ".orrery/languages.toml": []byte(fixture.config), "bootstrap/" + fixture.provider: binary, "tools/" + fixture.server: binary} {
+			for name, data := range map[string][]byte{fixture.file: nil, "src.rs": nil, "main.cs": nil, ".vada/languages.toml": []byte(fixture.config), "bootstrap/" + fixture.provider: binary, "tools/" + fixture.server: binary} {
 				file := filepath.Join(root, name)
 				if err = os.MkdirAll(filepath.Dir(file), 0700); err != nil {
 					t.Fatal(err)

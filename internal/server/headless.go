@@ -11,8 +11,8 @@ import (
 	"connectrpc.com/connect"
 
 	"github.com/joshsymonds/vada/internal/enginehost"
-	enginev1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
+	enginev1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
 	"github.com/joshsymonds/vada/internal/protocol"
 	"github.com/joshsymonds/vada/internal/store"
 )
@@ -35,8 +35,8 @@ const summaryRunes = 300
 // lists as working. Store detail never reaches the client.
 func (s sessionsServer) ListHeadless(
 	ctx context.Context,
-	_ *connect.Request[orreryv1.ListHeadlessRequest],
-) (*connect.Response[orreryv1.ListHeadlessResponse], error) {
+	_ *connect.Request[vadav1.ListHeadlessRequest],
+) (*connect.Response[vadav1.ListHeadlessResponse], error) {
 	if s.reader == nil {
 		return nil, listError(connect.CodeUnavailable, "store unavailable")
 	}
@@ -65,7 +65,7 @@ func (s sessionsServer) ListHeadless(
 	if err != nil {
 		return nil, err
 	}
-	sessions := make([]*orreryv1.HeadlessSession, 0, len(rows))
+	sessions := make([]*vadav1.HeadlessSession, 0, len(rows))
 	for _, row := range rows {
 		session, convErr := headlessMessage(row)
 		if convErr != nil {
@@ -88,12 +88,12 @@ func (s sessionsServer) ListHeadless(
 	if s.threads != nil {
 		sessions = s.withServiceThreads(ctx, sessions)
 	}
-	return connect.NewResponse(&orreryv1.ListHeadlessResponse{Sessions: sessions}), nil
+	return connect.NewResponse(&vadav1.ListHeadlessResponse{Sessions: sessions}), nil
 }
 
 func (s sessionsServer) withServiceThreads(
-	ctx context.Context, sessions []*orreryv1.HeadlessSession,
-) []*orreryv1.HeadlessSession {
+	ctx context.Context, sessions []*vadav1.HeadlessSession,
+) []*vadav1.HeadlessSession {
 	req := &enginev1.ProjectRequest{}
 	for _, session := range sessions {
 		if !session.Archived && !session.Ended {
@@ -114,7 +114,7 @@ func (s sessionsServer) withServiceThreads(
 }
 
 // headlessMessage converts one headless row to its proto message. It fails when changed or seen does not parse.
-func headlessMessage(row store.HeadlessRow) (*orreryv1.HeadlessSession, error) {
+func headlessMessage(row store.HeadlessRow) (*vadav1.HeadlessSession, error) {
 	changed, err := parseStamp(row.Changed)
 	if err != nil {
 		return nil, err
@@ -123,7 +123,7 @@ func headlessMessage(row store.HeadlessRow) (*orreryv1.HeadlessSession, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &orreryv1.HeadlessSession{
+	return &vadav1.HeadlessSession{
 		Id:                  row.ID,
 		Dir:                 row.Dir,
 		Label:               sessionLabel(row.Dir, row.Title, row.FirstPrompt),

@@ -18,9 +18,9 @@ Vada's job on that Design is over. The record stays readable. No more checks, wa
 | [Communication contracts](delivery/interfaces.md) | What crosses each boundary, what the model returns and what the framework enforces |
 | [Bounded parallel Review](delivery/bounded-review.md) | Discovery scope, independent stages, correction, closure and limits |
 | [Shipping across Designs](delivery/shipping.md) | The release queue of a repository, its policy, combinations, rollout and the owner's controls |
-| [Vada's own source and pin](delivery/orrery-source.md) | The project helper that signs a release and moves or reverses its pin, and what a caller must do |
-| [Switching Vada's own hosts](delivery/orrery-fleet.md) | The project helper that distributes one package and switches each host under an independent supervisor, its watch, recovery and gaps |
-| [Probes for a Vada rollout](delivery/orrery-probes.md) | What the project probe establishes before each promotion, what counts as a lost session, and how a policy reads its verdict |
+| [Vada's own source and pin](delivery/vada-source.md) | The project helper that signs a release and moves or reverses its pin, and what a caller must do |
+| [Switching Vada's own hosts](delivery/vada-fleet.md) | The project helper that distributes one package and switches each host under an independent supervisor, its watch, recovery and gaps |
+| [Probes for a Vada rollout](delivery/vada-probes.md) | What the project probe establishes before each promotion, what counts as a lost session, and how a policy reads its verdict |
 | [Evidence and evaluation](delivery/evidence.md) | What the owner sees, how to challenge a Candidate and how to tell whether Vada helps |
 
 ## The nouns

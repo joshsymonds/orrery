@@ -31,7 +31,7 @@ type oneWriteRow struct {
 func openCountingKeeperStore(t *testing.T) (*store.Store, string, *storetest.Counter) {
 	t.Helper()
 	option, counter := storetest.Counting()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	storetest.Seed(t, path)
 	st, err := store.Open(t.Context(), path, storetest.NoSync(), option)
 	if err != nil {

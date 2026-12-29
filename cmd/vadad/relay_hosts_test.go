@@ -7,8 +7,8 @@ import (
 	"connectrpc.com/connect"
 	"tailscale.com/tailcfg"
 
-	fleetv1 "github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1"
-	"github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1/fleetv1connect"
+	fleetv1 "github.com/joshsymonds/vada/internal/gen/vada/fleet/v1"
+	"github.com/joshsymonds/vada/internal/gen/vada/fleet/v1/fleetv1connect"
 )
 
 // TestRelayRefusesHostsThroughVadad checks that a --sessions vadad with --relay-listen and a hosts file that lists
@@ -16,7 +16,7 @@ import (
 func TestRelayRefusesHostsThroughVadad(t *testing.T) {
 	getenv, root := hostMigrationEnv(t, relayHostsFile)
 	relayAddr := relayFreeAddr(t)
-	args := append(hostMigrationSessionArgs(t, filepath.Join(root, "orreryd.sock")),
+	args := append(hostMigrationSessionArgs(t, filepath.Join(root, "vadad.sock")),
 		"--relay-listen", relayAddr, "--fleet-secret", relaySecretFile(t))
 	opts, err := parseFlags(args, getenv)
 	if err != nil {

@@ -13,10 +13,10 @@ import (
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 
-	enginev1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
-	"github.com/joshsymonds/vada/internal/gen/orrery/engine/v1/enginev1connect"
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
-	"github.com/joshsymonds/vada/internal/gen/orrery/v1/orreryv1connect"
+	enginev1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
+	"github.com/joshsymonds/vada/internal/gen/vada/engine/v1/enginev1connect"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
+	"github.com/joshsymonds/vada/internal/gen/vada/v1/vadav1connect"
 	"github.com/joshsymonds/vada/internal/llmroutes"
 	"github.com/joshsymonds/vada/internal/store"
 )
@@ -120,11 +120,11 @@ func noTokenWantRefusal(t *testing.T, where string, err error, code connect.Code
 
 // noTokenServe sends the marker through every Accounts and Routes call serve answers, accepted and refused, and checks
 // every answer and error for it.
-func noTokenServe(t *testing.T, accounts orreryv1connect.AccountsClient, routes orreryv1connect.RoutesClient) {
+func noTokenServe(t *testing.T, accounts vadav1connect.AccountsClient, routes vadav1connect.RoutesClient) {
 	t.Helper()
 	ctx := t.Context()
 
-	added, err := accounts.Add(ctx, connect.NewRequest(&orreryv1.AccountsAddRequest{
+	added, err := accounts.Add(ctx, connect.NewRequest(&vadav1.AccountsAddRequest{
 		Name: "Marker account", Provider: "anthropic", Plan: "marker-plan", Token: noTokenMarker,
 	}))
 	if err != nil {
@@ -134,21 +134,21 @@ func noTokenServe(t *testing.T, accounts orreryv1connect.AccountsClient, routes 
 	noTokenCheckFingerprint(t, added.Msg.GetAccount().GetFingerprint())
 	id := added.Msg.GetAccount().GetId()
 
-	_, err = accounts.Add(ctx, connect.NewRequest(&orreryv1.AccountsAddRequest{
+	_, err = accounts.Add(ctx, connect.NewRequest(&vadav1.AccountsAddRequest{
 		Provider: "anthropic", Token: noTokenMarker,
 	}))
 	noTokenWantRefusal(t, "serve Add without a name", err, connect.CodeInvalidArgument, "name: empty")
-	_, err = accounts.Add(ctx, connect.NewRequest(&orreryv1.AccountsAddRequest{
+	_, err = accounts.Add(ctx, connect.NewRequest(&vadav1.AccountsAddRequest{
 		Name: "Marker account", Provider: "openai", Token: noTokenMarker,
 	}))
 	noTokenWantRefusal(t, "serve Add with a bad provider", err, connect.CodeInvalidArgument,
 		"provider: want anthropic")
-	_, err = accounts.Add(ctx, connect.NewRequest(&orreryv1.AccountsAddRequest{
+	_, err = accounts.Add(ctx, connect.NewRequest(&vadav1.AccountsAddRequest{
 		Name: "Marker account", Provider: "anthropic", Token: noTokenMarker + " tail",
 	}))
 	noTokenWantRefusal(t, "serve Add with interior whitespace in the token", err, connect.CodeInvalidArgument,
 		"token: empty or holds whitespace")
-	_, err = accounts.Add(ctx, connect.NewRequest(&orreryv1.AccountsAddRequest{
+	_, err = accounts.Add(ctx, connect.NewRequest(&vadav1.AccountsAddRequest{
 		Name: "Marker account", Provider: "anthropic", Plan: "marker-plan", Token: noTokenAPIKey,
 	}))
 	noTokenWantRefusal(t, "serve Add of an API key", err, connect.CodeInvalidArgument, noTokenAPIKeyMessage)
@@ -156,7 +156,7 @@ func noTokenServe(t *testing.T, accounts orreryv1connect.AccountsClient, routes 
 		t.Errorf("serve Add of an API key: error carries the token: %v", err)
 	}
 
-	listed, err := accounts.List(ctx, connect.NewRequest(&orreryv1.AccountsListRequest{}))
+	listed, err := accounts.List(ctx, connect.NewRequest(&vadav1.AccountsListRequest{}))
 	if err != nil {
 		t.Fatalf("List: %v", err)
 	}
@@ -165,19 +165,19 @@ func noTokenServe(t *testing.T, accounts orreryv1connect.AccountsClient, routes 
 		t.Fatalf("List answered %v, want only account %s", got, id)
 	}
 
-	renamed, err := accounts.Rename(ctx, connect.NewRequest(&orreryv1.AccountsRenameRequest{
+	renamed, err := accounts.Rename(ctx, connect.NewRequest(&vadav1.AccountsRenameRequest{
 		Id: id, Name: "Renamed marker account",
 	}))
 	if err != nil {
 		t.Fatalf("Rename: %v", err)
 	}
 	noTokenCheckAnswer(t, "serve Rename", renamed.Msg)
-	_, err = accounts.Rename(ctx, connect.NewRequest(&orreryv1.AccountsRenameRequest{
+	_, err = accounts.Rename(ctx, connect.NewRequest(&vadav1.AccountsRenameRequest{
 		Id: "acct-unknown", Name: "Renamed marker account",
 	}))
 	noTokenWantRefusal(t, "serve Rename of an unknown account", err, connect.CodeNotFound, "account: unknown id")
 
-	replaced, err := routes.Replace(ctx, connect.NewRequest(&orreryv1.RoutesReplaceRequest{
+	replaced, err := routes.Replace(ctx, connect.NewRequest(&vadav1.RoutesReplaceRequest{
 		Registry: llmroutes.ToProto(noTokenRegistry()),
 	}))
 	if err != nil {
@@ -187,7 +187,7 @@ func noTokenServe(t *testing.T, accounts orreryv1connect.AccountsClient, routes 
 	if !proto.Equal(replaced.Msg.GetRegistry(), llmroutes.ToProto(noTokenRegistry())) {
 		t.Fatalf("Replace answered %v, want the registry the test sent", replaced.Msg.GetRegistry())
 	}
-	_, err = routes.Replace(ctx, connect.NewRequest(&orreryv1.RoutesReplaceRequest{
+	_, err = routes.Replace(ctx, connect.NewRequest(&vadav1.RoutesReplaceRequest{
 		Registry: llmroutes.ToProto(llmroutes.Registry{
 			DefaultContext: "ctx-missing",
 			Seats:          noTokenRegistry().Seats,
@@ -197,7 +197,7 @@ func noTokenServe(t *testing.T, accounts orreryv1connect.AccountsClient, routes 
 	noTokenWantRefusal(t, "serve Replace of an invalid registry", err, connect.CodeInvalidArgument,
 		`routes: default_context "ctx-missing" does not name a context`)
 
-	got, err := routes.Get(ctx, connect.NewRequest(&orreryv1.RoutesGetRequest{}))
+	got, err := routes.Get(ctx, connect.NewRequest(&vadav1.RoutesGetRequest{}))
 	if err != nil {
 		t.Fatalf("Get: %v", err)
 	}
@@ -206,7 +206,7 @@ func noTokenServe(t *testing.T, accounts orreryv1connect.AccountsClient, routes 
 		t.Fatalf("Get answered %v, want the registry the test sent", got.Msg.GetRegistry())
 	}
 
-	removed, err := accounts.Remove(ctx, connect.NewRequest(&orreryv1.AccountsRemoveRequest{Id: id}))
+	removed, err := accounts.Remove(ctx, connect.NewRequest(&vadav1.AccountsRemoveRequest{Id: id}))
 	if err != nil {
 		t.Fatalf("Remove: %v", err)
 	}

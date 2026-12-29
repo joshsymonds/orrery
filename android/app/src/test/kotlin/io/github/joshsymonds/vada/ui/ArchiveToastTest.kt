@@ -20,23 +20,23 @@ import io.github.joshsymonds.vada.api.VadaClient
 import io.github.joshsymonds.vada.api.Reply
 import io.github.joshsymonds.vada.api.StreamEnd
 import io.github.joshsymonds.vada.awaitUntil
-import io.github.joshsymonds.orrery.gen.orrery.v1.ConversationResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.ConversationState
-import io.github.joshsymonds.orrery.gen.orrery.v1.ArchiveRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.ArchiveResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.UnarchiveRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.UnarchiveResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.HeadlessSession
-import io.github.joshsymonds.orrery.gen.orrery.v1.HostStatusResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.ListHeadlessResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.ListResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.MarkSeenResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.OpenRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.Pane as PaneProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.PanesListResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.SeenResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.Session as SessionProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.SessionsWatchConversationResponse
+import io.github.joshsymonds.vada.gen.vada.v1.ConversationResponse
+import io.github.joshsymonds.vada.gen.vada.v1.ConversationState
+import io.github.joshsymonds.vada.gen.vada.v1.ArchiveRequest
+import io.github.joshsymonds.vada.gen.vada.v1.ArchiveResponse
+import io.github.joshsymonds.vada.gen.vada.v1.UnarchiveRequest
+import io.github.joshsymonds.vada.gen.vada.v1.UnarchiveResponse
+import io.github.joshsymonds.vada.gen.vada.v1.HeadlessSession
+import io.github.joshsymonds.vada.gen.vada.v1.HostStatusResponse
+import io.github.joshsymonds.vada.gen.vada.v1.ListHeadlessResponse
+import io.github.joshsymonds.vada.gen.vada.v1.ListResponse
+import io.github.joshsymonds.vada.gen.vada.v1.MarkSeenResponse
+import io.github.joshsymonds.vada.gen.vada.v1.OpenRequest
+import io.github.joshsymonds.vada.gen.vada.v1.Pane as PaneProto
+import io.github.joshsymonds.vada.gen.vada.v1.PanesListResponse
+import io.github.joshsymonds.vada.gen.vada.v1.SeenResponse
+import io.github.joshsymonds.vada.gen.vada.v1.Session as SessionProto
+import io.github.joshsymonds.vada.gen.vada.v1.SessionsWatchConversationResponse
 import io.github.joshsymonds.vada.mainThreadComposeRule
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -58,20 +58,20 @@ class ArchiveToastTest {
         const val OTHER_PANE = "%2"
         const val TMUX_SESSION = "00000000000000000000000000000001"
         const val OTHER_SESSION = "00000000000000000000000000000002"
-        const val PANES_LIST = "/orrery.v1.Panes/List"
-        const val SESSIONS_LIST = "/orrery.v1.Sessions/List"
-        const val LIST_HEADLESS = "/orrery.v1.Sessions/ListHeadless"
-        const val HOST_STATUS = "/orrery.v1.Host/Status"
-        const val MARK_SEEN = "/orrery.v1.Panes/MarkSeen"
-        const val CONTROL_SEEN = "/orrery.v1.Control/Seen"
-        const val CONTROL_ARCHIVE = "/orrery.v1.Control/Archive"
-        const val CONTROL_UNARCHIVE = "/orrery.v1.Control/Unarchive"
+        const val PANES_LIST = "/vada.v1.Panes/List"
+        const val SESSIONS_LIST = "/vada.v1.Sessions/List"
+        const val LIST_HEADLESS = "/vada.v1.Sessions/ListHeadless"
+        const val HOST_STATUS = "/vada.v1.Host/Status"
+        const val MARK_SEEN = "/vada.v1.Panes/MarkSeen"
+        const val CONTROL_SEEN = "/vada.v1.Control/Seen"
+        const val CONTROL_ARCHIVE = "/vada.v1.Control/Archive"
+        const val CONTROL_UNARCHIVE = "/vada.v1.Control/Unarchive"
         const val UNDO_NO_ANSWER = "Could not bring it back: the server did not answer."
         const val UNDO_REFUSED = "Could not bring it back: the server refused it."
         const val ONE_DAY_MILLIS = 24L * 60 * 60 * 1000
         const val TWO_DAYS_SECONDS = 2L * 24 * 60 * 60
-        const val CONVERSATION_PATH = "/orrery.v1.Panes/Conversation"
-        const val WATCH_PATH = "/orrery.v1.Sessions/WatchConversation"
+        const val CONVERSATION_PATH = "/vada.v1.Panes/Conversation"
+        const val WATCH_PATH = "/vada.v1.Sessions/WatchConversation"
         const val BASH_QUESTION = """{"tool":"Bash","input":{"command":"echo synthetic"}}"""
         const val PAGE_TITLE = "label-%1"
         const val HEADLESS = "0123456789abcdef0123456789abcdef"
@@ -105,7 +105,7 @@ class ArchiveToastTest {
             .setQuestion("")
             .setQuestionHash("")
             .setNewestReply(newestReply)
-            .setOrreryId(session)
+            .setVadaId(session)
             .build()
 
     /** The host and the empty lists, and a landed answer to each write a sheet item makes. */

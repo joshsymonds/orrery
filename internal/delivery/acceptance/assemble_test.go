@@ -9,7 +9,7 @@ import (
 	"testing"
 
 	"github.com/joshsymonds/vada/internal/delivery/acceptance"
-	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
+	v1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
 )
 
 // A crash after Git finished and before the Ledger was stored leaves the same combination to find.
@@ -140,7 +140,7 @@ func (p *project) sign(tree string, parents ...string) string {
 	return strings.TrimSpace(string(out))
 }
 
-// A commit that was signed elsewhere is the subject itself. The unsigned one that Orrery proposed is not accepted
+// A commit that was signed elsewhere is the subject itself. The unsigned one that Vada proposed is not accepted
 // by it, and nothing that the sources established is run for more than the exact commit needs.
 func TestPreparedCommitIsTheSubject(t *testing.T) {
 	t.Parallel()

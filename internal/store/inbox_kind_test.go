@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	fleetv1 "github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1"
+	fleetv1 "github.com/joshsymonds/vada/internal/gen/vada/fleet/v1"
 )
 
 // TestFleetIsProtobufStoreKeepsKindAsEnumNumber shows that the host inbox keeps the kind of each item as the
@@ -16,7 +16,7 @@ import (
 func TestFleetIsProtobufStoreKeepsKindAsEnumNumber(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	s := openWriterAt(t, filepath.Join(t.TempDir(), "orrery.db"))
+	s := openWriterAt(t, filepath.Join(t.TempDir(), "vada.db"))
 	queued := time.Unix(1700006000, 0)
 	const host = "b"
 

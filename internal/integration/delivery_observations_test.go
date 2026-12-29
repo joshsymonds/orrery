@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
+	v1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
 )
 
 func observed(t *testing.T, s *v1.Design, id string) *v1.Observation {
@@ -20,7 +20,7 @@ func observed(t *testing.T, s *v1.Design, id string) *v1.Observation {
 
 func TestDeliveryStaticReviewer(t *testing.T) {
 	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	p.repair(t)
 	r := p.next(t, "Reviewer", "candidate")
@@ -49,7 +49,7 @@ func TestDeliveryStaticReviewer(t *testing.T) {
 // TestDeliveryCaptureRefused repeats captures that cannot start.
 func TestDeliveryCaptureRefused(t *testing.T) {
 	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	p.repair(t)
 	p.accept(t)
 	d := p.ship(t)

@@ -10,12 +10,12 @@ import (
 const (
 	// hostInboxAlert is the name of the rule that fires when an online host's oldest untaken inbox item has waited over
 	// 5 minutes.
-	hostInboxAlert = "OrreryHostInboxBehind"
+	hostInboxAlert = "VadaHostInboxBehind"
 	// hostInboxSummary is the summary the rule renders for host gnomon, which a notice's body is taken from.
 	hostInboxSummary = "Host gnomon has had work waiting in its inbox for over 5 minutes."
 )
 
-// hostInboxBody is Alertmanager's webhook body for one firing OrreryHostInboxBehind on host gnomon.
+// hostInboxBody is Alertmanager's webhook body for one firing VadaHostInboxBehind on host gnomon.
 const hostInboxBody = `{
   "version": "4",
   "status": "firing",
@@ -23,7 +23,7 @@ const hostInboxBody = `{
     {
       "status": "firing",
       "labels": {
-        "alertname": "OrreryHostInboxBehind", "job": "orreryd", "instance": "synthetic-instance:9464",
+        "alertname": "VadaHostInboxBehind", "job": "vadad", "instance": "synthetic-instance:9464",
         "host": "gnomon", "severity": "warning"
       },
       "annotations": {"summary": "Host gnomon has had work waiting in its inbox for over 5 minutes."}
@@ -31,7 +31,7 @@ const hostInboxBody = `{
   ]
 }`
 
-// TestInboxFullnessAlertRaisesNoticeNamingHost posts the webhook of one firing OrreryHostInboxBehind whose summary names
+// TestInboxFullnessAlertRaisesNoticeNamingHost posts the webhook of one firing VadaHostInboxBehind whose summary names
 // host gnomon, and checks that the router raises a notice keyed by the alert name whose body names gnomon.
 func TestInboxFullnessAlertRaisesNoticeNamingHost(t *testing.T) {
 	t.Parallel()

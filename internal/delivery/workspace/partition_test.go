@@ -3,7 +3,7 @@ package workspace
 import (
 	"testing"
 
-	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
+	v1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
 )
 
 // Match a hub with many leaves. A hierarchy with one level per caller

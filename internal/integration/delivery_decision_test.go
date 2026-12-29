@@ -4,12 +4,12 @@ import (
 	"strings"
 	"testing"
 
-	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
+	v1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
 )
 
 func TestDeliveryJ9Decision(t *testing.T) {
 	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	engineer := p.direct(t, "")
 	engineer.act(t, "scope", "ask", fields{"event": "scope", "detail": "Include an omitted argument?"})
 	engineer.finish(t, "blocked", "Waiting on scope")
@@ -36,7 +36,7 @@ func TestDeliveryJ9Decision(t *testing.T) {
 		t.Fatal(state)
 	}
 	wantExit(t, daemon.stop(t), 0)
-	daemon = p.startOrreryd(t, true)
+	daemon = p.startVadad(t, true)
 	p.control(t, "unrelated", "signal", fields{"event": "phone", "detail": "unrelated"})
 	if got := p.inspect(t, 0).Design; len(got.Invocations) != 1 {
 		t.Fatal(got)
@@ -61,7 +61,7 @@ func TestDeliveryJ9Decision(t *testing.T) {
 
 func TestDeliveryLostDirectorAnswer(t *testing.T) {
 	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	e := p.direct(t, "")
 	e.act(t, "scope-id", "ask", fields{"event": "scope", "detail": "Include omission?"})
@@ -90,7 +90,7 @@ func TestDeliveryLostDirectorAnswer(t *testing.T) {
 
 func TestDeliveryMissingAnswerEscalates(t *testing.T) {
 	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	e := p.direct(t, "")
 	e.act(t, "decision", "ask", fields{"event": "scope", "detail": "Include omission?"})

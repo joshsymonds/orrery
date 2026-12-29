@@ -39,7 +39,7 @@ func promptsWithClient(t *testing.T, history store.EngineHistory) []promptWithCl
 func TestPromptClientStartAndSayStoreTheClient(t *testing.T) {
 	t.Parallel()
 	m, path := newTestManager(t, fakeClaudePath(t))
-	id, err := m.Start(t.Context(), StartRequest{Dir: t.TempDir(), Prompt: "hi", Client: "orrery-android"})
+	id, err := m.Start(t.Context(), StartRequest{Dir: t.TempDir(), Prompt: "hi", Client: "vada-android"})
 	if err != nil {
 		t.Fatalf("Start: %v", err)
 	}
@@ -47,7 +47,7 @@ func TestPromptClientStartAndSayStoreTheClient(t *testing.T) {
 		return hasBlock(t, h, "fake reply 1")
 	})
 
-	err = m.Say(t.Context(), SayRequest{ID: id, Text: "again", PromptID: "p1", Client: "orrery-android"})
+	err = m.Say(t.Context(), SayRequest{ID: id, Text: "again", PromptID: "p1", Client: "vada-android"})
 	if err != nil {
 		t.Fatalf("Say: %v", err)
 	}
@@ -55,8 +55,8 @@ func TestPromptClientStartAndSayStoreTheClient(t *testing.T) {
 		return hasBlock(t, h, "fake reply 2")
 	})
 	want := []promptWithClient{
-		{Text: "hi", Client: "orrery-android"},
-		{Text: "again", PromptID: "p1", Sender: store.PromptSenderOwner, Client: "orrery-android"},
+		{Text: "hi", Client: "vada-android"},
+		{Text: "again", PromptID: "p1", Sender: store.PromptSenderOwner, Client: "vada-android"},
 	}
 	if got := promptsWithClient(t, history); !reflect.DeepEqual(got, want) {
 		t.Fatalf("prompts = %+v, want %+v", got, want)
@@ -68,7 +68,7 @@ func TestPromptClientStartAndSayStoreTheClient(t *testing.T) {
 func TestPromptClientDeliveriesStoreNoClient(t *testing.T) {
 	t.Parallel()
 	m, path := newTestManager(t, fakeClaudePath(t))
-	id, err := m.Start(t.Context(), StartRequest{Dir: t.TempDir(), Prompt: "hi", Client: "orrery-android"})
+	id, err := m.Start(t.Context(), StartRequest{Dir: t.TempDir(), Prompt: "hi", Client: "vada-android"})
 	if err != nil {
 		t.Fatalf("Start: %v", err)
 	}
@@ -90,7 +90,7 @@ func TestPromptClientDeliveriesStoreNoClient(t *testing.T) {
 		return hasBlock(t, h, "fake reply 3")
 	})
 	want := []promptWithClient{
-		{Text: "hi", Client: "orrery-android"},
+		{Text: "hi", Client: "vada-android"},
 		{Text: "the event text", PromptID: "e1", Sender: store.PromptSenderEvent},
 		{Text: "the cron text", PromptID: "c1", Sender: store.PromptSenderCron},
 	}

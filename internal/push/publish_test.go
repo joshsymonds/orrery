@@ -170,7 +170,7 @@ func pubDaemon(t *testing.T) (*telemetry.Daemon, *telemetry.Provider) {
 	return daemon, provider
 }
 
-// pubPushFailures scrapes provider and returns orrery_push_failures_total by class.
+// pubPushFailures scrapes provider and returns vada_push_failures_total by class.
 func pubPushFailures(t *testing.T, provider *telemetry.Provider) map[string]float64 {
 	t.Helper()
 	rec := httptest.NewRecorder()
@@ -184,7 +184,7 @@ func pubPushFailures(t *testing.T, provider *telemetry.Provider) map[string]floa
 		t.Fatalf("parse exposition: %v", err)
 	}
 	counts := make(map[string]float64)
-	for _, m := range families["orrery_push_failures_total"].GetMetric() {
+	for _, m := range families["vada_push_failures_total"].GetMetric() {
 		for _, pair := range m.GetLabel() {
 			if pair.GetName() == "class" {
 				counts[pair.GetValue()] = m.GetCounter().GetValue()
@@ -721,7 +721,7 @@ func TestPushPublishCountsFailedPostsByClass(t *testing.T) {
 				want[tc.class] = 1
 			}
 			if got := pubPushFailures(t, provider); !maps.Equal(got, want) {
-				t.Errorf("orrery_push_failures_total = %v, want %v", got, want)
+				t.Errorf("vada_push_failures_total = %v, want %v", got, want)
 			}
 		})
 	}
@@ -742,6 +742,6 @@ func TestPushPublishCountsEachFailedSubscription(t *testing.T) {
 	want["4xx"] = 1
 	want["5xx"] = 1
 	if got := pubPushFailures(t, provider); !maps.Equal(got, want) {
-		t.Errorf("orrery_push_failures_total = %v, want %v", got, want)
+		t.Errorf("vada_push_failures_total = %v, want %v", got, want)
 	}
 }

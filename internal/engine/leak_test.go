@@ -205,7 +205,7 @@ func TestRulesFireOnPlantedSamplesAndAdmitAllowedForms(t *testing.T) {
 		{
 			rule:     ruleHome,
 			planted:  []string{cat("/ho", "me/alice/.config"), cat("/Us", "ers/bob/notes"), cat("/ho", "me/username")},
-			admitted: []string{"/home/user", "/home/user/.config/orrery/state.json"},
+			admitted: []string{"/home/user", "/home/user/.config/vada/state.json"},
 		},
 		{
 			rule:     ruleTSNet,

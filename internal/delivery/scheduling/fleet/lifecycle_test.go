@@ -344,7 +344,7 @@ func TestTransientMemberJoinsWithinItsGrantAndIsInterrupted(t *testing.T) {
 		ID:            "elastic",
 		Platform:      "linux/amd64",
 		Capacity:      size(8, 16, 0),
-		Projects:      []string{"orrery"},
+		Projects:      []string{"vada"},
 		Transient:     true,
 		MicrosPerHour: 300_000,
 		InterruptPPM:  50_000,

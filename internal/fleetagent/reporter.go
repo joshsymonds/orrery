@@ -20,9 +20,9 @@ import (
 
 	"github.com/joshsymonds/vada/internal/delivery/workspace"
 	"github.com/joshsymonds/vada/internal/fleetctl"
-	fleetv1 "github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1"
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
-	"github.com/joshsymonds/vada/internal/gen/orrery/v1/orreryv1connect"
+	fleetv1 "github.com/joshsymonds/vada/internal/gen/vada/fleet/v1"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
+	"github.com/joshsymonds/vada/internal/gen/vada/v1/vadav1connect"
 	"github.com/joshsymonds/vada/internal/hoststatus"
 	"github.com/joshsymonds/vada/internal/node"
 	"github.com/joshsymonds/vada/internal/protocol"
@@ -98,7 +98,7 @@ func watchEnded(ctx context.Context, err error) error {
 type reporter struct {
 	cfg Config
 	// panes is the client of the host's Panes handler, which is called in this process.
-	panes    orreryv1connect.PanesClient
+	panes    vadav1connect.PanesClient
 	mu       sync.Mutex
 	revision uint64
 	// snapshots holds the latest snapshot of each pane the watch delivered, by its Vada ID. The watch's listing carries
@@ -119,7 +119,7 @@ func newReporter(cfg Config) *reporter {
 	client := &http.Client{Transport: handlerTransport{handler: cfg.Panes.Handler()}}
 	return &reporter{
 		cfg:       cfg,
-		panes:     orreryv1connect.NewPanesClient(client, panesBase),
+		panes:     vadav1connect.NewPanesClient(client, panesBase),
 		snapshots: make(map[string]node.PaneSnapshot),
 		hints:     loadSessionDirs(cfg),
 	}
@@ -240,7 +240,7 @@ func (r *reporter) health(ctx context.Context) {
 
 // hostStats returns the stats of the host's status command. When no command is configured, or when it fails, it returns
 // no stats and the reason.
-func (r *reporter) hostStats(ctx context.Context) ([]*orreryv1.HostStat, string) {
+func (r *reporter) hostStats(ctx context.Context) ([]*vadav1.HostStat, string) {
 	if r.cfg.HostStatus == nil {
 		return nil, "no host status command is configured"
 	}
@@ -248,7 +248,7 @@ func (r *reporter) hostStats(ctx context.Context) ([]*orreryv1.HostStat, string)
 	if err != nil {
 		return nil, err.Error()
 	}
-	out := make([]*orreryv1.HostStat, 0, len(stats))
+	out := make([]*vadav1.HostStat, 0, len(stats))
 	for _, stat := range stats {
 		out = append(out, hostStat(stat))
 	}
@@ -256,8 +256,8 @@ func (r *reporter) hostStats(ctx context.Context) ([]*orreryv1.HostStat, string)
 }
 
 // hostStat returns the HostStat of stat, with the percent copied so that the message does not share the stat's storage.
-func hostStat(stat hoststatus.Stat) *orreryv1.HostStat {
-	hs := &orreryv1.HostStat{Label: stat.Label, Value: stat.Value, Level: stat.Level}
+func hostStat(stat hoststatus.Stat) *vadav1.HostStat {
+	hs := &vadav1.HostStat{Label: stat.Label, Value: stat.Value, Level: stat.Level}
 	if stat.Percent != nil {
 		percent := *stat.Percent
 		hs.Percent = &percent
@@ -367,8 +367,8 @@ func (r *reporter) indexCheckout(checkouts map[string]string, dir, boundary stri
 }
 
 // listPanes returns the panes that the host's Panes.List answers.
-func (r *reporter) listPanes(ctx context.Context) ([]*orreryv1.Pane, error) {
-	resp, err := r.panes.List(ctx, connect.NewRequest(&orreryv1.PanesListRequest{}))
+func (r *reporter) listPanes(ctx context.Context) ([]*vadav1.Pane, error) {
+	resp, err := r.panes.List(ctx, connect.NewRequest(&vadav1.PanesListRequest{}))
 	if err != nil {
 		return nil, fmt.Errorf("fleetagent: list panes: %w", err)
 	}
@@ -379,11 +379,11 @@ func (r *reporter) listPanes(ctx context.Context) ([]*orreryv1.Pane, error) {
 // from the watch's snapshot of it, then each pane the watch knows that Panes.List did not answer, such as a pane of a
 // tmux server other than the host's default. A pane whose snapshot the watch has not delivered yet has no server, which
 // is the default, and no transcript.
-func (r *reporter) hostPanes(ctx context.Context, listed []*orreryv1.Pane) []*fleetv1.HostPane {
+func (r *reporter) hostPanes(ctx context.Context, listed []*vadav1.Pane) []*fleetv1.HostPane {
 	panes := make([]*fleetv1.HostPane, 0, len(listed)+len(r.snapshots))
 	answered := make(map[string]bool, len(listed))
 	for _, pane := range listed {
-		id := pane.GetOrreryId()
+		id := pane.GetVadaId()
 		answered[id] = true
 		snap, known := r.snapshots[id]
 		if known {
@@ -424,7 +424,7 @@ func (r *reporter) send(ctx context.Context, kind string, req *fleetv1.ReportReq
 // paneOf returns the Vada Pane of snap, with the fields the controller stores for a pane: its tmux pane id, its Vada
 // ID, its session and window, and the options Vada mirrors onto a pane. It fails when a stamp is not a unix second
 // count.
-func (r *reporter) paneOf(snap node.PaneSnapshot) (*orreryv1.Pane, error) {
+func (r *reporter) paneOf(snap node.PaneSnapshot) (*vadav1.Pane, error) {
 	changed, err := unixOf(snap.Fields.Changed)
 	if err != nil {
 		return nil, fmt.Errorf("changed of pane %s: %w", snap.Pane, err)
@@ -437,9 +437,9 @@ func (r *reporter) paneOf(snap node.PaneSnapshot) (*orreryv1.Pane, error) {
 	if err != nil {
 		return nil, fmt.Errorf("window of pane %s: %w", snap.Pane, err)
 	}
-	return &orreryv1.Pane{
+	return &vadav1.Pane{
 		Id:                  snap.Pane,
-		OrreryId:            snap.ID,
+		VadaId:            snap.ID,
 		Host:                r.cfg.Host,
 		Session:             snap.Session,
 		Window:              window,
@@ -458,7 +458,7 @@ func (r *reporter) paneOf(snap node.PaneSnapshot) (*orreryv1.Pane, error) {
 }
 
 // hostPane returns the HostPane of pane, which snap describes, with the tmux server and transcript that snap carries.
-func hostPane(pane *orreryv1.Pane, snap node.PaneSnapshot) *fleetv1.HostPane {
+func hostPane(pane *vadav1.Pane, snap node.PaneSnapshot) *fleetv1.HostPane {
 	return &fleetv1.HostPane{Pane: pane, Server: snap.Server, Transcript: snap.Fields.Transcript}
 }
 

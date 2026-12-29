@@ -8,7 +8,7 @@ import (
 
 	"google.golang.org/protobuf/proto"
 
-	fleetv1 "github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1"
+	fleetv1 "github.com/joshsymonds/vada/internal/gen/vada/fleet/v1"
 	"github.com/joshsymonds/vada/internal/node"
 	"github.com/joshsymonds/vada/internal/protocol"
 	"github.com/joshsymonds/vada/internal/store"
@@ -219,7 +219,7 @@ func replacePane(panes []*fleetv1.HostPane, id string, pane *fleetv1.HostPane) [
 	out := make([]*fleetv1.HostPane, 0, len(panes)+1)
 	placed := false
 	for _, entry := range panes {
-		entryID := entry.GetPane().GetOrreryId()
+		entryID := entry.GetPane().GetVadaId()
 		if entryID != id && (entryID != "" || entry.GetPane().GetId() != pane.GetPane().GetId()) {
 			out = append(out, entry)
 			continue
@@ -263,7 +263,7 @@ func snapshotOf(entry *fleetv1.HostPane) node.PaneSnapshot {
 	return node.PaneSnapshot{
 		Server:  entry.GetServer(),
 		Pane:    pane.GetId(),
-		ID:      pane.GetOrreryId(),
+		ID:      pane.GetVadaId(),
 		Session: pane.GetSession(),
 		Window:  int(pane.GetWindow()),
 		Fields: store.Fields{

@@ -21,7 +21,7 @@ func panesServerName(t *testing.T) string {
 	if _, err := rand.Read(suffix[:]); err != nil {
 		t.Fatalf("random server name: %v", err)
 	}
-	return fmt.Sprintf("orrery-panes-%d-%x", os.Getpid(), suffix)
+	return fmt.Sprintf("vada-panes-%d-%x", os.Getpid(), suffix)
 }
 
 // panesNewServer returns a client for a unique private server name and kills that server at cleanup.
@@ -116,7 +116,7 @@ func TestPanesReturnsOtherTmuxErrors(t *testing.T) {
 	if err := os.WriteFile(parent, nil, 0o600); err != nil {
 		t.Fatalf("WriteFile: %v", err)
 	}
-	client, err := tmuxctl.New(tmuxctl.Server{Socket: filepath.Join(parent, "orrery.sock")})
+	client, err := tmuxctl.New(tmuxctl.Server{Socket: filepath.Join(parent, "vada.sock")})
 	if err != nil {
 		t.Fatalf("New(Socket): %v", err)
 	}

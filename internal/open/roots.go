@@ -16,14 +16,14 @@ type Root struct {
 	Depth int    // levels below Dir to list, at least 1
 }
 
-// RootsPath resolves the roots file: $XDG_CONFIG_HOME/orrery/roots when XDG_CONFIG_HOME is set, else
-// $HOME/.config/orrery/roots. It returns "" when both are unset.
+// RootsPath resolves the roots file: $XDG_CONFIG_HOME/vada/roots when XDG_CONFIG_HOME is set, else
+// $HOME/.config/vada/roots. It returns "" when both are unset.
 func RootsPath(getenv func(string) string) string {
 	if configHome := getenv("XDG_CONFIG_HOME"); configHome != "" {
-		return filepath.Join(configHome, "orrery", "roots")
+		return filepath.Join(configHome, "vada", "roots")
 	}
 	if home := getenv("HOME"); home != "" {
-		return filepath.Join(home, ".config", "orrery", "roots")
+		return filepath.Join(home, ".config", "vada", "roots")
 	}
 	return ""
 }

@@ -19,7 +19,7 @@ func TestHoldersDirUnderXDGStateHome(t *testing.T) {
 	if err != nil {
 		t.Fatalf("HoldersDir: %v", err)
 	}
-	want := filepath.Join(base, "orrery", "holders")
+	want := filepath.Join(base, "vada", "holders")
 	if got != want {
 		t.Fatalf("HoldersDir = %q, want %q", got, want)
 	}
@@ -31,7 +31,7 @@ func TestHoldersDirUnderHome(t *testing.T) {
 	if err != nil {
 		t.Fatalf("HoldersDir: %v", err)
 	}
-	want := filepath.Join(home, ".local", "state", "orrery", "holders")
+	want := filepath.Join(home, ".local", "state", "vada", "holders")
 	if got != want {
 		t.Fatalf("HoldersDir = %q, want %q", got, want)
 	}
@@ -117,7 +117,7 @@ func TestSocketPathAt108BytesFails(t *testing.T) {
 }
 
 func TestPrepareDirCreatesPrivateDir(t *testing.T) {
-	dir := filepath.Join(t.TempDir(), "orrery", "holders", "0123456789abcdef0123456789abcdef")
+	dir := filepath.Join(t.TempDir(), "vada", "holders", "0123456789abcdef0123456789abcdef")
 	if err := PrepareDir(dir); err != nil {
 		t.Fatalf("PrepareDir: %v", err)
 	}

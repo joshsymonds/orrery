@@ -49,7 +49,7 @@ func TestInferenceMetrics(t *testing.T) {
 		t.Fatal("expected failed write")
 	}
 	f := scrape(t, p)
-	for _, name := range []string{"orrery_llm_observations_total", "orrery_llm_write_failures_total"} {
+	for _, name := range []string{"vada_llm_observations_total", "vada_llm_write_failures_total"} {
 		family := f[name]
 		if len(family.GetMetric()) != 1 || family.GetMetric()[0].GetCounter().GetValue() != 1 {
 			t.Fatalf("%s: %v", name, family)

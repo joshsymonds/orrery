@@ -7,7 +7,7 @@ import (
 
 	"connectrpc.com/connect"
 
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
 	"github.com/joshsymonds/vada/internal/ledger"
 )
 
@@ -18,8 +18,8 @@ import (
 // with no request in the window answers zeros. A nil ledger or sessions reader answers unavailable.
 func (u usageServer) AccountSpend(
 	ctx context.Context,
-	req *connect.Request[orreryv1.UsageAccountSpendRequest],
-) (*connect.Response[orreryv1.UsageAccountSpendResponse], error) {
+	req *connect.Request[vadav1.UsageAccountSpendRequest],
+) (*connect.Response[vadav1.UsageAccountSpendResponse], error) {
 	if u.ledger == nil || u.sessions == nil {
 		return nil, listError(connect.CodeUnavailable, usageUnavailable)
 	}
@@ -39,20 +39,20 @@ func (u usageServer) AccountSpend(
 	for _, seatWindows := range windows {
 		bySeat[seatWindows.Seat] = seatWindows
 	}
-	accounts := make([]*orreryv1.UsageAccountSpend, 0, len(owners.Billed))
+	accounts := make([]*vadav1.UsageAccountSpend, 0, len(owners.Billed))
 	for seat, account := range owners.Billed {
 		accounts = append(accounts, usageAccountSpend(account, bySeat[seat]))
 	}
-	slices.SortFunc(accounts, func(a, b *orreryv1.UsageAccountSpend) int {
+	slices.SortFunc(accounts, func(a, b *vadav1.UsageAccountSpend) int {
 		return cmp.Compare(a.GetAccount(), b.GetAccount())
 	})
-	return connect.NewResponse(&orreryv1.UsageAccountSpendResponse{Accounts: accounts}), nil
+	return connect.NewResponse(&vadav1.UsageAccountSpendResponse{Accounts: accounts}), nil
 }
 
 // usageAccountSpend returns the spend message of the billed account, from the windows its seat's requests made. A seat
 // with no request in the windows has zero windows.
-func usageAccountSpend(account string, spend ledger.SeatWindows) *orreryv1.UsageAccountSpend {
-	return &orreryv1.UsageAccountSpend{
+func usageAccountSpend(account string, spend ledger.SeatWindows) *vadav1.UsageAccountSpend {
+	return &vadav1.UsageAccountSpend{
 		Account:                 account,
 		Billed_1DNanoUsd:        spend.Billed1dNanoUSD,
 		Billed_7DNanoUsd:        spend.Billed7dNanoUSD,

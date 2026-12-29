@@ -25,9 +25,9 @@ for line in sys.stdin:
         continue
     elif method in ("session/new", "session/start", "session/resume"):
         if muse:
-            server = p["config"]["mcpServers"]["orrery"]
+            server = p["config"]["mcpServers"]["vada"]
             assert server["mode"] == "required"
-            assert server["env"]["ORRERY_SESSION"] == "worker"
+            assert server["env"]["VADA_SESSION"] == "worker"
             result = dict(session=dict(sessionId="thread", providerId="meta", modelId="ember"))
         else:
             server = p["mcpServers"][0]

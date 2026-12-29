@@ -7,7 +7,7 @@ import { create } from "@bufbuild/protobuf";
 
 import type { Stories } from "./catalog/story";
 import { host } from "./fixtures/host";
-import { ConversationContextSchema } from "./gen/orrery/v1/orrery_pb";
+import { ConversationContextSchema } from "./gen/vada/v1/vada_pb";
 import { ContextMeter as Meter, PaneStrip as Strip } from "./strip";
 
 // context is a conversation's context at the given tokens, in a window of 200000.

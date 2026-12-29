@@ -5,7 +5,7 @@ import { create } from "@bufbuild/protobuf";
 import { Code, ConnectError, createRouterTransport } from "@connectrpc/connect";
 
 import { createClients } from "./client";
-import { Accounts, AccountsSetDefaultResponseSchema } from "./gen/orrery/v1/accounts_pb";
+import { Accounts, AccountsSetDefaultResponseSchema } from "./gen/vada/v1/accounts_pb";
 import { setDefault } from "./usageuse";
 
 // fakeAccounts returns the Accounts client of a service that records the account of each Accounts.SetDefault it receives, in

@@ -9,8 +9,8 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"github.com/joshsymonds/vada/internal/fleetctl"
-	fleetv1 "github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1"
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
+	fleetv1 "github.com/joshsymonds/vada/internal/gen/vada/fleet/v1"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
 	"github.com/joshsymonds/vada/internal/store"
 )
 
@@ -164,7 +164,7 @@ func TestProtocolSkewKeeper(t *testing.T) {
 		awaitQueued(rig.clock, keeper)
 		sends := startSend(ctx, keeper, sendTextWork("hi"))
 		awaitQueued(rig.clock, keeper)
-		watches := startWatch(ctx, keeper, func(*orreryv1.WatchConversationResponse) error { return nil })
+		watches := startWatch(ctx, keeper, func(*vadav1.WatchConversationResponse) error { return nil })
 		awaitQueued(rig.clock, keeper)
 
 		if sent := take.run(t); len(sent) != 0 {

@@ -10,7 +10,7 @@ import (
 	"github.com/joshsymonds/vada/internal/delivery/assurance"
 	"github.com/joshsymonds/vada/internal/delivery/brief"
 	"github.com/joshsymonds/vada/internal/delivery/capture"
-	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
+	v1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
 )
 
 // These journeys use disposable files as a production environment. A script

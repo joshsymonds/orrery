@@ -12,7 +12,7 @@ import (
 // labels it free again.
 func TestCronDeliverPromptLeavesSpeakLabel(t *testing.T) {
 	t.Parallel()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openEventStore(t, path)
 	addCardEvents(t, s)
 	client := sessionsWatchClient(t, sessionsHandler(t, store.NewReader(path), s, nil, 0))

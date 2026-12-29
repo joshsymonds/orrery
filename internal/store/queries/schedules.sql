@@ -21,16 +21,16 @@ ORDER BY created DESC, id;
 SELECT * FROM project_schedules ORDER BY created DESC, id;
 
 -- name: RecentSchedules :many
-SELECT * FROM project_schedules WHERE NOT orrery_internal.schedule_ended(data)
+SELECT * FROM project_schedules WHERE NOT vada_internal.schedule_ended(data)
 UNION ALL
-(SELECT * FROM project_schedules WHERE orrery_internal.schedule_ended(data)
+(SELECT * FROM project_schedules WHERE vada_internal.schedule_ended(data)
  ORDER BY created DESC, id LIMIT sqlc.arg(recent))
 ORDER BY created DESC, id;
 
 -- name: ScheduleIndex :many
 SELECT * FROM project_schedules
 WHERE sqlc.arg(every_project)::boolean OR (project_host = sqlc.arg(host) AND project_dir = ANY(sqlc.arg(dirs)::text[]))
-ORDER BY orrery_internal.schedule_ended(data), created DESC, id
+ORDER BY vada_internal.schedule_ended(data), created DESC, id
 LIMIT sqlc.arg(page_size) OFFSET sqlc.arg(skipped)::bigint;
 
 -- name: ScheduleCount :one

@@ -9,7 +9,7 @@ import (
 
 func TestDeliveryCustodyScope(t *testing.T) {
 	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	e := p.direct(t, "")
 	rev := e.commit(t, "echo '# widen' >>check; sed -i 's/:-null/-/' list")
@@ -23,7 +23,7 @@ func TestDeliveryCustodyScope(t *testing.T) {
 		len(s.Reviews) != 0 {
 		t.Fatal("scope fault lost work or adopted without authority", s.Invocations)
 	}
-	if p.git(t, "rev-parse", "refs/orrery/retained/"+rev) != rev {
+	if p.git(t, "rev-parse", "refs/vada/retained/"+rev) != rev {
 		t.Fatal("missing retained ref")
 	}
 	d := p.next(t, "Director", "Engineer blocked")
@@ -60,7 +60,7 @@ func TestDeliveryCustodyRevise(t *testing.T) {
 
 func TestDeliveryCustodyStop(t *testing.T) {
 	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	e := p.direct(t, "")
 	p.control(t, "halt", "stop", e.Session)
@@ -81,7 +81,7 @@ func TestDeliveryCustodyRepeat(t *testing.T) {
 	)
 	p.git(t, "commit", "-qam", "First check fails")
 	p.base = p.git(t, "rev-parse", "HEAD")
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	e := p.direct(t, "")
 	e.commit(t, "sed -i 's/:-null/-/' list")
@@ -102,7 +102,7 @@ func TestDeliveryCustodyRepeat(t *testing.T) {
 
 func TestDeliveryCustodyAssignment(t *testing.T) {
 	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	e := p.direct(t, "")
 	e.act(
@@ -123,7 +123,7 @@ func TestDeliveryCustodyAssignment(t *testing.T) {
 
 func TestDeliveryCustodyPausedDecision(t *testing.T) {
 	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	p.repair(t)
 	p.accept(t)

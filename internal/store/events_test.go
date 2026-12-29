@@ -23,7 +23,7 @@ func strPtr(value string) *string {
 func eventPageStore(t *testing.T) (*Store, string) {
 	t.Helper()
 	ctx := context.Background()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openWriterAt(t, path)
 	now := time.Unix(1_700_000_000, 0)
 	if err := s.SyncServer(ctx, "", "-L a", []Pane{
@@ -153,7 +153,7 @@ func TestEventsDecodesEachKind(t *testing.T) {
 func TestEventsReturnsEngineKindsWithTheirStoredPayloads(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openWriterAt(t, path)
 	now := engineNowAt()
 	if err := s.SyncServer(ctx, "", "-L a", []Pane{
@@ -203,7 +203,7 @@ func TestEventsReturnsEngineKindsWithTheirStoredPayloads(t *testing.T) {
 func TestEventsSkipsEngineKindsWithoutDecodingPayload(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openWriterAt(t, path)
 	if err := s.fixtureQueries().InsertEvent(ctx, sqlcgen.InsertEventParams{
 		SessionID: "e1", Kind: EventEngineBlock, At: 1, Payload: `{"not json`,
@@ -223,7 +223,7 @@ func TestEventsSkipsEngineKindsWithoutDecodingPayload(t *testing.T) {
 
 func TestEventsBoundsWithNoEventsAreZero(t *testing.T) {
 	t.Parallel()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	openWriterAt(t, path)
 
 	page, err := NewReader(path).Events(context.Background(), 0, 10)
@@ -269,7 +269,7 @@ func TestEventsOldestRisesAfterPrune(t *testing.T) {
 func TestEventsReturnsUnavailableWhenStoreIsMissing(t *testing.T) {
 	t.Parallel()
 	dir := filepath.Join(t.TempDir(), "absent")
-	path := filepath.Join(dir, "orrery.db")
+	path := filepath.Join(dir, "vada.db")
 
 	_, err := NewReader(path).Events(context.Background(), 0, 10)
 	if !errors.Is(err, ErrUnavailable) {
@@ -302,7 +302,7 @@ func TestEventsRejectsRowsThatDoNotDecode(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			ctx := context.Background()
-			path := filepath.Join(t.TempDir(), "orrery.db")
+			path := filepath.Join(t.TempDir(), "vada.db")
 			s := openWriterAt(t, path)
 			if err := s.fixtureQueries().InsertEvent(ctx, sqlcgen.InsertEventParams{
 				SessionID: "vada-1", Kind: tc.kind, At: 1, Payload: tc.payload,
@@ -336,7 +336,7 @@ func TestEventsRejectsNonPositiveLimit(t *testing.T) {
 func TestEventsListsUnfinishedTextOfEverySessionInOrder(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openWriterAt(t, path)
 	now := engineNowAt()
 	if err := s.ApplyEngine(ctx, []EngineOp{
@@ -370,7 +370,7 @@ func TestEventsListsUnfinishedTextOfEverySessionInOrder(t *testing.T) {
 func TestEventsUnfinishedDropsFinishedBlocks(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openWriterAt(t, path)
 	now := engineNowAt()
 	if err := s.ApplyEngine(ctx, []EngineOp{

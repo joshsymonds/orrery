@@ -5,7 +5,7 @@
 
 import type { VNode } from "preact";
 
-import type { RouteRegistry, RouteSeat } from "./gen/orrery/v1/accounts_pb";
+import type { RouteRegistry, RouteSeat } from "./gen/vada/v1/accounts_pb";
 
 export interface RouteSeatsProps {
   // registry is the route registry the page holds, whose seats are the rows, in the order the registry holds them.

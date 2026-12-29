@@ -11,7 +11,7 @@ import { context } from "./rules";
 // The repository root. This file is bundled to web/build/tokens/, three directories below it.
 const repo = fileURLToPath(new URL("../../../", import.meta.url));
 const tokens = JSON.parse(readFileSync(join(repo, "web/visual/system/tokens.json"), "utf8"));
-const kotlinPath = "android/app/src/main/kotlin/io/github/joshsymonds/orrery/ui/theme/VadaTokens.kt";
+const kotlinPath = "android/app/src/main/kotlin/io/github/joshsymonds/vada/ui/theme/VadaTokens.kt";
 
 const read = (rel: string): string => readFileSync(join(repo, rel), "utf8");
 const run = (args: string[]) =>
@@ -313,7 +313,7 @@ const cssVars = (rel: string): Map<string, string> =>
 const firstFamily = (stack: string): string => stack.split(",")[0].trim().replace(/^"(.*)"$/, "$1");
 // The font resources a FontFamily val in Type.kt is built from, such as inter_regular.
 function fontsOf(family: string): string[] {
-  const m = new RegExp(`val ${family} = FontFamily\\(([\\s\\S]*?)\\n\\)`).exec(read("android/app/src/main/kotlin/io/github/joshsymonds/orrery/ui/theme/Type.kt"));
+  const m = new RegExp(`val ${family} = FontFamily\\(([\\s\\S]*?)\\n\\)`).exec(read("android/app/src/main/kotlin/io/github/joshsymonds/vada/ui/theme/Type.kt"));
   assert.ok(m, `${family} is not a FontFamily in Type.kt`);
   return [...m[1].matchAll(/R\.font\.(\w+)/g)].map((x) => x[1]);
 }

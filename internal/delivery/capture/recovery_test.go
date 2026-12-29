@@ -15,7 +15,7 @@ import (
 // grandchildren drop the environment. One keeps only the execution file,
 // the other stays in the witnessed session with the file closed.
 func TestReapExecutionAfterWorkerLoss(t *testing.T) {
-	const key = "ORRERY_TEST_LOST_WORKER"
+	const key = "VADA_TEST_LOST_WORKER"
 	if id := os.Getenv(key); id != "" {
 		const script = `
 env -i "$(command -v setsid)" "$(command -v sh)" -c 'echo $$ > detached; read -r x <never' &

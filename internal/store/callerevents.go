@@ -11,7 +11,7 @@ import (
 	"github.com/joshsymonds/vada/internal/store/sqlcgen"
 )
 
-// CallerKindStepEnd is the kind of the caller event of a step's end, as its <orrery-event> block names it.
+// CallerKindStepEnd is the kind of the caller event of a step's end, as its <vada-event> block names it.
 const CallerKindStepEnd = "step_end"
 
 // stepEventPrefix heads the id of a step's end event: the prefix and the step id. ListPendingCallerSteps lists the

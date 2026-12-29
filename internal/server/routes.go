@@ -7,10 +7,10 @@ import (
 
 	"connectrpc.com/connect"
 
-	enginev1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
-	enginev1connect "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1/enginev1connect"
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
-	orreryv1connect "github.com/joshsymonds/vada/internal/gen/orrery/v1/orreryv1connect"
+	enginev1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
+	enginev1connect "github.com/joshsymonds/vada/internal/gen/vada/engine/v1/enginev1connect"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
+	vadav1connect "github.com/joshsymonds/vada/internal/gen/vada/v1/vadav1connect"
 	"github.com/joshsymonds/vada/internal/llmroutes"
 	"github.com/joshsymonds/vada/internal/rpcretry"
 	"github.com/joshsymonds/vada/internal/store"
@@ -19,7 +19,7 @@ import (
 // routesReadMessage is the internal message of a route registry read the store fails to answer.
 const routesReadMessage = "read routes"
 
-// routesServer answers orrery.v1.Routes. Get reads the store reader, and a nil reader answers it unavailable. Replace
+// routesServer answers vada.v1.Routes. Get reads the store reader, and a nil reader answers it unavailable. Replace
 // forwards to commands with no caller headers, so vadad records the owner as the one who made each change. A nil
 // commands answers it unavailable. Each forwarded call runs under timeout and is retried only while
 // rpcretry.NeverConnected accepts its error.
@@ -33,8 +33,8 @@ type routesServer struct {
 // Get answers the route registry as the store holds it.
 func (r routesServer) Get(
 	ctx context.Context,
-	_ *connect.Request[orreryv1.RoutesGetRequest],
-) (*connect.Response[orreryv1.RoutesGetResponse], error) {
+	_ *connect.Request[vadav1.RoutesGetRequest],
+) (*connect.Response[vadav1.RoutesGetResponse], error) {
 	if r.reader == nil {
 		return nil, listError(connect.CodeUnavailable, accountStoreUnavailable)
 	}
@@ -42,14 +42,14 @@ func (r routesServer) Get(
 	if err != nil {
 		return nil, accountReadError(err, routesReadMessage)
 	}
-	return connect.NewResponse(&orreryv1.RoutesGetResponse{Registry: llmroutes.ToProto(reg)}), nil
+	return connect.NewResponse(&vadav1.RoutesGetResponse{Registry: llmroutes.ToProto(reg)}), nil
 }
 
 // Replace forwards the route registry to vadad, and answers the registry as vadad stored it.
 func (r routesServer) Replace(
 	ctx context.Context,
-	req *connect.Request[orreryv1.RoutesReplaceRequest],
-) (*connect.Response[orreryv1.RoutesReplaceResponse], error) {
+	req *connect.Request[vadav1.RoutesReplaceRequest],
+) (*connect.Response[vadav1.RoutesReplaceResponse], error) {
 	reply, err := forwardAccount(
 		ctx,
 		r.commands,
@@ -65,7 +65,7 @@ func (r routesServer) Replace(
 	if err != nil {
 		return nil, err
 	}
-	return connect.NewResponse(&orreryv1.RoutesReplaceResponse{Registry: reply.Msg.GetRegistry()}), nil
+	return connect.NewResponse(&vadav1.RoutesReplaceResponse{Registry: reply.Msg.GetRegistry()}), nil
 }
 
 // newRoutesHandler returns the path and handler of the Routes service, reading the registry from reader and forwarding
@@ -82,7 +82,7 @@ func newRoutesHandler(
 		timeout = defaultControlTimeout
 	}
 	options := append([]connect.HandlerOption{connect.WithReadMaxBytes(maxControlBody)}, opts...)
-	return orreryv1connect.NewRoutesHandler(
+	return vadav1connect.NewRoutesHandler(
 		routesServer{reader: reader, commands: commands, timeout: timeout, clock: clock},
 		options...,
 	)

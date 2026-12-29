@@ -14,7 +14,7 @@ import (
 // the channel Serve's error arrives on. The hub is closed at cleanup.
 func startHub(t *testing.T, hub *Hub) (string, <-chan error) {
 	t.Helper()
-	path := SocketPath(filepath.Join(t.TempDir(), "orreryd.sock"))
+	path := SocketPath(filepath.Join(t.TempDir(), "vadad.sock"))
 	ln, err := net.Listen("unix", path)
 	if err != nil {
 		t.Fatalf("listen on %s: %v", path, err)
@@ -71,8 +71,8 @@ func (c *client) write(s string) {
 }
 
 func TestSocketPath(t *testing.T) {
-	got := SocketPath("/run/user/1000/orrery/orreryd.sock")
-	want := "/run/user/1000/orrery/notices.sock"
+	got := SocketPath("/run/user/1000/vada/vadad.sock")
+	want := "/run/user/1000/vada/notices.sock"
 	if got != want {
 		t.Fatalf("SocketPath = %q, want %q", got, want)
 	}

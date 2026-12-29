@@ -22,14 +22,14 @@ import io.github.joshsymonds.vada.api.Pane
 import io.github.joshsymonds.vada.api.Quiescence
 import io.github.joshsymonds.vada.api.Reply
 import io.github.joshsymonds.vada.awaitUntil
-import io.github.joshsymonds.orrery.gen.orrery.v1.SchedulerHostStatus
-import io.github.joshsymonds.orrery.gen.orrery.v1.HeadlessSession
-import io.github.joshsymonds.orrery.gen.orrery.v1.HostStatusResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.ListHeadlessResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.ListResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.Pane as PaneProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.PanesListResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.Session as SessionProto
+import io.github.joshsymonds.vada.gen.vada.v1.SchedulerHostStatus
+import io.github.joshsymonds.vada.gen.vada.v1.HeadlessSession
+import io.github.joshsymonds.vada.gen.vada.v1.HostStatusResponse
+import io.github.joshsymonds.vada.gen.vada.v1.ListHeadlessResponse
+import io.github.joshsymonds.vada.gen.vada.v1.ListResponse
+import io.github.joshsymonds.vada.gen.vada.v1.Pane as PaneProto
+import io.github.joshsymonds.vada.gen.vada.v1.PanesListResponse
+import io.github.joshsymonds.vada.gen.vada.v1.Session as SessionProto
 import io.github.joshsymonds.vada.mainThreadComposeRule
 import java.io.File
 import java.util.concurrent.CountDownLatch
@@ -49,10 +49,10 @@ class InboxTreeScreenTest {
         const val ALPHA = "/home/user/alpha"
         const val BETA = "/home/user/beta"
         const val HOST = "example-host"
-        const val PANES_LIST = "/orrery.v1.Panes/List"
-        const val LIST_HEADLESS = "/orrery.v1.Sessions/ListHeadless"
-        const val HOST_STATUS = "/orrery.v1.Host/Status"
-        const val SESSIONS_LIST = "/orrery.v1.Sessions/List"
+        const val PANES_LIST = "/vada.v1.Panes/List"
+        const val LIST_HEADLESS = "/vada.v1.Sessions/ListHeadless"
+        const val HOST_STATUS = "/vada.v1.Host/Status"
+        const val SESSIONS_LIST = "/vada.v1.Sessions/List"
         const val ALPHA_SESSION = "00000000000000000000000000000001"
         const val BETA_SESSION = "00000000000000000000000000000002"
         const val IDLE_SESSION = "00000000000000000000000000000003"
@@ -101,7 +101,7 @@ class InboxTreeScreenTest {
         .setQuestion(question)
         .setQuestionHash("")
         .setNewestReply(newestReply)
-        .setOrreryId(vadaId)
+        .setVadaId(vadaId)
         .build()
 
     private fun panesOf(vararg panes: PaneProto): PanesListResponse =

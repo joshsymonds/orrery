@@ -39,11 +39,11 @@ const (
 // TestEngineFourSessionsKeepPaneSyncs proves that four sessions streaming at once never cost a pane sync. While the
 // sessions stream, the test writes a run of pane status updates whose states alternate. Each update's state must reach
 // the pane's store row and the event log in order, every session's pane event must fall within that session's blocks
-// in the event log, every session must store all of its blocks, and orreryd must log no dropped mirror sync.
+// in the event log, every session must store all of its blocks, and vadad must log no dropped mirror sync.
 func TestEngineFourSessionsKeepPaneSyncs(t *testing.T) {
 	t.Parallel()
 	f := newEngineFixture(t)
-	daemon := f.startOrreryd(t, true)
+	daemon := f.startVadad(t, true)
 
 	ids := make([]string, engineStreamSessions)
 	dirs := make([]string, engineStreamSessions)
@@ -112,7 +112,7 @@ func TestEngineFourSessionsKeepPaneSyncs(t *testing.T) {
 	out := daemon.stop(t)
 	wantExit(t, out, 0)
 	if strings.Contains(out.stderr, mirrorDroppedLog) {
-		t.Fatalf("orreryd dropped a mirror sync; stderr %q", out.stderr)
+		t.Fatalf("vadad dropped a mirror sync; stderr %q", out.stderr)
 	}
 }
 
@@ -147,7 +147,7 @@ func fixturePane(t *testing.T, client *tmuxctl.Client) string {
 // waitForPaneState polls until the store row of pane holds state, and returns the row's id. It has no deadline of its
 // own. id is the row's id from an earlier wait, or "" when the caller has none. A known id is read from the store
 // alone; the pane's id option, a tmux call, is read only while that row does not hold state, so a new id is followed.
-// The pane has no row until orreryd mints its id, so a missing id or row is polled again.
+// The pane has no row until vadad mints its id, so a missing id or row is polled again.
 func waitForPaneState(
 	t *testing.T, q *sqlcgen.Queries, client *tmuxctl.Client, pane, id string, state protocol.State,
 ) string {

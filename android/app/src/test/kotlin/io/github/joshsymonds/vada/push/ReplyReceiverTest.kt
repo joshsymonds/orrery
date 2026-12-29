@@ -10,24 +10,24 @@ import android.os.Bundle
 import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
 import com.connectrpc.Code
-import io.github.joshsymonds.orrery.MainActivity
-import io.github.joshsymonds.orrery.push.AlertSeenReceiver
-import io.github.joshsymonds.orrery.push.ReplyReceiver
+import io.github.joshsymonds.vada.MainActivity
+import io.github.joshsymonds.vada.push.AlertSeenReceiver
+import io.github.joshsymonds.vada.push.ReplyReceiver
 import io.github.joshsymonds.vada.ServerSettings
 import io.github.joshsymonds.vada.api.FakeInbox
 import io.github.joshsymonds.vada.api.FakeVadaServer
 import io.github.joshsymonds.vada.api.Quiescence
 import io.github.joshsymonds.vada.api.Reply
-import io.github.joshsymonds.orrery.gen.orrery.v1.AlertAckState as AlertAckStateProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.AnswerRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.ClientMessage
-import io.github.joshsymonds.orrery.gen.orrery.v1.InboxAckRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.InboxSendRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.MessageReceipt as MessageReceiptProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.ReceiptState as ReceiptStateProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.SayRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.SendKeysRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.SendTextRequest
+import io.github.joshsymonds.vada.gen.vada.v1.AlertAckState as AlertAckStateProto
+import io.github.joshsymonds.vada.gen.vada.v1.AnswerRequest
+import io.github.joshsymonds.vada.gen.vada.v1.ClientMessage
+import io.github.joshsymonds.vada.gen.vada.v1.InboxAckRequest
+import io.github.joshsymonds.vada.gen.vada.v1.InboxSendRequest
+import io.github.joshsymonds.vada.gen.vada.v1.MessageReceipt as MessageReceiptProto
+import io.github.joshsymonds.vada.gen.vada.v1.ReceiptState as ReceiptStateProto
+import io.github.joshsymonds.vada.gen.vada.v1.SayRequest
+import io.github.joshsymonds.vada.gen.vada.v1.SendKeysRequest
+import io.github.joshsymonds.vada.gen.vada.v1.SendTextRequest
 import io.github.joshsymonds.vada.push.PushNotifier.Companion.ACTION_KEY
 import io.github.joshsymonds.vada.push.PushNotifier.Companion.ACTION_REPLY
 import io.github.joshsymonds.vada.push.PushNotifier.Companion.EXTRA_ALERT_ID
@@ -87,8 +87,8 @@ class ReplyReceiverTest {
         questionHash = questionHash,
         id = alertId,
     )
-    private val inboxSendPath = "/orrery.v1.Inbox/Send"
-    private val inboxAckPath = "/orrery.v1.Inbox/Ack"
+    private val inboxSendPath = "/vada.v1.Inbox/Send"
+    private val inboxAckPath = "/vada.v1.Inbox/Ack"
 
     private val promptChangedText = "The question changed before your answer arrived. Open it to see what it asks now."
     private val refusedAnswerText = "The server refused it. Open it to see why."

@@ -9,15 +9,15 @@ import (
 	"connectrpc.com/connect"
 
 	"github.com/joshsymonds/vada/internal/clientsend"
-	enginev1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
-	v1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
+	enginev1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
+	v1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
 	"github.com/joshsymonds/vada/internal/protocol"
 	"github.com/joshsymonds/vada/internal/store"
 )
 
 func TestJoinedShipper(t *testing.T) {
 	t.Parallel()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openHeadlessStore(t, path)
 	defer closeStore(t, s)
 	a, b, virtual := protocol.ServiceID("a"), protocol.ServiceID("b"), protocol.ServiceID("virtual")
@@ -135,7 +135,7 @@ func TestJoinedShipperFeed(t *testing.T) {
 
 func TestJoinedShipperOrdinaryID(t *testing.T) {
 	t.Parallel()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openHeadlessStore(t, path)
 	defer closeStore(t, s)
 	a, b := protocol.ServiceID("ordinary"), protocol.ServiceID("shipper")
@@ -167,7 +167,7 @@ func TestJoinedShipperOrdinaryID(t *testing.T) {
 // beyond it must resume incrementally, even across database page boundaries.
 func TestJoinedShipperPages(t *testing.T) {
 	t.Parallel()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openHeadlessStore(t, path)
 	defer closeStore(t, s)
 	a, b := protocol.ServiceID("a"), protocol.ServiceID("b")

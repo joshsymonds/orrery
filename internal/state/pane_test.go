@@ -388,7 +388,7 @@ func TestPaneRegistryStateUnboundClearsPane(t *testing.T) {
 func TestPaneRegistryStateRecordsForegroundCommand(t *testing.T) {
 	t0 := time.Unix(1700000000, 0)
 	client := newServer(t)
-	const channel = "orrery-state-test-sh"
+	const channel = "vada-state-test-sh"
 	if _, err := client.Run(t.Context(), "-f", noConfig, "new-session", "-d", "-s", "s1",
 		"-c", t.TempDir(), "sh", "-c", "tmux wait-for -S "+channel+"; read x"); err != nil {
 		t.Fatalf("new-session: %v", err)

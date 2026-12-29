@@ -1,8 +1,8 @@
 package io.github.joshsymonds.vada.api
 
-import io.github.joshsymonds.orrery.gen.orrery.v1.BackgroundTask as BackgroundTaskProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.ConversationState as ConversationStateProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.SessionsWatchConversationResponse
+import io.github.joshsymonds.vada.gen.vada.v1.BackgroundTask as BackgroundTaskProto
+import io.github.joshsymonds.vada.gen.vada.v1.ConversationState as ConversationStateProto
+import io.github.joshsymonds.vada.gen.vada.v1.SessionsWatchConversationResponse
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -81,6 +81,6 @@ class VadaClientBackgroundTest {
 
     private companion object {
         const val SESSION_ID = "0123456789abcdef0123456789abcdef"
-        const val SESSION_WATCH_CONVERSATION = "/orrery.v1.Sessions/WatchConversation"
+        const val SESSION_WATCH_CONVERSATION = "/vada.v1.Sessions/WatchConversation"
     }
 }

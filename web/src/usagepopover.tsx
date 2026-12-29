@@ -15,7 +15,7 @@ import type { JSX } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 
 import { couldNotTell, nothingChanged } from "./accountswrite";
-import type { Account } from "./gen/orrery/v1/accounts_pb";
+import type { Account } from "./gen/vada/v1/accounts_pb";
 import { ageText } from "./inboxrow";
 import { Sheet } from "./sheet";
 import { QuotaRows, snapshotView } from "./usageband";

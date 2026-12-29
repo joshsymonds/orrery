@@ -8,8 +8,8 @@ import (
 
 	"connectrpc.com/connect"
 
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
-	"github.com/joshsymonds/vada/internal/gen/orrery/v1/orreryv1connect"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
+	"github.com/joshsymonds/vada/internal/gen/vada/v1/vadav1connect"
 	"github.com/joshsymonds/vada/internal/store"
 )
 
@@ -32,7 +32,7 @@ func inboxNow() time.Time {
 // archiveStorePath returns the path of a store with no rows.
 func archiveStorePath(t *testing.T) string {
 	t.Helper()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	closeStore(t, openHeadlessStore(t, path))
 	return path
 }
@@ -97,9 +97,9 @@ func expectArchived(t *testing.T, list string, got, want map[string]bool) {
 }
 
 // listSessionRows calls Sessions.List and returns the rows it answered.
-func listSessionRows(t *testing.T, client orreryv1connect.SessionsClient) []*orreryv1.Session {
+func listSessionRows(t *testing.T, client vadav1connect.SessionsClient) []*vadav1.Session {
 	t.Helper()
-	resp, err := client.List(t.Context(), connect.NewRequest(&orreryv1.ListRequest{}))
+	resp, err := client.List(t.Context(), connect.NewRequest(&vadav1.ListRequest{}))
 	if err != nil {
 		t.Fatalf("List: %v", err)
 	}
@@ -107,9 +107,9 @@ func listSessionRows(t *testing.T, client orreryv1connect.SessionsClient) []*orr
 }
 
 // listHeadlessRows calls Sessions.ListHeadless and returns the rows it answered.
-func listHeadlessRows(t *testing.T, client orreryv1connect.SessionsClient) []*orreryv1.HeadlessSession {
+func listHeadlessRows(t *testing.T, client vadav1connect.SessionsClient) []*vadav1.HeadlessSession {
 	t.Helper()
-	resp, err := client.ListHeadless(t.Context(), connect.NewRequest(&orreryv1.ListHeadlessRequest{}))
+	resp, err := client.ListHeadless(t.Context(), connect.NewRequest(&vadav1.ListHeadlessRequest{}))
 	if err != nil {
 		t.Fatalf("ListHeadless: %v", err)
 	}
@@ -139,7 +139,7 @@ func TestAutoArchiveStoppedHeadlessAfterOneDay(t *testing.T) {
 
 func TestArchiveRowsMarkedRowsStayListedAndReadArchived(t *testing.T) {
 	t.Parallel()
-	storePath := filepath.Join(t.TempDir(), "orrery.db")
+	storePath := filepath.Join(t.TempDir(), "vada.db")
 	writeStore(t, storePath)
 	now := inboxNow()
 	applyHeadlessAt(t, storePath, now.Add(-time.Hour),

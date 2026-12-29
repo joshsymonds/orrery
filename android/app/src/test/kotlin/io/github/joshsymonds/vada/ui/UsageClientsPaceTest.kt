@@ -15,16 +15,16 @@ import io.github.joshsymonds.vada.api.RecordedRequest
 import io.github.joshsymonds.vada.api.SeatSpendRow
 import io.github.joshsymonds.vada.api.UsageReadingRow
 import io.github.joshsymonds.vada.awaitUntil
-import io.github.joshsymonds.orrery.gen.orrery.v1.Account as AccountProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.AccountsListResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.RouteContext
-import io.github.joshsymonds.orrery.gen.orrery.v1.RouteRegistry
-import io.github.joshsymonds.orrery.gen.orrery.v1.RoutesGetResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.UsageReading
-import io.github.joshsymonds.orrery.gen.orrery.v1.UsageReadingsResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.UsageSeatSpend
-import io.github.joshsymonds.orrery.gen.orrery.v1.UsageSpendRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.UsageSpendResponse
+import io.github.joshsymonds.vada.gen.vada.v1.Account as AccountProto
+import io.github.joshsymonds.vada.gen.vada.v1.AccountsListResponse
+import io.github.joshsymonds.vada.gen.vada.v1.RouteContext
+import io.github.joshsymonds.vada.gen.vada.v1.RouteRegistry
+import io.github.joshsymonds.vada.gen.vada.v1.RoutesGetResponse
+import io.github.joshsymonds.vada.gen.vada.v1.UsageReading
+import io.github.joshsymonds.vada.gen.vada.v1.UsageReadingsResponse
+import io.github.joshsymonds.vada.gen.vada.v1.UsageSeatSpend
+import io.github.joshsymonds.vada.gen.vada.v1.UsageSpendRequest
+import io.github.joshsymonds.vada.gen.vada.v1.UsageSpendResponse
 import io.github.joshsymonds.vada.mainThreadComposeRule
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -168,10 +168,10 @@ class UsageClientsPaceTest {
     }
 
     private companion object {
-        const val ACCOUNTS_LIST = "/orrery.v1.Accounts/List"
-        const val ROUTES_GET = "/orrery.v1.Routes/Get"
-        const val USAGE_READINGS = "/orrery.v1.Usage/Readings"
-        const val USAGE_SPEND = "/orrery.v1.Usage/Spend"
+        const val ACCOUNTS_LIST = "/vada.v1.Accounts/List"
+        const val ROUTES_GET = "/vada.v1.Routes/Get"
+        const val USAGE_READINGS = "/vada.v1.Usage/Readings"
+        const val USAGE_SPEND = "/vada.v1.Usage/Spend"
 
         /** An invented time, in unix seconds. */
         const val NOW = 1_700_100_000L

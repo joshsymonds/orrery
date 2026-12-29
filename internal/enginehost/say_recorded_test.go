@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
 	"github.com/joshsymonds/vada/internal/store"
 )
 
@@ -163,7 +163,7 @@ func TestSaySucceedsWhenRecorded(t *testing.T) {
 
 		rig.send(t, carrierPhone, sayMessage("say-unsent", rig.nextSeq(), session, "second"))
 		wantReceipt(t, "say whose transmit fails after it is recorded", rig.settled(t, "say-unsent"),
-			orreryv1.ReceiptState_RECEIPT_STATE_DELIVERED, "", "", false)
+			vadav1.ReceiptState_RECEIPT_STATE_DELIVERED, "", "", false)
 		if got := rig.promptStates(t, session)["say-unsent"]; got != store.PromptQueued {
 			t.Fatalf("state of the message say-unsent = %q, want %q", got, store.PromptQueued)
 		}

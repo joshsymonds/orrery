@@ -46,7 +46,7 @@ const limitProbeWeeklyClaim = "7d_oi"
 const limitProbePrompt = "ping"
 
 // limitProbePinHeader is the gateway's header that pins a request to a stored account (internal/gateway/pin.go).
-const limitProbePinHeader = "X-Orrery-Account"
+const limitProbePinHeader = "X-Vada-Account"
 
 // The environment entries a probe replaces. Each is dropped from the environment it starts from.
 const (

@@ -7,7 +7,7 @@ import "regexp"
 // CommitFile is where a build of Vada records the commit it was built from, under the build's output: one line, the
 // full commit id, or an empty file for a build from a tree with no commit. flake.nix writes it. It is read two
 // directories above an executable by vada node to report its build and by vada version to print it.
-const CommitFile = "share/orrery/commit"
+const CommitFile = "share/vada/commit"
 
 // commitPattern is the form of a full commit id, SHA-1 or SHA-256.
 var commitPattern = regexp.MustCompile(`^([0-9a-f]{40}|[0-9a-f]{64})$`)

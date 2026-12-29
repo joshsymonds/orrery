@@ -121,13 +121,13 @@ async function run(c: Capture) {
   await page.keyboard.type("jk1");
   if (!checked({ typed: await active.inputValue() === "Rightjk1", focused: await page.evaluate(() => document.hasFocus()),
     activeWindow: await page.locator(".dt-workspace[data-active=true]").count() === 1 })) throw Error("Inactive composer");
-  const sent = page.waitForResponse(r => r.url().endsWith("/orrery.v1.Inbox/Send"));
+  const sent = page.waitForResponse(r => r.url().endsWith("/vada.v1.Inbox/Send"));
   await page.keyboard.press("Enter");
   const accepted = (await sent).ok();
   console.log("Send accepted", accepted);
   await service.seed([other, { ...revised, state: "working" }]);
   await panes(page).last().getByRole("button", { name: "Interrupt", exact: true }).waitFor();
-  const interrupted = page.waitForResponse(r => r.url().endsWith("/orrery.v1.Control/Interrupt"));
+  const interrupted = page.waitForResponse(r => r.url().endsWith("/vada.v1.Control/Interrupt"));
   await page.keyboard.press("Escape");
   const stopped = (await interrupted).ok();
   console.log("Interrupt accepted", stopped);

@@ -401,7 +401,7 @@ func TestGatewayDirectoryAccountLoopbackPinIsFirst(t *testing.T) {
 	}
 	got := onlyRequest(t, fake)
 	wantBearer(t, got, dirAcctAcmeToken)
-	if v := got.header.Values("X-Orrery-Account"); len(v) != 0 {
+	if v := got.header.Values("X-Vada-Account"); len(v) != 0 {
 		t.Errorf("upstream got the account pin %q; want it removed before forwarding", v)
 	}
 }
@@ -519,7 +519,7 @@ func TestGatewayDirectoryAccountStoreSnapshotRoutesByPins(t *testing.T) {
 
 	ctx := t.Context()
 	fake := newFakeAnthropic(t, replyWith(t, http.StatusOK))
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	storetest.Seed(t, path)
 	s, err := store.Open(ctx, path, storetest.NoSync())
 	if err != nil {

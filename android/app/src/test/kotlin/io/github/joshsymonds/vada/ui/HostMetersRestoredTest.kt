@@ -14,9 +14,9 @@ import io.github.joshsymonds.vada.api.HostEntry
 import io.github.joshsymonds.vada.api.HostStat
 import io.github.joshsymonds.vada.api.VadaClient
 import io.github.joshsymonds.vada.awaitUntil
-import io.github.joshsymonds.orrery.gen.orrery.v1.HostEntry as HostEntryProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.HostStat as HostStatProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.HostStatusResponse
+import io.github.joshsymonds.vada.gen.vada.v1.HostEntry as HostEntryProto
+import io.github.joshsymonds.vada.gen.vada.v1.HostStat as HostStatProto
+import io.github.joshsymonds.vada.gen.vada.v1.HostStatusResponse
 import io.github.joshsymonds.vada.mainThreadAndroidComposeRule
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -38,7 +38,7 @@ import org.robolectric.annotation.GraphicsMode
 class HostMetersRestoredTest {
     private companion object {
         const val NOW = 1_700_000_000L
-        const val HOST_STATUS = "/orrery.v1.Host/Status"
+        const val HOST_STATUS = "/vada.v1.Host/Status"
         const val MACHINE_BAND = "machine-band"
         const val HOST_OFFLINE = "host-offline"
         const val OFFLINE_WORDS = "offline · last heard 3 min ago"

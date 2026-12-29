@@ -11,8 +11,8 @@ import (
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/proto"
 
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
-	"github.com/joshsymonds/vada/internal/gen/orrery/v1/orreryv1connect"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
+	"github.com/joshsymonds/vada/internal/gen/vada/v1/vadav1connect"
 	"github.com/joshsymonds/vada/internal/ledger"
 	"github.com/joshsymonds/vada/internal/server"
 	"github.com/joshsymonds/vada/internal/store"
@@ -148,8 +148,8 @@ func seedAccountSpendLedger(t *testing.T, storePath string) string {
 // wantAccountSpend returns the spend the account spend test expects at accountSpendTo, one for each billed account in
 // account id order. Seat A's 1-day spend is its requests from the last day, its 7-day spend its requests from the last
 // week, and its 31-day spend adds the requests from the last 31 days. Two of those 31-day requests have an unknown cost.
-func wantAccountSpend() []*orreryv1.UsageAccountSpend {
-	return []*orreryv1.UsageAccountSpend{
+func wantAccountSpend() []*vadav1.UsageAccountSpend {
+	return []*vadav1.UsageAccountSpend{
 		{
 			Account:                 accountSpendBilledA,
 			Billed_1DNanoUsd:        100 + 1000 + 50 + 200,
@@ -169,7 +169,7 @@ func wantAccountSpend() []*orreryv1.UsageAccountSpend {
 
 // accountSpendClient serves the Usage API over the store at storePath and the ledger at ledgerPath. A nil ledger path
 // serves no ledger, and a nil store path serves no store.
-func accountSpendClient(t *testing.T, storePath, ledgerPath string) orreryv1connect.UsageClient {
+func accountSpendClient(t *testing.T, storePath, ledgerPath string) vadav1connect.UsageClient {
 	t.Helper()
 	cfg := server.Config{}
 	if storePath != "" {
@@ -183,9 +183,9 @@ func accountSpendClient(t *testing.T, storePath, ledgerPath string) orreryv1conn
 
 // accountSpendAt asks the Usage API for the billed accounts' spend at the end to, and returns what it answers. It fails
 // the test on any error.
-func accountSpendAt(t *testing.T, client orreryv1connect.UsageClient, to int64) []*orreryv1.UsageAccountSpend {
+func accountSpendAt(t *testing.T, client vadav1connect.UsageClient, to int64) []*vadav1.UsageAccountSpend {
 	t.Helper()
-	req := connect.NewRequest(&orreryv1.UsageAccountSpendRequest{To: to})
+	req := connect.NewRequest(&vadav1.UsageAccountSpendRequest{To: to})
 	resp, err := client.AccountSpend(t.Context(), req)
 	if err != nil {
 		t.Fatalf("AccountSpend(%d): %v", to, err)
@@ -194,7 +194,7 @@ func accountSpendAt(t *testing.T, client orreryv1connect.UsageClient, to int64) 
 }
 
 // requireAccountSpend fails the test unless got holds the spend of want, in order.
-func requireAccountSpend(t *testing.T, got, want []*orreryv1.UsageAccountSpend) {
+func requireAccountSpend(t *testing.T, got, want []*vadav1.UsageAccountSpend) {
 	t.Helper()
 	if len(got) != len(want) {
 		t.Fatalf("accounts: got %d, want %d: %v", len(got), len(want), got)
@@ -271,8 +271,8 @@ func requireAccountSpendPlan(t *testing.T, plan []string) {
 }
 
 // wantAccountSpendEmpty returns the spend the test expects when no request is read: each billed account with zeros.
-func wantAccountSpendEmpty() []*orreryv1.UsageAccountSpend {
-	return []*orreryv1.UsageAccountSpend{
+func wantAccountSpendEmpty() []*vadav1.UsageAccountSpend {
+	return []*vadav1.UsageAccountSpend{
 		{Account: accountSpendBilledA},
 		{Account: accountSpendBilledB},
 		{Account: accountSpendBilledC},
@@ -281,7 +281,7 @@ func wantAccountSpendEmpty() []*orreryv1.UsageAccountSpend {
 
 func TestUsageAccountSpend(t *testing.T) {
 	ctx := t.Context()
-	storePath := filepath.Join(t.TempDir(), "orrery.db")
+	storePath := filepath.Join(t.TempDir(), "vada.db")
 	seedAccountSpendStore(t, storePath)
 	ledgerPath := seedAccountSpendLedger(t, storePath)
 	client := accountSpendClient(t, storePath, ledgerPath)
@@ -305,14 +305,14 @@ func TestUsageAccountSpend(t *testing.T) {
 	})
 	t.Run("no ledger answers unavailable", func(t *testing.T) {
 		noLedger := accountSpendClient(t, storePath, "")
-		_, err := noLedger.AccountSpend(ctx, connect.NewRequest(&orreryv1.UsageAccountSpendRequest{To: accountSpendTo}))
+		_, err := noLedger.AccountSpend(ctx, connect.NewRequest(&vadav1.UsageAccountSpendRequest{To: accountSpendTo}))
 		if code := connect.CodeOf(err); code != connect.CodeUnavailable {
 			t.Errorf("AccountSpend with no ledger: code %v, want %v (err %v)", code, connect.CodeUnavailable, err)
 		}
 	})
 	t.Run("no store answers unavailable", func(t *testing.T) {
 		noStore := accountSpendClient(t, "", ledgerPath)
-		_, err := noStore.AccountSpend(ctx, connect.NewRequest(&orreryv1.UsageAccountSpendRequest{To: accountSpendTo}))
+		_, err := noStore.AccountSpend(ctx, connect.NewRequest(&vadav1.UsageAccountSpendRequest{To: accountSpendTo}))
 		if code := connect.CodeOf(err); code != connect.CodeUnavailable {
 			t.Errorf("AccountSpend with no store: code %v, want %v (err %v)", code, connect.CodeUnavailable, err)
 		}

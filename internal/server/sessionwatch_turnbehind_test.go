@@ -44,7 +44,7 @@ func wantTurnSince(t *testing.T, path string, want int64) {
 // turnBehindStartAt. The first delta carries turn_since at that time.
 func TestSessionWatchTurnBehindServesIdleToWorkingStart(t *testing.T) {
 	t.Parallel()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openEventStore(t, path)
 	addEngine(t, s)
 	applyEngineOpsAt(t, s, turnBehindStartAt, interruptMarkSetState("working"))
@@ -55,7 +55,7 @@ func TestSessionWatchTurnBehindServesIdleToWorkingStart(t *testing.T) {
 // no state change before it. The first delta carries turn_since at the add's time.
 func TestSessionWatchTurnBehindServesEngineAddedWorkingStart(t *testing.T) {
 	t.Parallel()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openEventStore(t, path)
 	applyEngineOpsAt(t, s, turnBehindStartAt, store.EngineAdd{ID: eventEngine, Dir: "/a", State: "working"})
 	wantTurnSince(t, path, turnBehindStartAt)
@@ -65,7 +65,7 @@ func TestSessionWatchTurnBehindServesEngineAddedWorkingStart(t *testing.T) {
 // turnBehindMidAt, and a new turn that starts at turnBehindLaterAt. The first delta carries the new turn's start.
 func TestSessionWatchTurnBehindRestartsAfterIdle(t *testing.T) {
 	t.Parallel()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openEventStore(t, path)
 	addEngine(t, s)
 	applyEngineOpsAt(t, s, turnBehindStartAt, interruptMarkSetState("working"))
@@ -79,7 +79,7 @@ func TestSessionWatchTurnBehindRestartsAfterIdle(t *testing.T) {
 // turn end's time, not the change's.
 func TestSessionWatchTurnBehindServesFollowedTurnEndTime(t *testing.T) {
 	t.Parallel()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openEventStore(t, path)
 	addEngine(t, s)
 	applyEngineOpsAt(t, s, turnBehindStartAt, interruptMarkSetState("working"))
@@ -92,7 +92,7 @@ func TestSessionWatchTurnBehindServesFollowedTurnEndTime(t *testing.T) {
 // turnBehindMidAt: an engine_prompt with the state set to working again. The first delta still carries the turn's start.
 func TestSessionWatchTurnBehindUnchangedAfterMidTurnSay(t *testing.T) {
 	t.Parallel()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openEventStore(t, path)
 	addEngine(t, s)
 	applyEngineOpsAt(t, s, turnBehindStartAt, interruptMarkSetState("working"))
@@ -108,7 +108,7 @@ func TestSessionWatchTurnBehindUnchangedAfterMidTurnSay(t *testing.T) {
 // turnBehindLaterAt. The first delta still carries the turn's start.
 func TestSessionWatchTurnBehindUnchangedAfterAnsweredRequest(t *testing.T) {
 	t.Parallel()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openEventStore(t, path)
 	addEngine(t, s)
 	applyEngineOpsAt(t, s, turnBehindStartAt, interruptMarkSetState("working"))
@@ -121,7 +121,7 @@ func TestSessionWatchTurnBehindUnchangedAfterAnsweredRequest(t *testing.T) {
 // turnBehindMidAt. The first delta carries turn_since 0, since the session is not working.
 func TestSessionWatchTurnBehindZeroWhileWaiting(t *testing.T) {
 	t.Parallel()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openEventStore(t, path)
 	addEngine(t, s)
 	applyEngineOpsAt(t, s, turnBehindStartAt, interruptMarkSetState("working"))
@@ -133,7 +133,7 @@ func TestSessionWatchTurnBehindZeroWhileWaiting(t *testing.T) {
 // turnBehindMidAt. The first delta carries turn_since 0, since the session is not working.
 func TestSessionWatchTurnBehindZeroWhenIdle(t *testing.T) {
 	t.Parallel()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openEventStore(t, path)
 	addEngine(t, s)
 	applyEngineOpsAt(t, s, turnBehindStartAt, interruptMarkSetState("working"))

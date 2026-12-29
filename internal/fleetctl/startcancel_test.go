@@ -11,8 +11,8 @@ import (
 
 	"google.golang.org/protobuf/proto"
 
-	fleetv1 "github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1"
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
+	fleetv1 "github.com/joshsymonds/vada/internal/gen/vada/fleet/v1"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
 	"github.com/joshsymonds/vada/internal/store"
 )
 
@@ -56,7 +56,7 @@ func TestFleetWorkDurableStartCancelsOrphanedWork(t *testing.T) {
 
 	// With no Take open, the watch and a second host work item are queued and stay untaken. The watch is queued first, so its
 	// id is the lower.
-	startWatch(context.Background(), first, func(*orreryv1.WatchConversationResponse) error { return nil })
+	startWatch(context.Background(), first, func(*vadav1.WatchConversationResponse) error { return nil })
 	awaitUnsettled(t, rig.store, queued, 3)
 	startCallHost(context.Background(), first, sessionsWork())
 	ids := awaitUnsettled(t, rig.store, queued, 4)

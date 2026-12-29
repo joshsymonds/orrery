@@ -11,7 +11,7 @@ import {
   PanesListResponseSchema,
   WatchConversationResponseSchema,
   type WatchConversationResponse,
-} from "../gen/orrery/v1/orrery_pb";
+} from "../gen/vada/v1/vada_pb";
 import { at } from "./clock";
 
 // Plain is the field-object branch of a message's init shape: plain values for its fields, with no message type.
@@ -57,7 +57,7 @@ const donePane = (
 ): PaneInit => ({
   id: `%${n}`, host: "halyard", session, pane: n, cwd, command: "claude", state: "done", summary, label: summary,
   changed, seen, question: "", context: "", activity: changed, tool: "", claudeSession: claudeSession(n),
-  questionHash: "", newestReply: changed, lastTurnEnd: changed, orreryId: sessionId,
+  questionHash: "", newestReply: changed, lastTurnEnd: changed, vadaId: sessionId,
 });
 
 const lampPrompt = "The uploader loses readings whenever the collector is unreachable. Make it retry, and spool to disk when retrying is not enough.";
@@ -201,7 +201,7 @@ const paneBeacon: PaneInit = {
   state: "waiting", summary: "Why the roster page is slow past forty shifts", label: "Why the roster page is slow past forty shifts", changed: at("@14:37"),
   seen: at("@14:37:30"), question: beaconQuestion, context: "", activity: at("@14:37"), tool: "",
   claudeSession: claudeSession(12), questionHash: "qh-beacon-1", newestReply: at("@14:37"), lastTurnEnd: at("@14:37"),
-  orreryId: "sess-beacon-12",
+  vadaId: "sess-beacon-12",
 };
 const paneOrchard: PaneInit = {
   id: "%13", host: "halyard", session: "orchard", pane: 13, cwd: "/home/owner/code/orchard", command: "claude",
@@ -213,14 +213,14 @@ const paneRota: PaneInit = {
   id: "%14", host: "halyard", session: "lighthouse", pane: 14, cwd: "/home/owner/code/lighthouse", command: "claude",
   state: "done", summary: "Export the rota as CSV", label: "Export the rota as CSV", changed: at("@14:28"), seen: at("@14:28:30"),
   question: "", context: "", activity: at("@14:28"), tool: "", claudeSession: claudeSession(14), questionHash: "",
-  newestReply: at("@13:51"), lastTurnEnd: at("@13:51"), orreryId: "sess-rota-14",
+  newestReply: at("@13:51"), lastTurnEnd: at("@13:51"), vadaId: "sess-rota-14",
 };
 const panePhase = donePane(15, "almanac", "/home/owner/code/almanac", "Phase endpoint returns ISO dates", at("@14:02"), at("@13:30"));
 const paneTide: PaneInit = {
   id: "%16", host: "halyard", session: "tidepool", pane: 16, cwd: "/home/owner/code/tidepool", command: "claude",
   state: "waiting", summary: "Alert the harbour office when a table changes", label: "Alert the harbour office when a table changes", changed: at("@14:15"), seen: at("@14:15:30"),
   question: tideQuestion, context: "", activity: at("@14:15"), tool: "", claudeSession: claudeSession(16),
-  questionHash: "qh-tide-1", newestReply: at("@14:15"), lastTurnEnd: at("@14:15"), orreryId: "sess-tide-16",
+  questionHash: "qh-tide-1", newestReply: at("@14:15"), lastTurnEnd: at("@14:15"), vadaId: "sess-tide-16",
 };
 const paneOffline = donePane(17, "tidepool", "/home/owner/code/tidepool", "Offline tables for the tide page", at("@12:41"), at("@12:42"), "sess-offline-17");
 const paneBuoy = donePane(18, "tidepool", "/home/owner/code/tidepool", "Started from the shell: buoy-feeds", at("@14:38"), at("@14:38:30"));

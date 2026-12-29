@@ -1,4 +1,4 @@
-// Package state applies session registry updates to the per-pane @orrery_* tmux options.
+// Package state applies session registry updates to the per-pane @vada_* tmux options.
 package state
 
 import (
@@ -31,9 +31,9 @@ const toolAskUserQuestion = "AskUserQuestion"
 
 // EndInterruptedTurn ends a working or waiting pane's turn when the transcript shows an interruption after the turn
 // started. interrupted is the unix seconds of the newest interruption line, 0 when there is none. The turn
-// started at the later of @orrery_changed and the newest prompt's @orrery_turn_start. When the pane is working or
+// started at the later of @vada_changed and the newest prompt's @vada_turn_start. When the pane is working or
 // waiting and interrupted is later than that, the pane becomes done as a Stop leaves it, with its question and
-// @orrery_held unset, and the call returns true. Otherwise nothing is written and the call returns false. Done panes are left alone. It reads
+// @vada_held unset, and the call returns true. Otherwise nothing is written and the call returns false. Done panes are left alone. It reads
 // the pane in one tmux invocation and writes it in one more.
 func EndInterruptedTurn(
 	ctx context.Context,
@@ -90,7 +90,7 @@ func SessionValueWrites(sessionID, transcript string) []tmuxctl.OptionWrite {
 	return writes
 }
 
-// paneValues is what a transition reads of a pane: its state, and the raw @orrery_changed and @orrery_turn_start. An
+// paneValues is what a transition reads of a pane: its state, and the raw @vada_changed and @vada_turn_start. An
 // unset option reads as "".
 type paneValues struct {
 	state     protocol.State
@@ -143,7 +143,7 @@ func sessionEndWrites() []tmuxctl.OptionWrite {
 	return writes
 }
 
-// encodeQuestion is the compact single-line @orrery_question value for a call of tool whose tool_input is toolInput.
+// encodeQuestion is the compact single-line @vada_question value for a call of tool whose tool_input is toolInput.
 // AskUserQuestion stores its questions; any other tool stores its input. A value over maxQuestionBytes is replaced by
 // a truncated marker (see truncatedValue).
 func encodeQuestion(tool string, toolInput json.RawMessage) (string, error) {
@@ -201,7 +201,7 @@ type askUserQuestion struct {
 	Questions json.RawMessage `json:"questions"`
 }
 
-// currentTool is the @orrery_tool value: the call that a pane's turn has open. Input is protocol.ToolInputText of the
+// currentTool is the @vada_tool value: the call that a pane's turn has open. Input is protocol.ToolInputText of the
 // call's input, and Start is the Unix time the call started.
 type currentTool struct {
 	ID    string `json:"id"`

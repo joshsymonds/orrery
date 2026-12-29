@@ -22,7 +22,7 @@ import (
 	"github.com/joshsymonds/vada/internal/delivery/rollout"
 	"github.com/joshsymonds/vada/internal/delivery/selection"
 	"github.com/joshsymonds/vada/internal/delivery/workspace"
-	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
+	v1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
 )
 
 const (

@@ -15,8 +15,8 @@ import (
 
 	"connectrpc.com/connect"
 
-	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
-	"github.com/joshsymonds/vada/internal/gen/orrery/engine/v1/enginev1connect"
+	v1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
+	"github.com/joshsymonds/vada/internal/gen/vada/engine/v1/enginev1connect"
 	"github.com/joshsymonds/vada/internal/protocol"
 	"github.com/joshsymonds/vada/internal/roles"
 	"github.com/joshsymonds/vada/internal/rpcretry"
@@ -24,7 +24,7 @@ import (
 
 // SessionBaseURL is the URL the session client sends its RPCs to. The transport dials the session socket for every
 // request, so the host name is never resolved.
-const SessionBaseURL = "http://orreryd"
+const SessionBaseURL = "http://vadad"
 
 // sessionURLFlag sends the session verbs to serve at the URL that follows it.
 const sessionURLFlag = "--url"

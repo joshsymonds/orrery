@@ -14,7 +14,7 @@ import (
 
 	"google.golang.org/protobuf/proto"
 
-	fleetv1 "github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1"
+	fleetv1 "github.com/joshsymonds/vada/internal/gen/vada/fleet/v1"
 )
 
 // nodeImportPath is the import path of the internal/node package, which panehosts.go must not import.
@@ -69,7 +69,7 @@ func (r *paneWorkRig) inboxRows(t *testing.T, host string) []inboxRow {
 	return out
 }
 
-// settledAnswer returns the answer that a Result carries: the orrery.v1 message set in its answer oneof. It fails the
+// settledAnswer returns the answer that a Result carries: the vada.v1 message set in its answer oneof. It fails the
 // test when no answer is set.
 func settledAnswer(t *testing.T, result *fleetv1.Result) proto.Message {
 	t.Helper()

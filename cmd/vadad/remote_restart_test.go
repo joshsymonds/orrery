@@ -19,7 +19,7 @@ import (
 	"github.com/joshsymonds/vada/internal/engine/session"
 	"github.com/joshsymonds/vada/internal/enginehost"
 	"github.com/joshsymonds/vada/internal/fleetctl"
-	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
+	v1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
 	"github.com/joshsymonds/vada/internal/holderhost"
 	"github.com/joshsymonds/vada/internal/hostexec"
 	"github.com/joshsymonds/vada/internal/node"
@@ -278,7 +278,7 @@ func newRestartFixture(t *testing.T) *restartFixture {
 		Shell: env.shell, Claude: env.claude, Environ: env.environ, StateDir: f.agentDir, CronHook: true,
 	})
 	f.secretFile = relaySecretFile(t)
-	writeRoutingFile(t, filepath.Join(env.config, "orrery", "hosts.toml"), fmt.Sprintf(
+	writeRoutingFile(t, filepath.Join(env.config, "vada", "hosts.toml"), fmt.Sprintf(
 		"name = %q\n\n[[hosts]]\nname = %q\naddress = %q\n", routingController, routingHostB,
 		net.JoinHostPort(routingAddrB, "1"),
 	))
@@ -361,7 +361,7 @@ func (f *restartFixture) startController(t *testing.T) {
 	f.store = st
 	opts, err := parseFlags([]string{
 		"--sessions", "--session-shell", f.env.shell, "--claude", f.env.claude,
-		"--socket", filepath.Join(f.root, "orreryd.sock"), "--host", routingController,
+		"--socket", filepath.Join(f.root, "vadad.sock"), "--host", routingController,
 		"--fleet-secret", f.secretFile, "--relay-listen", f.relay,
 	}, f.getenv)
 	if err != nil {

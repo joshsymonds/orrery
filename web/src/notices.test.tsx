@@ -11,7 +11,7 @@ import {
   InAppNoticeSchema,
   type NoticeKey,
   NoticeKeySchema,
-} from "./gen/orrery/v1/notice_pb";
+} from "./gen/vada/v1/notice_pb";
 import { Notice, NoticeStack, noticeLifetimeMillis } from "./notices";
 import { type NoticeAct, type NoticeFields, type NoticeHead, noticeAct, noticeHead } from "./noticewords";
 import type { Row } from "./rows";

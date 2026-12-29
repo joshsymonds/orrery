@@ -9,7 +9,7 @@ import (
 // Upgrade through the public agreement, then recover an incomplete correction.
 func TestBoundedLegacyHandoff(t *testing.T) {
 	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	rev := p.repair(t)
 	p.next(t, "Reviewer", "candidate").finish(t, "inconclusive", "Need comparison")

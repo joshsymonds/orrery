@@ -68,14 +68,14 @@ func (r *Record) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
-// Path resolves the archive file: $XDG_STATE_HOME/orrery/archive.jsonl when XDG_STATE_HOME is set,
-// else $HOME/.local/state/orrery/archive.jsonl. It returns an error when both are unset.
+// Path resolves the archive file: $XDG_STATE_HOME/vada/archive.jsonl when XDG_STATE_HOME is set,
+// else $HOME/.local/state/vada/archive.jsonl. It returns an error when both are unset.
 func Path(getenv func(string) string) (string, error) {
 	if stateHome := getenv("XDG_STATE_HOME"); stateHome != "" {
-		return filepath.Join(stateHome, "orrery", "archive.jsonl"), nil
+		return filepath.Join(stateHome, "vada", "archive.jsonl"), nil
 	}
 	if home := getenv("HOME"); home != "" {
-		return filepath.Join(home, ".local", "state", "orrery", "archive.jsonl"), nil
+		return filepath.Join(home, ".local", "state", "vada", "archive.jsonl"), nil
 	}
 	return "", fmt.Errorf("no archive path: set XDG_STATE_HOME or HOME")
 }

@@ -119,9 +119,9 @@ SELECT p.caller, p.id
 FROM events e
 JOIN sessions s ON s.id = e.session_id AND s.kind IN ('engine', 'step')
 JOIN steps p ON p.caller = e.session_id
-    AND 'step:' || p.id = orrery_internal.project_json(e.payload)->>'promptId'
+    AND 'step:' || p.id = vada_internal.project_json(e.payload)->>'promptId'
 WHERE p.end_value <> '' AND e.kind = 'engine_prompt' AND e.write_id <> ''
-  AND orrery_internal.project_json(e.payload)->>'sender' = 'event'
+  AND vada_internal.project_json(e.payload)->>'sender' = 'event'
   AND NOT EXISTS (SELECT 1 FROM caller_events m
                   WHERE m.session = p.caller AND m.event = 'aggregate/step:' || p.id)
   AND NOT EXISTS (SELECT 1 FROM prompt_states ps

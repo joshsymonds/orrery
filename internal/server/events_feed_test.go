@@ -13,10 +13,10 @@ import (
 
 	"connectrpc.com/connect"
 
-	enginev1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
-	enginev1connect "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1/enginev1connect"
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
-	orreryv1connect "github.com/joshsymonds/vada/internal/gen/orrery/v1/orreryv1connect"
+	enginev1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
+	enginev1connect "github.com/joshsymonds/vada/internal/gen/vada/engine/v1/enginev1connect"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
+	vadav1connect "github.com/joshsymonds/vada/internal/gen/vada/v1/vadav1connect"
 	"github.com/joshsymonds/vada/internal/protocol"
 	"github.com/joshsymonds/vada/internal/store"
 	"github.com/joshsymonds/vada/internal/storetest"
@@ -122,7 +122,7 @@ type eventsFeedRig struct {
 // eventsFeedSetup returns a rig over a new store. Its servers close at cleanup.
 func eventsFeedSetup(t *testing.T) *eventsFeedRig {
 	t.Helper()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	storetest.Seed(t, path)
 	s, err := store.Open(t.Context(), path, storetest.NoSync())
 	if err != nil {
@@ -145,7 +145,7 @@ func eventsFeedSetup(t *testing.T) *eventsFeedRig {
 	changesSrv := httptest.NewServer(changesHandler)
 	t.Cleanup(changesSrv.Close)
 	hub := newChangeHub(enginev1connect.NewChangesClient(http.DefaultClient, changesSrv.URL), rig.timers.newTimer)
-	_, eventsHandler := orreryv1connect.NewEventsHandler(eventsServer{
+	_, eventsHandler := vadav1connect.NewEventsHandler(eventsServer{
 		reader: rig.reader, changes: hub, sendTimeout: defaultEventSendTimeout,
 	})
 	eventsSrv := httptest.NewServer(withResponseWriter(eventsHandler))
@@ -158,7 +158,7 @@ func eventsFeedSetup(t *testing.T) *eventsFeedRig {
 // stream ends, err is the reason it ended, and done closes once the goroutine that reads the stream has returned.
 type eventsFeedStream struct {
 	name   string
-	msgs   chan *orreryv1.WatchResponse
+	msgs   chan *vadav1.WatchResponse
 	done   chan struct{}
 	cancel context.CancelFunc
 	err    error
@@ -170,9 +170,9 @@ func eventsFeedOpen(t *testing.T, rig *eventsFeedRig, after int64) *eventsFeedSt
 	ctx, cancel := context.WithCancel(t.Context())
 	st := &eventsFeedStream{
 		name: fmt.Sprintf("after-%d", after),
-		msgs: make(chan *orreryv1.WatchResponse), done: make(chan struct{}), cancel: cancel,
+		msgs: make(chan *vadav1.WatchResponse), done: make(chan struct{}), cancel: cancel,
 	}
-	events := orreryv1connect.NewEventsClient(http.DefaultClient, rig.url)
+	events := vadav1connect.NewEventsClient(http.DefaultClient, rig.url)
 	go st.run(ctx, events, after)
 	t.Cleanup(func() {
 		cancel()
@@ -182,15 +182,15 @@ func eventsFeedOpen(t *testing.T, rig *eventsFeedRig, after int64) *eventsFeedSt
 }
 
 // run forwards the stream's messages to msgs, then closes msgs once err holds why the stream ended.
-func (st *eventsFeedStream) run(ctx context.Context, events orreryv1connect.EventsClient, after int64) {
+func (st *eventsFeedStream) run(ctx context.Context, events vadav1connect.EventsClient, after int64) {
 	defer close(st.done)
 	st.err = st.forward(ctx, events, after)
 	close(st.msgs)
 }
 
 // forward sends each message of the stream to msgs until the stream ends or ctx ends, and returns why it ended.
-func (st *eventsFeedStream) forward(ctx context.Context, events orreryv1connect.EventsClient, after int64) error {
-	stream, err := events.Watch(ctx, connect.NewRequest(&orreryv1.WatchRequest{After: after}))
+func (st *eventsFeedStream) forward(ctx context.Context, events vadav1connect.EventsClient, after int64) error {
+	stream, err := events.Watch(ctx, connect.NewRequest(&vadav1.WatchRequest{After: after}))
 	if err != nil {
 		return fmt.Errorf("open Watch: %w", err)
 	}
@@ -205,7 +205,7 @@ func (st *eventsFeedStream) forward(ctx context.Context, events orreryv1connect.
 }
 
 // eventsFeedNext returns the next message of st, failing the test if the stream ends or stalls.
-func eventsFeedNext(t *testing.T, st *eventsFeedStream, want string) *orreryv1.WatchResponse {
+func eventsFeedNext(t *testing.T, st *eventsFeedStream, want string) *vadav1.WatchResponse {
 	t.Helper()
 	guard, stop := waittest.Guard(t)
 	defer stop()

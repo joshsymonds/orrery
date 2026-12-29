@@ -9,7 +9,7 @@ import (
 
 	"connectrpc.com/connect"
 
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
 	"github.com/joshsymonds/vada/internal/waittest"
 )
 
@@ -94,7 +94,7 @@ func TestStartFolderCheckedOfflineHostWaitsForCaller(t *testing.T) {
 	startCtx, leave := context.WithCancel(t.Context())
 	answers := make(chan error, 1)
 	go func() {
-		_, err := control.Start(startCtx, connect.NewRequest(&orreryv1.StartRequest{
+		_, err := control.Start(startCtx, connect.NewRequest(&vadav1.StartRequest{
 			Host: routingHost, Dir: dir, Prompt: "synthetic prompt",
 		}))
 		answers <- err

@@ -39,7 +39,7 @@ func TestCallerPaneMarkOnce(t *testing.T) {
 		Store: marks,
 		Now:   fixedClock,
 	})
-	caller := store.CallerSession{ID: "orrery-1", Server: "-S /tmp/tmux-1000/orrery", Pane: "%7"}
+	caller := store.CallerSession{ID: "vada-1", Server: "-S /tmp/tmux-1000/vada", Pane: "%7"}
 	const event = "step:step-1"
 
 	finished, err := sender.Send(t.Context(), caller, event, "step end")
@@ -57,7 +57,7 @@ func TestCallerPaneMarkOnce(t *testing.T) {
 	if !finished {
 		t.Fatalf("second send did not report the event finished")
 	}
-	if want := (paneEvent{session: "orrery-1", event: event}); len(marks.marked) != 1 || marks.marked[0] != want {
+	if want := (paneEvent{session: "vada-1", event: event}); len(marks.marked) != 1 || marks.marked[0] != want {
 		t.Fatalf("marks recorded = %v, want [%v]", marks.marked, want)
 	}
 	if wakes != 1 {

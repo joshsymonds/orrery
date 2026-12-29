@@ -16,7 +16,7 @@ type area struct {
 }
 
 func scratch(repo Location) area {
-	return area{Location: repo, name: "orrery-" + rand.Text()}
+	return area{Location: repo, name: "vada-" + rand.Text()}
 }
 
 const rootCheck = `

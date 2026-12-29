@@ -14,8 +14,8 @@ import (
 	"connectrpc.com/connect"
 	"github.com/google/jsonschema-go/jsonschema"
 
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
-	"github.com/joshsymonds/vada/internal/gen/orrery/v1/orreryv1connect"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
+	"github.com/joshsymonds/vada/internal/gen/vada/v1/vadav1connect"
 	"github.com/joshsymonds/vada/internal/rpcretry"
 	"github.com/joshsymonds/vada/internal/schedule"
 )
@@ -29,7 +29,7 @@ const (
 )
 
 // WithSchedules serves the project schedule tools with client.
-func WithSchedules(client orreryv1connect.SchedulesClient) Option {
+func WithSchedules(client vadav1connect.SchedulesClient) Option {
 	return func(s *serverOptions) { s.schedules = client }
 }
 
@@ -203,14 +203,14 @@ func scheduleTools(set serverOptions) ([]Tool, error) {
 // scheduleCaller answers the schedule tools with client. A call that a second try cannot repeat is tried again across an
 // vadad restart, and any other only while it was never sent.
 type scheduleCaller struct {
-	client orreryv1connect.SchedulesClient
+	client vadav1connect.SchedulesClient
 	clock  rpcretry.Clock
 }
 
 // callSchedules decodes a tool's arguments, builds its request, and returns the answer of call as show renders it.
 func callSchedules[Args, Req, Resp any](
 	ctx context.Context, s scheduleCaller, call Call, retryable func(error) bool, build func(Args) (*Req, error),
-	send func(orreryv1connect.SchedulesClient, context.Context, *connect.Request[Req]) (*connect.Response[Resp], error),
+	send func(vadav1connect.SchedulesClient, context.Context, *connect.Request[Req]) (*connect.Response[Resp], error),
 	show func(*Resp) any,
 ) (ToolResult, error) {
 	var args Args
@@ -237,20 +237,20 @@ func callSchedules[Args, Req, Resp any](
 
 func (s scheduleCaller) create(ctx context.Context, call Call) (ToolResult, error) {
 	return callSchedules(ctx, s, call, rpcretry.Unavailable,
-		func(args scheduleCreateArgs) (*orreryv1.SchedulesCreateRequest, error) {
+		func(args scheduleCreateArgs) (*vadav1.SchedulesCreateRequest, error) {
 			id, err := mintID()
-			return &orreryv1.SchedulesCreateRequest{
+			return &vadav1.SchedulesCreateRequest{
 				Id:      id,
 				Project: projectAt(args.ProjectHost, args.Project),
 				Title:   args.Title,
 				Prompt:  args.Prompt,
-				Timing: &orreryv1.ScheduleTiming{
+				Timing: &vadav1.ScheduleTiming{
 					At:       args.At,
 					After:    args.After,
 					Cron:     args.Cron,
 					TimeZone: args.TimeZone,
 				},
-				Overrides: &orreryv1.ScheduleOverrides{
+				Overrides: &vadav1.ScheduleOverrides{
 					Host: given(
 						args.Host,
 					),
@@ -260,8 +260,8 @@ func (s scheduleCaller) create(ctx context.Context, call Call) (ToolResult, erro
 				},
 			}, err
 		},
-		orreryv1connect.SchedulesClient.Create,
-		func(resp *orreryv1.SchedulesCreateResponse) any { return viewSchedule(resp.GetSchedule()) })
+		vadav1connect.SchedulesClient.Create,
+		func(resp *vadav1.SchedulesCreateResponse) any { return viewSchedule(resp.GetSchedule()) })
 }
 
 func (s scheduleCaller) list(ctx context.Context, call Call) (ToolResult, error) {
@@ -273,14 +273,14 @@ func (s scheduleCaller) list(ctx context.Context, call Call) (ToolResult, error)
 		return ToolResult{}, errors.New("skip must not be negative")
 	}
 	return callSchedules(ctx, s, call, rpcretry.Unavailable,
-		func(args scheduleListArgs) (*orreryv1.SchedulesListRequest, error) {
-			return &orreryv1.SchedulesListRequest{
+		func(args scheduleListArgs) (*vadav1.SchedulesListRequest, error) {
+			return &vadav1.SchedulesListRequest{
 				IndexOffset: new(int64(args.Skip)),
 				Project:     projectAt(args.ProjectHost, args.Project),
 			}, nil
 		},
-		orreryv1connect.SchedulesClient.List,
-		func(resp *orreryv1.SchedulesListResponse) any { return viewList(resp, args.Skip) })
+		vadav1connect.SchedulesClient.List,
+		func(resp *vadav1.SchedulesListResponse) any { return viewList(resp, args.Skip) })
 }
 
 // scheduleListBytes is the most text a schedule_list answers with, unless its first schedule alone is longer.
@@ -317,15 +317,15 @@ type entryRun struct {
 
 // viewList shows the schedules of resp after the first skip, those still to run before those that have ended and otherwise
 // in resp's order. It leaves out what does not fit in scheduleListBytes and says so.
-func viewList(resp *orreryv1.SchedulesListResponse, skip int) scheduleList {
+func viewList(resp *vadav1.SchedulesListResponse, skip int) scheduleList {
 	wires := slices.Clone(resp.GetSchedules())
-	ended := func(wire *orreryv1.Schedule) int {
+	ended := func(wire *vadav1.Schedule) int {
 		if status := wire.GetStatus(); status == schedule.Completed || status == schedule.Cancelled {
 			return 1
 		}
 		return 0
 	}
-	slices.SortStableFunc(wires, func(a, b *orreryv1.Schedule) int { return cmp.Compare(ended(a), ended(b)) })
+	slices.SortStableFunc(wires, func(a, b *vadav1.Schedule) int { return cmp.Compare(ended(a), ended(b)) })
 	total := len(wires)
 	if resp.IndexTotal != nil {
 		total = int(resp.GetIndexTotal())
@@ -351,7 +351,7 @@ func viewList(resp *orreryv1.SchedulesListResponse, skip int) scheduleList {
 	return list
 }
 
-func viewEntry(wire *orreryv1.Schedule) scheduleEntry {
+func viewEntry(wire *vadav1.Schedule) scheduleEntry {
 	const promptShown, problemShown = 80, 200
 	entry := scheduleEntry{
 		ID: wire.GetId(), Title: wire.GetTitle(), Status: wire.GetStatus(), NextRun: wire.GetNextRunText(),
@@ -377,11 +377,11 @@ func cutShort(text string, shown int) string {
 
 func (s scheduleCaller) get(ctx context.Context, call Call) (ToolResult, error) {
 	return callSchedules(ctx, s, call, rpcretry.Unavailable,
-		func(args scheduleGetArgs) (*orreryv1.SchedulesGetRequest, error) {
-			return &orreryv1.SchedulesGetRequest{Id: args.ID, RunsBefore: args.RunsBefore}, requireString("id", args.ID)
+		func(args scheduleGetArgs) (*vadav1.SchedulesGetRequest, error) {
+			return &vadav1.SchedulesGetRequest{Id: args.ID, RunsBefore: args.RunsBefore}, requireString("id", args.ID)
 		},
-		orreryv1connect.SchedulesClient.Get,
-		func(resp *orreryv1.SchedulesGetResponse) any {
+		vadav1connect.SchedulesClient.Get,
+		func(resp *vadav1.SchedulesGetResponse) any {
 			view := viewSchedule(resp.GetSchedule())
 			view.LatestRun = nil
 			for _, run := range resp.GetRuns() {
@@ -393,22 +393,22 @@ func (s scheduleCaller) get(ctx context.Context, call Call) (ToolResult, error) 
 
 func (s scheduleCaller) update(ctx context.Context, call Call) (ToolResult, error) {
 	return callSchedules(ctx, s, call, rpcretry.NeverConnected,
-		func(args scheduleUpdateArgs) (*orreryv1.SchedulesUpdateRequest, error) {
-			req := &orreryv1.SchedulesUpdateRequest{
+		func(args scheduleUpdateArgs) (*vadav1.SchedulesUpdateRequest, error) {
+			req := &vadav1.SchedulesUpdateRequest{
 				Id: args.ID, Version: args.Version, Title: args.Title, Prompt: args.Prompt,
-				Overrides: &orreryv1.ScheduleOverrides{
+				Overrides: &vadav1.ScheduleOverrides{
 					Host: args.Host, Dir: args.Dir, Harness: args.Harness, Model: args.Model,
 				},
 			}
 			if cmp.Or(args.At, args.After, args.Cron, args.TimeZone) != "" {
-				req.Timing = &orreryv1.ScheduleTiming{
+				req.Timing = &vadav1.ScheduleTiming{
 					At: args.At, After: args.After, Cron: args.Cron, TimeZone: args.TimeZone,
 				}
 			}
 			return req, requireString("id", args.ID)
 		},
-		orreryv1connect.SchedulesClient.Update,
-		func(resp *orreryv1.SchedulesUpdateResponse) any { return viewSchedule(resp.GetSchedule()) })
+		vadav1connect.SchedulesClient.Update,
+		func(resp *vadav1.SchedulesUpdateResponse) any { return viewSchedule(resp.GetSchedule()) })
 }
 
 func (s scheduleCaller) control(ctx context.Context, call Call) (ToolResult, error) {
@@ -422,33 +422,33 @@ func (s scheduleCaller) control(ctx context.Context, call Call) (ToolResult, err
 	switch args.Action {
 	case schedulePause:
 		return callSchedules(ctx, s, call, rpcretry.Unavailable,
-			func(scheduleControlArgs) (*orreryv1.SchedulesPauseRequest, error) {
-				return &orreryv1.SchedulesPauseRequest{Id: args.ID}, nil
+			func(scheduleControlArgs) (*vadav1.SchedulesPauseRequest, error) {
+				return &vadav1.SchedulesPauseRequest{Id: args.ID}, nil
 			},
-			orreryv1connect.SchedulesClient.Pause,
-			func(resp *orreryv1.SchedulesPauseResponse) any { return viewSchedule(resp.GetSchedule()) })
+			vadav1connect.SchedulesClient.Pause,
+			func(resp *vadav1.SchedulesPauseResponse) any { return viewSchedule(resp.GetSchedule()) })
 	case scheduleResume:
 		return callSchedules(ctx, s, call, rpcretry.Unavailable,
-			func(scheduleControlArgs) (*orreryv1.SchedulesResumeRequest, error) {
-				return &orreryv1.SchedulesResumeRequest{Id: args.ID}, nil
+			func(scheduleControlArgs) (*vadav1.SchedulesResumeRequest, error) {
+				return &vadav1.SchedulesResumeRequest{Id: args.ID}, nil
 			},
-			orreryv1connect.SchedulesClient.Resume,
-			func(resp *orreryv1.SchedulesResumeResponse) any { return viewSchedule(resp.GetSchedule()) })
+			vadav1connect.SchedulesClient.Resume,
+			func(resp *vadav1.SchedulesResumeResponse) any { return viewSchedule(resp.GetSchedule()) })
 	case scheduleCancel:
 		return callSchedules(ctx, s, call, rpcretry.Unavailable,
-			func(scheduleControlArgs) (*orreryv1.SchedulesCancelRequest, error) {
-				return &orreryv1.SchedulesCancelRequest{Id: args.ID}, nil
+			func(scheduleControlArgs) (*vadav1.SchedulesCancelRequest, error) {
+				return &vadav1.SchedulesCancelRequest{Id: args.ID}, nil
 			},
-			orreryv1connect.SchedulesClient.Cancel,
-			func(resp *orreryv1.SchedulesCancelResponse) any { return viewSchedule(resp.GetSchedule()) })
+			vadav1connect.SchedulesClient.Cancel,
+			func(resp *vadav1.SchedulesCancelResponse) any { return viewSchedule(resp.GetSchedule()) })
 	case scheduleRunNow:
 		return callSchedules(ctx, s, call, rpcretry.Unavailable,
-			func(scheduleControlArgs) (*orreryv1.SchedulesRunNowRequest, error) {
+			func(scheduleControlArgs) (*vadav1.SchedulesRunNowRequest, error) {
 				id, err := mintID()
-				return &orreryv1.SchedulesRunNowRequest{Id: args.ID, Session: id}, err
+				return &vadav1.SchedulesRunNowRequest{Id: args.ID, Session: id}, err
 			},
-			orreryv1connect.SchedulesClient.RunNow,
-			func(resp *orreryv1.SchedulesRunNowResponse) any {
+			vadav1connect.SchedulesClient.RunNow,
+			func(resp *vadav1.SchedulesRunNowResponse) any {
 				view := viewSchedule(resp.GetSchedule())
 				view.LatestRun = viewRun(resp.GetRun(), view.TimeZone)
 				return view
@@ -467,11 +467,11 @@ func mintID() (string, error) {
 	return hex.EncodeToString(id), nil
 }
 
-func projectAt(host, dir string) *orreryv1.ScheduleProject {
+func projectAt(host, dir string) *vadav1.ScheduleProject {
 	if host == "" && dir == "" {
 		return nil
 	}
-	return &orreryv1.ScheduleProject{Host: host, Dir: dir}
+	return &vadav1.ScheduleProject{Host: host, Dir: dir}
 }
 
 // given returns nil for an argument that was left out.
@@ -482,7 +482,7 @@ func given(value string) *string {
 	return &value
 }
 
-func viewSchedule(wire *orreryv1.Schedule) scheduleView {
+func viewSchedule(wire *vadav1.Schedule) scheduleView {
 	timing := wire.GetTiming()
 	view := scheduleView{
 		ID:        wire.GetId(),
@@ -514,11 +514,11 @@ func viewSchedule(wire *orreryv1.Schedule) scheduleView {
 	return view
 }
 
-func viewSelection(wire *orreryv1.ScheduleSelection) placeView {
+func viewSelection(wire *vadav1.ScheduleSelection) placeView {
 	return placeView{Host: wire.GetHost(), Dir: wire.GetDir(), Harness: wire.GetHarness(), Model: wire.GetModel()}
 }
 
-func viewRun(wire *orreryv1.ScheduleRun, zone string) *scheduleRunView {
+func viewRun(wire *vadav1.ScheduleRun, zone string) *scheduleRunView {
 	timing := schedule.Timing{Zone: zone}
 	view := scheduleRunView{
 		Number: wire.GetNumber(), Session: wire.GetSession(), Trigger: wire.GetTrigger(),

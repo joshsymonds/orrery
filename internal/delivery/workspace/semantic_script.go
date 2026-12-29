@@ -38,12 +38,12 @@ type scriptMap struct {
 // host may read build plugins or evaluate scripts from the reviewed tree.
 func compilerPaths() (string, string) {
 	if bin, err := os.Executable(); err == nil {
-		dir := filepath.Join(filepath.Dir(bin), "..", "libexec", "orrery")
+		dir := filepath.Join(filepath.Dir(bin), "..", "libexec", "vada")
 		if _, e := os.Stat(filepath.Join(dir, "typescript.js")); e == nil {
 			return filepath.Join(dir, "node"), filepath.Join(dir, "typescript.js")
 		}
 	}
-	return "node", os.Getenv("ORRERY_REVIEW_TYPESCRIPT")
+	return "node", os.Getenv("VADA_REVIEW_TYPESCRIPT")
 }
 
 func (x *reviewIndex) scriptReferences(ctx context.Context, files snapshot) []reference {

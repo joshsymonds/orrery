@@ -26,7 +26,7 @@ const (
 	idleProbeWeekly     = "7d_oi"
 	idleProbeBaseEntry  = "ANTHROPIC_BASE_URL="
 	idleProbeHeaderEnv  = "ANTHROPIC_CUSTOM_HEADERS="
-	idleProbeHeaderText = "ANTHROPIC_CUSTOM_HEADERS=X-Orrery-Account: "
+	idleProbeHeaderText = "ANTHROPIC_CUSTOM_HEADERS=X-Vada-Account: "
 )
 
 // idleProbeStart returns the fake clock's reading at which the idle-probe tests pass.
@@ -117,7 +117,7 @@ func idleProbeConfig(
 		Environ: []string{
 			"HOME=/home/synthetic-user",
 			"ANTHROPIC_BASE_URL=http://stale.invalid",
-			"ORRERY_SUMMARIZER=0",
+			"VADA_SUMMARIZER=0",
 		},
 		Now:  now,
 		Exec: rec.record,
@@ -174,7 +174,7 @@ func TestLimitsProbeIdle(t *testing.T) {
 			account, pinned = strings.CutPrefix(headers[0], idleProbeHeaderText)
 		}
 		if !pinned {
-			t.Errorf("probe %q has no single X-Orrery-Account pin in its env: %q", cmd.Args, headers)
+			t.Errorf("probe %q has no single X-Vada-Account pin in its env: %q", cmd.Args, headers)
 			continue
 		}
 		counts[account]++

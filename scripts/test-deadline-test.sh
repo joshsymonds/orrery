@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 #
 # Tests scripts/test-deadline.sh with a fake test binary that prints its arguments, so no Go builds: the arguments pass
-# through as given, and an ORRERY_TEST_DEADLINE left in the environment adds nothing. With $ORRERY_TEST_CPU_FILE set,
+# through as given, and an VADA_TEST_DEADLINE left in the environment adds nothing. With $VADA_TEST_CPU_FILE set,
 # a copy of the script at the top of a fake checkout appends one line per run, the package directory and CPU seconds,
 # and keeps the binary's exit status and output.
 #
@@ -25,10 +25,10 @@ check() {
     fi
 }
 
-out=$(env -u ORRERY_TEST_CPU_FILE "$wrapper" "$root/fake.test" -test.timeout=1h0m0s "-test.run=^TestA b$" "y z")
+out=$(env -u VADA_TEST_CPU_FILE "$wrapper" "$root/fake.test" -test.timeout=1h0m0s "-test.run=^TestA b$" "y z")
 check "the arguments pass as given, as words" "$(tr '\n' '|' <<<"$out")" '-test.timeout=1h0m0s|-test.run=^TestA b$|y z|'
 
-out=$(env -u ORRERY_TEST_CPU_FILE ORRERY_TEST_DEADLINE=1 "$wrapper" "$root/fake.test" -x)
+out=$(env -u VADA_TEST_CPU_FILE VADA_TEST_DEADLINE=1 "$wrapper" "$root/fake.test" -x)
 check "a deadline in the environment adds no -test.timeout" "$(tr '\n' '|' <<<"$out")" "-x|"
 
 # The fake checkout: the script under scripts/, a package directory to run in, and a binary that burns CPU in a child
@@ -45,7 +45,7 @@ chmod +x "$root/burn.test"
 record="$root/cpu.record"
 
 rc=0
-out=$(cd "$root/tree/internal/fake" && FAKE_EXIT=0 ORRERY_TEST_CPU_FILE="$record" \
+out=$(cd "$root/tree/internal/fake" && FAKE_EXIT=0 VADA_TEST_CPU_FILE="$record" \
     "$root/tree/scripts/test-deadline.sh" "$root/burn.test" -x "y z") || rc=$?
 check "a recorded run passes the arguments as given" "$rc:$(tr '\n' '|' <<<"$out")" "0:-x|y z|"
 line=$(cat "$record")
@@ -61,14 +61,14 @@ fi
 check "a recorded run leaves no scratch file" "$(find "$root" -maxdepth 1 -name 'cpu.record.*' | wc -l)" 0
 
 rc=0
-out=$(cd "$root/tree/internal/fake" && FAKE_EXIT=3 ORRERY_TEST_CPU_FILE="$record" \
+out=$(cd "$root/tree/internal/fake" && FAKE_EXIT=3 VADA_TEST_CPU_FILE="$record" \
     "$root/tree/scripts/test-deadline.sh" "$root/burn.test" -x) || rc=$?
 check "a recorded run exits with the binary's status" "$rc" 3
 check "a failed recorded run passes its output on" "$(tr '\n' '|' <<<"$out")" "-x|"
 check "a failed run is recorded too, after the first" "$(cut -d' ' -f1 "$record" | tr '\n' '|')" "internal/fake|internal/fake|"
 
 : >"$record"
-(cd "$root/tree" && ORRERY_TEST_CPU_FILE="$record" "$root/tree/scripts/test-deadline.sh" "$root/burn.test" >/dev/null 2>"$root/stderr")
+(cd "$root/tree" && VADA_TEST_CPU_FILE="$record" "$root/tree/scripts/test-deadline.sh" "$root/burn.test" >/dev/null 2>"$root/stderr")
 check "inner binary has no launcher diagnostic" "$(cat "$root/stderr")" ""
 check "a binary at the top of the checkout is package ." "$(cut -d' ' -f1 "$record")" "."
 
@@ -90,12 +90,12 @@ check "a small package build stays within its core allocation" "$(pgtest_paralle
 check "large package builds stay within the fixture budget" "$(pgtest_parallelism 64)" 16
 cat >"$root/bin/go" <<'EOF'
 #!/bin/sh
-printf '%s | %s\n' "${ORRERY_TEST_PG_TMPDIR-unset}" "$*"
+printf '%s | %s\n' "${VADA_TEST_PG_TMPDIR-unset}" "$*"
 if [ -n "${FAKE_PROC:-}" ]; then
     printf 'some avg10=0 total=12500\n' >"$FAKE_PROC/proc/pressure/cpu"
-    printf 'internal/peer 4.000\ninternal/fake 5.000\n' >>"$ORRERY_TEST_CPU_FILE"
+    printf 'internal/peer 4.000\ninternal/fake 5.000\n' >>"$VADA_TEST_CPU_FILE"
     printf 'ok  \texample.test/project/internal/peer\t120.0s\n'
-    if [ -z "${ORRERY_TEST_PG_TMPDIR:-}" ]; then
+    if [ -z "${VADA_TEST_PG_TMPDIR:-}" ]; then
         printf 'panic: test timed out after 8m0s\n\trunning tests:\n\t\tTestLoad (1m0s)\n\t\tTestLoad/a (30s)\n\n'
         printf '%070000d\n' 0
     else
@@ -121,8 +121,8 @@ launch() {
         settings+=("$1")
         shift
     done
-    env -u GOMAXPROCS -u ORRERY_TEST_PG_TMPDIR GOFLAGS=-trimpath PATH="$root/bin:$PATH" \
-        ORRERY_TEST_CPU_FILE="$record" "${settings[@]}" "$root/tree/scripts/batch" go test "$@" 2>"$root/stderr"
+    env -u GOMAXPROCS -u VADA_TEST_PG_TMPDIR GOFLAGS=-trimpath PATH="$root/bin:$PATH" \
+        VADA_TEST_CPU_FILE="$record" "${settings[@]}" "$root/tree/scripts/batch" go test "$@" 2>"$root/stderr"
 }
 batch() {
     launch "$@" -timeout=8m -race ./pkg
@@ -133,7 +133,7 @@ diagnostic() {
 
 # The check-changed fixture copies just the launcher.
 check "standalone launcher preserves explicit scratch and sizes the fixture" \
-    "$(batch GOMAXPROCS=4 ORRERY_TEST_PG_TMPDIR="$root/fixture")" \
+    "$(batch GOMAXPROCS=4 VADA_TEST_PG_TMPDIR="$root/fixture")" \
     "$root/fixture | test -p=2 -parallel=2 -timeout=8m -race ./pkg"
 cp "$helper" "$root/tree/internal/store/pgtest/"
 
@@ -143,41 +143,41 @@ diagnostic "one choice on stderr" 8 8 "$root/shm" tmpfs
 # Everything below lives under the fake host, including the symlink targets.
 mark() {
     mkdir -m 700 "$1"
-    printf 'orrery-pgtest-v1 %s\n' "${1##*/}" >"$1/.pgtest"
+    printf 'vada-pgtest-v1 %s\n' "${1##*/}" >"$1/.pgtest"
     chmod 600 "$1/.pgtest"
     mkdir "$1/data"
 }
 for name in dead0000 locked00 alive000 badpid00 badmark0 public00; do
-    mark "$root/shm/orrery-test.$name"
+    mark "$root/shm/vada-test.$name"
 done
-mkdir -m 700 "$root/shm/orrery-test.unmarked"
-mark "$root/orrery-test.symlink0"
-ln -s "$root/orrery-test.symlink0" "$root/shm/orrery-test.symlink0"
-chmod 755 "$root/shm/orrery-test.public00"
-printf 'wrong\n' >"$root/shm/orrery-test.badmark0/.pgtest"
-printf 'unknown\n' >"$root/shm/orrery-test.badpid00/data/postmaster.pid"
-printf '%s\n' "$$" >"$root/shm/orrery-test.alive000/data/postmaster.pid"
-stale="$root/shm/orrery-test.dead0000"
+mkdir -m 700 "$root/shm/vada-test.unmarked"
+mark "$root/vada-test.symlink0"
+ln -s "$root/vada-test.symlink0" "$root/shm/vada-test.symlink0"
+chmod 755 "$root/shm/vada-test.public00"
+printf 'wrong\n' >"$root/shm/vada-test.badmark0/.pgtest"
+printf 'unknown\n' >"$root/shm/vada-test.badpid00/data/postmaster.pid"
+printf '%s\n' "$$" >"$root/shm/vada-test.alive000/data/postmaster.pid"
+stale="$root/shm/vada-test.dead0000"
 # This child has exited and been waited for.
 true &
 dead=$!
 wait "$dead"
 printf '%s\n' "$dead" >"$stale/data/postmaster.pid"
-exec 7<"$root/shm/orrery-test.locked00"
+exec 7<"$root/shm/vada-test.locked00"
 flock 7
 check "reap before measuring free space" "$(batch STALE="$stale")" \
     "$root/shm | test -p=8 -parallel=8 -timeout=8m -race ./pkg"
 check "dead cluster removed" "$([[ ! -e $stale ]] && echo yes)" yes
 for name in locked00 alive000 badpid00 badmark0 public00 unmarked symlink0; do
-    check "preserve $name" "$([[ -d $root/shm/orrery-test.$name ]] && echo yes)" yes
+    check "preserve $name" "$([[ -d $root/shm/vada-test.$name ]] && echo yes)" yes
 done
 exec 7<&-
 mkdir "$root/explicit"
-mark "$root/explicit/orrery-test.explicit"
-check "explicit scratch and smaller CPU allowance" "$(batch GOMAXPROCS=4 ORRERY_TEST_PG_TMPDIR="$root/explicit")" \
+mark "$root/explicit/vada-test.explicit"
+check "explicit scratch and smaller CPU allowance" "$(batch GOMAXPROCS=4 VADA_TEST_PG_TMPDIR="$root/explicit")" \
     "$root/explicit | test -p=2 -parallel=2 -timeout=8m -race ./pkg"
 diagnostic "explicit choice" 2 2 "$root/explicit" explicit
-check "reap explicit scratch" "$([[ ! -e $root/explicit/orrery-test.explicit ]] && echo yes)" yes
+check "reap explicit scratch" "$([[ ! -e $root/explicit/vada-test.explicit ]] && echo yes)" yes
 check "high core count respects the 400-client cluster" "$(batch GOMAXPROCS=512)" \
     "unset | test -p=23 -parallel=16 -timeout=8m -race ./pkg"
 check "explicit Go flags determine scratch demand" "$(batch GOFLAGS='-p=2 -parallel=3' BLOCKS=524288)" \
@@ -208,7 +208,7 @@ failed_run() {
     printf 'some avg10=0 total=10000\n' >"$root/proc/pressure/cpu"
     local rc=0
     printf 'internal/other 1.000\n' >"$root/failure.record"
-    batch FAKE_PROC="$root" FAKE_EXIT=17 ORRERY_TEST_CPU_FILE="$root/failure.record" >"$root/stdout" || rc=$?
+    batch FAKE_PROC="$root" FAKE_EXIT=17 VADA_TEST_CPU_FILE="$root/failure.record" >"$root/stdout" || rc=$?
     check "no stale CPU from previous batch" "$(grep -c 'internal/other wall=unknown cpu_s=unknown' "$root/stderr")" 1
     check "other package timing" "$(grep -c 'internal/peer wall=120.0s cpu_s=4.000 baseline_cpu_s=4.5' "$root/stderr")" 1
     check "failed batch exit" "$rc" 17

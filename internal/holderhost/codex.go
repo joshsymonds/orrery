@@ -73,7 +73,7 @@ func (l *Local) LaunchCodex(ctx context.Context, spec Spec) (*holder.Process, er
 		if resolveErr != nil {
 			return nil, fmt.Errorf("resolve hook: %w", resolveErr)
 		}
-		env = append(env, "ORRERY_LANGUAGE_TOOL="+tool, "ORRERY_LANGUAGE_ROOT="+spec.Dir)
+		env = append(env, "VADA_LANGUAGE_TOOL="+tool, "VADA_LANGUAGE_ROOT="+spec.Dir)
 	}
 	process, err := holder.Launch(ctx, holder.LaunchConfig{
 		Scope: l.cfg.Scope, StateDir: l.cfg.StateDir, Session: spec.Session,
@@ -160,17 +160,17 @@ func (l *Local) codexArgs(spec Spec) ([]string, error) {
 		"-c",
 		`project_doc_fallback_filenames=["CLAUDE.md"]`,
 		"-c",
-		"mcp_servers.orrery.command=" + string(command),
+		"mcp_servers.vada.command=" + string(command),
 		"-c",
-		"mcp_servers.orrery.args=" + string(encoded),
+		"mcp_servers.vada.args=" + string(encoded),
 		"-c",
-		`mcp_servers.orrery.env_vars=["` + envVars + `"]`,
+		`mcp_servers.vada.env_vars=["` + envVars + `"]`,
 		"-c",
-		`mcp_servers.orrery.required=true`,
+		`mcp_servers.vada.required=true`,
 		// With approval_policy=never, Codex rejects even step_list without an explicit
 		// approval for the scoped server. Do not change the default for other tools.
 		"-c",
-		`mcp_servers.orrery.default_tools_approval_mode="approve"`,
+		`mcp_servers.vada.default_tools_approval_mode="approve"`,
 	}
 	// Codex's shell_tool switch controls both exec_command and write_stdin. A read-only
 	// sandbox alone still permits commands, so honor an explicit shell denial separately.
@@ -179,7 +179,7 @@ func (l *Local) codexArgs(spec Spec) ([]string, error) {
 		args = append(
 			args,
 			"-c",
-			`hooks.PostToolUse=[{matcher="apply_patch",hooks=[{type="command",command="exec \"$ORRERY_LANGUAGE_TOOL\" language-hook"}]}]`,
+			`hooks.PostToolUse=[{matcher="apply_patch",hooks=[{type="command",command="exec \"$VADA_LANGUAGE_TOOL\" language-hook"}]}]`,
 			"-c",
 			`hooks.state={"/<session-flags>/config.toml:post_tool_use:0:0"={trusted_hash="sha256:b93b513fb8d98d8a87f31224bb3f61fdadaa2f190afe18e1c3ed8400f136f020"}}`,
 		)

@@ -34,18 +34,18 @@ import io.github.joshsymonds.vada.api.Quiescence
 import io.github.joshsymonds.vada.api.Reply
 import io.github.joshsymonds.vada.api.SessionRequest
 import io.github.joshsymonds.vada.api.StreamEnd
-import io.github.joshsymonds.orrery.gen.orrery.v1.ClientMessage
-import io.github.joshsymonds.orrery.gen.orrery.v1.ConversationItem as ConversationItemProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.ConversationResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.ConversationState
-import io.github.joshsymonds.orrery.gen.orrery.v1.HeadlessSession
-import io.github.joshsymonds.orrery.gen.orrery.v1.InboxSendResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.MarkSeenResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.MessageReceipt as MessageReceiptProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.Pane as PaneProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.PanesListResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.ReceiptState as ReceiptStateProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.SessionsWatchConversationResponse
+import io.github.joshsymonds.vada.gen.vada.v1.ClientMessage
+import io.github.joshsymonds.vada.gen.vada.v1.ConversationItem as ConversationItemProto
+import io.github.joshsymonds.vada.gen.vada.v1.ConversationResponse
+import io.github.joshsymonds.vada.gen.vada.v1.ConversationState
+import io.github.joshsymonds.vada.gen.vada.v1.HeadlessSession
+import io.github.joshsymonds.vada.gen.vada.v1.InboxSendResponse
+import io.github.joshsymonds.vada.gen.vada.v1.MarkSeenResponse
+import io.github.joshsymonds.vada.gen.vada.v1.MessageReceipt as MessageReceiptProto
+import io.github.joshsymonds.vada.gen.vada.v1.Pane as PaneProto
+import io.github.joshsymonds.vada.gen.vada.v1.PanesListResponse
+import io.github.joshsymonds.vada.gen.vada.v1.ReceiptState as ReceiptStateProto
+import io.github.joshsymonds.vada.gen.vada.v1.SessionsWatchConversationResponse
 import io.github.joshsymonds.vada.push.KeptReplies
 import io.github.joshsymonds.vada.push.PushEvent
 import io.github.joshsymonds.vada.push.PushNotifier
@@ -103,16 +103,16 @@ class InboxSendDroidTest {
         const val FIXTURE_CHANGED = 4102444800L
         const val FIXTURE_SEEN = 4102444900L
         const val SYNTHETIC_ORIGIN = "synthetic origin"
-        const val PANES_PATH = "/orrery.v1.Panes/List"
-        const val CONVERSATION_PATH = "/orrery.v1.Panes/Conversation"
-        const val SEEN_PATH = "/orrery.v1.Panes/MarkSeen"
-        const val PANE_STREAM_PATH = "/orrery.v1.Panes/WatchConversation"
-        const val SESSION_STREAM_PATH = "/orrery.v1.Sessions/WatchConversation"
-        const val INBOX_SEND_PATH = "/orrery.v1.Inbox/Send"
-        const val OLD_PANE_SEND_PATH = "/orrery.v1.Panes/SendText"
-        const val OLD_SESSION_SEND_PATH = "/orrery.v1.Control/Say"
-        const val OLD_KEYS_PATH = "/orrery.v1.Panes/SendKeys"
-        const val OLD_ASK_PATH = "/orrery.v1.Control/Answer"
+        const val PANES_PATH = "/vada.v1.Panes/List"
+        const val CONVERSATION_PATH = "/vada.v1.Panes/Conversation"
+        const val SEEN_PATH = "/vada.v1.Panes/MarkSeen"
+        const val PANE_STREAM_PATH = "/vada.v1.Panes/WatchConversation"
+        const val SESSION_STREAM_PATH = "/vada.v1.Sessions/WatchConversation"
+        const val INBOX_SEND_PATH = "/vada.v1.Inbox/Send"
+        const val OLD_PANE_SEND_PATH = "/vada.v1.Panes/SendText"
+        const val OLD_SESSION_SEND_PATH = "/vada.v1.Control/Say"
+        const val OLD_KEYS_PATH = "/vada.v1.Panes/SendKeys"
+        const val OLD_ASK_PATH = "/vada.v1.Control/Answer"
         const val NOW_SECONDS = 1_800_000_000L
         const val ASK_OPTION_TAG = "ask-option:1"
         const val ASK_ANSWERED_TAG = "ask-answered"

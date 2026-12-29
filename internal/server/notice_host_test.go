@@ -5,7 +5,7 @@ import (
 
 	"connectrpc.com/connect"
 
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
 	"github.com/joshsymonds/vada/internal/protocol"
 	"github.com/joshsymonds/vada/internal/server"
 )
@@ -28,17 +28,17 @@ func TestNoticeHostRemoteReads(t *testing.T) {
 	client := routingClient(t, a, server.Config{Hosts: []string{routingHost}, Fleet: rig.fleet})
 
 	readUpTo := int64(routedSeen)
-	if _, err := client.MarkSeen(ctx, connect.NewRequest(&orreryv1.MarkSeenRequest{
+	if _, err := client.MarkSeen(ctx, connect.NewRequest(&vadav1.MarkSeenRequest{
 		Pane: routingPane, ReadUpTo: &readUpTo, Host: routingHost,
 	})); err != nil {
 		t.Fatalf("MarkSeen of %s on %s: %v", routingPane, routingHost, err)
 	}
-	if _, err := client.Screen(ctx, connect.NewRequest(&orreryv1.ScreenRequest{
+	if _, err := client.Screen(ctx, connect.NewRequest(&vadav1.ScreenRequest{
 		Pane: routingPane, Host: routingHost,
 	})); err != nil {
 		t.Fatalf("Screen of %s on %s: %v", routingPane, routingHost, err)
 	}
-	if _, err := client.Conversation(ctx, connect.NewRequest(&orreryv1.ConversationRequest{
+	if _, err := client.Conversation(ctx, connect.NewRequest(&vadav1.ConversationRequest{
 		Pane: routingPane, Host: routingHost,
 	})); err != nil {
 		t.Fatalf("Conversation of %s on %s: %v", routingPane, routingHost, err)

@@ -17,9 +17,9 @@ import (
 	"google.golang.org/protobuf/encoding/protojson"
 
 	"github.com/joshsymonds/vada/internal/cli"
-	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
-	"github.com/joshsymonds/vada/internal/gen/orrery/engine/v1/enginev1connect"
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
+	v1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
+	"github.com/joshsymonds/vada/internal/gen/vada/engine/v1/enginev1connect"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
 )
 
 // receives gives the project's owner a disposable phone.
@@ -51,18 +51,18 @@ func (p *deliveryProject) rings(t *testing.T, phone *pushEndpoint) map[string]st
 }
 
 // inbox lists the owner's open alerts, as a client that connects now does.
-func (p *deliveryProject) inbox(t *testing.T) []*orreryv1.Alert {
+func (p *deliveryProject) inbox(t *testing.T) []*vadav1.Alert {
 	t.Helper()
 	res, err := enginev1connect.NewInboxClient(p.client, cli.SessionBaseURL).List(
 		t.Context(), connect.NewRequest(&v1.InboxListRequest{
-			Login: "owner@example.com", Device: "example-device", Request: new(orreryv1.InboxListRequest),
+			Login: "owner@example.com", Device: "example-device", Request: new(vadav1.InboxListRequest),
 		}),
 	)
 	if err != nil {
 		t.Fatal(err)
 	}
 	// Completed conversation turns have their own, unrelated session alerts.
-	return slices.DeleteFunc(res.Msg.GetResponse().GetAlerts(), func(a *orreryv1.Alert) bool {
+	return slices.DeleteFunc(res.Msg.GetResponse().GetAlerts(), func(a *vadav1.Alert) bool {
 		return strings.HasPrefix(a.Key, "session:") && p.isDirector(strings.TrimPrefix(a.Key, "session:"))
 	})
 }
@@ -74,7 +74,7 @@ func (p *deliveryProject) owner(t *testing.T, operation string, input fields) ou
 	if err != nil {
 		t.Fatal(err)
 	}
-	return runCommand(t, "orrery", string(raw), p.env, "delivery", operation)
+	return runCommand(t, "vada", string(raw), p.env, "delivery", operation)
 }
 
 // stops defines two Designs that ship together, with a canary whose health
@@ -155,7 +155,7 @@ func stoppedAt(d *v1.Design, n int) bool {
 func TestShippingIncidentAlert(t *testing.T) {
 	p := newDeliveryProject(t)
 	phone, gate := p.receives(t), p.stops(t)
-	daemon := p.startOrreryd(t, true, "--push-host", "127.0.0.1")
+	daemon := p.startVadad(t, true, "--push-host", "127.0.0.1")
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	id, shipper, asked := p.installing(t, gate, false)
 	answer(t, asked, "password-example")
@@ -181,8 +181,8 @@ func TestShippingIncidentAlert(t *testing.T) {
 	if ship := p.design(t, id).Invocations; ship[len(ship)-1].State != "running" || first.Unattended {
 		t.Fatalf("the alert should not wait for the Shipper: %v", first)
 	}
-	killOrreryd(t, daemon)
-	daemon = p.startOrreryd(t, true, "--push-host", "127.0.0.1")
+	killVadad(t, daemon)
+	daemon = p.startVadad(t, true, "--push-host", "127.0.0.1")
 	shipper.finish(t, "blocked", "The canary is unhealthy")
 	directors := p.directors(t, "release stopped", "list", "notes")
 	for design, director := range directors {
@@ -274,19 +274,19 @@ func TestShippingIncidentAlert(t *testing.T) {
 func TestShippingIncidentOutage(t *testing.T) {
 	p := newDeliveryProject(t)
 	phone, gate := p.receives(t), p.stops(t)
-	daemon := p.startOrreryd(t, true, "--push-host", "127.0.0.1")
+	daemon := p.startVadad(t, true, "--push-host", "127.0.0.1")
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	id, _, asked := p.installing(t, gate, true)
 	// The owner's report carries the identity that a stop of this effect will have.
 	release := p.design(t, id).Releases[0]
 	incident := release.Attempts[0].OperationId + "/stopped/0"
-	killOrreryd(t, daemon)
+	killVadad(t, daemon)
 	asked.Close()
 	if _, err := p.client.Get("http://localhost/"); err == nil {
 		t.Fatal("the controller still answers")
 	}
 
-	daemon = p.startOrreryd(t, true, "--push-host", "127.0.0.1")
+	daemon = p.startVadad(t, true, "--push-host", "127.0.0.1")
 	asked = reached(t, gate)
 	for _, op := range []string{"watch", "watch-again"} {
 		wantExit(

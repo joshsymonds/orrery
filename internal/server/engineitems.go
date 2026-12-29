@@ -8,7 +8,7 @@ import (
 	"google.golang.org/protobuf/encoding/protojson"
 
 	"github.com/joshsymonds/vada/internal/conversation"
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
 	"github.com/joshsymonds/vada/internal/protocol"
 	"github.com/joshsymonds/vada/internal/store"
 )
@@ -26,8 +26,8 @@ const promptKind = "prompt"
 
 // decodePrompt decodes the payload of an engine_prompt event. A stored prompt may carry a key that EnginePrompt no
 // longer has, and such a key is ignored.
-func decodePrompt(payload string) (*orreryv1.EnginePrompt, error) {
-	body := &orreryv1.EnginePrompt{}
+func decodePrompt(payload string) (*vadav1.EnginePrompt, error) {
+	body := &vadav1.EnginePrompt{}
 	if err := (protojson.UnmarshalOptions{DiscardUnknown: true}).Unmarshal([]byte(payload), body); err != nil {
 		return nil, fmt.Errorf("decode engine prompt: %w", err)
 	}
@@ -41,14 +41,14 @@ func decodePrompt(payload string) (*orreryv1.EnginePrompt, error) {
 // an engine_task that does not end an agent task (see finishedTaskStatus), and every event kind that is not a prompt, a
 // block, a turn end or a task. A long turn end's blocked item is not this item: blockedItem makes it,
 // and shownItems puts it beside this one.
-func sessionItem(event store.EngineEvent) (*orreryv1.ConversationItem, bool, error) {
+func sessionItem(event store.EngineEvent) (*vadav1.ConversationItem, bool, error) {
 	switch event.Kind {
 	case store.EventEnginePrompt:
 		body, err := decodePrompt(event.Payload)
 		if err != nil {
 			return nil, false, fmt.Errorf("decode %s event %d: %w", event.Kind, event.Seq, err)
 		}
-		return &orreryv1.ConversationItem{
+		return &vadav1.ConversationItem{
 			Kind:     promptKind,
 			Time:     event.At,
 			Text:     body.Text,
@@ -58,16 +58,16 @@ func sessionItem(event store.EngineEvent) (*orreryv1.ConversationItem, bool, err
 			Client:   body.Client,
 		}, true, nil
 	case store.EventEngineTurnEnded:
-		body := &orreryv1.EngineTurnEnded{}
+		body := &vadav1.EngineTurnEnded{}
 		if err := protojson.Unmarshal([]byte(event.Payload), body); err != nil {
 			return nil, false, fmt.Errorf("decode %s event %d: %w", event.Kind, event.Seq, err)
 		}
 		if !body.OwnerInterrupted {
 			return nil, false, nil
 		}
-		return &orreryv1.ConversationItem{Kind: "interrupted", Time: event.At}, true, nil
+		return &vadav1.ConversationItem{Kind: "interrupted", Time: event.At}, true, nil
 	case store.EventEngineBlock:
-		body := &orreryv1.EngineBlock{}
+		body := &vadav1.EngineBlock{}
 		if err := protojson.Unmarshal([]byte(event.Payload), body); err != nil {
 			return nil, false, fmt.Errorf("decode %s event %d: %w", event.Kind, event.Seq, err)
 		}
@@ -76,7 +76,7 @@ func sessionItem(event store.EngineEvent) (*orreryv1.ConversationItem, bool, err
 			if body.Role != "assistant" || body.ParentToolUseId != "" {
 				return nil, false, nil
 			}
-			return &orreryv1.ConversationItem{
+			return &vadav1.ConversationItem{
 				Kind:     "reply",
 				Time:     event.At,
 				Text:     body.Text,
@@ -84,7 +84,7 @@ func sessionItem(event store.EngineEvent) (*orreryv1.ConversationItem, bool, err
 			}, true, nil
 		case "tool_call":
 			input := protocol.ToolInputText(json.RawMessage(body.Input))
-			return &orreryv1.ConversationItem{
+			return &vadav1.ConversationItem{
 				Kind:    "tool",
 				Time:    event.At,
 				Tool:    body.Name,
@@ -94,7 +94,7 @@ func sessionItem(event store.EngineEvent) (*orreryv1.ConversationItem, bool, err
 				Parent:  body.ParentToolUseId,
 			}, true, nil
 		case "tool_result":
-			return &orreryv1.ConversationItem{
+			return &vadav1.ConversationItem{
 				Kind: "result", Time: event.At, Id: body.ToolUseId, Text: body.Content, Error: body.IsError,
 				Added: body.Added, Removed: body.Removed, Parent: body.ParentToolUseId,
 			}, true, nil
@@ -113,14 +113,14 @@ func sessionItem(event store.EngineEvent) (*orreryv1.ConversationItem, bool, err
 // its interrupted item after, since the owner's interrupt is what ended the turn.
 func shownItems(
 	event store.EngineEvent,
-	item *orreryv1.ConversationItem,
+	item *vadav1.ConversationItem,
 	show bool,
-) ([]*orreryv1.ConversationItem, error) {
+) ([]*vadav1.ConversationItem, error) {
 	blocked, blockedOK, err := blockedItem(event)
 	if err != nil {
 		return nil, err
 	}
-	var items []*orreryv1.ConversationItem
+	var items []*vadav1.ConversationItem
 	if blockedOK {
 		items = append(items, blocked)
 	}
@@ -134,11 +134,11 @@ func shownItems(
 // of the turn's longest call, the call's seconds, and the turn's blocked seconds, stamped with the event's time. It
 // returns false for every other event, and for a turn end that is not long. A long turn end that the owner interrupted
 // also keeps its interrupted item, which sessionItem maps.
-func blockedItem(event store.EngineEvent) (*orreryv1.ConversationItem, bool, error) {
+func blockedItem(event store.EngineEvent) (*vadav1.ConversationItem, bool, error) {
 	if event.Kind != store.EventEngineTurnEnded {
 		return nil, false, nil
 	}
-	body := &orreryv1.EngineTurnEnded{}
+	body := &vadav1.EngineTurnEnded{}
 	if err := protojson.Unmarshal([]byte(event.Payload), body); err != nil {
 		return nil, false, fmt.Errorf("decode %s event %d: %w", event.Kind, event.Seq, err)
 	}
@@ -146,7 +146,7 @@ func blockedItem(event store.EngineEvent) (*orreryv1.ConversationItem, bool, err
 		return nil, false, nil
 	}
 	longest := body.GetLongest()
-	return &orreryv1.ConversationItem{
+	return &vadav1.ConversationItem{
 		Kind:           "blocked",
 		Time:           event.At,
 		Tool:           longest.GetTool(),
@@ -167,7 +167,7 @@ func withClientMessages(
 	ctx context.Context,
 	reader *store.Reader,
 	targets []string,
-	items []*orreryv1.ConversationItem,
+	items []*vadav1.ConversationItem,
 ) error {
 	var ids []string
 	asked := make(map[string]bool)
@@ -196,7 +196,7 @@ func withClientMessages(
 
 // taskItem maps an engine_task event to the agent_finished item it shows: the end of an agent task, stamped with the
 // event's time. It returns false when the event does not end an agent task.
-func taskItem(event store.EngineEvent) (*orreryv1.ConversationItem, bool, error) {
+func taskItem(event store.EngineEvent) (*vadav1.ConversationItem, bool, error) {
 	body, err := sessionTask(event)
 	if err != nil {
 		return nil, false, err
@@ -204,7 +204,7 @@ func taskItem(event store.EngineEvent) (*orreryv1.ConversationItem, bool, error)
 	if body.Type != taskAgent || !finishedTaskStatus(body.Status) {
 		return nil, false, nil
 	}
-	return &orreryv1.ConversationItem{
+	return &vadav1.ConversationItem{
 		Kind:   "agent_finished",
 		Time:   event.At,
 		Text:   body.Description,
@@ -215,8 +215,8 @@ func taskItem(event store.EngineEvent) (*orreryv1.ConversationItem, bool, error)
 }
 
 // sessionTask decodes the payload of an engine_task event.
-func sessionTask(event store.EngineEvent) (*orreryv1.EngineTask, error) {
-	body := &orreryv1.EngineTask{}
+func sessionTask(event store.EngineEvent) (*vadav1.EngineTask, error) {
+	body := &vadav1.EngineTask{}
 	if err := protojson.Unmarshal([]byte(event.Payload), body); err != nil {
 		return nil, fmt.Errorf("decode %s event %d: %w", event.Kind, event.Seq, err)
 	}
@@ -236,7 +236,7 @@ func finishedTaskStatus(status string) bool {
 // sessionInterruptTurning returns the turning flag of an engine_interrupt payload: whether a turn ran when the owner's
 // interrupt was recorded.
 func sessionInterruptTurning(payload string) (bool, error) {
-	body := &orreryv1.EngineInterrupt{}
+	body := &vadav1.EngineInterrupt{}
 	if err := protojson.Unmarshal([]byte(payload), body); err != nil {
 		return false, fmt.Errorf("decode engine interrupt: %w", err)
 	}
@@ -245,8 +245,8 @@ func sessionInterruptTurning(payload string) (bool, error) {
 
 // sessionRequest maps an engine_request payload to the open request the phone answers. It returns false when the
 // request was refused or is of a kind the phone does not answer.
-func sessionRequest(payload string) (*orreryv1.OpenRequest, bool, error) {
-	body := &orreryv1.EngineRequest{}
+func sessionRequest(payload string) (*vadav1.OpenRequest, bool, error) {
+	body := &vadav1.EngineRequest{}
 	if err := protojson.Unmarshal([]byte(payload), body); err != nil {
 		return nil, false, fmt.Errorf("decode engine request: %w", err)
 	}
@@ -255,12 +255,12 @@ func sessionRequest(payload string) (*orreryv1.OpenRequest, bool, error) {
 	}
 	switch body.Kind {
 	case "permission":
-		return &orreryv1.OpenRequest{
+		return &vadav1.OpenRequest{
 			Id: body.RequestId, Kind: body.Kind, Question: body.ToolName, Options: []string{"allow", "deny"},
 		}, true, nil
 	case "question":
 		question, options := questionShape(body.Input)
-		return &orreryv1.OpenRequest{
+		return &vadav1.OpenRequest{
 			Id:       body.RequestId,
 			Kind:     body.Kind,
 			Question: question,

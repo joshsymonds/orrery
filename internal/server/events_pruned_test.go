@@ -7,8 +7,8 @@ import (
 
 	"connectrpc.com/connect"
 
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
-	"github.com/joshsymonds/vada/internal/gen/orrery/v1/orreryv1connect"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
+	"github.com/joshsymonds/vada/internal/gen/vada/v1/vadav1connect"
 	"github.com/joshsymonds/vada/internal/store"
 )
 
@@ -32,14 +32,14 @@ func prunedLog(t *testing.T, path string) (*store.Store, time.Time) {
 
 func TestListThenWatchAfterPrunedLogReceivesNextWrite(t *testing.T) {
 	t.Parallel()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s, later := prunedLog(t, path)
 	_, changes := startChanges(t, s)
 	url := startServer(t, path, changes)
-	sessions := orreryv1connect.NewSessionsClient(guardedHTTPClient(), url)
-	events := orreryv1connect.NewEventsClient(guardedHTTPClient(), url)
+	sessions := vadav1connect.NewSessionsClient(guardedHTTPClient(), url)
+	events := vadav1connect.NewEventsClient(guardedHTTPClient(), url)
 
-	list, err := sessions.List(t.Context(), connect.NewRequest(&orreryv1.ListRequest{}))
+	list, err := sessions.List(t.Context(), connect.NewRequest(&vadav1.ListRequest{}))
 	if err != nil {
 		t.Fatalf("List: %v", err)
 	}
@@ -56,10 +56,10 @@ func TestListThenWatchAfterPrunedLogReceivesNextWrite(t *testing.T) {
 
 func TestWatchAfterPrunedLogLastSeqReceivesNextWrite(t *testing.T) {
 	t.Parallel()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s, later := prunedLog(t, path)
 	_, changes := startChanges(t, s)
-	events := orreryv1connect.NewEventsClient(guardedHTTPClient(), startServer(t, path, changes))
+	events := vadav1connect.NewEventsClient(guardedHTTPClient(), startServer(t, path, changes))
 
 	w := openWatch(t, events, 4)
 	w.wantRefresh(t, 4)

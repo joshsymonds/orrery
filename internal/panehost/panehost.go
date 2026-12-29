@@ -20,7 +20,7 @@ import (
 	"github.com/joshsymonds/vada/internal/cli"
 	"github.com/joshsymonds/vada/internal/conversation"
 	"github.com/joshsymonds/vada/internal/daemon"
-	fleetv1 "github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1"
+	fleetv1 "github.com/joshsymonds/vada/internal/gen/vada/fleet/v1"
 	"github.com/joshsymonds/vada/internal/node"
 	"github.com/joshsymonds/vada/internal/open"
 	"github.com/joshsymonds/vada/internal/paneregistry"
@@ -172,7 +172,7 @@ func (h *Host) Run(ctx context.Context) error {
 	}
 }
 
-// Handler serves orrery.v1.Panes over the panes of DefaultServer, with Host set to Name.
+// Handler serves vada.v1.Panes over the panes of DefaultServer, with Host set to Name.
 func (h *Host) Handler() http.Handler {
 	_, handler := serverapi.HostPanesHandler(serverapi.HostPanesConfig{
 		Tmux:  h.tmux,
@@ -387,7 +387,7 @@ func (h *Host) autoSeen(ctx context.Context, server tmuxctl.Server, transition d
 	return true, nil
 }
 
-// ensureID returns id, the @orrery_id of pane on server, or else a minted id set on the pane. A minted id that cannot
+// ensureID returns id, the @vada_id of pane on server, or else a minted id set on the pane. A minted id that cannot
 // be set is logged and reported as "", since a snapshot carries an id only when tmux holds it.
 func (h *Host) ensureID(ctx context.Context, server tmuxctl.Server, pane, id string) string {
 	if id != "" {

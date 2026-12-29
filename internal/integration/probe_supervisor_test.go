@@ -246,7 +246,7 @@ func TestProbeSupervised(t *testing.T) {
 		!strings.Contains(out, fmt.Sprintf(`"observed": %d`, first.Observed)) {
 		t.Fatalf("a request without a window is about window 0: %s %s", out, missing)
 	}
-	f.withPlan(t, "session", nil, func() { f.missing(t, base, "as the owner", "ORRERY_SESSION=example") })
+	f.withPlan(t, "session", nil, func() { f.missing(t, base, "as the owner", "VADA_SESSION=example") })
 	// A wrong package is known before a read that never returns, and is reported while the supervisor still listens.
 	hanging := []string{f.shell, "-c", `case $0 in *MainPID*) exec sleep 300 ;; *) exec sh -c "$0" ;; esac`}
 	f.withPlan(t, "hanging", fields{"revision": nextBuild, "shell": hanging}, func() {
@@ -415,7 +415,7 @@ func TestProbeSupervised(t *testing.T) {
 	f.bound(t, before, kept)
 	f.stopController(t)
 	health := f.request("health", "controller-2", testHost, shippedBuild)
-	// The orrery command waits for a controller that is down. A look that waited for each receipt would miss its return.
+	// The vada command waits for a controller that is down. A look that waited for each receipt would miss its return.
 	down := f.answers(t, health, "unknown", "the controller does not answer")
 	if took := time.Now().UnixMilli() - health.Since; took > 10_000 {
 		t.Fatalf("a look at a stopped controller took %d ms", took)

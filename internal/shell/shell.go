@@ -23,7 +23,7 @@ func Name(dir string) string {
 }
 
 // Open shows the popup shell for dir on the client at clientTTY. The shell session for dir is created
-// detached in dir, with @orrery_dir set to dir, unless it already exists. The popup attaches that
+// detached in dir, with @vada_dir set to dir, unless it already exists. The popup attaches that
 // session, with the server's socket and TMUX unset so the attach is not nested inside the session the
 // popup is drawn over. The session starts in dir, so the popup takes no directory, and dir stays out
 // of the run-shell command. A popup already shown on clientTTY, such as the tree that calls Open, is
@@ -53,7 +53,7 @@ func Open(ctx context.Context, client *tmuxctl.Client, dir, clientTTY string) er
 	return nil
 }
 
-// ensureSession creates the detached session name in dir, with @orrery_dir set to dir, unless it
+// ensureSession creates the detached session name in dir, with @vada_dir set to dir, unless it
 // already exists. The option is set in the same tmux call as the session starts.
 func ensureSession(ctx context.Context, client *tmuxctl.Client, name, dir string) error {
 	if _, err := client.Run(ctx, "has-session", "-t", "="+name); err == nil {

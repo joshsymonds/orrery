@@ -15,34 +15,34 @@ import (
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/proto"
 
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
-	"github.com/joshsymonds/vada/internal/gen/orrery/v1/orreryv1connect"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
+	"github.com/joshsymonds/vada/internal/gen/vada/v1/vadav1connect"
 	"github.com/joshsymonds/vada/internal/store"
 	"github.com/joshsymonds/vada/internal/storetest"
 )
 
 // sessionsClient serves newSessionsHandler's handler on an httptest server, with the clock time.Now, and returns a
 // client for it.
-func sessionsClient(t *testing.T, reader *store.Reader) orreryv1connect.SessionsClient {
+func sessionsClient(t *testing.T, reader *store.Reader) vadav1connect.SessionsClient {
 	t.Helper()
 	return sessionsClientAt(t, reader, time.Now)
 }
 
 // sessionsClientAt is sessionsClient with the clock now, which dates the retention window ListHeadless answers.
-func sessionsClientAt(t *testing.T, reader *store.Reader, now func() time.Time) orreryv1connect.SessionsClient {
+func sessionsClientAt(t *testing.T, reader *store.Reader, now func() time.Time) vadav1connect.SessionsClient {
 	t.Helper()
 	path, handler := newSessionsHandler(reader, "", now, nil, nil, newChangeHub(nil, nil), nil, 0, 0, nil)
 	mux := http.NewServeMux()
 	mux.Handle(path, handler)
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
-	return orreryv1connect.NewSessionsClient(srv.Client(), srv.URL)
+	return vadav1connect.NewSessionsClient(srv.Client(), srv.URL)
 }
 
 // expectListCode calls List and fails the test unless the call fails with want.
-func expectListCode(t *testing.T, client orreryv1connect.SessionsClient, want connect.Code) {
+func expectListCode(t *testing.T, client vadav1connect.SessionsClient, want connect.Code) {
 	t.Helper()
-	_, err := client.List(t.Context(), connect.NewRequest(&orreryv1.ListRequest{}))
+	_, err := client.List(t.Context(), connect.NewRequest(&vadav1.ListRequest{}))
 	if err == nil {
 		t.Fatalf("List succeeded, want code %v", want)
 	}
@@ -68,8 +68,8 @@ func rowFields(id string) store.Fields {
 }
 
 // wantSession is the proto row List must answer for a pane written with rowFields(id).
-func wantSession(id, server, pane string) *orreryv1.Session {
-	return &orreryv1.Session{
+func wantSession(id, server, pane string) *vadav1.Session {
+	return &vadav1.Session{
 		Id:            id,
 		Server:        server,
 		Pane:          pane,
@@ -136,18 +136,18 @@ func writeStore(t *testing.T, path string) int64 {
 
 func TestListAnswersEveryRowAndSeqFromStore(t *testing.T) {
 	t.Parallel()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	seq := writeStore(t, path)
 
 	got, err := sessionsClient(t, store.NewReader(path)).List(
 		t.Context(),
-		connect.NewRequest(&orreryv1.ListRequest{}),
+		connect.NewRequest(&vadav1.ListRequest{}),
 	)
 	if err != nil {
 		t.Fatalf("List: %v", err)
 	}
-	want := &orreryv1.ListResponse{
-		Sessions: []*orreryv1.Session{
+	want := &vadav1.ListResponse{
+		Sessions: []*vadav1.Session{
 			wantSession("vada-1", "-L a", "%1"),
 			wantSession("vada-2", "-L a", "%1"),
 			wantSession("vada-3", "-L b", "%7"),
@@ -161,16 +161,16 @@ func TestListAnswersEveryRowAndSeqFromStore(t *testing.T) {
 
 func TestListReturnsUnavailableWhenStoreIsMissing(t *testing.T) {
 	t.Parallel()
-	path := filepath.Join(t.TempDir(), "absent", "orrery.db")
+	path := filepath.Join(t.TempDir(), "absent", "vada.db")
 	expectListCode(t, sessionsClient(t, store.NewReader(path)), connect.CodeUnavailable)
 }
 
 func TestListReturnsUnavailableWhilePostgresIsOffline(t *testing.T) {
 	t.Parallel()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	writeStore(t, path)
 	data, err := json.Marshal(
-		store.DatabaseLocation{Socket: t.TempDir(), Database: "orrery", Reader: "fixture", Writer: "fixture"},
+		store.DatabaseLocation{Socket: t.TempDir(), Database: "vada", Reader: "fixture", Writer: "fixture"},
 	)
 	if err != nil {
 		t.Fatal(err)
@@ -188,14 +188,14 @@ func TestListReturnsUnavailableWhenReaderIsNil(t *testing.T) {
 
 func TestListReturnsInternalWithoutStoreDetail(t *testing.T) {
 	t.Parallel()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	if err := os.WriteFile(path+".postgres", []byte("invalid database location"), 0o600); err != nil {
 		t.Fatalf("write garbage store: %v", err)
 	}
 
 	_, err := sessionsClient(t, store.NewReader(path)).List(
 		t.Context(),
-		connect.NewRequest(&orreryv1.ListRequest{}),
+		connect.NewRequest(&vadav1.ListRequest{}),
 	)
 	if got := connect.CodeOf(err); got != connect.CodeInternal {
 		t.Fatalf("List code: got %v (%v), want %v", got, err, connect.CodeInternal)

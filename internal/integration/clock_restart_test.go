@@ -7,7 +7,7 @@ import (
 
 	"google.golang.org/protobuf/proto"
 
-	fleetv1 "github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1"
+	fleetv1 "github.com/joshsymonds/vada/internal/gen/vada/fleet/v1"
 	"github.com/joshsymonds/vada/internal/store"
 	"github.com/joshsymonds/vada/internal/storetest"
 )
@@ -15,19 +15,19 @@ import (
 // clearDeadlineLog is the text a clear of a holder carries when it ends on its bound, clearTimeout.
 const clearDeadlineLog = "context deadline exceeded"
 
-// TestClockOrrerydRestart proves that orreryd stops and restarts as the kill tests stop and restart it without waiting
-// out a wait on the real clock. The first half runs on the wall clock, as the kill tests' first orreryd does: it runs a
+// TestClockVadadRestart proves that vadad stops and restarts as the kill tests stop and restart it without waiting
+// out a wait on the real clock. The first half runs on the wall clock, as the kill tests' first vadad does: it runs a
 // step to done and stops with exit 0. Origin retires a done step's session before the stop, so the stop clears no
 // holder for that step and logs no `clear holder` line for it; no such line may carry clearTimeout's text, so the stop
 // waited out no clearTimeout. The restart runs on the test's driven clock, and its sockets come up while the test holds
 // that clock still.
-func TestClockOrrerydRestart(t *testing.T) {
+func TestClockVadadRestart(t *testing.T) {
 	t.Parallel()
 	r := newStepReadoptRig(t)
 	r.f.nodeClock = newClockDriver(t)
 	// The turn returns at once.
 	stepReadoptTouch(t, r.turnRelease)
-	daemon := r.f.startOrreryd(t, true, "--holder-scope", r.scope)
+	daemon := r.f.startVadad(t, true, "--holder-scope", r.scope)
 	id := r.startStep(t, stepReadoptPrompt)
 	t.Cleanup(func() { clearHolder(t, filepath.Join(r.stateDir, "holders", id)) })
 	r.requireDone(t, r.awaitEnd(t, daemon, id))
@@ -36,10 +36,10 @@ func TestClockOrrerydRestart(t *testing.T) {
 	wantExit(t, daemon.stop(t), 0)
 	for line := range strings.Lines(daemon.stderr.String()) {
 		if strings.Contains(line, `msg="clear holder"`) && strings.Contains(line, clearDeadlineLog) {
-			t.Fatalf("orreryd's stop waited out clearTimeout on a holder: %s", strings.TrimSpace(line))
+			t.Fatalf("vadad's stop waited out clearTimeout on a holder: %s", strings.TrimSpace(line))
 		}
 	}
-	t.Logf("orreryd stopped with no clear of a holder ending on clearTimeout")
+	t.Logf("vadad stopped with no clear of a holder ending on clearTimeout")
 
 	driver := newClockDriver(t)
 	args := []string{
@@ -55,7 +55,7 @@ func TestClockOrrerydRestart(t *testing.T) {
 		"--holder-scope",
 		r.scope,
 	}
-	restarted := startProcess(t, "orreryd", clockEnv(r.f.env, driver), false, r.f.nodeClock, args...)
+	restarted := startProcess(t, "vadad", clockEnv(r.f.env, driver), false, r.f.nodeClock, args...)
 	restarted.waitForListener(t, r.f.socket)
 	restarted.waitForStoreOpen(t)
 	restarted.waitForListener(t, r.f.sessions)

@@ -276,10 +276,10 @@ func TestCommandEnvironment(t *testing.T) {
 		"TMUX=/tmp/tmux-1000/default,1,0",
 		"TMUX_PANE=%3",
 		"TMUX_TMPDIR=/tmp/tmux-scratch",
-		"ORRERY_SUMMARIZER=1",
-		"ORRERY_SESSION=stale",
+		"VADA_SUMMARIZER=1",
+		"VADA_SESSION=stale",
 		"HOME=/home/user",
-		"ORRERY_SESSIONX=kept",
+		"VADA_SESSIONX=kept",
 		"TMUX_PANEX=kept",
 	}
 	cmd, err := Command(cfg)
@@ -290,7 +290,7 @@ func TestCommandEnvironment(t *testing.T) {
 		"PATH=/usr/bin",
 		"TMUX_TMPDIR=/tmp/tmux-scratch",
 		"HOME=/home/user",
-		"ORRERY_SESSIONX=kept",
+		"VADA_SESSIONX=kept",
 		"TMUX_PANEX=kept",
 		protocol.EnvSession + "=" + testName,
 	}

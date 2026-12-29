@@ -11,7 +11,7 @@ import (
 
 // Env is the environment variable that names the file of a driven clock. A process whose environment sets it to a
 // path reads that file's clock; a process whose environment leaves it unset or empty reads the wall clock.
-const Env = "ORRERY_CLOCK"
+const Env = "VADA_CLOCK"
 
 // Clock supplies the time and the timers a process measures and waits on. Now and After are the methods of
 // rpcretry.Clock, so a Clock satisfies it. A Clock is safe for concurrent use.

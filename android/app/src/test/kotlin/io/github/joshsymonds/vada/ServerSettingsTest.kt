@@ -22,7 +22,7 @@ class ServerSettingsTest {
     @Before
     fun clearSettings() {
         context = ApplicationProvider.getApplicationContext()
-        context.getSharedPreferences("orrery-settings", Context.MODE_PRIVATE).edit().clear().commit()
+        context.getSharedPreferences("vada-settings", Context.MODE_PRIVATE).edit().clear().commit()
     }
 
     @Test
@@ -57,7 +57,7 @@ class ServerSettingsTest {
     @Test
     fun anAddressAnEarlierInstallSavedOutlivesAnyDefault() {
         // Where every earlier version saved the address, as it wrote it.
-        context.getSharedPreferences("orrery-settings", Context.MODE_PRIVATE).edit()
+        context.getSharedPreferences("vada-settings", Context.MODE_PRIVATE).edit()
             .putString("server-url", SAVED).commit()
 
         assertEquals(SAVED, ServerSettings(context, defaultUrl = BUILT_IN).serverUrl)

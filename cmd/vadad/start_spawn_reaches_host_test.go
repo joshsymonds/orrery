@@ -16,8 +16,8 @@ import (
 
 	"github.com/joshsymonds/vada/internal/daemon"
 	"github.com/joshsymonds/vada/internal/fleetagent"
-	fleetv1 "github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1"
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
+	fleetv1 "github.com/joshsymonds/vada/internal/gen/vada/fleet/v1"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
 	"github.com/joshsymonds/vada/internal/protocol"
 	"github.com/joshsymonds/vada/internal/store"
 	"github.com/joshsymonds/vada/internal/waittest"
@@ -78,7 +78,7 @@ func newSpawnFixture(t *testing.T, seed func(*testing.T, *store.Store)) *spawnFi
 		t.Setenv(key, value)
 	}
 	getenv := func(key string) string { return env[key] }
-	writeRoutingFile(t, filepath.Join(config, "orrery", "hosts.toml"), fmt.Sprintf(
+	writeRoutingFile(t, filepath.Join(config, "vada", "hosts.toml"), fmt.Sprintf(
 		"name = %q\n\n[[hosts]]\nname = %q\naddress = %q\n",
 		spawnController, spawnRemote, net.JoinHostPort(spawnRemoteIP, "1"),
 	))
@@ -89,7 +89,7 @@ func newSpawnFixture(t *testing.T, seed func(*testing.T, *store.Store)) *spawnFi
 	notify := listenReady(t, root, ready)
 	return &spawnFixture{
 		getenv: getenv, shell: testShell(t), claude: testClaude(t),
-		socket: filepath.Join(root, "orreryd.sock"), relay: relayFreeAddr(t), store: st,
+		socket: filepath.Join(root, "vadad.sock"), relay: relayFreeAddr(t), store: st,
 		refused: make(chan string, 16), record: newSpawnRecord(), ready: ready, notify: notify,
 	}
 }
@@ -326,8 +326,8 @@ func spawnSeedDone(t *testing.T, st *store.Store) {
 	t.Helper()
 	ctx := t.Context()
 	heartbeat := &fleetv1.Heartbeat{Panes: []*fleetv1.HostPane{{
-		Pane: &orreryv1.Pane{
-			Id: spawnPane, OrreryId: "spawn-pane-id", Session: "spawn-session", Cwd: spawnCwd,
+		Pane: &vadav1.Pane{
+			Id: spawnPane, VadaId: "spawn-pane-id", Session: "spawn-session", Cwd: spawnCwd,
 			State: string(protocol.StateDone), Changed: spawnStamp - 10,
 		},
 	}}}

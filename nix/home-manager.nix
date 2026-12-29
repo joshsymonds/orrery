@@ -6,14 +6,11 @@
   ...
 }:
 let
-  cfg = config.programs.orrery;
-  # Older package overrides may only ship the original command.
-  cli = if (cfg.package.meta.mainProgram or null) == "vada" then "vada" else "orrery";
-
-  # The plugin runs Vada through the profile's bin/orrery, which always points at the installed build, so a running
+  cfg = config.programs.vada;
+  # The plugin runs Vada through the profile's bin/vada, which always points at the installed build, so a running
   # tmux server's bindings and hooks keep working after an upgrade removes the build they were printed from.
-  tmuxConf = pkgs.runCommand "orrery-tmux.conf" { } ''
-    ${cfg.package}/bin/${cli} tmux-conf --binary ${config.home.profileDirectory}/bin/orrery > $out
+  tmuxConf = pkgs.runCommand "vada-tmux.conf" { } ''
+    ${cfg.package}/bin/vada tmux-conf --binary ${config.home.profileDirectory}/bin/vada > $out
   '';
 
   # A role's table in the role file: the keys it sets and no others, so an unset field is left out. An allow list that is
@@ -35,7 +32,7 @@ let
   p = pkgs.writeShellScriptBin "p" (
     if cfg.remoteHost == null then
       ''
-        exec ${cfg.package}/bin/${cli} open "$@"
+        exec ${cfg.package}/bin/vada open "$@"
       ''
     else
       ''
@@ -47,16 +44,16 @@ let
         for arg in "$@"; do
           remote="$remote $(printf '%q' "$arg")"
         done
-        exec ssh -t ${lib.escapeShellArg cfg.remoteHost} "if command -v vada >/dev/null; then exec vada open --remote$remote; else exec orrery open --remote$remote; fi"
+        exec ssh -t ${lib.escapeShellArg cfg.remoteHost} "vada open --remote$remote"
       ''
   );
 
-  # The fleet section is a module of its own, so its options and the orrery-node unit sit beside programs.orrery's
+  # The fleet section is a module of its own, so its options and the vada-node unit sit beside programs.vada's
   # without changing its config. Its options describe the fleet, and the unit derives every flag the agent takes from
   # them, so a configuration names no flag.
   fleet = {
-    options.programs.orrery.node = {
-      enable = lib.mkEnableOption "the Vada node, the agent of the fleet controller, as the orrery-node user service";
+    options.programs.vada.node = {
+      enable = lib.mkEnableOption "the Vada node, the agent of the fleet controller, as the vada-node user service";
 
       controller = lib.mkOption {
         type = lib.types.str;
@@ -80,7 +77,7 @@ let
       sessionSocket = lib.mkOption {
         type = lib.types.nullOr lib.types.str;
         default = null;
-        example = "/home/controller/.local/state/orrery/sessions.sock";
+        example = "/home/controller/.local/state/vada/sessions.sock";
         description = ''
           Absolute path of the controller's `sessions.sock`. Set, this is the controller form, for a node on the
           controller's own machine: the node dials the socket directly, with no relay and no secret. Passed to the agent
@@ -145,7 +142,7 @@ let
       secretFile = lib.mkOption {
         type = lib.types.nullOr lib.types.str;
         default = null;
-        example = "/run/secrets/orrery-fleet";
+        example = "/run/secrets/vada-fleet";
         description = ''
           Remote form only, which requires it. File that holds the fleet secret each call must carry. Passed to the
           agent as `--secret-file`. The controller form takes no secret.
@@ -168,7 +165,7 @@ let
         default = [ ];
         example = [ "PATH=/run/current-system/sw/bin" ];
         description = ''
-          Extra `Environment` entries of the orrery-node unit, after its `TMUX_TMPDIR`, such as `PATH=...`.
+          Extra `Environment` entries of the vada-node unit, after its `TMUX_TMPDIR`, such as `PATH=...`.
         '';
       };
     };
@@ -182,21 +179,21 @@ let
           {
             assertion = node.sessionSocket != null || node.host != node.controller;
             message =
-              "programs.orrery.node.host must not be the controller in the remote form: "
-              + "the controller's own node sets programs.orrery.node.sessionSocket instead";
+              "programs.vada.node.host must not be the controller in the remote form: "
+              + "the controller's own node sets programs.vada.node.sessionSocket instead";
           }
           {
             assertion = node.sessionSocket == null || node.host == node.controller;
             message =
-              "programs.orrery.node.host must be the controller in the controller form, "
-              + "which runs on the controller's own machine (programs.orrery.node.sessionSocket is set)";
+              "programs.vada.node.host must be the controller in the controller form, "
+              + "which runs on the controller's own machine (programs.vada.node.sessionSocket is set)";
           }
         ]
         ++ map (option: {
           assertion = node.sessionSocket != null || node.${option} != null;
           message =
-            "programs.orrery.node.${option} must be set in the remote form, "
-            + "which has no programs.orrery.node.sessionSocket";
+            "programs.vada.node.${option} must be set in the remote form, "
+            + "which has no programs.vada.node.sessionSocket";
         }) [
           "secretFile"
           "addresses"
@@ -204,7 +201,7 @@ let
           "agentPort"
         ];
 
-        systemd.user.services.orrery-node = {
+        systemd.user.services.vada-node = {
           Unit = {
             Description = "Vada fleet node";
             StartLimitIntervalSec = 0;
@@ -215,7 +212,7 @@ let
               (
                 if node.sessionSocket != null then
                   [
-                    "${cfg.package}/bin/${cli}"
+                    "${cfg.package}/bin/vada"
                     "node"
                     "--controller"
                     node.controller
@@ -224,7 +221,7 @@ let
                   ]
                 else
                   [
-                    "${cfg.package}/bin/${cli}"
+                    "${cfg.package}/bin/vada"
                     "node"
                     "--controller"
                     node.controller
@@ -260,12 +257,9 @@ let
   };
 in
 {
-  imports = [
-    fleet
-    (lib.mkAliasOptionModule [ "programs" "vada" ] [ "programs" "orrery" ])
-  ];
+  imports = [ fleet ];
 
-  options.programs.orrery = {
+  options.programs.vada = {
     enable = lib.mkEnableOption "Vada coding agent workspace";
 
     package = lib.mkOption {
@@ -315,7 +309,7 @@ in
         subdirectories down to `depth` levels, after the directories Vada
         already knows from its sessions, archive and store, and the children
         of `~/Personal`, capped at 300 entries. Written to
-        `$XDG_CONFIG_HOME/orrery/roots` (or `~/.config/orrery/roots`), which
+        `$XDG_CONFIG_HOME/vada/roots` (or `~/.config/vada/roots`), which
         `vada open` and the tree's `N` read. Empty writes no roots file.
       '';
     };
@@ -408,8 +402,8 @@ in
       };
       description = ''
         Roles a step can run under, keyed by role name. Each role names its harness, and may name its model, effort,
-        prompt and tools. Written to `$XDG_CONFIG_HOME/orrery/role-definitions.toml` (or
-        `~/.config/orrery/role-definitions.toml`), which `vada roles` and vadad read. Unset fields are left out of
+        prompt and tools. Written to `$XDG_CONFIG_HOME/vada/role-definitions.toml` (or
+        `~/.config/vada/role-definitions.toml`), which `vada roles` and vadad read. Unset fields are left out of
         the file. Empty writes no role file.
       '';
     };
@@ -427,7 +421,7 @@ in
     # does, so each server takes the new bindings and hooks without a restart. Activation can run without the user's
     # TMUX_TMPDIR (NixOS runs it as a system service), so the servers are found by their sockets under both places tmux
     # puts them: $XDG_RUNTIME_DIR (or /run/user/UID) and $TMPDIR (or /tmp).
-    home.activation.orreryTmuxPlugin = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
+    home.activation.vadaTmuxPlugin = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
       vadaUid="$(${pkgs.coreutils}/bin/id -u)"
       for vadaSocket in "''${XDG_RUNTIME_DIR:-/run/user/$vadaUid}/tmux-$vadaUid"/* "''${TMPDIR:-/tmp}/tmux-$vadaUid"/*; do
         if [ -S "$vadaSocket" ] && ${pkgs.tmux}/bin/tmux -S "$vadaSocket" info >/dev/null 2>&1; then
@@ -436,12 +430,12 @@ in
       done
     '';
 
-    xdg.configFile."orrery/roots" = lib.mkIf (cfg.roots != [ ]) {
+    xdg.configFile."vada/roots" = lib.mkIf (cfg.roots != [ ]) {
       text = lib.concatMapStrings (root: "${toString root.depth} ${root.path}\n") cfg.roots;
     };
 
-    xdg.configFile."orrery/role-definitions.toml" = lib.mkIf (cfg.roles != { }) {
-      source = (pkgs.formats.toml { }).generate "orrery-role-definitions.toml" (
+    xdg.configFile."vada/role-definitions.toml" = lib.mkIf (cfg.roles != { }) {
+      source = (pkgs.formats.toml { }).generate "vada-role-definitions.toml" (
         lib.mapAttrs (_: roleTable) cfg.roles
       );
     };

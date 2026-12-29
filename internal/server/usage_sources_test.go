@@ -16,8 +16,8 @@ import (
 
 	"github.com/joshsymonds/vada/internal/engine/session"
 	"github.com/joshsymonds/vada/internal/gateway"
-	v1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
-	"github.com/joshsymonds/vada/internal/gen/orrery/v1/orreryv1connect"
+	v1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
+	"github.com/joshsymonds/vada/internal/gen/vada/v1/vadav1connect"
 	"github.com/joshsymonds/vada/internal/ledger"
 	"github.com/joshsymonds/vada/internal/server"
 	"github.com/joshsymonds/vada/internal/store"
@@ -34,7 +34,7 @@ type sourceFixture struct {
 
 func newSourceFixture(t *testing.T) *sourceFixture {
 	t.Helper()
-	f := &sourceFixture{path: filepath.Join(t.TempDir(), "orrery.db")}
+	f := &sourceFixture{path: filepath.Join(t.TempDir(), "vada.db")}
 	pgtest.Seed(t, f.path)
 	f.open(t)
 	t.Cleanup(func() { f.close(t) })
@@ -80,7 +80,7 @@ func (f *sourceFixture) close(t *testing.T) {
 
 func (f *sourceFixture) request(t *testing.T, opts ...connect.ClientOption) (*v1.UsageReadingsResponse, error) {
 	t.Helper()
-	usage := orreryv1connect.NewUsageClient(f.transport, "http://fixture.invalid", opts...)
+	usage := vadav1connect.NewUsageClient(f.transport, "http://fixture.invalid", opts...)
 	req := connect.NewRequest(&v1.UsageReadingsRequest{})
 	req.Header().Set(server.HeaderLogin, allowedLogin)
 	req.Header().Set(server.HeaderClient, client)

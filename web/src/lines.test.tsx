@@ -5,7 +5,7 @@ import { create, type MessageInitShape } from "@bufbuild/protobuf";
 import { type JSX, render } from "preact";
 import { act } from "preact/test-utils";
 
-import { ConversationItemSchema, type ConversationItem } from "./gen/orrery/v1/orrery_pb";
+import { ConversationItemSchema, type ConversationItem } from "./gen/vada/v1/vada_pb";
 import { Icon, type IconName } from "./glyphs";
 import { NoticeLine, ThinkingLine, ToolLine, ToolRun, type RunCall } from "./lines";
 import { mockTimers } from "./testclock";

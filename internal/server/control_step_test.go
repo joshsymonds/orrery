@@ -9,10 +9,10 @@ import (
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/proto"
 
-	enginev1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
-	"github.com/joshsymonds/vada/internal/gen/orrery/engine/v1/enginev1connect"
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
-	"github.com/joshsymonds/vada/internal/gen/orrery/v1/orreryv1connect"
+	enginev1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
+	"github.com/joshsymonds/vada/internal/gen/vada/engine/v1/enginev1connect"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
+	"github.com/joshsymonds/vada/internal/gen/vada/v1/vadav1connect"
 	"github.com/joshsymonds/vada/internal/server"
 )
 
@@ -101,65 +101,65 @@ func stepSessionCalls(id string) []controlCall {
 	return []controlCall{
 		{
 			name: "Say",
-			call: func(ctx context.Context, c orreryv1connect.ControlClient) (proto.Message, error) {
-				return replyOf(c.Say(ctx, connect.NewRequest(&orreryv1.SayRequest{
+			call: func(ctx context.Context, c vadav1connect.ControlClient) (proto.Message, error) {
+				return replyOf(c.Say(ctx, connect.NewRequest(&vadav1.SayRequest{
 					Id: id, Text: "synthetic text", PromptId: "synthetic-prompt",
 				})))
 			},
 			engine: &enginev1.SayRequest{Id: id, Text: "synthetic text", PromptId: "synthetic-prompt", Client: client},
-			reply:  &orreryv1.SayResponse{},
+			reply:  &vadav1.SayResponse{},
 		},
 		{
 			name: "Answer",
-			call: func(ctx context.Context, c orreryv1connect.ControlClient) (proto.Message, error) {
-				return replyOf(c.Answer(ctx, connect.NewRequest(&orreryv1.AnswerRequest{
+			call: func(ctx context.Context, c vadav1connect.ControlClient) (proto.Message, error) {
+				return replyOf(c.Answer(ctx, connect.NewRequest(&vadav1.AnswerRequest{
 					Id: id, RequestId: "synthetic-request", Answer: "allow",
 				})))
 			},
 			engine: &enginev1.AnswerRequest{Id: id, RequestId: "synthetic-request", Answer: "allow"},
-			reply:  &orreryv1.AnswerResponse{},
+			reply:  &vadav1.AnswerResponse{},
 		},
 		{
 			name: "Interrupt",
-			call: func(ctx context.Context, c orreryv1connect.ControlClient) (proto.Message, error) {
-				return replyOf(c.Interrupt(ctx, connect.NewRequest(&orreryv1.InterruptRequest{Id: id})))
+			call: func(ctx context.Context, c vadav1connect.ControlClient) (proto.Message, error) {
+				return replyOf(c.Interrupt(ctx, connect.NewRequest(&vadav1.InterruptRequest{Id: id})))
 			},
 			engine: &enginev1.InterruptRequest{Id: id},
-			reply:  &orreryv1.InterruptResponse{Texts: fakeInterruptedTexts()},
+			reply:  &vadav1.InterruptResponse{Texts: fakeInterruptedTexts()},
 		},
 		{
 			name: "Stop",
-			call: func(ctx context.Context, c orreryv1connect.ControlClient) (proto.Message, error) {
-				return replyOf(c.Stop(ctx, connect.NewRequest(&orreryv1.StopRequest{Id: id})))
+			call: func(ctx context.Context, c vadav1connect.ControlClient) (proto.Message, error) {
+				return replyOf(c.Stop(ctx, connect.NewRequest(&vadav1.StopRequest{Id: id})))
 			},
 			engine: &enginev1.StopRequest{Id: id},
-			reply:  &orreryv1.StopResponse{},
+			reply:  &vadav1.StopResponse{},
 		},
 		{
 			name: "Resume",
-			call: func(ctx context.Context, c orreryv1connect.ControlClient) (proto.Message, error) {
-				return replyOf(c.Resume(ctx, connect.NewRequest(&orreryv1.ResumeRequest{Id: id})))
+			call: func(ctx context.Context, c vadav1connect.ControlClient) (proto.Message, error) {
+				return replyOf(c.Resume(ctx, connect.NewRequest(&vadav1.ResumeRequest{Id: id})))
 			},
 			engine: &enginev1.ResumeRequest{Id: id},
-			reply:  &orreryv1.ResumeResponse{},
+			reply:  &vadav1.ResumeResponse{},
 		},
 		{
 			name: "Withdraw",
-			call: func(ctx context.Context, c orreryv1connect.ControlClient) (proto.Message, error) {
-				return replyOf(c.Withdraw(ctx, connect.NewRequest(&orreryv1.WithdrawRequest{
+			call: func(ctx context.Context, c vadav1connect.ControlClient) (proto.Message, error) {
+				return replyOf(c.Withdraw(ctx, connect.NewRequest(&vadav1.WithdrawRequest{
 					Id: id, PromptId: "synthetic-prompt",
 				})))
 			},
 			engine: &enginev1.WithdrawRequest{Id: id, PromptId: "synthetic-prompt"},
-			reply:  &orreryv1.WithdrawResponse{Texts: fakeWithdrawnTexts()},
+			reply:  &vadav1.WithdrawResponse{Texts: fakeWithdrawnTexts()},
 		},
 		{
 			name: "Seen",
-			call: func(ctx context.Context, c orreryv1connect.ControlClient) (proto.Message, error) {
-				return replyOf(c.Seen(ctx, connect.NewRequest(&orreryv1.SeenRequest{Id: id})))
+			call: func(ctx context.Context, c vadav1connect.ControlClient) (proto.Message, error) {
+				return replyOf(c.Seen(ctx, connect.NewRequest(&vadav1.SeenRequest{Id: id})))
 			},
 			engine: &enginev1.SeenRequest{Id: id},
-			reply:  &orreryv1.SeenResponse{},
+			reply:  &vadav1.SeenResponse{},
 		},
 	}
 }

@@ -38,7 +38,7 @@ func holdStoreWriteLock(t *testing.T, path string) func() {
 	}
 	if _, err = tx.ExecContext(
 		t.Context(),
-		"LOCK TABLE orrery_internal.controller_schema IN ACCESS EXCLUSIVE MODE",
+		"LOCK TABLE vada_internal.controller_schema IN ACCESS EXCLUSIVE MODE",
 	); err != nil {
 		t.Fatal(err)
 	}
@@ -82,7 +82,7 @@ func TestStoreOpenRetryServesWithStoreAfterBusyOpen(t *testing.T) {
 		}
 	})
 
-	socket := filepath.Join(t.TempDir(), "orreryd.sock")
+	socket := filepath.Join(t.TempDir(), "vadad.sock")
 	opts, err := parseFlags([]string{
 		"--sessions", "--session-shell", "/bin/sh",
 		"--socket", socket,

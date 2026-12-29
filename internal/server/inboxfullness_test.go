@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	fleetv1 "github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1"
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
+	fleetv1 "github.com/joshsymonds/vada/internal/gen/vada/fleet/v1"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
 	"github.com/joshsymonds/vada/internal/server"
 	"github.com/joshsymonds/vada/internal/store"
 	"github.com/joshsymonds/vada/internal/storetest"
@@ -36,7 +36,7 @@ type queuedItem struct {
 // binary makes once for each set.
 func seedInbox(t *testing.T, reports []storedReport, items []queuedItem) string {
 	t.Helper()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	storetest.SeedFilled(t, path, inboxKey(t, reports, items), func(ctx context.Context, s *store.Store) error {
 		if err := reportFill(t, reports)(ctx, s); err != nil {
 			return err
@@ -102,7 +102,7 @@ func TestInboxFullnessHostEntryFields(t *testing.T) {
 		Now:      reportNow,
 	})
 
-	requireHostEntries(t, []*orreryv1.HostEntry{
+	requireHostEntries(t, []*vadav1.HostEntry{
 		{Name: inboxController, LoadPercent: statusLocalLoad, MemoryPercent: statusLocalMemory, Heard: reportUnix,
 			Reachable: true},
 		{Name: statusHostB, LoadPercent: statusBLoad, MemoryPercent: statusBMemory, Heard: reportUnix,

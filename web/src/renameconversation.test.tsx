@@ -12,8 +12,8 @@ import { installTestDom, removeTestDom, teardownOnce } from "./testdom";
 import { turn, until as waitUntil } from "./testwait";
 
 const now = 1000;
-const panesRenamePath = "/orrery.v1.Panes/Rename";
-const controlRenamePath = "/orrery.v1.Control/Rename";
+const panesRenamePath = "/vada.v1.Panes/Rename";
+const controlRenamePath = "/vada.v1.Control/Rename";
 const refusedText = "title: too long";
 
 // Call is one unary request the fake server received, with its JSON body.

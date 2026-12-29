@@ -12,7 +12,7 @@ import (
 
 	"github.com/joshsymonds/vada/internal/delivery/scheduling/transport"
 	"github.com/joshsymonds/vada/internal/exectest"
-	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
+	v1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
 	"github.com/joshsymonds/vada/internal/holder"
 )
 
@@ -35,7 +35,7 @@ func cleanupJob(t *testing.T) *job {
 func cleanupChild(t *testing.T, id string) int {
 	t.Helper()
 	cmd := exec.CommandContext(t.Context(), "cat")
-	cmd.Env = []string{"ORRERY_CAPTURE=scheduled-" + id}
+	cmd.Env = []string{"VADA_CAPTURE=scheduled-" + id}
 	ready := exectest.AwaitExec(t, cmd)
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
@@ -99,7 +99,7 @@ func TestScheduledClosure(t *testing.T) {
 		t.Fatal(err)
 	}
 	script := `#!/bin/sh
-[ "$ORRERY_CAPTURE" = "scheduled-` + j.Attempt.Execution + `" ] || exit 1
+[ "$VADA_CAPTURE" = "scheduled-` + j.Attempt.Execution + `" ] || exit 1
 case "$1 $2" in
 "-r "*) echo "root $2" >> calls;;
 "--query --requisites")

@@ -12,8 +12,8 @@ import (
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/proto"
 
-	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
-	"github.com/joshsymonds/vada/internal/gen/orrery/engine/v1/enginev1connect"
+	v1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
+	"github.com/joshsymonds/vada/internal/gen/vada/engine/v1/enginev1connect"
 	"github.com/joshsymonds/vada/internal/protocol"
 	"github.com/joshsymonds/vada/internal/roles"
 	"github.com/joshsymonds/vada/internal/store"
@@ -711,8 +711,8 @@ func TestStepStartNativeAssignment(t *testing.T) {
 // A saved step carries its original agent name and the inline definition keyed by that name.
 func TestLegacyStepAssignmentKeepsItsProvider(t *testing.T) {
 	t.Parallel()
-	const agents = `{"orrery-muse":{"harness":"muse","model":"requested","prompt":"keep this"}}`
-	role, err := inlineRole(agents, "orrery-muse")
+	const agents = `{"vada-muse":{"harness":"muse","model":"requested","prompt":"keep this"}}`
+	role, err := inlineRole(agents, "vada-muse")
 	if err != nil || role.Harness != "muse" || role.Model != "requested" || role.Prompt != "keep this" {
 		t.Fatalf("saved assignment %+v, err %v", role, err)
 	}

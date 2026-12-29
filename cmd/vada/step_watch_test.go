@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
+	v1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
 )
 
 // endedStepLine is the line `vada tool step_status` writes for step s1 ended: the step object step_status returns for
@@ -22,7 +22,7 @@ func endedStepLine() string {
 func TestStepStatusCommandPrintsStep(t *testing.T) {
 	t.Parallel()
 	fake := &stepsFake{rows: map[string]*v1.Step{"s1": stepRow(true)}}
-	daemon := filepath.Join(t.TempDir(), "orreryd.sock")
+	daemon := filepath.Join(t.TempDir(), "vadad.sock")
 	serveStepsFake(t, daemon, fake)
 	res := runToolCommand(t, envFrom(nil), daemon, `{"id":"s1"}`, "step_status")
 	if res.code != exitOK {
@@ -43,7 +43,7 @@ func TestStepStatusCommandPrintsStep(t *testing.T) {
 func TestStepStatusCommandPrintsRunningStep(t *testing.T) {
 	t.Parallel()
 	fake := &stepsFake{rows: map[string]*v1.Step{"s1": stepRow(false)}}
-	daemon := filepath.Join(t.TempDir(), "orreryd.sock")
+	daemon := filepath.Join(t.TempDir(), "vadad.sock")
 	serveStepsFake(t, daemon, fake)
 	res := runToolCommand(t, envFrom(nil), daemon, `{"id":"s1"}`, "step_status")
 	if res.code != exitOK {
@@ -62,7 +62,7 @@ func TestStepStatusCommandPrintsRunningStep(t *testing.T) {
 func TestStepStatusCommandUnknownIDExitsOne(t *testing.T) {
 	t.Parallel()
 	fake := &stepsFake{rows: map[string]*v1.Step{"s1": stepRow(false)}}
-	daemon := filepath.Join(t.TempDir(), "orreryd.sock")
+	daemon := filepath.Join(t.TempDir(), "vadad.sock")
 	serveStepsFake(t, daemon, fake)
 	res := runToolCommand(t, envFrom(nil), daemon, `{"id":"bogus"}`, "step_status")
 	if res.code != exitFailure {

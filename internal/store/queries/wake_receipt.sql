@@ -17,25 +17,25 @@ LEFT JOIN LATERAL (
 ) AS latest ON true
 WHERE p.session_id = sqlc.arg(session_id) AND p.seq > sqlc.arg(after_seq)
   AND p.kind = 'engine_prompt'
-  AND orrery_internal.project_json(p.payload)->>'promptId' = sqlc.arg(prompt_id)
-  AND orrery_internal.project_json(p.payload)->>'sender' = 'event';
+  AND vada_internal.project_json(p.payload)->>'promptId' = sqlc.arg(prompt_id)
+  AND vada_internal.project_json(p.payload)->>'sender' = 'event';
 
 -- name: PromptWriteBy :one
-SELECT p.write_id, (orrery_internal.project_json(p.payload)->>'text')::text AS text
+SELECT p.write_id, (vada_internal.project_json(p.payload)->>'text')::text AS text
 FROM events AS p
 WHERE p.session_id = sqlc.arg(session_id) AND p.kind = 'engine_prompt'
-  AND orrery_internal.project_json(p.payload)->>'promptId' = sqlc.arg(prompt_id)
-  AND COALESCE(orrery_internal.project_json(p.payload)->>'sender', '') = sqlc.arg(sender)::text
+  AND vada_internal.project_json(p.payload)->>'promptId' = sqlc.arg(prompt_id)
+  AND COALESCE(vada_internal.project_json(p.payload)->>'sender', '') = sqlc.arg(sender)::text
 ORDER BY p.seq LIMIT 1;
 
 -- name: PriorStepWrites :many
 -- Read the caller's prompts once, outside the writer. Only matching event
 -- writes need a state check before their lost marks can be restored.
-SELECT (orrery_internal.project_json(p.payload)->>'promptId')::text AS prompt_id, p.write_id, p.seq
+SELECT (vada_internal.project_json(p.payload)->>'promptId')::text AS prompt_id, p.write_id, p.seq
 FROM events AS p
 WHERE p.session_id = sqlc.arg(session_id) AND p.seq > 0 AND p.kind = 'engine_prompt'
-  AND orrery_internal.project_json(p.payload)->>'promptId' = ANY(sqlc.arg(prompts)::text[])
-  AND orrery_internal.project_json(p.payload)->>'sender' = 'event';
+  AND vada_internal.project_json(p.payload)->>'promptId' = ANY(sqlc.arg(prompts)::text[])
+  AND vada_internal.project_json(p.payload)->>'sender' = 'event';
 
 -- name: MarkPriorStepWrites :many
 -- Check state and mark in the same transaction so a concurrent discard

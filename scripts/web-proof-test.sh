@@ -5,7 +5,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT
-unset ORRERY_WEB_NODE_MODULES
+unset VADA_WEB_NODE_MODULES
 mkdir -p "$scratch"/{scripts,web}
 cp scripts/{gen-stories,build-web}.sh "$scratch/scripts/"
 if [[ -e scripts/ensure-web-modules.sh ]]; then

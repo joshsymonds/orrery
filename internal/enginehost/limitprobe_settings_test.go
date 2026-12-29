@@ -34,7 +34,7 @@ func TestLimitsProbeSettingsEnv(t *testing.T) {
 	if got := settings.Env["ANTHROPIC_BASE_URL"]; got != idleProbeGateway {
 		t.Errorf("--settings env ANTHROPIC_BASE_URL = %q, want %q", got, idleProbeGateway)
 	}
-	if got, want := settings.Env["ANTHROPIC_CUSTOM_HEADERS"], "X-Orrery-Account: "+idleProbeNone; got != want {
+	if got, want := settings.Env["ANTHROPIC_CUSTOM_HEADERS"], "X-Vada-Account: "+idleProbeNone; got != want {
 		t.Errorf("--settings env ANTHROPIC_CUSTOM_HEADERS = %q, want %q", got, want)
 	}
 }

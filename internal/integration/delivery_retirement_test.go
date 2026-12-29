@@ -7,7 +7,7 @@ import (
 
 func TestDeliveryRetirementFulfillWithRunningSpecialist(t *testing.T) {
 	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	p.repair(t)
 	r := p.next(t, "Reviewer", "candidate")
@@ -28,7 +28,7 @@ func TestDeliveryRetirementFulfillWithRunningSpecialist(t *testing.T) {
 }
 func TestDeliveryRetirementFulfillWithRunningImplementer(t *testing.T) {
 	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	e := p.direct(t, "")
 	e.act(t, "work", "delegate",
@@ -55,7 +55,7 @@ func TestDeliveryRetirementFulfillWithRunningImplementer(t *testing.T) {
 }
 func TestDeliveryRetirementFulfillWithSupersededReviewer(t *testing.T) {
 	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	e := p.direct(t, "")
 	// Replacing the Engineer supersedes the first Candidate while Review is running.
@@ -83,7 +83,7 @@ func TestDeliveryRetirementFulfillWithSupersededReviewer(t *testing.T) {
 }
 func TestDeliveryRetirementShipperScratchFile(t *testing.T) {
 	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	p.repair(t)
 	p.accept(t)
@@ -99,7 +99,7 @@ func TestDeliveryRetirementShipperScratchFile(t *testing.T) {
 }
 func TestDeliveryRetirementDirectorScratchFile(t *testing.T) {
 	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	p.agree(t)
 	d := p.next(t, "Director", "agreement")
@@ -117,7 +117,7 @@ func TestDeliveryRetirementDirectorScratchFile(t *testing.T) {
 }
 func TestDeliveryRetirementWaitThenReady(t *testing.T) {
 	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	e := p.direct(t, "")
 	e.commit(t, "sed -i 's/:-null/-/' list")
@@ -137,7 +137,7 @@ func TestDeliveryRetirementWaitThenReady(t *testing.T) {
 }
 func TestDeliveryRetirementAwaitSpecialist(t *testing.T) {
 	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	p.repair(t)
 	r := p.next(t, "Reviewer", "candidate")

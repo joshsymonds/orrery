@@ -10,8 +10,8 @@ import (
 
 	"google.golang.org/protobuf/proto"
 
-	fleetv1 "github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1"
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
+	fleetv1 "github.com/joshsymonds/vada/internal/gen/vada/fleet/v1"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
 	"github.com/joshsymonds/vada/internal/holderhost"
 	"github.com/joshsymonds/vada/internal/startctx"
 	"github.com/joshsymonds/vada/internal/store"
@@ -214,8 +214,8 @@ func (e *WatchFailedError) Error() string {
 func (k *Keeper) Watch(
 	ctx context.Context,
 	host string,
-	req *orreryv1.WatchConversationRequest,
-	send func(*orreryv1.WatchConversationResponse) error,
+	req *vadav1.WatchConversationRequest,
+	send func(*vadav1.WatchConversationResponse) error,
 ) error {
 	kind, body, err := encodeWork(&fleetv1.Work{Kind: &fleetv1.Work_WatchConversation{WatchConversation: req}})
 	if err != nil {
@@ -252,7 +252,7 @@ func (k *Keeper) pushDeltas(
 	host string,
 	id int64,
 	waiting *waiter,
-	send func(*orreryv1.WatchConversationResponse) error,
+	send func(*vadav1.WatchConversationResponse) error,
 ) error {
 	var run deltaRun
 	for {

@@ -14,9 +14,9 @@ import io.github.joshsymonds.vada.api.VadaClient
 import io.github.joshsymonds.vada.api.Pane
 import io.github.joshsymonds.vada.api.SessionRequest
 import io.github.joshsymonds.vada.awaitUntil
-import io.github.joshsymonds.orrery.gen.orrery.v1.ClientMessage
-import io.github.joshsymonds.orrery.gen.orrery.v1.MessageReceipt as MessageReceiptProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.ReceiptState as ReceiptStateProto
+import io.github.joshsymonds.vada.gen.vada.v1.ClientMessage
+import io.github.joshsymonds.vada.gen.vada.v1.MessageReceipt as MessageReceiptProto
+import io.github.joshsymonds.vada.gen.vada.v1.ReceiptState as ReceiptStateProto
 import io.github.joshsymonds.vada.mainThreadComposeRule
 import java.util.concurrent.atomic.AtomicInteger
 import org.junit.After

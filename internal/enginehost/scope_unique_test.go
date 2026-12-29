@@ -18,14 +18,14 @@ import (
 // the session's name and a 16-digit hex nonce, with no .scope suffix.
 func launchedScopeUnits(t *testing.T, argv []string, id string) []string {
 	t.Helper()
-	pattern := regexp.MustCompile("^orrery-hold-" + regexp.QuoteMeta(id) + "-[0-9a-f]{16}$")
+	pattern := regexp.MustCompile("^vada-hold-" + regexp.QuoteMeta(id) + "-[0-9a-f]{16}$")
 	var units []string
 	for i, arg := range argv {
 		if arg != "--unit" || i+1 >= len(argv) {
 			continue
 		}
 		if !pattern.MatchString(argv[i+1]) {
-			t.Fatalf("scope unit %q, want orrery-hold-%s with a 16-digit hex nonce", argv[i+1], id)
+			t.Fatalf("scope unit %q, want vada-hold-%s with a 16-digit hex nonce", argv[i+1], id)
 		}
 		units = append(units, argv[i+1])
 	}
@@ -118,7 +118,7 @@ func TestSayScopeUniqueRespawnStartsAndStopsTheEarlierScope(t *testing.T) {
 	waitHistory(t, engineOf(m), path, id, "the failed state", func(h store.EngineHistory) bool {
 		return h.State == "failed"
 	})
-	earlier := startLoadedScope(t, scope, "orrery-hold-"+id+"-fedcba9876543210")
+	earlier := startLoadedScope(t, scope, "vada-hold-"+id+"-fedcba9876543210")
 
 	if err = m.Say(t.Context(), SayRequest{ID: id, Text: "again"}); err != nil {
 		t.Fatalf("Say after the earlier scope was left loaded: %v", err)

@@ -4,7 +4,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
 	"github.com/joshsymonds/vada/internal/store"
 )
 
@@ -16,14 +16,14 @@ const resumeText = "Resume working."
 // engine.
 func TestResumePromptIsEnginesStreamItemSenderIsEngine(t *testing.T) {
 	t.Parallel()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openEventStore(t, path)
 	addEngine(t, s)
 	applyEngineOps(t, s, store.EnginePrompt{
 		ID: eventEngine, Text: resumeText, PromptID: "p-resume", Sender: store.PromptSenderEngine,
 	})
 	client := sessionsWatchClient(t, sessionsHandler(t, store.NewReader(path), nil, nil, 0))
-	want := []*orreryv1.ConversationItem{{
+	want := []*vadav1.ConversationItem{{
 		Kind: "prompt", Time: eventAt, Text: resumeText, Sender: store.PromptSenderEngine, PromptId: "p-resume",
 	}}
 
@@ -38,7 +38,7 @@ func TestResumePromptIsEnginesStreamItemSenderIsEngine(t *testing.T) {
 // owner's Say does, since the session is no longer quiet.
 func TestResumePromptIsEnginesClearsWaitsSpeak(t *testing.T) {
 	t.Parallel()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openEventStore(t, path)
 	addEngine(t, s)
 	addSpeakStepEnd(t, s, eventEngine)

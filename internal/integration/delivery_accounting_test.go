@@ -7,7 +7,7 @@ import (
 
 func TestDeliveryJ1ComparativeEvidence(t *testing.T) {
 	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	p.repair(t)
 	p.accept(t)
 	d := p.ship(t)
@@ -33,7 +33,7 @@ func TestDeliveryJ1ComparativeEvidence(t *testing.T) {
 
 func TestDeliveryJ7ReducedScope(t *testing.T) {
 	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	p.agree(t)
 	d := p.next(t, "Director", "agreement")
 	d.act(
@@ -112,7 +112,7 @@ func TestDeliveryJ7ReducedScope(t *testing.T) {
 func TestDeliveryJ11Superseded(t *testing.T) {
 	p := newDeliveryProject(t)
 	p.extra = p.target + "-second"
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	p.repair(t)
 	p.accept(t)
 	sh := p.next(t, "Shipper", "accepted")

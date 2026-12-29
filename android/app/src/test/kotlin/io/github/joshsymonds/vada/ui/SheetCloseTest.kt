@@ -17,10 +17,10 @@ import io.github.joshsymonds.vada.api.VadaClient
 import io.github.joshsymonds.vada.api.Reply
 import io.github.joshsymonds.vada.api.StreamEnd
 import io.github.joshsymonds.vada.awaitUntil
-import io.github.joshsymonds.orrery.gen.orrery.v1.BackgroundTask as BackgroundTaskProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.ConversationState
-import io.github.joshsymonds.orrery.gen.orrery.v1.HeadlessSession
-import io.github.joshsymonds.orrery.gen.orrery.v1.SessionsWatchConversationResponse
+import io.github.joshsymonds.vada.gen.vada.v1.BackgroundTask as BackgroundTaskProto
+import io.github.joshsymonds.vada.gen.vada.v1.ConversationState
+import io.github.joshsymonds.vada.gen.vada.v1.HeadlessSession
+import io.github.joshsymonds.vada.gen.vada.v1.SessionsWatchConversationResponse
 import io.github.joshsymonds.vada.mainThreadAndroidComposeRule
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -44,7 +44,7 @@ class SheetCloseTest {
         const val TASK_DESCRIPTION = "Map the synthetic rail"
         const val LINE_TAG = "activity:$TASK_ID"
         const val REPOSITORY = "/home/user/lighthouse"
-        const val WATCH_PATH = "/orrery.v1.Sessions/WatchConversation"
+        const val WATCH_PATH = "/vada.v1.Sessions/WatchConversation"
     }
 
     @get:Rule

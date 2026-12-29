@@ -9,7 +9,7 @@ import (
 	"syscall"
 	"testing"
 
-	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
+	v1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
 )
 
 const nextBuild = "3333333333333333333333333333333333333333"
@@ -88,7 +88,7 @@ func TestProbePromotion(t *testing.T) {
 
 	// A session is not the owner, whatever it runs. Asking again would not change that, so the probe does not wait.
 	inside := f.command(t, "baseline")
-	inside.Env = append(inside.Env, "ORRERY_SESSION=example")
+	inside.Env = append(inside.Env, "VADA_SESSION=example")
 	f.withPlan(t, "session", nil, func() { inside.Args[len(inside.Args)-1] = f.record })
 	if out, _ := inside.CombinedOutput(); inside.ProcessState.ExitCode() != 2 ||
 		!strings.Contains(string(out), "as the owner") {
@@ -277,7 +277,7 @@ func (f *probeFleet) incompatible(t *testing.T) {
 	}
 	writeFile(t, filepath.Join(dir, "overlay.json"), string(overlay), 0o600)
 	f.packages[nextBuild] = f.install(t, nextBuild)
-	program := filepath.Join(f.packages[nextBuild], "bin", "orrery")
+	program := filepath.Join(f.packages[nextBuild], "bin", "vada")
 	if err = os.Remove(program); err != nil {
 		t.Fatal(err)
 	}

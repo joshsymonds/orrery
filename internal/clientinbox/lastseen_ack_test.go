@@ -12,7 +12,7 @@ import (
 // no AckDeviceItems write is made, and one AckThrough writes one AckDeviceItems, which sets the last seen to its time.
 func TestDeviceLastSeenCoalescedByAck(t *testing.T) {
 	t.Parallel()
-	st := openInboxStore(t, filepath.Join(t.TempDir(), "orrery.db"))
+	st := openInboxStore(t, filepath.Join(t.TempDir(), "vada.db"))
 	fx := newInboxFixture(t, st, inboxRenderers())
 	// The stream tracker is the real registry over the counting store, so a TouchDevice would show here. The fixture's
 	// fake registry writes nothing, so it could not show one.

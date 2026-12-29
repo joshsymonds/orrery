@@ -44,7 +44,7 @@ func checkOpenDeliveries(t *testing.T, s *Store, want ...DeliveryRecord) {
 
 func TestDeliverySurvivesRestart(t *testing.T) {
 	t.Parallel()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openWriterAt(t, path)
 	if _, ok, err := s.Delivery(t.Context(), "design"); err != nil || ok {
 		t.Errorf("Delivery of an unknown id = %t, %v; want none", ok, err)
@@ -143,7 +143,7 @@ func TestClosedDeliveryStaysClosed(t *testing.T) {
 // Separate stores hold separate pools, so only the database can order these writes.
 func TestSaveDeliveryAdmitsOneOfConcurrentWriters(t *testing.T) {
 	t.Parallel()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	stores := []*Store{openWriterAt(t, path), openWriterAt(t, path), openWriterAt(t, path)}
 	for version := int64(1); version <= 3; version++ {
 		start := make(chan struct{})
@@ -200,7 +200,7 @@ func TestSaveDeliveryLeavesNothingWhenCanceled(t *testing.T) {
 // The database refuses what SaveDelivery refuses, so another statement cannot rewrite a Design's history.
 func TestDeliveryTableGuards(t *testing.T) {
 	t.Parallel()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openWriterAt(t, path)
 	open := DeliveryRecord{ID: "open", Version: 1, Data: []byte("open")}
 	closed := DeliveryRecord{ID: "closed", Version: 1, Data: []byte("closed"), Closed: true}
@@ -278,7 +278,7 @@ func TestOpenDeliveryIDsReadsOnlyTheIndex(t *testing.T) {
 		// idWidth is an eleven-byte id with its one-byte length, as PostgreSQL counts a short text.
 		idWidth = 12
 	)
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	seedMigrated(t, path)
 	trace := new(readTrace)
 	s, err := Open(t.Context(), path, noSync(), WithCallObserver(trace))
@@ -359,7 +359,7 @@ FROM generate_series($2::int, 1, -1) AS i`, dataBytes, open)
 
 func TestDeliveryOutputConflictRollsBackDecision(t *testing.T) {
 	t.Parallel()
-	s := openWriterAt(t, filepath.Join(t.TempDir(), "orrery.db"))
+	s := openWriterAt(t, filepath.Join(t.TempDir(), "vada.db"))
 	initial := DeliveryRecord{ID: "design", Version: 1, Data: []byte("original")}
 	if err := s.SaveDeliveryVersion(
 		t.Context(),

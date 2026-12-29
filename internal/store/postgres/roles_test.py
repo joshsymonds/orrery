@@ -25,23 +25,23 @@ class RoleTest(Cluster):
                     sql=(HERE / "roles.sql").read_text())
         writer, reader = self.connect("app"), self.connect("audit")
         with writer.transaction():
-            writer.execute("SELECT orrery_internal.begin_write('prompt')")
+            writer.execute("SELECT vada_internal.begin_write('prompt')")
             writer.execute("""
                 INSERT INTO events(session_id,kind,at,payload)
                 VALUES ('s','engine_prompt',1,'{"text":"hello"}')
             """)
-            self.assertEqual(writer.execute("SELECT orrery_internal.finish_write()").fetchone()[0]["seq"], 1)
+            self.assertEqual(writer.execute("SELECT vada_internal.finish_write()").fetchone()[0]["seq"], 1)
         self.assertEqual(reader.execute("""
-            SELECT orrery_internal.project_json(payload)->>'text' FROM events""").fetchone(), ("hello",))
+            SELECT vada_internal.project_json(payload)->>'text' FROM events""").fetchone(), ("hello",))
         for db in (reader, writer):
-            db.execute("SELECT version,digest FROM orrery_internal.controller_schema")
-            for statement in ("UPDATE orrery_internal.controller_schema SET version=4",
+            db.execute("SELECT version,digest FROM vada_internal.controller_schema")
+            for statement in ("UPDATE vada_internal.controller_schema SET version=4",
                               "ALTER TABLE events DISABLE TRIGGER ALL",
                               "CREATE TABLE public.forged(seq bigint)"):
                 with self.subTest(query=statement, role=db.info.user), self.assertRaises(psycopg.errors.InsufficientPrivilege):
                     db.execute(statement)
-        for statement in ("SELECT orrery_internal.begin_write()", "DELETE FROM events",
-                          "UPDATE orrery_internal.stream_heads SET high=0"):
+        for statement in ("SELECT vada_internal.begin_write()", "DELETE FROM events",
+                          "UPDATE vada_internal.stream_heads SET high=0"):
             with self.subTest(query=statement), self.assertRaises(psycopg.errors.InsufficientPrivilege):
                 reader.execute(statement)
         with self.assertRaises(psycopg.OperationalError):

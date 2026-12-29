@@ -6,7 +6,7 @@
 import { create } from "@bufbuild/protobuf";
 
 import type { Stories } from "./catalog/story";
-import { ConversationContextSchema } from "./gen/orrery/v1/orrery_pb";
+import { ConversationContextSchema } from "./gen/vada/v1/vada_pb";
 import { ContextMeter } from "./strip";
 import * as titlerow from "./titlerow";
 

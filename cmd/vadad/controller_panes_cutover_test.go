@@ -19,8 +19,8 @@ import (
 
 	"github.com/joshsymonds/vada/internal/closurejudge"
 	"github.com/joshsymonds/vada/internal/deskstream"
-	fleetv1 "github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1"
-	"github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1/fleetv1connect"
+	fleetv1 "github.com/joshsymonds/vada/internal/gen/vada/fleet/v1"
+	"github.com/joshsymonds/vada/internal/gen/vada/fleet/v1/fleetv1connect"
 	"github.com/joshsymonds/vada/internal/hostexec"
 	"github.com/joshsymonds/vada/internal/notice"
 	"github.com/joshsymonds/vada/internal/protocol"
@@ -72,7 +72,7 @@ func cutoverServe(t *testing.T, home string) string {
 func cutoverServeEnv(t *testing.T, getenv func(string) string, host string) string {
 	t.Helper()
 	pgtest.Seed(t, mustStorePath(t, getenv))
-	socket := filepath.Join(t.TempDir(), "orreryd.sock")
+	socket := filepath.Join(t.TempDir(), "vadad.sock")
 	opts, err := parseFlags([]string{
 		"--sessions", "--session-shell", "/bin/sh",
 		"--socket", socket,
@@ -139,7 +139,7 @@ func TestControllerPanesThroughNodeNoLocalTmux(t *testing.T) {
 	}
 
 	ctx := t.Context()
-	f := newInboxFixtureAt(t, openPaneStore(t, filepath.Join(t.TempDir(), "orrery.db")), noticeHostStart)
+	f := newInboxFixtureAt(t, openPaneStore(t, filepath.Join(t.TempDir(), "vada.db")), noticeHostStart)
 	f.subscribe()
 	hub := noticeHostRelay(f)
 	noHosts := func(string) string { return "" }
@@ -170,7 +170,7 @@ func TestControllerPanesThroughNodeNoLocalTmux(t *testing.T) {
 func TestPaneNoticesEveryHostOnePath(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	f := newInboxFixtureAt(t, openPaneStore(t, filepath.Join(t.TempDir(), "orrery.db")), noticeHostStart)
+	f := newInboxFixtureAt(t, openPaneStore(t, filepath.Join(t.TempDir(), "vada.db")), noticeHostStart)
 	f.subscribe()
 	hub := noticeHostRelay(f)
 	caller := &closureCaller{reply: json.RawMessage(closureReply)}
@@ -256,7 +256,7 @@ func TestControllerPanesThroughNodeTidyWaitsForSessions(t *testing.T) {
 		}
 	})
 
-	socket := filepath.Join(t.TempDir(), "orreryd.sock")
+	socket := filepath.Join(t.TempDir(), "vadad.sock")
 	opts, err := parseFlags([]string{
 		"--sessions", "--session-shell", "/bin/sh",
 		"--socket", socket,

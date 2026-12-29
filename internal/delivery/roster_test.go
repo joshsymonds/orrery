@@ -5,7 +5,7 @@ import (
 	"time"
 
 	"github.com/joshsymonds/vada/internal/delivery/scheduling/fleet"
-	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
+	v1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
 )
 
 func TestSetupStorageRecovery(t *testing.T) {

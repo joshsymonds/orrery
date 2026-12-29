@@ -19,7 +19,7 @@ import (
 )
 
 // helperEnv holds the destination that TestHelperProcess publishes when the test binary re-runs as a controller.
-const helperEnv = "ORRERY_PUBLICATION_TEST_TARGET"
+const helperEnv = "VADA_PUBLICATION_TEST_TARGET"
 
 // Where a controller that TestHelperProcess runs is killed.
 const (
@@ -662,7 +662,7 @@ func (p *project) crashStaged(t *testing.T, target Target) string {
 	t.Helper()
 	cmd, ended := controller(t, target, diesStaged)
 	wantKilled(t, cmd, ended)
-	left, err := filepath.Glob(filepath.Join(p.installed, ".orrery-publication-*"))
+	left, err := filepath.Glob(filepath.Join(p.installed, ".vada-publication-*"))
 	if err != nil || len(left) != 1 {
 		t.Fatalf("the crash left %v, error %v; want one staged file", left, err)
 	}
@@ -840,7 +840,7 @@ func TestRefusesWhatWasNotAuthorized(t *testing.T) {
 		"directory belongs to another user": func(t *testing.T, p *project, target *Target) {
 			t.Helper()
 			if os.Geteuid() != 0 {
-				target.Destination = "/orrery-publication-test"
+				target.Destination = "/vada-publication-test"
 				return
 			}
 			if err := os.Chown(p.installed, 1, 1); err != nil {

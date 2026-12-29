@@ -112,7 +112,7 @@ func TestStepMemoryExcluded(t *testing.T) {
 		if len(args) != 1 {
 			t.Fatalf("fake claude starts = %q, want one", args)
 		}
-		env := `{"ANTHROPIC_BASE_URL":"http://127.0.0.1:9","ORRERY_STAMP_TEST":"whole"}`
+		env := `{"ANTHROPIC_BASE_URL":"http://127.0.0.1:9","VADA_STAMP_TEST":"whole"}`
 		want := cronSettingsWant(env, testVada(t))
 		if got := cronSettingsArg(t, args[0]); got != want {
 			t.Fatalf("start --settings = %s, want %s", got, want)

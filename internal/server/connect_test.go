@@ -14,15 +14,15 @@ import (
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/proto"
 
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
-	"github.com/joshsymonds/vada/internal/gen/orrery/v1/orreryv1connect"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
+	"github.com/joshsymonds/vada/internal/gen/vada/v1/vadav1connect"
 	"github.com/joshsymonds/vada/internal/server"
 	"github.com/joshsymonds/vada/internal/store"
 	"github.com/joshsymonds/vada/internal/storetest"
 )
 
 // connectListPath is the Connect path of Sessions.List.
-const connectListPath = "/" + orreryv1connect.SessionsName + "/List"
+const connectListPath = "/" + vadav1connect.SessionsName + "/List"
 
 // connectHeader returns the headers of a request with login and contentType. The client header is set only
 // when withClient is true, and the Content-Type only when contentType is not empty.
@@ -70,12 +70,12 @@ func (h headerTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 
 // connectClient serves handler on an httptest server and returns a generated Sessions client whose requests
 // carry login and the client header.
-func connectClient(t *testing.T, handler http.Handler, login string) orreryv1connect.SessionsClient {
+func connectClient(t *testing.T, handler http.Handler, login string) vadav1connect.SessionsClient {
 	t.Helper()
 	srv := httptest.NewServer(handler)
 	t.Cleanup(srv.Close)
 	httpClient := &http.Client{Transport: headerTransport{base: http.DefaultTransport, login: login}}
-	return orreryv1connect.NewSessionsClient(httpClient, srv.URL)
+	return vadav1connect.NewSessionsClient(httpClient, srv.URL)
 }
 
 // sessionFields returns the ten mirrored fields of the row id. Each value names its field, so a swapped field
@@ -96,8 +96,8 @@ func sessionFields(id string) store.Fields {
 }
 
 // wantSessionMessage is the proto row List must answer for the row id written with sessionFields(id).
-func wantSessionMessage(id, server, pane string) *orreryv1.Session {
-	return &orreryv1.Session{
+func wantSessionMessage(id, server, pane string) *vadav1.Session {
+	return &vadav1.Session{
 		Id:            id,
 		Server:        server,
 		Pane:          pane,
@@ -158,7 +158,7 @@ func seedSessionStore(t *testing.T, path string) int64 {
 func disconnectSessionStore(t *testing.T, path string) {
 	t.Helper()
 	data, err := json.Marshal(
-		store.DatabaseLocation{Socket: t.TempDir(), Database: "orrery", Reader: "fixture", Writer: "fixture"},
+		store.DatabaseLocation{Socket: t.TempDir(), Database: "vada", Reader: "fixture", Writer: "fixture"},
 	)
 	if err != nil {
 		t.Fatal(err)
@@ -170,7 +170,7 @@ func disconnectSessionStore(t *testing.T, path string) {
 
 func TestConnectRequiresAllowedLogin(t *testing.T) {
 	t.Parallel()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	seedSessionStore(t, path)
 	handler := newConnectHandler(t, store.NewReader(path))
 
@@ -187,7 +187,7 @@ func TestConnectRequiresAllowedLogin(t *testing.T) {
 
 func TestConnectRequiresClientHeaderOnEveryMethod(t *testing.T) {
 	t.Parallel()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	seedSessionStore(t, path)
 	handler := newConnectHandler(t, store.NewReader(path))
 
@@ -202,7 +202,7 @@ func TestConnectRequiresClientHeaderOnEveryMethod(t *testing.T) {
 
 func TestConnectAdmitsConnectContentTypes(t *testing.T) {
 	t.Parallel()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	seedSessionStore(t, path)
 	handler := newConnectHandler(t, store.NewReader(path))
 
@@ -224,7 +224,7 @@ func TestConnectAdmitsConnectContentTypes(t *testing.T) {
 
 func TestConnectRejectsOtherContentTypes(t *testing.T) {
 	t.Parallel()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	seedSessionStore(t, path)
 	handler := newConnectHandler(t, store.NewReader(path))
 
@@ -239,16 +239,16 @@ func TestConnectRejectsOtherContentTypes(t *testing.T) {
 
 func TestConnectListThroughGeneratedClient(t *testing.T) {
 	t.Parallel()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	seq := seedSessionStore(t, path)
 	sessions := connectClient(t, newConnectHandler(t, store.NewReader(path)), allowedLogin)
 
-	got, err := sessions.List(t.Context(), connect.NewRequest(&orreryv1.ListRequest{}))
+	got, err := sessions.List(t.Context(), connect.NewRequest(&vadav1.ListRequest{}))
 	if err != nil {
 		t.Fatalf("List: %v", err)
 	}
-	want := &orreryv1.ListResponse{
-		Sessions: []*orreryv1.Session{
+	want := &vadav1.ListResponse{
+		Sessions: []*vadav1.Session{
 			wantSessionMessage("vada-1", "-L a", "%1"),
 			wantSessionMessage("vada-2", "-L a", "%2"),
 		},
@@ -261,12 +261,12 @@ func TestConnectListThroughGeneratedClient(t *testing.T) {
 
 func TestConnectListUnavailableWhenStoreIsMissing(t *testing.T) {
 	t.Parallel()
-	path := filepath.Join(t.TempDir(), "absent", "orrery.db")
+	path := filepath.Join(t.TempDir(), "absent", "vada.db")
 	handler := newConnectHandler(t, store.NewReader(path))
 
 	_, err := connectClient(t, handler, allowedLogin).List(
 		t.Context(),
-		connect.NewRequest(&orreryv1.ListRequest{}),
+		connect.NewRequest(&vadav1.ListRequest{}),
 	)
 	if got := connect.CodeOf(err); got != connect.CodeUnavailable {
 		t.Fatalf("List code: got %v (%v), want %v", got, err, connect.CodeUnavailable)
@@ -276,14 +276,14 @@ func TestConnectListUnavailableWhenStoreIsMissing(t *testing.T) {
 
 func TestConnectListUnavailableWhilePostgresIsOffline(t *testing.T) {
 	t.Parallel()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	seedSessionStore(t, path)
 	disconnectSessionStore(t, path)
 	handler := newConnectHandler(t, store.NewReader(path))
 
 	_, err := connectClient(t, handler, allowedLogin).List(
 		t.Context(),
-		connect.NewRequest(&orreryv1.ListRequest{}),
+		connect.NewRequest(&vadav1.ListRequest{}),
 	)
 	if got := connect.CodeOf(err); got != connect.CodeUnavailable {
 		t.Fatalf("List code: got %v (%v), want %v", got, err, connect.CodeUnavailable)
@@ -299,9 +299,9 @@ func assertPhoneStillAnswers(t *testing.T, handler http.Handler) {
 	t.Cleanup(srv.Close)
 	httpClient := &http.Client{Transport: headerTransport{base: http.DefaultTransport, login: allowedLogin}}
 
-	list, err := orreryv1connect.NewPanesClient(httpClient, srv.URL).List(
+	list, err := vadav1connect.NewPanesClient(httpClient, srv.URL).List(
 		t.Context(),
-		connect.NewRequest(&orreryv1.PanesListRequest{}),
+		connect.NewRequest(&vadav1.PanesListRequest{}),
 	)
 	if err != nil {
 		t.Fatalf("Panes.List: %v", err)
@@ -312,9 +312,9 @@ func assertPhoneStillAnswers(t *testing.T, handler http.Handler) {
 
 	p256dh, auth := pushKeys(t)
 	endpoint := "https://" + pushHost + "/synthetic-connect-still"
-	_, err = orreryv1connect.NewPushClient(httpClient, srv.URL).Register(
+	_, err = vadav1connect.NewPushClient(httpClient, srv.URL).Register(
 		t.Context(),
-		connect.NewRequest(&orreryv1.RegisterRequest{Endpoint: endpoint, P256Dh: p256dh, Auth: auth}),
+		connect.NewRequest(&vadav1.RegisterRequest{Endpoint: endpoint, P256Dh: p256dh, Auth: auth}),
 	)
 	if err != nil {
 		t.Fatalf("Push.Register: %v", err)

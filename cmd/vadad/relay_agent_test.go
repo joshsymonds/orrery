@@ -20,10 +20,10 @@ import (
 
 	"github.com/joshsymonds/vada/internal/fleetagent"
 	"github.com/joshsymonds/vada/internal/fleetctl"
-	fleetv1 "github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1"
-	fleetv1connect "github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1/fleetv1connect"
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
-	"github.com/joshsymonds/vada/internal/gen/orrery/v1/orreryv1connect"
+	fleetv1 "github.com/joshsymonds/vada/internal/gen/vada/fleet/v1"
+	fleetv1connect "github.com/joshsymonds/vada/internal/gen/vada/fleet/v1/fleetv1connect"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
+	"github.com/joshsymonds/vada/internal/gen/vada/v1/vadav1connect"
 	"github.com/joshsymonds/vada/internal/holder"
 	"github.com/joshsymonds/vada/internal/holderhost"
 	"github.com/joshsymonds/vada/internal/hostexec"
@@ -227,7 +227,7 @@ type idlePanes struct{}
 // Handler serves the Panes service with an empty listing.
 func (idlePanes) Handler() http.Handler {
 	mux := http.NewServeMux()
-	path, handler := orreryv1connect.NewPanesHandler(idlePanesService{})
+	path, handler := vadav1connect.NewPanesHandler(idlePanesService{})
 	mux.Handle(path, handler)
 	return mux
 }
@@ -245,14 +245,14 @@ func (idlePanes) DeclinePane(context.Context, string, string) error {
 
 // idlePanesService answers the Panes listing of idlePanes with no pane.
 type idlePanesService struct {
-	orreryv1connect.UnimplementedPanesHandler
+	vadav1connect.UnimplementedPanesHandler
 }
 
 // List returns no pane.
 func (idlePanesService) List(
-	context.Context, *connect.Request[orreryv1.PanesListRequest],
-) (*connect.Response[orreryv1.PanesListResponse], error) {
-	return connect.NewResponse(&orreryv1.PanesListResponse{}), nil
+	context.Context, *connect.Request[vadav1.PanesListRequest],
+) (*connect.Response[vadav1.PanesListResponse], error) {
+	return connect.NewResponse(&vadav1.PanesListResponse{}), nil
 }
 
 // idleClock is the clock of an agent in these tests whose timers never fire, so the agent sends no heartbeat of its own and

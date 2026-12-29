@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	fleetv1 "github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1"
+	fleetv1 "github.com/joshsymonds/vada/internal/gen/vada/fleet/v1"
 )
 
 // inboxIDs returns the ids of items, in order.
@@ -27,7 +27,7 @@ func inboxIDs(items []InboxItem) []int64 {
 func TestHostTakesStoreInboxOrder(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openWriterAt(t, path)
 	queued := time.Unix(1700004000, 0)
 	taken := time.Unix(1700004100, 0)
@@ -137,7 +137,7 @@ func TestHostTakesStoreInboxOrder(t *testing.T) {
 func TestQueueWorkSettlingLandsInOneWrite(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openWriterAt(t, path)
 	queued := time.Unix(1700004000, 0)
 	const kind = fleetv1.WorkKind_WORK_KIND_SCREEN

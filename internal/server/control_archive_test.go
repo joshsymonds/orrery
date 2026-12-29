@@ -8,9 +8,9 @@ import (
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/proto"
 
-	enginev1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
-	"github.com/joshsymonds/vada/internal/gen/orrery/v1/orreryv1connect"
+	enginev1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
+	"github.com/joshsymonds/vada/internal/gen/vada/v1/vadav1connect"
 )
 
 // archiveCalls returns Archive and Unarchive of the list row kind and id, each with the engine request it forwards.
@@ -18,19 +18,19 @@ func archiveCalls(kind, id string) []controlCall {
 	return []controlCall{
 		{
 			name: "Archive",
-			call: func(ctx context.Context, c orreryv1connect.ControlClient) (proto.Message, error) {
-				return replyOf(c.Archive(ctx, connect.NewRequest(&orreryv1.ArchiveRequest{Kind: kind, Id: id})))
+			call: func(ctx context.Context, c vadav1connect.ControlClient) (proto.Message, error) {
+				return replyOf(c.Archive(ctx, connect.NewRequest(&vadav1.ArchiveRequest{Kind: kind, Id: id})))
 			},
 			engine: &enginev1.ArchiveRowRequest{Kind: kind, Id: id},
-			reply:  &orreryv1.ArchiveResponse{},
+			reply:  &vadav1.ArchiveResponse{},
 		},
 		{
 			name: "Unarchive",
-			call: func(ctx context.Context, c orreryv1connect.ControlClient) (proto.Message, error) {
-				return replyOf(c.Unarchive(ctx, connect.NewRequest(&orreryv1.UnarchiveRequest{Kind: kind, Id: id})))
+			call: func(ctx context.Context, c vadav1connect.ControlClient) (proto.Message, error) {
+				return replyOf(c.Unarchive(ctx, connect.NewRequest(&vadav1.UnarchiveRequest{Kind: kind, Id: id})))
 			},
 			engine: &enginev1.UnarchiveRowRequest{Kind: kind, Id: id},
-			reply:  &orreryv1.UnarchiveResponse{},
+			reply:  &vadav1.UnarchiveResponse{},
 		},
 	}
 }

@@ -113,9 +113,9 @@ func (d *deliveryPeer) wakeEventText(t *testing.T, kind string, refs ...string) 
 		t.Fatalf("unexpected provider message %s: %v", d.Prompt, err)
 	}
 	body := request.Message.Content[0].Text
-	_, rest, opened := strings.Cut(body, `<orrery-event kind="`+kind+`"`)
-	event, _, closed := strings.Cut(rest, "</orrery-event>")
-	if !opened || !closed || strings.Count(body, "<orrery-event ") != 1 {
+	_, rest, opened := strings.Cut(body, `<vada-event kind="`+kind+`"`)
+	event, _, closed := strings.Cut(rest, "</vada-event>")
+	if !opened || !closed || strings.Count(body, "<vada-event ") != 1 {
 		t.Fatalf("want one %s event, got %s", kind, body)
 	}
 	for _, ref := range refs {
@@ -128,7 +128,7 @@ func (d *deliveryPeer) wakeEventText(t *testing.T, kind string, refs ...string) 
 
 func TestWakeOrdinaryStepAndInterfaces(t *testing.T) {
 	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	d := p.conversation(t, "Delegate a parser check")
 	child := p.wakeStep(t, d)
@@ -147,7 +147,7 @@ func TestWakeOrdinaryCommand(t *testing.T) {
 	t.Parallel()
 	p := newPeerProject(t)
 	hold, held := p.gateway(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 
 	for _, tc := range []struct {

@@ -7,7 +7,7 @@ import (
 
 func TestDeliveryContinuityConsumed(t *testing.T) {
 	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	p.agree(t)
 	d := p.next(t, "Director", "agreement")
@@ -27,7 +27,7 @@ func TestDeliveryContinuityConsumed(t *testing.T) {
 }
 func TestDeliveryContinuityNarrow(t *testing.T) {
 	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	p.agree(t)
 	d := p.next(t, "Director", "agreement")
@@ -79,7 +79,7 @@ func TestDeliveryContinuityNarrow(t *testing.T) {
 }
 func TestDeliveryContinuityPauseMessage(t *testing.T) {
 	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	p.agree(t)
 	d := p.next(t, "Director", "agreement")
@@ -89,7 +89,7 @@ func TestDeliveryContinuityPauseMessage(t *testing.T) {
 	p.returned(t, d.Session)
 	p.control(t, "resume", "execution", "EXECUTION_INTENT_ACTIVE")
 	wantExit(t, daemon.stop(t), 0)
-	daemon = p.startOrreryd(t, true)
+	daemon = p.startVadad(t, true)
 	s := p.inspect(t, 0).Design
 	if len(s.Invocations) != 0 || !directorNotified(s) {
 		t.Errorf("message remains on %s Director after resume and restart %v", s.DirectorSession, s.Notices)
@@ -97,7 +97,7 @@ func TestDeliveryContinuityPauseMessage(t *testing.T) {
 }
 func TestDeliveryContinuityRetainBlocked(t *testing.T) {
 	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	p.repair(t)
 	p.accept(t)
@@ -133,7 +133,7 @@ func TestDeliveryContinuityRetainBlocked(t *testing.T) {
 }
 func TestDeliveryContinuityRetainEvidence(t *testing.T) {
 	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	p.repair(t)
 	p.accept(t)
@@ -169,7 +169,7 @@ func TestDeliveryContinuityRetainEvidence(t *testing.T) {
 }
 func TestDeliveryContinuitySpecialist(t *testing.T) {
 	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	p.repair(t)
 	r := p.next(t, "Reviewer", "candidate")
@@ -185,7 +185,7 @@ func TestDeliveryContinuitySpecialist(t *testing.T) {
 }
 func TestDeliveryContinuityRoleFailure(t *testing.T) {
 	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	a := p.agreement()
 	profiles, ok := a["profiles"].(map[string]string)
@@ -227,7 +227,7 @@ func TestDeliveryContinuityRoleFailure(t *testing.T) {
 }
 func TestDeliveryContinuityDirectorProse(t *testing.T) {
 	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	p.agree(t)
 	d := p.next(t, "Director", "agreement")
@@ -247,7 +247,7 @@ func TestDeliveryContinuityDirectorProse(t *testing.T) {
 }
 func TestDeliveryContinuityLateAssignment(t *testing.T) {
 	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	e := p.direct(t, "")
 	e.act(
@@ -273,7 +273,7 @@ func TestDeliveryContinuityLateAssignment(t *testing.T) {
 }
 func TestDeliveryContinuityHistoricalArtifact(t *testing.T) {
 	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	p.repair(t)
 	p.accept(t)
@@ -295,7 +295,7 @@ func TestDeliveryContinuityHistoricalArtifact(t *testing.T) {
 }
 func TestDeliveryContinuityOldWait(t *testing.T) {
 	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	e := p.direct(t, "")
 	e.act(t, "device", "wait", fields{"event": "old-phone", "detail": "Need phone for populated output"})
@@ -351,7 +351,7 @@ func TestDeliveryContinuityOldWait(t *testing.T) {
 }
 func TestDeliveryContinuityReleasePause(t *testing.T) {
 	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	p.agree(t)
 	d := p.next(t, "Director", "agreement")
@@ -375,7 +375,7 @@ func TestDeliveryContinuityReleasePause(t *testing.T) {
 	p.returned(t, d.Session)
 	p.control(t, "resume", "execution", "EXECUTION_INTENT_ACTIVE")
 	wantExit(t, daemon.stop(t), 0)
-	daemon = p.startOrreryd(t, true)
+	daemon = p.startVadad(t, true)
 	s := p.inspect(t, 0).Design
 	if !s.Releases[0].Released || len(s.Invocations) != 3 || !directorNotified(s) {
 		t.Errorf(

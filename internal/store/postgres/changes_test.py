@@ -20,10 +20,10 @@ class ChangesTest(Cluster):
         self.addCleanup(self.pg.close)
 
     def begin(self):
-        self.pg.execute("SELECT orrery_internal.begin_write()")
+        self.pg.execute("SELECT vada_internal.begin_write()")
 
     def flush(self):
-        return self.pg.execute("SELECT orrery_internal.finish_write()").fetchone()[0]
+        return self.pg.execute("SELECT vada_internal.finish_write()").fetchone()[0]
 
     def test_outside_guard(self):
         with self.assertRaisesRegex(psycopg.Error, "outside"):
@@ -44,7 +44,7 @@ class ChangesTest(Cluster):
         ):
             with self.subTest(scope=scope, sql=statement), self.assertRaisesRegex(psycopg.Error, "scope"):
                 with self.pg.transaction(force_rollback=True):
-                    self.pg.execute("SELECT orrery_internal.begin_write(%s)", (scope,))
+                    self.pg.execute("SELECT vada_internal.begin_write(%s)", (scope,))
                     self.pg.execute(statement)
 
     def test_unfinished_write_cannot_commit(self):
@@ -65,11 +65,11 @@ class ChangesTest(Cluster):
                 for _ in range(512):
                     self.pg.execute("""
                         BEGIN;
-                        SELECT orrery_internal.begin_write('receipt');
-                        SELECT orrery_internal.finish_write();
+                        SELECT vada_internal.begin_write('receipt');
+                        SELECT vada_internal.finish_write();
                         COMMIT;
                     """)
-                sizes.append(self.pg.execute("SELECT pg_relation_size('pg_temp.orrery_pending')").fetchone()[0])
+                sizes.append(self.pg.execute("SELECT pg_relation_size('pg_temp.vada_pending')").fetchone()[0])
         self.assertLessEqual(sizes[-1], sizes[0], sizes)
 
     def test_capture_and_rollback(self):

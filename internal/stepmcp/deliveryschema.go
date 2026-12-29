@@ -10,7 +10,7 @@ import (
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protoreflect"
 
-	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
+	v1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
 )
 
 // The JSON Schema key of a type, and the types of the objects and strings of a delivery request.
@@ -125,9 +125,9 @@ func deliveryRequired() map[protoreflect.Name][]string {
 
 // deliveryNotes returns the descriptions of the fields whose names do not say enough, by message and field.
 func deliveryNotes() map[protoreflect.FullName]string {
-	const proposal = "orrery.engine.v1.DesignSubmission."
-	const query = "orrery.engine.v1.GuideRequest."
-	const audience = "orrery.engine.v1.Audience"
+	const proposal = "vada.engine.v1.DesignSubmission."
+	const query = "vada.engine.v1.GuideRequest."
+	const audience = "vada.engine.v1.Audience"
 
 	return map[protoreflect.FullName]string{
 		proposal + "review":              "One parallel Discovery. ownerWords quotes only the original request and decisions verbatim, excluding review permission, proposed solutions and tests. Supply repository and exact base. Optional projectFacts quote relevant existing behavior from tracked paths. Exclude proposal, implementation, tests and other findings.",
@@ -136,7 +136,7 @@ func deliveryNotes() map[protoreflect.FullName]string {
 		proposal + "owner_instruction":   "Full latest owner message verbatim. One decision per Design per message.",
 		proposal + "expected_generation": "Current agreed generation, zero for a new Design.",
 		proposal + "expected_draft":      "Current draft operation ID. Omit content to adopt this draft or the current agreement.",
-		proposal + "repository":          "Use . for this conversation’s .orrery.toml checkout or an absolute controller path. Supply the full base commit, intent and Blueprints.",
+		proposal + "repository":          "Use . for this conversation’s .vada.toml checkout or an absolute controller path. Supply the full base commit, intent and Blueprints.",
 		query + "repository":             "Absolute Git checkout path on the controller.",
 		query + "revision":               "What would ship, compared with the integration branch.",
 		query + "proposal":               "Complete guide text. Returns a patch for somebody with write access.",
@@ -318,10 +318,10 @@ func valueSchema(field protoreflect.FieldDescriptor) (map[string]any, error) {
 	}
 	switch field.Kind() {
 	case protoreflect.StringKind:
-		if field.FullName() == "orrery.engine.v1.InspectRequest.part" {
+		if field.FullName() == "vada.engine.v1.InspectRequest.part" {
 			return map[string]any{enumKey: deliveryParts()}, nil
 		}
-		if field.FullName() == "orrery.engine.v1.ReadDesignRequest.part" {
+		if field.FullName() == "vada.engine.v1.ReadDesignRequest.part" {
 			return map[string]any{enumKey: append(designParts(), draftRole)}, nil
 		}
 		return map[string]any{typeKey: stringType}, nil

@@ -17,8 +17,8 @@ import (
 	"github.com/joshsymonds/vada/internal/cli"
 	"github.com/joshsymonds/vada/internal/enginehost"
 	"github.com/joshsymonds/vada/internal/exectest"
-	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
-	"github.com/joshsymonds/vada/internal/gen/orrery/engine/v1/enginev1connect"
+	v1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
+	"github.com/joshsymonds/vada/internal/gen/vada/engine/v1/enginev1connect"
 )
 
 // testClock is the retry clock of a test. Its time moves only when a retry waits, so a retry costs no real time. onWait,

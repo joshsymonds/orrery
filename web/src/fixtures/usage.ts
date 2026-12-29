@@ -24,7 +24,7 @@ import {
   UsageSessionTotalsResponseSchema,
   type UsageSpendRequest,
   UsageSpendResponseSchema,
-} from "../gen/orrery/v1/usage_pb";
+} from "../gen/vada/v1/usage_pb";
 import { at } from "./clock";
 
 // sessionTotals is a session that its kinds' costs are known for, and that billed some of its list cost. Its four kinds

@@ -9,7 +9,7 @@ import (
 
 	"github.com/joshsymonds/vada/internal/store/pgtest"
 
-	fleetv1 "github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1"
+	fleetv1 "github.com/joshsymonds/vada/internal/gen/vada/fleet/v1"
 )
 
 // kindIndexName is the index on host_inbox, over each host's items by kind and then id.
@@ -24,7 +24,7 @@ func TestInboxItemsOfKindPlanSearchesHostAndKind(t *testing.T) {
 	if !ok {
 		t.Fatalf("query ListInboxOfKind is not defined in %s", queryPlanSource)
 	}
-	s := openWriterAt(t, filepath.Join(t.TempDir(), "orrery.db"))
+	s := openWriterAt(t, filepath.Join(t.TempDir(), "vada.db"))
 	details := planDetails(t, s.read.DB, "ListInboxOfKind", text)
 	t.Logf("EXPLAIN of ListInboxOfKind:\n%s", strings.Join(details, "\n"))
 
@@ -44,7 +44,7 @@ func TestInboxItemsOfKindPlanSearchesHostAndKind(t *testing.T) {
 func TestInboxItemsOfKindReturnsOwnKindInIDOrder(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	s := openWriterAt(t, filepath.Join(t.TempDir(), "orrery.db"))
+	s := openWriterAt(t, filepath.Join(t.TempDir(), "vada.db"))
 	queued := time.Unix(1700006000, 0)
 
 	queue := func(host string, kind fleetv1.WorkKind) int64 {
@@ -119,7 +119,7 @@ func TestReplaceUntakenCursorPlanSearchesHostKindFollow(t *testing.T) {
 	if !ok {
 		t.Fatalf("query ReplaceUntakenCursor is not defined in %s", queryPlanSource)
 	}
-	s := openWriterAt(t, filepath.Join(t.TempDir(), "orrery.db"))
+	s := openWriterAt(t, filepath.Join(t.TempDir(), "vada.db"))
 	details := planDetails(t, s.read.DB, "ReplaceUntakenCursor", text)
 	t.Logf("EXPLAIN of ReplaceUntakenCursor:\n%s", strings.Join(details, "\n"))
 
@@ -140,7 +140,7 @@ func TestReplaceUntakenCursorPlanSearchesHostKindFollow(t *testing.T) {
 func TestHostInboxReadPlansAvoidTheCursorIndex(t *testing.T) {
 	t.Parallel()
 	texts := sqlcQueryTexts(t)
-	s := openWriterAt(t, filepath.Join(t.TempDir(), "orrery.db"))
+	s := openWriterAt(t, filepath.Join(t.TempDir(), "vada.db"))
 
 	const kindSearch = "SEARCH host_inbox USING INDEX " + kindIndexName + " Index Scan ((host = $1) AND (kind = $2))"
 	const unsettledSearch = "SEARCH host_inbox USING INDEX host_inbox_unsettled Index Scan (host = $1)"

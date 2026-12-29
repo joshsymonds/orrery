@@ -11,7 +11,7 @@ import (
 // tool listing, each answered before the next is sent. The listing must name exactly the step tools, the
 // command must write nothing else to stdout, and it must exit 0 once stdin closes.
 func TestStepMCPServerCommandListsTheStepTools(t *testing.T) {
-	socket := filepath.Join(t.TempDir(), "orreryd.sock")
+	socket := filepath.Join(t.TempDir(), "vadad.sock")
 	cmd := startRun(t, "--socket", socket, "mcp", "--step")
 
 	cmd.send(mcpInitialize)

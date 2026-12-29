@@ -14,9 +14,9 @@ import (
 	"github.com/joshsymonds/vada/internal/delivery/workspace"
 	"github.com/joshsymonds/vada/internal/enginehost"
 	"github.com/joshsymonds/vada/internal/fleettest"
-	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
-	"github.com/joshsymonds/vada/internal/gen/orrery/engine/v1/enginev1connect"
-	wire "github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1"
+	v1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
+	"github.com/joshsymonds/vada/internal/gen/vada/engine/v1/enginev1connect"
+	wire "github.com/joshsymonds/vada/internal/gen/vada/fleet/v1"
 	"github.com/joshsymonds/vada/internal/hostexec"
 	"github.com/joshsymonds/vada/internal/portable"
 	"github.com/joshsymonds/vada/internal/protocol"
@@ -29,7 +29,7 @@ func TestPlacementRelay(t *testing.T) {
 	client := enginev1connect.NewDeliveryClient(srv.Client(), srv.URL)
 	req := connect.NewRequest(&v1.ActRequest{})
 	req.Header().Set(protocol.HeaderSession, "forged")
-	req.Header().Set("Orrery-Verified-Session", "forged")
+	req.Header().Set("Vada-Verified-Session", "forged")
 	_, act := client.Act(t.Context(), req)
 	_, inspect := client.Inspect(t.Context(), connect.NewRequest(&v1.InspectRequest{}))
 	_, control := client.Control(t.Context(), connect.NewRequest(&v1.ControlRequest{}))
@@ -170,7 +170,7 @@ func (f *checkFixture) checkPlacedReturn(t *testing.T, s *state, e *v1.Invocatio
 		t.Fatal(e)
 	}
 	repo := s.agreement().Repository
-	if roleGit(t, repo, "show", "refs/orrery/retained/"+head+":file") != "corrected" ||
+	if roleGit(t, repo, "show", "refs/vada/retained/"+head+":file") != "corrected" ||
 		strings.TrimSpace(roleGit(t, repo, "rev-parse", "HEAD")) != e.Base {
 		t.Fatal("controller checkout changed or commit lost")
 	}

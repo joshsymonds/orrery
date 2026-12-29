@@ -8,7 +8,7 @@ import { useLayoutEffect, useRef, useState } from "preact/hooks";
 
 import { nothingChanged, runWrite } from "./accountswrite";
 import { newStartId } from "./actions";
-import type { Schedule } from "./gen/orrery/v1/schedules_pb";
+import type { Schedule } from "./gen/vada/v1/schedules_pb";
 import { Icon } from "./glyphs";
 import { engineLabel, harnesses } from "./harness";
 import type { HostChoice } from "./hostreach";

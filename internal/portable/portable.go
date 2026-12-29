@@ -57,8 +57,8 @@ fail() { echo "$*" >&2; exit 1; }
 				"-c",
 				"advice.graftFileDeprecated=false",
 				"-c",
-				"alias.orrery-transfer=!sh -eu -c",
-				"orrery-transfer",
+				"alias.vada-transfer=!sh -eu -c",
+				"vada-transfer",
 				setup + script,
 				"portable",
 				l.Dir,
@@ -112,7 +112,7 @@ func (snap snapshot) install(ctx context.Context, source area, to Location, reco
 	if err = to.Host.MkdirAll(ctx, parent.Dir, privateDir); err != nil {
 		return fmt.Errorf("create destination parent: %w", err)
 	}
-	stage := Location{Host: to.Host, Dir: filepath.Join(parent.Dir, ".orrery-"+rand.Text())}
+	stage := Location{Host: to.Host, Dir: filepath.Join(parent.Dir, ".vada-"+rand.Text())}
 	format := "sha1"
 	if len(snap.head) == sha256Length {
 		format = "sha256"
@@ -173,7 +173,7 @@ func Retain(ctx context.Context, from, to Location, revision string) error {
 	}
 	_, err = to.run(ctx, nil, rootCheck+complete+`
  complete "$1" || fail "incomplete history: $1"
- ref=refs/orrery/retained/$1
+ ref=refs/vada/retained/$1
  old=$(git rev-parse --verify -q "$ref" || :)
  test "$old" = "$1" || git update-ref --no-deref "$ref" "$1" ""`, snap.head)
 	return err
@@ -182,7 +182,7 @@ func Retain(ctx context.Context, from, to Location, revision string) error {
 type snapshot struct{ head, index, work, tags string }
 
 func (snap snapshot) verify(ctx context.Context, to Location) error {
-	marker, err := to.Host.ReadRooted(ctx, to.Dir, ".git/orrery-copy")
+	marker, err := to.Host.ReadRooted(ctx, to.Dir, ".git/vada-copy")
 	if err != nil {
 		return fmt.Errorf("portable: verify destination %s: %w", to.Dir, err)
 	}
@@ -204,8 +204,8 @@ func (snap snapshot) verify(ctx context.Context, to Location) error {
 
 const restore = `
  if test "$4" != -; then
-   git cat-file blob "$4" > .git/orrery-tags
-   git update-ref --stdin < .git/orrery-tags
+   git cat-file blob "$4" > .git/vada-tags
+   git update-ref --stdin < .git/vada-tags
  fi
  git update-ref --no-deref HEAD "$1"
  git read-tree "$3"
@@ -215,7 +215,7 @@ const restore = `
  rm -- "$tmp/paths" "$tmp/attrs"
  git checkout-index --all
  git read-tree "$2"
- echo "$1 $2 $3" > .git/orrery-copy
+ echo "$1 $2 $3" > .git/vada-copy
 `
 
 // RetainBranch stages only the branch selected by a project's shipping
@@ -269,9 +269,9 @@ func (l Location) AddWorktree(ctx context.Context, dir, revision string) (string
 // before replying. A lost reply must not turn a subsequent inspection
 // of a possibly replaced registration into proof of its original identity.
 func (l Location) StageWorktree(ctx context.Context, dir, revision string) (string, error) {
-	return l.add(ctx, dir, revision, `test ! -e .git/orrery-stage || fail "staged registration already recorded"
+	return l.add(ctx, dir, revision, `test ! -e .git/vada-stage || fail "staged registration already recorded"
 `+addWorktree+`set -C
- printf '%s\n' "${1##*/}" "$id" > .git/orrery-stage
+ printf '%s\n' "${1##*/}" "$id" > .git/vada-stage
 `)
 }
 
@@ -285,7 +285,7 @@ func (l Location) add(ctx context.Context, dir, revision, script string) (string
 
 // StageIdentity reads the original registration for a controller-selected stage.
 func (l Location) StageIdentity(ctx context.Context, name string) (string, error) {
-	data, err := l.Host.ReadRooted(ctx, l.Dir, ".git/orrery-stage")
+	data, err := l.Host.ReadRooted(ctx, l.Dir, ".git/vada-stage")
 	if err != nil {
 		return "", fmt.Errorf("read staged registration: %w", err)
 	}

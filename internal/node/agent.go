@@ -10,7 +10,7 @@ import (
 	"sync"
 	"time"
 
-	fleetv1 "github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1"
+	fleetv1 "github.com/joshsymonds/vada/internal/gen/vada/fleet/v1"
 	"github.com/joshsymonds/vada/internal/holder"
 	"github.com/joshsymonds/vada/internal/holderhost"
 	"github.com/joshsymonds/vada/internal/hostexec"
@@ -55,7 +55,7 @@ type AgentConfig struct {
 	// Roots are the absolute directories whose folders the agent reports and checks. Each root's folders are reported
 	// together, and a folder is admitted when it lies under any one of them. Empty serves none.
 	Roots []string
-	// ConfigDir is the Vada config directory, ~/.config/orrery or $XDG_CONFIG_HOME/orrery. The git and file ops may
+	// ConfigDir is the Vada config directory, ~/.config/vada or $XDG_CONFIG_HOME/vada. The git and file ops may
 	// name paths under it, as they may under Roots and StateDir. Empty allows none.
 	ConfigDir string
 	// ClaudeDir is Claude's directory, ~/.claude, where its settings live. The git and file ops may name

@@ -4,7 +4,7 @@ import { showBackground } from "./desktop/appearance";
 import { useContext, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 
 import type { Conversation } from "./conversation";
-import type { HostEntry } from "./gen/orrery/v1/orrery_pb";
+import type { HostEntry } from "./gen/vada/v1/vada_pb";
 import { Icon, serviceIcon } from "./glyphs";
 import { engineLabel } from "./harness";
 import type { Fold } from "./headfold";

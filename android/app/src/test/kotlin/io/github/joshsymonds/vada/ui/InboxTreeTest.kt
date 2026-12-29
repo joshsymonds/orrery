@@ -197,7 +197,7 @@ class InboxTreeTest {
 
     @Test
     fun shellSessionPanesAreNeverConversations() {
-        val projects = tree(panes = listOf(tmux("%1", "o1", "/home/user/repo", session = "_orrery-shell-1")))
+        val projects = tree(panes = listOf(tmux("%1", "o1", "/home/user/repo", session = "_vada-shell-1")))
         assertTrue(projects.isEmpty())
     }
 

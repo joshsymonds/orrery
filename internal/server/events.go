@@ -12,8 +12,8 @@ import (
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/encoding/protojson"
 
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
-	"github.com/joshsymonds/vada/internal/gen/orrery/v1/orreryv1connect"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
+	"github.com/joshsymonds/vada/internal/gen/vada/v1/vadav1connect"
 	"github.com/joshsymonds/vada/internal/store"
 )
 
@@ -35,7 +35,7 @@ type eventReader interface {
 	Events(ctx context.Context, after int64, limit int) (store.EventPage, error)
 }
 
-// eventsServer answers orrery.v1.Events from the store reader. A nil reader answers unavailable. Each stream waits
+// eventsServer answers vada.v1.Events from the store reader. A nil reader answers unavailable. Each stream waits
 // on changes for a change to the store between its reads. Closing shutdown ends every open stream with Unavailable,
 // and a nil shutdown never closes.
 type eventsServer struct {
@@ -56,8 +56,8 @@ type eventsServer struct {
 // error message is fixed.
 func (e eventsServer) Watch(
 	ctx context.Context,
-	req *connect.Request[orreryv1.WatchRequest],
-	stream *connect.ServerStream[orreryv1.WatchResponse],
+	req *connect.Request[vadav1.WatchRequest],
+	stream *connect.ServerStream[vadav1.WatchResponse],
 ) error {
 	return endWithin(ctx, e.watch(ctx, req.Msg.GetAfter(), stream), e.sendTimeout, e.shutdown)
 }
@@ -66,7 +66,7 @@ func (e eventsServer) Watch(
 func (e eventsServer) watch(
 	ctx context.Context,
 	after int64,
-	stream *connect.ServerStream[orreryv1.WatchResponse],
+	stream *connect.ServerStream[vadav1.WatchResponse],
 ) error {
 	if e.reader == nil {
 		return listError(connect.CodeUnavailable, "store unavailable")
@@ -114,7 +114,7 @@ func (e eventsServer) watch(
 // event read, or after when page holds none.
 func (e eventsServer) sendPage(
 	ctx context.Context,
-	stream *connect.ServerStream[orreryv1.WatchResponse],
+	stream *connect.ServerStream[vadav1.WatchResponse],
 	after int64,
 	page store.EventPage,
 ) (int64, error) {
@@ -151,7 +151,7 @@ type textKey struct {
 // returns the text each block of page now has been sent, so a block that left Unfinished is forgotten.
 func (e eventsServer) sendTexts(
 	ctx context.Context,
-	stream *connect.ServerStream[orreryv1.WatchResponse],
+	stream *connect.ServerStream[vadav1.WatchResponse],
 	sent map[textKey]string,
 	page store.EventPage,
 ) (map[textKey]string, error) {
@@ -171,11 +171,11 @@ func (e eventsServer) sendTexts(
 		if block.BlockIndex < math.MinInt32 || block.BlockIndex > math.MaxInt32 {
 			return sent, listError(connect.CodeInternal, "read events")
 		}
-		msg := &orreryv1.WatchResponse{
+		msg := &vadav1.WatchResponse{
 			Seq:       page.Newest,
 			SessionId: block.SessionID,
-			Event: &orreryv1.WatchResponse_EngineText{
-				EngineText: &orreryv1.EngineText{
+			Event: &vadav1.WatchResponse_EngineText{
+				EngineText: &vadav1.EngineText{
 					MessageId: block.MessageID, Index: int32(block.BlockIndex), ParentToolUseId: block.ParentToolUseID,
 					Kind: block.Kind, Text: block.Text,
 				},
@@ -331,15 +331,15 @@ func checkCursor(after int64, page store.EventPage) error {
 
 // watchMessage converts one store event to its proto message, with the typed payload for its kind, or with no event set
 // for a kind that has no typed message.
-func watchMessage(event store.Event) (*orreryv1.WatchResponse, error) {
-	msg := &orreryv1.WatchResponse{Seq: event.Seq, SessionId: event.SessionID, At: event.At}
+func watchMessage(event store.Event) (*vadav1.WatchResponse, error) {
+	msg := &vadav1.WatchResponse{Seq: event.Seq, SessionId: event.SessionID, At: event.At}
 	switch event.Kind {
 	case store.EventSessionAdded:
-		msg.Event = &orreryv1.WatchResponse_SessionAdded{
-			SessionAdded: &orreryv1.SessionAdded{Server: event.Server, Pane: event.Pane},
+		msg.Event = &vadav1.WatchResponse_SessionAdded{
+			SessionAdded: &vadav1.SessionAdded{Server: event.Server, Pane: event.Pane},
 		}
 	case store.EventSessionChanged:
-		msg.Event = &orreryv1.WatchResponse_SessionChanged{SessionChanged: &orreryv1.SessionChanged{
+		msg.Event = &vadav1.WatchResponse_SessionChanged{SessionChanged: &vadav1.SessionChanged{
 			State:               event.Changes.State,
 			Changed:             event.Changes.Changed,
 			Seen:                event.Changes.Seen,
@@ -353,7 +353,7 @@ func watchMessage(event store.Event) (*orreryv1.WatchResponse, error) {
 			ConversationSummary: event.Changes.ConversationSummary,
 		}}
 	case store.EventSessionRemoved:
-		msg.Event = &orreryv1.WatchResponse_SessionRemoved{SessionRemoved: &orreryv1.SessionRemoved{}}
+		msg.Event = &vadav1.WatchResponse_SessionRemoved{SessionRemoved: &vadav1.SessionRemoved{}}
 	default:
 		if err := setEngineEvent(msg, event); err != nil {
 			return nil, err
@@ -364,50 +364,50 @@ func watchMessage(event store.Event) (*orreryv1.WatchResponse, error) {
 
 // setEngineEvent sets the typed payload of msg from the stored payload of an engine event. The payload must decode
 // exactly into its message, so a key the message lacks is an error, except in a prompt (see decodePrompt).
-func setEngineEvent(msg *orreryv1.WatchResponse, event store.Event) error {
+func setEngineEvent(msg *vadav1.WatchResponse, event store.Event) error {
 	switch event.Kind {
 	case store.EventEngineAdded:
-		body := &orreryv1.EngineAdded{}
+		body := &vadav1.EngineAdded{}
 		if err := protojson.Unmarshal([]byte(event.Payload), body); err != nil {
 			return fmt.Errorf("decode %s event %d: %w", event.Kind, event.Seq, err)
 		}
-		msg.Event = &orreryv1.WatchResponse_EngineAdded{EngineAdded: body}
+		msg.Event = &vadav1.WatchResponse_EngineAdded{EngineAdded: body}
 	case store.EventEngineChanged:
 		body, err := engineChanged(event.Payload)
 		if err != nil {
 			return fmt.Errorf("decode %s event %d: %w", event.Kind, event.Seq, err)
 		}
-		msg.Event = &orreryv1.WatchResponse_EngineChanged{EngineChanged: body}
+		msg.Event = &vadav1.WatchResponse_EngineChanged{EngineChanged: body}
 	case store.EventEnginePrompt:
 		body, err := decodePrompt(event.Payload)
 		if err != nil {
 			return fmt.Errorf("decode %s event %d: %w", event.Kind, event.Seq, err)
 		}
-		msg.Event = &orreryv1.WatchResponse_EnginePrompt{EnginePrompt: body}
+		msg.Event = &vadav1.WatchResponse_EnginePrompt{EnginePrompt: body}
 	case store.EventEngineBlock:
-		body := &orreryv1.EngineBlock{}
+		body := &vadav1.EngineBlock{}
 		if err := protojson.Unmarshal([]byte(event.Payload), body); err != nil {
 			return fmt.Errorf("decode %s event %d: %w", event.Kind, event.Seq, err)
 		}
-		msg.Event = &orreryv1.WatchResponse_EngineBlock{EngineBlock: body}
+		msg.Event = &vadav1.WatchResponse_EngineBlock{EngineBlock: body}
 	case store.EventEngineRequest:
-		body := &orreryv1.EngineRequest{}
+		body := &vadav1.EngineRequest{}
 		if err := protojson.Unmarshal([]byte(event.Payload), body); err != nil {
 			return fmt.Errorf("decode %s event %d: %w", event.Kind, event.Seq, err)
 		}
-		msg.Event = &orreryv1.WatchResponse_EngineRequest{EngineRequest: body}
+		msg.Event = &vadav1.WatchResponse_EngineRequest{EngineRequest: body}
 	case store.EventEngineRequestCancelled:
-		body := &orreryv1.EngineRequestCanceled{}
+		body := &vadav1.EngineRequestCanceled{}
 		if err := protojson.Unmarshal([]byte(event.Payload), body); err != nil {
 			return fmt.Errorf("decode %s event %d: %w", event.Kind, event.Seq, err)
 		}
-		msg.Event = &orreryv1.WatchResponse_EngineRequestCanceled{EngineRequestCanceled: body}
+		msg.Event = &vadav1.WatchResponse_EngineRequestCanceled{EngineRequestCanceled: body}
 	case store.EventEngineTurnEnded:
-		body := &orreryv1.EngineTurnEnded{}
+		body := &vadav1.EngineTurnEnded{}
 		if err := protojson.Unmarshal([]byte(event.Payload), body); err != nil {
 			return fmt.Errorf("decode %s event %d: %w", event.Kind, event.Seq, err)
 		}
-		msg.Event = &orreryv1.WatchResponse_EngineTurnEnded{EngineTurnEnded: body}
+		msg.Event = &vadav1.WatchResponse_EngineTurnEnded{EngineTurnEnded: body}
 	default:
 		return setEngineActivityEvent(msg, event)
 	}
@@ -417,32 +417,32 @@ func setEngineEvent(msg *orreryv1.WatchResponse, event store.Event) error {
 // setEngineActivityEvent sets the typed payload of msg from the stored payload of an engine_interrupt, engine_task or
 // engine_call_long event, and leaves msg as it is for any other kind. The payload must decode exactly into its message,
 // as setEngineEvent requires.
-func setEngineActivityEvent(msg *orreryv1.WatchResponse, event store.Event) error {
+func setEngineActivityEvent(msg *vadav1.WatchResponse, event store.Event) error {
 	switch event.Kind {
 	case store.EventEngineInterrupt:
-		body := &orreryv1.EngineInterrupt{}
+		body := &vadav1.EngineInterrupt{}
 		if err := protojson.Unmarshal([]byte(event.Payload), body); err != nil {
 			return fmt.Errorf("decode %s event %d: %w", event.Kind, event.Seq, err)
 		}
-		msg.Event = &orreryv1.WatchResponse_EngineInterrupt{EngineInterrupt: body}
+		msg.Event = &vadav1.WatchResponse_EngineInterrupt{EngineInterrupt: body}
 	case store.EventEngineTask:
-		body := &orreryv1.EngineTask{}
+		body := &vadav1.EngineTask{}
 		if err := protojson.Unmarshal([]byte(event.Payload), body); err != nil {
 			return fmt.Errorf("decode %s event %d: %w", event.Kind, event.Seq, err)
 		}
-		msg.Event = &orreryv1.WatchResponse_EngineTask{EngineTask: body}
+		msg.Event = &vadav1.WatchResponse_EngineTask{EngineTask: body}
 	case store.EventEngineCallLong:
-		body := &orreryv1.EngineCallLong{}
+		body := &vadav1.EngineCallLong{}
 		if err := protojson.Unmarshal([]byte(event.Payload), body); err != nil {
 			return fmt.Errorf("decode %s event %d: %w", event.Kind, event.Seq, err)
 		}
-		msg.Event = &orreryv1.WatchResponse_EngineCallLong{EngineCallLong: body}
+		msg.Event = &vadav1.WatchResponse_EngineCallLong{EngineCallLong: body}
 	}
 	return nil
 }
 
 // engineChanged decodes an engine_changed payload, whose only key is fields, into its EngineChanged message.
-func engineChanged(payload string) (*orreryv1.EngineChanged, error) {
+func engineChanged(payload string) (*vadav1.EngineChanged, error) {
 	var envelope map[string]json.RawMessage
 	if err := json.Unmarshal([]byte(payload), &envelope); err != nil {
 		return nil, fmt.Errorf("decode payload: %w", err)
@@ -451,7 +451,7 @@ func engineChanged(payload string) (*orreryv1.EngineChanged, error) {
 	if !ok || len(envelope) != 1 {
 		return nil, errors.New("payload is not a fields object")
 	}
-	body := &orreryv1.EngineChanged{}
+	body := &vadav1.EngineChanged{}
 	if err := protojson.Unmarshal(fields, body); err != nil {
 		return nil, fmt.Errorf("decode fields: %w", err)
 	}
@@ -472,7 +472,7 @@ func newEventsHandler(
 	if reader != nil {
 		service.reader = reader
 	}
-	path, handler := orreryv1connect.NewEventsHandler(service, opts...)
+	path, handler := vadav1connect.NewEventsHandler(service, opts...)
 	return path, withResponseWriter(handler)
 }
 
@@ -487,15 +487,15 @@ func withResponseWriter(next http.Handler) http.Handler {
 
 func (e eventsServer) sendRoles(
 	ctx context.Context,
-	stream *connect.ServerStream[orreryv1.WatchResponse],
+	stream *connect.ServerStream[vadav1.WatchResponse],
 	sub *hubSubscriber,
 	after int64,
 ) error {
 	for _, id := range e.changes.takeRoles(sub) {
-		hint := &orreryv1.WatchResponse{
+		hint := &vadav1.WatchResponse{
 			SessionId: id,
 			Seq:       after,
-			Event:     &orreryv1.WatchResponse_EngineChanged{EngineChanged: &orreryv1.EngineChanged{}},
+			Event:     &vadav1.WatchResponse_EngineChanged{EngineChanged: &vadav1.EngineChanged{}},
 		}
 		if sendErr := sendWithin(ctx, e.sendTimeout, e.shutdown, stream.Send, hint); sendErr != nil {
 			return fmt.Errorf("send service refresh: %w", sendErr)

@@ -12,9 +12,9 @@ import (
 
 	"google.golang.org/protobuf/proto"
 
-	fleetv1 "github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1"
-	fleetv1connect "github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1/fleetv1connect"
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
+	fleetv1 "github.com/joshsymonds/vada/internal/gen/vada/fleet/v1"
+	fleetv1connect "github.com/joshsymonds/vada/internal/gen/vada/fleet/v1/fleetv1connect"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
 	"github.com/joshsymonds/vada/internal/open"
 	"github.com/joshsymonds/vada/internal/server"
 	"github.com/joshsymonds/vada/internal/store"
@@ -39,8 +39,8 @@ func noFleetCalls(t *testing.T) fleetv1connect.HostsClient {
 
 // storedControllerEntry returns the entry Host.Status gives the controller when its stored report is
 // controllerReport(): reachable, heard at reportUnix, with the percents its health reported.
-func storedControllerEntry() *orreryv1.HostEntry {
-	return &orreryv1.HostEntry{
+func storedControllerEntry() *vadav1.HostEntry {
+	return &vadav1.HostEntry{
 		Name: routingController, LoadPercent: statusLocalLoad, MemoryPercent: statusLocalMemory, Heard: reportUnix,
 		Reachable: true,
 	}
@@ -67,14 +67,14 @@ func (c *reportClock) Set(at time.Time) {
 }
 
 // reportedPanesOfB returns the panes host b reports, as its heartbeat carries them: each without its host.
-func reportedPanesOfB() []*orreryv1.Pane {
-	return []*orreryv1.Pane{
+func reportedPanesOfB() []*vadav1.Pane {
+	return []*vadav1.Pane{
 		{
-			Id: "%5", OrreryId: "b-5", Session: "b-work", Window: 2, Cwd: readsBFolder, Command: "claude",
+			Id: "%5", VadaId: "b-5", Session: "b-work", Window: 2, Cwd: readsBFolder, Command: "claude",
 			State: "waiting", Summary: "b summary", Label: "b label", Changed: 1700000500, Seen: 1700000600,
 			Question: "b asks", Context: "b context", Tool: "Bash", ClaudeSession: "b-claude",
 		},
-		{Id: "%6", OrreryId: "b-6", State: "idle"},
+		{Id: "%6", VadaId: "b-6", State: "idle"},
 	}
 }
 
@@ -89,7 +89,7 @@ func reportedHeartbeat() *fleetv1.Heartbeat {
 
 // wantPanesOfB returns the panes Panes.List lists for host b: each as reportedPanesOfB gives it, naming host b, and
 // unreachable when unreachable is set.
-func wantPanesOfB(unreachable bool) []*orreryv1.Pane {
+func wantPanesOfB(unreachable bool) []*vadav1.Pane {
 	panes := reportedPanesOfB()
 	for _, pane := range panes {
 		pane.Host = routingHost
@@ -99,7 +99,7 @@ func wantPanesOfB(unreachable bool) []*orreryv1.Pane {
 }
 
 // requirePanes requires got to hold the panes of want, in order, and reports each pane that differs.
-func requirePanes(t *testing.T, want, got []*orreryv1.Pane) {
+func requirePanes(t *testing.T, want, got []*vadav1.Pane) {
 	t.Helper()
 	if len(got) != len(want) {
 		t.Fatalf("panes = %v, want %v", got, want)
@@ -140,7 +140,7 @@ func readsPicker(t *testing.T, root, claude string) func() (open.Config, error) 
 	return func() (open.Config, error) { return cfg, nil }
 }
 
-func reportProposals(t *testing.T, handler http.Handler) []*orreryv1.StartProposal {
+func reportProposals(t *testing.T, handler http.Handler) []*vadav1.StartProposal {
 	t.Helper()
 	got, err := propose(t, handler, "example text")
 	if err != nil {
@@ -167,7 +167,7 @@ func TestReadsFromReportsHostStatus(t *testing.T) {
 	t.Parallel()
 	handler := readsHandler(t, reportNow, nil)
 
-	requireHostEntries(t, []*orreryv1.HostEntry{
+	requireHostEntries(t, []*vadav1.HostEntry{
 		storedControllerEntry(),
 		{Name: routingHost, LoadPercent: statusBLoad, MemoryPercent: statusBMemory, Heard: reportUnix, Reachable: true},
 		{Name: statusHostC, StatsUnread: "no health received"},
@@ -187,7 +187,7 @@ func TestReadsFromReportsPickerPropose(t *testing.T) {
 	}, "\n")+"\n")
 	handler := readsHandler(t, reportNow, readsPicker(t, root, claude), controllerDir)
 
-	requireProposals(t, []*orreryv1.StartProposal{
+	requireProposals(t, []*vadav1.StartProposal{
 		{Host: routingHost, Dir: readsBFolder},
 		{Host: routingController, Dir: controllerDir},
 	}, reportProposals(t, handler))
@@ -217,34 +217,34 @@ func TestReadsFromReportsOfflineAfterSixtySeconds(t *testing.T) {
 	clock := &reportClock{now: time.Unix(reportUnix, 0)}
 	handler := readsHandler(t, clock.Now, readsPicker(t, root, claude), controllerDir)
 	controller := storedControllerEntry()
-	controllerUnreachable := &orreryv1.HostEntry{
+	controllerUnreachable := &vadav1.HostEntry{
 		Name: routingController, LoadPercent: statusLocalLoad, MemoryPercent: statusLocalMemory, Heard: reportUnix,
 	}
-	neverHeard := &orreryv1.HostEntry{Name: statusHostC, StatsUnread: "no health received"}
-	bReachable := &orreryv1.HostEntry{
+	neverHeard := &vadav1.HostEntry{Name: statusHostC, StatsUnread: "no health received"}
+	bReachable := &vadav1.HostEntry{
 		Name: routingHost, LoadPercent: statusBLoad, MemoryPercent: statusBMemory, Heard: reportUnix, Reachable: true,
 	}
-	bUnreachable := &orreryv1.HostEntry{
+	bUnreachable := &vadav1.HostEntry{
 		Name: routingHost, LoadPercent: statusBLoad, MemoryPercent: statusBMemory, Heard: reportUnix,
 	}
-	proposedB := []*orreryv1.StartProposal{
+	proposedB := []*vadav1.StartProposal{
 		{Host: routingHost, Dir: readsBFolder},
 		{Host: routingController, Dir: controllerDir},
 	}
-	proposedControllerOnly := []*orreryv1.StartProposal{{Host: routingController, Dir: controllerDir}}
+	proposedControllerOnly := []*vadav1.StartProposal{{Host: routingController, Dir: controllerDir}}
 
 	requirePanes(t, wantPanesOfB(false), listPanes(t, handler))
-	requireHostEntries(t, []*orreryv1.HostEntry{controller, bReachable, neverHeard}, statusEntries(t, handler))
+	requireHostEntries(t, []*vadav1.HostEntry{controller, bReachable, neverHeard}, statusEntries(t, handler))
 	requireProposals(t, proposedB, reportProposals(t, handler))
 
 	clock.Set(time.Unix(reportUnix+60, 0))
-	requireHostEntries(t, []*orreryv1.HostEntry{controller, bReachable, neverHeard}, statusEntries(t, handler))
+	requireHostEntries(t, []*vadav1.HostEntry{controller, bReachable, neverHeard}, statusEntries(t, handler))
 
 	clock.Set(time.Unix(reportUnix+61, 0))
 	requirePanes(t, wantPanesOfB(true), listPanes(t, handler))
 	requireHostEntries(
 		t,
-		[]*orreryv1.HostEntry{controllerUnreachable, bUnreachable, neverHeard},
+		[]*vadav1.HostEntry{controllerUnreachable, bUnreachable, neverHeard},
 		statusEntries(t, handler),
 	)
 	requireProposals(t, proposedControllerOnly, reportProposals(t, handler))

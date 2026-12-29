@@ -18,7 +18,7 @@ import {
   HostStatusResponseSchema,
   type Pane,
   PaneSchema,
-} from "./gen/orrery/v1/orrery_pb";
+} from "./gen/vada/v1/vada_pb";
 import { type Row, rowsFrom } from "./rows";
 import { installTestDom, removeTestDom, teardownOnce } from "./testdom";
 import { turn, until as waitUntil } from "./testwait";

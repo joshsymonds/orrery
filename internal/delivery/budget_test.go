@@ -7,7 +7,7 @@ import (
 
 	"google.golang.org/protobuf/encoding/protojson"
 
-	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
+	v1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
 )
 
 func TestSchedulingBudgetOverride(t *testing.T) {
@@ -15,15 +15,15 @@ func TestSchedulingBudgetOverride(t *testing.T) {
 	repo := t.TempDir()
 	roleGit(t, repo, "init", "-q")
 	recipe := `{"activate":"host","scheduling":{"hosts":[{"host":"a"}],"budgetMicros":1000000}}`
-	if err := os.WriteFile(filepath.Join(repo, ".orrery.json"), []byte(recipe), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(repo, ".vada.json"), []byte(recipe), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	roleGit(t, repo, "add", ".orrery.json")
+	roleGit(t, repo, "add", ".vada.json")
 	roleGit(t, repo, "-c", "user.name=Example", "-c", "user.email=a@example.org", "commit", "-qm", "recipe")
 
 	for policy, want := range map[string]int64{`{}`: 1000000, `{"budgetMicros":0}`: 0} {
 		var req, decoded v1.ControlRequest
-		input := `{"environment":{"recipe":".orrery.json","scheduling":` + policy + `}}`
+		input := `{"environment":{"recipe":".vada.json","scheduling":` + policy + `}}`
 		if err := protojson.Unmarshal([]byte(input), &req); err != nil {
 			t.Fatal(err)
 		}

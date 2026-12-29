@@ -6,7 +6,7 @@ import (
 
 	"google.golang.org/protobuf/proto"
 
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
 )
 
 func TestRegistryProtoRoundTrip(t *testing.T) {
@@ -62,16 +62,16 @@ func registryContexts() []Context {
 }
 
 // fullProto is the protobuf form of fullRegistry, written field by field.
-func fullProto() *orreryv1.RouteRegistry {
-	return &orreryv1.RouteRegistry{
+func fullProto() *vadav1.RouteRegistry {
+	return &vadav1.RouteRegistry{
 		DefaultContext: "main",
 		Seats:          protoSeats(),
 		Contexts:       protoContexts(),
 	}
 }
 
-func protoSeats() []*orreryv1.RouteSeat {
-	return []*orreryv1.RouteSeat{
+func protoSeats() []*vadav1.RouteSeat {
+	return []*vadav1.RouteSeat{
 		{
 			Id: "inj", AuthMode: "inject", Upstream: "http://gateway.example.test:8080", Model: "example-model",
 			ApiKeyEnvFile: "EXAMPLE_API_KEY", AwsProfile: "example-profile", AwsRegion: "us-east-1",
@@ -83,12 +83,12 @@ func protoSeats() []*orreryv1.RouteSeat {
 	}
 }
 
-func protoContexts() []*orreryv1.RouteContext {
-	return []*orreryv1.RouteContext{
+func protoContexts() []*vadav1.RouteContext {
+	return []*vadav1.RouteContext{
 		{
 			Id: "main", DefaultSeat: "fwd",
 			Models: map[string]string{"example-model": "inj", "example-sigv4": "fwd"},
-			Subagents: &orreryv1.RouteSubagents{
+			Subagents: &vadav1.RouteSubagents{
 				DefaultSeat: "fwd",
 				AgentTypes:  map[string]string{"explore": "inj", "plan": "fwd"},
 				Models:      map[string]string{"example-haiku": "inj"},

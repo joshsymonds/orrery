@@ -8,7 +8,7 @@ import (
 
 	"google.golang.org/protobuf/encoding/protojson"
 
-	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
+	v1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
 	"github.com/joshsymonds/vada/internal/waittest"
 )
 
@@ -24,11 +24,11 @@ func TestWakeMove(t *testing.T) {
 	child := p.wakeStep(t, d)
 	p.yieldWake(t, d, "Delegated")
 	source := holderPID(t, filepath.Join(filepath.Dir(p.dbPath), "holders", d.Session))
-	wantExit(t, p.orrery(t, "session", "move", d.Session, "--host", "destination"), 0)
+	wantExit(t, p.vada(t, "session", "move", d.Session, "--host", "destination"), 0)
 
 	inspect := func() *v1.Placement {
 		t.Helper()
-		out := p.orrery(t, "session", "inspect", d.Session)
+		out := p.vada(t, "session", "inspect", d.Session)
 		wantExit(t, out, 0)
 		var placement v1.Placement
 		if err := protojson.Unmarshal([]byte(out.stdout), &placement); err != nil {
@@ -54,7 +54,7 @@ func TestWakeMove(t *testing.T) {
 	daemon = start()
 	node := portableNode(t, p, addr, secret)
 	defer func() { wantExit(t, node.stop(t), 0) }()
-	t.Cleanup(func() { clearHolder(t, filepath.Join(p.root, "destination", "orrery", "holders", d.Session)) })
+	t.Cleanup(func() { clearHolder(t, filepath.Join(p.root, "destination", "vada", "holders", d.Session)) })
 	waittest.Until(t, node.done, "destination report", func() bool {
 		for _, report := range p.hostReports(t) {
 			if report.Host == "destination" {

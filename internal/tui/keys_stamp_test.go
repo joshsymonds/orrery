@@ -15,7 +15,7 @@ import (
 // stampedSettings is the settings file of the synthetic stamp. Its env holds a loopback base URL
 // and a value with a single quote and a format, which the claude window's command must carry
 // unchanged.
-const stampedSettings = `{"env":{"ANTHROPIC_BASE_URL":"http://127.0.0.1:9/ctx/example","ORRERY_NOTE":"it's #{session_name}"}}`
+const stampedSettings = `{"env":{"ANTHROPIC_BASE_URL":"http://127.0.0.1:9/ctx/example","VADA_NOTE":"it's #{session_name}"}}`
 
 // recordingClaude puts a synthetic claude first on PATH. It records each argument, NUL-terminated,
 // in the returned marker file, which is in src's directory so that a wait sees it written,

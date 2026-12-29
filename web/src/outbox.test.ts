@@ -9,14 +9,14 @@ import { observedPrompt, send } from "./actions";
 import { deviceStorageKey, type DeviceStorage } from "./device";
 import { rowsFrom } from "./rows";
 import { applyDelta } from "./conversation";
-import { HeadlessSessionSchema, SayRequestSchema, SendTextRequestSchema, SessionsWatchConversationResponseSchema } from "./gen/orrery/v1/orrery_pb";
+import { HeadlessSessionSchema, SayRequestSchema, SendTextRequestSchema, SessionsWatchConversationResponseSchema } from "./gen/vada/v1/vada_pb";
 import { type FakeHandlers, FakeInbox } from "./fakeinbox";
 import {
   InboxTakeResponseSchema,
   MessageReceiptSchema,
   type MessageReceipt,
   ReceiptState,
-} from "./gen/orrery/v1/inbox_pb";
+} from "./gen/vada/v1/inbox_pb";
 import { type Outbox, type OutboxBody, type SendResult, seqStorageKey } from "./outbox";
 import { turn } from "./testwait";
 
@@ -101,12 +101,12 @@ test("send: an id and a device_seq rising across outboxes sharing storage", asyn
 test("send continues the device sequence shared with earlier releases", async () => {
   const fake = new FakeInbox(answering);
   const storage = memoryStorage();
-  storage.setItem("orrery.device.seq", "41");
+  storage.setItem("vada.device.seq", "41");
   const outbox = outboxOf(fake, storage);
   fake.attach(outbox);
   await outbox.send(say("next"));
   assert.equal(fake.messages[0].deviceSeq, 42n);
-  assert.equal(storage.getItem("orrery.device.seq"), "42");
+  assert.equal(storage.getItem("vada.device.seq"), "42");
 });
 
 test("InboxSendWeb: a repeat of an equal body after a Send with no answer carries the same id and device_seq", async () => {

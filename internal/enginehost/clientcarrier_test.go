@@ -14,8 +14,8 @@ import (
 	"github.com/joshsymonds/vada/internal/clientinbox/clientinboxtest"
 	"github.com/joshsymonds/vada/internal/clientsend"
 	"github.com/joshsymonds/vada/internal/fleetctl"
-	fleetv1 "github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1"
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
+	fleetv1 "github.com/joshsymonds/vada/internal/gen/vada/fleet/v1"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
 	"github.com/joshsymonds/vada/internal/protocol"
 	"github.com/joshsymonds/vada/internal/store"
 	"github.com/joshsymonds/vada/internal/waittest"
@@ -97,10 +97,10 @@ func newCarrierRig(t *testing.T, withKeeper bool) *carrierRig {
 
 	registry := clientinboxtest.NewRegistry()
 	registry.SetDevice(
-		&orreryv1.Device{Id: carrierPhone, User: carrierUser, Kind: orreryv1.DeviceKind_DEVICE_KIND_ANDROID},
+		&vadav1.Device{Id: carrierPhone, User: carrierUser, Kind: vadav1.DeviceKind_DEVICE_KIND_ANDROID},
 	)
 	registry.SetDevice(
-		&orreryv1.Device{Id: carrierLaptop, User: carrierUser, Kind: orreryv1.DeviceKind_DEVICE_KIND_WEB},
+		&vadav1.Device{Id: carrierLaptop, User: carrierUser, Kind: vadav1.DeviceKind_DEVICE_KIND_WEB},
 	)
 	var keeper PaneKeeper
 	if withKeeper {
@@ -125,12 +125,12 @@ func (r *carrierRig) nextSeq() int64 {
 }
 
 // send sends msg from device through the sender, as Inbox.Send does, and returns the receipt it answers.
-func (r *carrierRig) send(t *testing.T, device string, msg *orreryv1.ClientMessage) *orreryv1.MessageReceipt {
+func (r *carrierRig) send(t *testing.T, device string, msg *vadav1.ClientMessage) *vadav1.MessageReceipt {
 	t.Helper()
 	resp, err := r.sender.Part()(
 		t.Context(),
 		clientinbox.Caller{Login: carrierUser, Device: device},
-		&orreryv1.InboxSendRequest{Message: msg},
+		&vadav1.InboxSendRequest{Message: msg},
 	)
 	if err != nil {
 		t.Fatalf("Send of message %s: %v", msg.GetId(), err)
@@ -140,16 +140,16 @@ func (r *carrierRig) send(t *testing.T, device string, msg *orreryv1.ClientMessa
 
 // settled waits until the receipt of the message id is no longer sent, and returns it. The carry of the message settles
 // it, so the wait ends on the carry's record of the change.
-func (r *carrierRig) settled(t *testing.T, id string) *orreryv1.MessageReceipt {
+func (r *carrierRig) settled(t *testing.T, id string) *vadav1.MessageReceipt {
 	t.Helper()
-	var receipt *orreryv1.MessageReceipt
+	var receipt *vadav1.MessageReceipt
 	waittest.Until(t, nil, "the receipt of message "+id+" leaves sent", func() bool {
 		got, err := r.sender.Receipt(t.Context(), id)
 		if err != nil {
 			t.Fatalf("Receipt of message %s: %v", id, err)
 		}
 		receipt = got
-		return got.GetState() != orreryv1.ReceiptState_RECEIPT_STATE_SENT
+		return got.GetState() != vadav1.ReceiptState_RECEIPT_STATE_SENT
 	})
 	return receipt
 }
@@ -271,27 +271,27 @@ func (r *carrierRig) waitPromptState(t *testing.T, id, promptID, state string) {
 
 // Message builders. Each takes the message's id and its device sequence number.
 
-func sayMessage(id string, seq int64, session, text string) *orreryv1.ClientMessage {
-	return &orreryv1.ClientMessage{Id: id, DeviceSeq: seq, Body: &orreryv1.ClientMessage_Say{
-		Say: &orreryv1.SayRequest{Id: session, Text: text},
+func sayMessage(id string, seq int64, session, text string) *vadav1.ClientMessage {
+	return &vadav1.ClientMessage{Id: id, DeviceSeq: seq, Body: &vadav1.ClientMessage_Say{
+		Say: &vadav1.SayRequest{Id: session, Text: text},
 	}}
 }
 
-func answerMessage(id string, seq int64, session, requestID, answer string) *orreryv1.ClientMessage {
-	return &orreryv1.ClientMessage{Id: id, DeviceSeq: seq, Body: &orreryv1.ClientMessage_Answer{
-		Answer: &orreryv1.AnswerRequest{Id: session, RequestId: requestID, Answer: answer},
+func answerMessage(id string, seq int64, session, requestID, answer string) *vadav1.ClientMessage {
+	return &vadav1.ClientMessage{Id: id, DeviceSeq: seq, Body: &vadav1.ClientMessage_Answer{
+		Answer: &vadav1.AnswerRequest{Id: session, RequestId: requestID, Answer: answer},
 	}}
 }
 
-func sendTextMessage(id string, seq int64, host, text string) *orreryv1.ClientMessage {
-	return &orreryv1.ClientMessage{Id: id, DeviceSeq: seq, Body: &orreryv1.ClientMessage_SendText{
-		SendText: &orreryv1.SendTextRequest{Pane: carrierPane, Text: text, Host: host},
+func sendTextMessage(id string, seq int64, host, text string) *vadav1.ClientMessage {
+	return &vadav1.ClientMessage{Id: id, DeviceSeq: seq, Body: &vadav1.ClientMessage_SendText{
+		SendText: &vadav1.SendTextRequest{Pane: carrierPane, Text: text, Host: host},
 	}}
 }
 
-func sendKeysMessage(id string, seq int64, host string, keys []string, question string) *orreryv1.ClientMessage {
-	return &orreryv1.ClientMessage{Id: id, DeviceSeq: seq, Body: &orreryv1.ClientMessage_SendKeys{
-		SendKeys: &orreryv1.SendKeysRequest{
+func sendKeysMessage(id string, seq int64, host string, keys []string, question string) *vadav1.ClientMessage {
+	return &vadav1.ClientMessage{Id: id, DeviceSeq: seq, Body: &vadav1.ClientMessage_SendKeys{
+		SendKeys: &vadav1.SendKeysRequest{
 			Pane: carrierPane, Keys: keys, ExpectQuestion: proto.String(question), Host: host,
 		},
 	}}
@@ -299,8 +299,8 @@ func sendKeysMessage(id string, seq int64, host string, keys []string, question 
 
 // wantReceipt fails the test unless receipt is in state with the code and reason, and is queued as queued says.
 func wantReceipt(
-	t *testing.T, what string, receipt *orreryv1.MessageReceipt,
-	state orreryv1.ReceiptState, code, reason string, queued bool,
+	t *testing.T, what string, receipt *vadav1.MessageReceipt,
+	state vadav1.ReceiptState, code, reason string, queued bool,
 ) {
 	t.Helper()
 	if receipt.GetState() != state || receipt.GetCode() != code || receipt.GetReason() != reason ||
@@ -332,7 +332,7 @@ func TestReceiptMeaningPerKind(t *testing.T) {
 
 		rig.send(t, carrierPhone, sayMessage("say-ok", rig.nextSeq(), session, "second"))
 		wantReceipt(t, "say written to claude", rig.settled(t, "say-ok"),
-			orreryv1.ReceiptState_RECEIPT_STATE_DELIVERED, "", "", false)
+			vadav1.ReceiptState_RECEIPT_STATE_DELIVERED, "", "", false)
 		// The prompt carries the client of the Android device that sent it.
 		history := waitHistory(t, engineOf(rig.manager), rig.path, session, "the prompt of say-ok",
 			func(h store.EngineHistory) bool {
@@ -345,7 +345,7 @@ func TestReceiptMeaningPerKind(t *testing.T) {
 
 		rig.send(t, carrierPhone, sayMessage("say-refused", rig.nextSeq(), "no-such-session", "hello"))
 		wantReceipt(t, "say to an unknown session", rig.settled(t, "say-refused"),
-			orreryv1.ReceiptState_RECEIPT_STATE_FAILED, "not_found",
+			vadav1.ReceiptState_RECEIPT_STATE_FAILED, "not_found",
 			"say to session no-such-session: no such session: engine session no-such-session: no engine session", false)
 	})
 
@@ -363,12 +363,12 @@ func TestReceiptMeaningPerKind(t *testing.T) {
 
 		rig.send(t, carrierPhone, answerMessage("answer-ok", rig.nextSeq(), session, requestID, "red"))
 		wantReceipt(t, "answer to the open question", rig.settled(t, "answer-ok"),
-			orreryv1.ReceiptState_RECEIPT_STATE_DELIVERED, "", "", false)
+			vadav1.ReceiptState_RECEIPT_STATE_DELIVERED, "", "", false)
 
 		// The question is answered, so the same request id is no longer open.
 		rig.send(t, carrierPhone, answerMessage("answer-refused", rig.nextSeq(), session, requestID, "red"))
 		wantReceipt(t, "answer to a closed question", rig.settled(t, "answer-refused"),
-			orreryv1.ReceiptState_RECEIPT_STATE_FAILED, "not_found",
+			vadav1.ReceiptState_RECEIPT_STATE_FAILED, "not_found",
 			"answer session "+session+": session: no open request with that id", false)
 	})
 
@@ -379,14 +379,14 @@ func TestReceiptMeaningPerKind(t *testing.T) {
 
 		receipt := rig.send(t, carrierLaptop, sendTextMessage("text-ok", rig.nextSeq(), carrierPaneHost, "hello"))
 		wantReceipt(t, "text sent to a host with a stream", receipt,
-			orreryv1.ReceiptState_RECEIPT_STATE_SENT, "", "", false)
+			vadav1.ReceiptState_RECEIPT_STATE_SENT, "", "", false)
 		work := takeWork(t, works)
 		if work.GetSendText().GetText() != "hello" {
 			t.Fatalf("Take sent %v, want the text hello", work)
 		}
 		rig.reportResult(t, &fleetv1.Result{Id: work.GetId(), Ok: true})
 		wantReceipt(t, "text typed in the pane", rig.settled(t, "text-ok"),
-			orreryv1.ReceiptState_RECEIPT_STATE_DELIVERED, "", "", false)
+			vadav1.ReceiptState_RECEIPT_STATE_DELIVERED, "", "", false)
 		// The pane send carries the client of the web device that sent it.
 		if got := paneSendClient(t, rig, "text-ok"); got != clientWeb {
 			t.Fatalf("client of the pane send of text-ok = %q, want %q", got, clientWeb)
@@ -398,7 +398,7 @@ func TestReceiptMeaningPerKind(t *testing.T) {
 			Id: work.GetId(), ResultCode: fleetv1.ResultCode_RESULT_CODE_NOT_FOUND, Detail: "pane %1 is gone",
 		})
 		wantReceipt(t, "text to a pane that is gone", rig.settled(t, "text-refused"),
-			orreryv1.ReceiptState_RECEIPT_STATE_FAILED, "not_found", "pane %1 is gone", false)
+			vadav1.ReceiptState_RECEIPT_STATE_FAILED, "not_found", "pane %1 is gone", false)
 		if got := rig.undeliveredOf(t); got.host != carrierPaneHost || got.work.GetId() != work.GetId() {
 			t.Fatalf("Undelivered got host %s work %v, want host %s work %s",
 				got.host, got.work, carrierPaneHost, work.GetId())
@@ -418,7 +418,7 @@ func TestReceiptMeaningPerKind(t *testing.T) {
 		}
 		rig.reportResult(t, &fleetv1.Result{Id: work.GetId(), Ok: true})
 		wantReceipt(t, "keys typed in the pane", rig.settled(t, "keys-ok"),
-			orreryv1.ReceiptState_RECEIPT_STATE_DELIVERED, "", "", false)
+			vadav1.ReceiptState_RECEIPT_STATE_DELIVERED, "", "", false)
 
 		// The question is gone, so the host refuses the keys, and the pane is not sent them.
 		rig.send(
@@ -433,7 +433,7 @@ func TestReceiptMeaningPerKind(t *testing.T) {
 			Detail:     "question not open",
 		})
 		wantReceipt(t, "keys to a pane whose question is gone", rig.settled(t, "keys-refused"),
-			orreryv1.ReceiptState_RECEIPT_STATE_FAILED, "unknown", "question not open", false)
+			vadav1.ReceiptState_RECEIPT_STATE_FAILED, "unknown", "question not open", false)
 	})
 
 	t.Run("queued_pane_without_stream", func(t *testing.T) {
@@ -443,7 +443,7 @@ func TestReceiptMeaningPerKind(t *testing.T) {
 		// No Take is open for the host, so the Work waits in its inbox and the receipt says so.
 		receipt := rig.send(t, carrierPhone, sendTextMessage("queued-text", rig.nextSeq(), carrierPaneHost, "x"))
 		wantReceipt(t, "text to a host with no stream", receipt,
-			orreryv1.ReceiptState_RECEIPT_STATE_SENT, "", "", true)
+			vadav1.ReceiptState_RECEIPT_STATE_SENT, "", "", true)
 	})
 
 	t.Run("pane_refused_before_queueing", func(t *testing.T) {
@@ -452,16 +452,16 @@ func TestReceiptMeaningPerKind(t *testing.T) {
 
 		rig.send(t, carrierPhone, sendTextMessage("no-host", rig.nextSeq(), "", "x"))
 		wantReceipt(t, "text that names no host", rig.settled(t, "no-host"),
-			orreryv1.ReceiptState_RECEIPT_STATE_FAILED, "invalid_argument", "pane call names no host", false)
+			vadav1.ReceiptState_RECEIPT_STATE_FAILED, "invalid_argument", "pane call names no host", false)
 
 		rig.send(t, carrierPhone, sendKeysMessage("unlisted", rig.nextSeq(), "nowhere", []string{"y"}, "Q?"))
 		wantReceipt(t, "keys to a host the Keeper does not list", rig.settled(t, "unlisted"),
-			orreryv1.ReceiptState_RECEIPT_STATE_FAILED, "not_found", "no agent for host nowhere", true)
+			vadav1.ReceiptState_RECEIPT_STATE_FAILED, "not_found", "no agent for host nowhere", true)
 
 		noKeeper := newCarrierRig(t, false)
 		noKeeper.send(t, carrierPhone, sendTextMessage("no-keeper", noKeeper.nextSeq(), carrierPaneHost, "x"))
 		wantReceipt(t, "text with no Keeper", noKeeper.settled(t, "no-keeper"),
-			orreryv1.ReceiptState_RECEIPT_STATE_FAILED, "unavailable", keeperUnavailableMessage, true)
+			vadav1.ReceiptState_RECEIPT_STATE_FAILED, "unavailable", keeperUnavailableMessage, true)
 	})
 
 	t.Run("session_message_while_it_waits_for_a_turn", func(t *testing.T) {
@@ -479,13 +479,13 @@ func TestReceiptMeaningPerKind(t *testing.T) {
 		// With no Take open for the session's host, the message is queued.
 		rig.send(t, carrierPhone, sayMessage("say-no-stream", rig.nextSeq(), session, "no stream"))
 		wantReceipt(t, "say to a session whose host has no stream", rig.settled(t, "say-no-stream"),
-			orreryv1.ReceiptState_RECEIPT_STATE_DELIVERED, "", "", true)
+			vadav1.ReceiptState_RECEIPT_STATE_DELIVERED, "", "", true)
 		rig.waitPromptState(t, session, "say-no-stream", store.PromptQueued)
 
 		rig.openTake(t, testHostName)
 		rig.send(t, carrierPhone, sayMessage("say-waiting", rig.nextSeq(), session, "waits for the turn"))
 		wantReceipt(t, "say waiting for a turn", rig.settled(t, "say-waiting"),
-			orreryv1.ReceiptState_RECEIPT_STATE_DELIVERED, "", "", false)
+			vadav1.ReceiptState_RECEIPT_STATE_DELIVERED, "", "", false)
 		rig.waitPromptState(t, session, "say-waiting", store.PromptQueued)
 
 		// Withdrawn from the queue, it is still delivered, and the queued set tells it is canceled.
@@ -494,7 +494,7 @@ func TestReceiptMeaningPerKind(t *testing.T) {
 		}
 		rig.waitPromptState(t, session, "say-waiting", store.PromptCancelled)
 		if got, err := rig.sender.Receipt(t.Context(), "say-waiting"); err != nil ||
-			got.GetState() != orreryv1.ReceiptState_RECEIPT_STATE_DELIVERED {
+			got.GetState() != vadav1.ReceiptState_RECEIPT_STATE_DELIVERED {
 			t.Fatalf("receipt after the withdrawal = %v, %v, want delivered", got, err)
 		}
 
@@ -502,14 +502,14 @@ func TestReceiptMeaningPerKind(t *testing.T) {
 		// is discarded.
 		rig.send(t, carrierPhone, sayMessage("say-discarded", rig.nextSeq(), session, "discarded"))
 		wantReceipt(t, "say that stops in the queue", rig.settled(t, "say-discarded"),
-			orreryv1.ReceiptState_RECEIPT_STATE_DELIVERED, "", "", false)
+			vadav1.ReceiptState_RECEIPT_STATE_DELIVERED, "", "", false)
 		rig.waitPromptState(t, session, "say-discarded", store.PromptQueued)
 		if err := rig.manager.Stop(t.Context(), session); err != nil {
 			t.Fatalf("Stop: %v", err)
 		}
 		rig.waitPromptState(t, session, "say-discarded", store.PromptDiscarded)
 		if got, err := rig.sender.Receipt(t.Context(), "say-discarded"); err != nil ||
-			got.GetState() != orreryv1.ReceiptState_RECEIPT_STATE_DELIVERED {
+			got.GetState() != vadav1.ReceiptState_RECEIPT_STATE_DELIVERED {
 			t.Fatalf("receipt after the discard = %v, %v, want delivered", got, err)
 		}
 	})
@@ -529,7 +529,7 @@ func TestSendFailedKeepsText(t *testing.T) {
 		rig.reportResult(t, &fleetv1.Result{
 			Id: work.GetId(), ResultCode: fleetv1.ResultCode_RESULT_CODE_NOT_FOUND, Detail: "pane %1 is gone",
 		})
-		if got := rig.settled(t, "kept-text"); got.GetState() != orreryv1.ReceiptState_RECEIPT_STATE_FAILED {
+		if got := rig.settled(t, "kept-text"); got.GetState() != vadav1.ReceiptState_RECEIPT_STATE_FAILED {
 			t.Fatalf("receipt = %v, want failed", got)
 		}
 		assertStoredText(t, rig, "kept-text", "text kept")
@@ -539,7 +539,7 @@ func TestSendFailedKeepsText(t *testing.T) {
 		t.Parallel()
 		rig := newCarrierRig(t, true)
 		rig.send(t, carrierPhone, sayMessage("kept-say", rig.nextSeq(), "no-such-session", "say kept"))
-		if got := rig.settled(t, "kept-say"); got.GetState() != orreryv1.ReceiptState_RECEIPT_STATE_FAILED {
+		if got := rig.settled(t, "kept-say"); got.GetState() != vadav1.ReceiptState_RECEIPT_STATE_FAILED {
 			t.Fatalf("receipt = %v, want failed", got)
 		}
 		assertStoredText(t, rig, "kept-say", "say kept")
@@ -553,7 +553,7 @@ func assertStoredText(t *testing.T, rig *carrierRig, id, text string) {
 	if err != nil {
 		t.Fatalf("ClientMessage %s: %v", id, err)
 	}
-	var msg orreryv1.ClientMessage
+	var msg vadav1.ClientMessage
 	if err := proto.Unmarshal(stored.Body, &msg); err != nil {
 		t.Fatalf("decode the stored body of %s: %v", id, err)
 	}

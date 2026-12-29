@@ -244,7 +244,7 @@ func TestOverrunIsNeverOfferedOrTakenFromTheProtectedShare(t *testing.T) {
 	if !y.use(greedy, 4) {
 		t.Error("three processors of overrun do not call for a round")
 	}
-	// Five of eight processors are Orrery's and greedy uses four of them.
+	// Five of eight processors are Vada's and greedy uses four of them.
 	if free := y.snapshot().Hosts[0].Free.MilliCPU; free != 1000 {
 		t.Errorf("%d milli-CPU free beside an overrun, want 1000", free)
 	}

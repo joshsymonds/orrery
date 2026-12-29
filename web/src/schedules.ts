@@ -5,7 +5,7 @@
 import type { Client } from "@connectrpc/connect";
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 
-import type { Schedule, Schedules } from "./gen/orrery/v1/schedules_pb";
+import type { Schedule, Schedules } from "./gen/vada/v1/schedules_pb";
 import { checkoutKey, type Project, projectOf, type ScheduleRoutes } from "./tree";
 
 export type ScheduleClient = Client<typeof Schedules>;

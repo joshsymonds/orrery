@@ -10,12 +10,12 @@ import (
 
 	"connectrpc.com/connect"
 
-	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
+	v1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
 	"github.com/joshsymonds/vada/internal/holder"
 )
 
-// The test in this file SIGKILLs orreryd after a writing step's turn is limited. The LIMIT prompt makes the fake claude
-// end its turn at a seven_day usage limit, which frees its process and holds the step open. The test restarts orreryd on
+// The test in this file SIGKILLs vadad after a writing step's turn is limited. The LIMIT prompt makes the fake claude
+// end its turn at a seven_day usage limit, which frees its process and holds the step open. The test restarts vadad on
 // the same store and state directory, checks that the step still reads open and limited with the limit's kind and reset,
 // and that no fake claude was respawned. It then resumes the step, whose fake claude holds its turn until the release
 // exists, and checks that the step ends done.
@@ -24,18 +24,18 @@ import (
 const limitKillPrompt = "LIMIT"
 
 // limitKillResets is the reset, in unix seconds, of the seven_day limit the LIMIT turn reports. It falls in March 2030.
-// The orreryds' due passes read the system clock, so before then they never find the limit reset and resume the step:
+// The vadads' due passes read the system clock, so before then they never find the limit reset and resume the step:
 // the test resumes it itself.
 const limitKillResets = 1900000000
 
 // TestStepLimitSigkillKeepsLimitedStepAndResumesDone proves that a writing step whose turn ends at a usage limit stays
-// limited across a SIGKILL and restart of orreryd, with its limit's kind and reset, and that a resume after the restart
+// limited across a SIGKILL and restart of vadad, with its limit's kind and reset, and that a resume after the restart
 // ends the step done.
 func TestStepLimitSigkillKeepsLimitedStepAndResumesDone(t *testing.T) {
 	t.Parallel()
 	r := newStepReadoptRig(t)
 	r.f.nodeClock = newClockDriver(t)
-	daemon := r.f.startOrreryd(t, true, "--holder-scope", r.scope)
+	daemon := r.f.startVadad(t, true, "--holder-scope", r.scope)
 	r.f.waitHostReport(t, time.Time{})
 	id := r.startStep(t, limitKillPrompt)
 	t.Cleanup(func() { clearHolder(t, filepath.Join(r.stateDir, "holders", id)) })
@@ -44,9 +44,9 @@ func TestStepLimitSigkillKeepsLimitedStepAndResumesDone(t *testing.T) {
 	// fake's stdin, and the fake exits at once.
 	waitGone(t, fakeClaudePID(t, r.worktree))
 
-	killOrreryd(t, daemon)
+	killVadad(t, daemon)
 	prior := r.f.priorHostReport(t)
-	restarted := r.f.startOrreryd(t, true, "--holder-scope", r.scope)
+	restarted := r.f.startVadad(t, true, "--holder-scope", r.scope)
 	step := r.step(t, id)
 	if end := step.GetEnd(); end != "" {
 		t.Fatalf("step %s ended %q after the restart, want it open", id, end)

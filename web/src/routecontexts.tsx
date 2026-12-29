@@ -12,7 +12,7 @@ import { useState } from "preact/hooks";
 import type { Note } from "./accountstable";
 import { couldNotTell, nothingChanged, runWrite } from "./accountswrite";
 import type { createClients } from "./client";
-import { type RouteContext, type RouteRegistry, RouteRegistrySchema, type RouteSubagents } from "./gen/orrery/v1/accounts_pb";
+import { type RouteContext, type RouteRegistry, RouteRegistrySchema, type RouteSubagents } from "./gen/vada/v1/accounts_pb";
 
 export interface RouteContextsProps {
   // registry is the route registry the page holds, whose contexts the section draws, in registry order.

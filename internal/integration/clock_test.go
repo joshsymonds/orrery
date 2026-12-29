@@ -22,8 +22,8 @@ func newClockDriver(t *testing.T) *clock.Driver {
 }
 
 // clockEnv returns the environment of a process that reads the driven clock of driver: env with the Driver's entry
-// appended. The rig's environments are built by scrubbedEnv, which unsets every ORRERY_ variable, so the entry is
-// appended after that, and it is the last entry that names ORRERY_CLOCK.
+// appended. The rig's environments are built by scrubbedEnv, which unsets every VADA_ variable, so the entry is
+// appended after that, and it is the last entry that names VADA_CLOCK.
 func clockEnv(env []string, driver *clock.Driver) []string {
 	return append(slices.Clone(env), driver.Env())
 }
@@ -31,7 +31,7 @@ func clockEnv(env []string, driver *clock.Driver) []string {
 // driveRecoveryNode advances the surviving node independently of the daemon. Wait for the first heartbeat timer before
 // advancing. On restart the session listener is back, so a heartbeat interval also covers the broken Take stream's
 // reconnect delay. Follow keeps subsequent timers live.
-func driveRecoveryNode(t *testing.T, driver *clock.Driver, node *orreryProcess) {
+func driveRecoveryNode(t *testing.T, driver *clock.Driver, node *vadaProcess) {
 	t.Helper()
 	if node != nil {
 		if err := driver.AwaitWaitOf(t.Context(), fleetctl.HeartbeatInterval); err != nil {

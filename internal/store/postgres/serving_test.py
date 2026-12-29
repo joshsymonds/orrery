@@ -135,7 +135,7 @@ class ServingTest(CutoverFixture):
         self.assertFalse(self.marker.exists())
         self.assertFalse(self.source.is_symlink())
         self.assertEqual(self.sql("SELECT system_identifier FROM pg_control_system()"), self.old["system"])
-        self.assertEqual(self.sql("SELECT 1", "orrery_writer"), "1")
+        self.assertEqual(self.sql("SELECT 1", "vada_writer"), "1")
 
     def test_loss_after_marker(self):
         inode = self.source.stat().st_ino
@@ -155,7 +155,7 @@ class ServingTest(CutoverFixture):
         self.assertEqual(self.source.resolve(), self.target)
         old, = self.source.parent.glob("pgdata.before-*")
         self.assertEqual(old.stat().st_ino, inode)
-        self.assertEqual(self.sql("SELECT 1", "orrery_writer"), "1")
+        self.assertEqual(self.sql("SELECT 1", "vada_writer"), "1")
 
     def test_loss_with_changed_image(self):
         executor = self.lose_executor(True)
@@ -171,9 +171,9 @@ class ServingTest(CutoverFixture):
         inode = self.source.stat().st_ino
         self.recover().activate(self.copy.target)
         with self.assertRaises(subprocess.CalledProcessError) as refused:
-            self.sql("SELECT 1", "orrery_writer")
+            self.sql("SELECT 1", "vada_writer")
         self.assertIn("pg_hba.conf rejects", refused.exception.output)
-        self.assertEqual(self.sql("SELECT 1", "orrery_reader"), "1")
+        self.assertEqual(self.sql("SELECT 1", "vada_reader"), "1")
         with self.assertRaises(ValueError):
             self.recover().enable()
         self.recover().verify_fence()
@@ -201,14 +201,14 @@ class ServingTest(CutoverFixture):
         self.recover().verify_started()
         self.assertEqual(self.sql("SELECT system_identifier FROM pg_control_system()"), identity["system"])
         # Replay after a lost start reply can see new controller writes.
-        self.sql("BEGIN; SELECT orrery_internal.begin_write(); INSERT INTO host_reports VALUES ('node',17,''); "
-                 "SELECT orrery_internal.finish_write(); COMMIT", "orrery_writer")
+        self.sql("BEGIN; SELECT vada_internal.begin_write(); INSERT INTO host_reports VALUES ('node',17,''); "
+                 "SELECT vada_internal.finish_write(); COMMIT", "vada_writer")
         self.recover().verify_started()
         self.assertEqual(self.sql("SELECT heard FROM host_reports WHERE host='node'"), "17")
-        self.sql("UPDATE orrery_internal.controller_schema SET digest=repeat('0',64)")
+        self.sql("UPDATE vada_internal.controller_schema SET digest=repeat('0',64)")
         with self.assertRaisesRegex(ValueError, "verified store"):
             self.recover().verify_started()
-        self.assertEqual(self.sql("SELECT 1", "orrery_writer"), "1")
+        self.assertEqual(self.sql("SELECT 1", "vada_writer"), "1")
         with self.assertRaises(ValueError):
             self.recover().handback()
 
@@ -252,7 +252,7 @@ class ServingTest(CutoverFixture):
         self.start(self.target)  # same data, new postmaster without the fence
         with self.assertRaises(ValueError):
             self.recover().handback()
-        self.assertEqual(self.sql("SELECT 1", "orrery_writer"), "1")
+        self.assertEqual(self.sql("SELECT 1", "vada_writer"), "1")
 
 
 if __name__ == "__main__":

@@ -94,7 +94,7 @@ Vada is built as two binaries from this tree:
 flowchart LR
   subgraph tmuxSrv ["tmux server on each machine"]
     pane["Claude Code in a pane"]
-    opts["tmux pane options (@orrery_*)"]
+    opts["tmux pane options (@vada_*)"]
   end
   hook["vada hook cron"]
   node["vada node per machine: daemon socket, notices.sock, panes and work"]
@@ -138,7 +138,7 @@ Arrows point the way data moves. The store has one writer, `vadad`. The serve pr
 
 ## CLI and hook
 
-A pane's state is read from `~/.claude/sessions/<pid>.json` and from the session's transcript, which Vada watches under inotify, so no hook event reports state. An entry that reads `busy` after its transcript shows the turn ended is held: Claude Code keeps the entry busy while a background agent, workflow or teammate runs, so the pane stays `working` with `@orrery_held` set and no turn running, until the turn that task's end starts ends (`state.held`). The only hook the user's settings register is `vada hook cron`, which answers the cron tools (see [Claude Code hook settings](reference.md#claude-code-hook-settings)). Plain `vada hook` is a no-op kept for one release: it reads its stdin to the end, prints nothing, sends no frame and exits 0.
+A pane's state is read from `~/.claude/sessions/<pid>.json` and from the session's transcript, which Vada watches under inotify, so no hook event reports state. An entry that reads `busy` after its transcript shows the turn ended is held: Claude Code keeps the entry busy while a background agent, workflow or teammate runs, so the pane stays `working` with `@vada_held` set and no turn running, until the turn that task's end starts ends (`state.held`). The only hook the user's settings register is `vada hook cron`, which answers the cron tools (see [Claude Code hook settings](reference.md#claude-code-hook-settings)). Plain `vada hook` is a no-op kept for one release: it reads its stdin to the end, prints nothing, sends no frame and exits 0.
 
 [`state.ApplyPane`](../internal/state/pane.go) maps each session registry update to a pane state:
 
@@ -161,18 +161,18 @@ The store is a dedicated PostgreSQL 18 database on a private local Unix socket (
 
 - The hosts' reports. Each host's pane rows come from its reports, the controller's own node's included: [`store.Store.SyncServer`](../internal/store/sync.go) syncs one host's panes on one tmux server in one transaction and deletes the rows of panes that are gone. It does not prune. No pane row is read from tmux by `vadad`. Once its start has succeeded, `vadad`'s tidy runs [`store.Store.Prune`](../internal/store/sync.go) every ten seconds, which prunes events older than 14 days, always keeping the newest, and the settled inbox rows and stale engine sessions past the same cutoff, in batches.
 - The engine writer. [`enginehost.Writer`](../internal/enginehost/writer.go) is the one goroutine that stores headless session ops. It stores every queued op each tick, in one call, so sessions never hold the store's locks.
-- Readers. `vada serve` uses a read-only PostgreSQL pool through [`store.NewPooledReader`](../internal/store/reader.go). Serve's reader holds connections to the store. Stop serve before restoring PostgreSQL. Stop orreryd before replacing the database. This is the controller service that runs `vadad`. Start both after verifying the restored controller.
+- Readers. `vada serve` uses a read-only PostgreSQL pool through [`store.NewPooledReader`](../internal/store/reader.go). Serve's reader holds connections to the store. Stop serve before restoring PostgreSQL. Stop vadad before replacing the database. This is the controller service that runs `vadad`. Start both after verifying the restored controller.
 
 ## tmux panes
 
-A pane's state is stored in `@orrery_*` options on the pane, set with `set-option -p`. The one session-scoped option is `@orrery_dir`, which records a project session's directory. [Per-pane tmux options](reference.md#2-per-pane-tmux-options) lists each option, and the [data model](#data-model) below repeats the list with the store columns that mirror them. tmux owns the panes, so these options survive a restart of the node that writes them. Every reader on a machine, such as the tree and `vada list`, reads the same values from that machine's tmux server. `serve` reads each host's panes from the reports that host's node stored, and never from tmux.
+A pane's state is stored in `@vada_*` options on the pane, set with `set-option -p`. The one session-scoped option is `@vada_dir`, which records a project session's directory. [Per-pane tmux options](reference.md#2-per-pane-tmux-options) lists each option, and the [data model](#data-model) below repeats the list with the store columns that mirror them. tmux owns the panes, so these options survive a restart of the node that writes them. Every reader on a machine, such as the tree and `vada list`, reads the same values from that machine's tmux server. `serve` reads each host's panes from the reports that host's node stored, and never from tmux.
 
-The pane tree, which `vada tree` runs ([`tui.Run`](../internal/tui/tui.go)), groups panes by project and marks each with its state. Its keys are in [Tree keys](reference.md#tree-keys). `vada open` finds a project's session through `@orrery_dir` and creates the session when none exists. Several other pieces act on panes on the machine the pane runs on:
+The pane tree, which `vada tree` runs ([`tui.Run`](../internal/tui/tui.go)), groups panes by project and marks each with its state. Its keys are in [Tree keys](reference.md#tree-keys). `vada open` finds a project's session through `@vada_dir` and creates the session when none exists. Several other pieces act on panes on the machine the pane runs on:
 
 - [`closer.Close`](../internal/closer/closer.go) archives each Claude pane before the pane closes, so the conversation can be resumed later. [`archive`](../internal/archive/archive.go) keeps those records.
 - [`autoseen.Viewing`](../internal/autoseen/autoseen.go) marks a pane seen when it finishes while a client shows its window with input in the last 30 seconds.
 - [`tmuxconf.Print`](../internal/tmuxconf/tmuxconf.go) prints the tmux plugin: the bindings for the tree and the directory shell, the status-line counts, the pane border, and the hooks that mark panes seen.
-- [`summary.Summarizer`](../internal/summary/summary.go) runs `claude -p` with `ORRERY_SUMMARIZER` set, which writes each pane's summary and label. A `done` notice waits for the summary of the turn it ends.
+- [`summary.Summarizer`](../internal/summary/summary.go) runs `claude -p` with `VADA_SUMMARIZER` set, which writes each pane's summary and label. A `done` notice waits for the summary of the turn it ends.
 
 ## Placement and continuity
 
@@ -244,15 +244,15 @@ sequenceDiagram
 
 ## Connect surface
 
-`vada serve` answers HTTP on a loopback address. [`server.Listen`](../internal/server/server.go) refuses any address whose host is not a loopback IP literal. A proxy such as `tailscale serve` sets the `Tailscale-User-Login` header, and the guard in [`server.New`](../internal/server/server.go) admits only the logins that `--allow-login` names. Every Connect request must also carry the `X-Orrery-Client` header ([`server.HeaderClient`](../internal/server/server.go)). The server sends no CORS headers, so a page on another origin cannot add that header. The guard runs before routing, and each refusal gets a 403 with no Connect response.
+`vada serve` answers HTTP on a loopback address. [`server.Listen`](../internal/server/server.go) refuses any address whose host is not a loopback IP literal. A proxy such as `tailscale serve` sets the `Tailscale-User-Login` header, and the guard in [`server.New`](../internal/server/server.go) admits only the logins that `--allow-login` names. Every Connect request must also carry the `X-Vada-Client` header ([`server.HeaderClient`](../internal/server/server.go)). The server sends no CORS headers, so a page on another origin cannot add that header. The guard runs before routing, and each refusal gets a 403 with no Connect response.
 
 The services split by where their data lives:
 
-- Read from the store: `orrery.v1.Sessions` and `orrery.v1.Events`. `Events` is the stream that clients resume from a cursor.
-- Served from the store, the hosts' reports, tmux, local files or the daemon socket: `orrery.v1.Panes` (every host's panes from the stored reports, and each pane's screen and transcript through that host's inbox), `orrery.v1.Host` (each host's stats from its stored health), `orrery.v1.Picker` (tmux on the controller's machine), `orrery.v1.Presence` (input reports, sent to the controller's machine's daemon socket) and `orrery.v1.Push` (subscriptions in `push.json`).
-- Forwarded to `vadad` on `sessions.sock`: `orrery.v1.Control`, `orrery.v1.Schedules` and `orrery.v1.Steps`. [`controlServer.Say`](../internal/server/control.go) is one example. It refuses a step id and forwards the call with a timeout.
+- Read from the store: `vada.v1.Sessions` and `vada.v1.Events`. `Events` is the stream that clients resume from a cursor.
+- Served from the store, the hosts' reports, tmux, local files or the daemon socket: `vada.v1.Panes` (every host's panes from the stored reports, and each pane's screen and transcript through that host's inbox), `vada.v1.Host` (each host's stats from its stored health), `vada.v1.Picker` (tmux on the controller's machine), `vada.v1.Presence` (input reports, sent to the controller's machine's daemon socket) and `vada.v1.Push` (subscriptions in `push.json`).
+- Forwarded to `vadad` on `sessions.sock`: `vada.v1.Control`, `vada.v1.Schedules` and `vada.v1.Steps`. [`controlServer.Say`](../internal/server/control.go) is one example. It refuses a step id and forwards the call with a timeout.
 
-The schema is in [`orrery.v1`](../proto/orrery/v1/orrery.proto), with [`inbox.proto`](../proto/orrery/v1/inbox.proto), [`notice.proto`](../proto/orrery/v1/notice.proto) and the account and usage schemas beside it. The engine's own services, which `vadad` serves on its private socket, are in [`proto/orrery/engine/v1`](../proto/orrery/engine/v1/engine.proto). `just generate` writes the Go clients to `internal/gen`, the TypeScript clients to `web/src/gen` and the Kotlin clients to the Android source tree. `just gen-diff` fails when any of them drifts from the schema.
+The schema is in [`vada.v1`](../proto/vada/v1/vada.proto), with [`inbox.proto`](../proto/vada/v1/inbox.proto), [`notice.proto`](../proto/vada/v1/notice.proto) and the account and usage schemas beside it. The engine's own services, which `vadad` serves on its private socket, are in [`proto/vada/engine/v1`](../proto/vada/engine/v1/engine.proto). `just generate` writes the Go clients to `internal/gen`, the TypeScript clients to `web/src/gen` and the Kotlin clients to the Android source tree. `just gen-diff` fails when any of them drifts from the schema.
 
 ## Stream reconnect
 
@@ -286,7 +286,7 @@ Each client handles its own reconnect:
 
 - The web page, in [`start`](../web/src/main.tsx), reopens the stream one second after an `Unavailable` end, from the last `seq` it delivered. Any other end leaves the stream to the five-second poll, which reloads the rows and reopens the stream from the newest `seq` it reads.
 - `vada events` reopens after an `Unavailable` end from the last `seq` it wrote, for as long as 60 seconds pass with no message. `vada session --url ... watch` also reopens from the last `seq` it wrote ([Connect API](reference.md#connect-api)).
-- The Android session screen, in [`SessionScreen`](../android/app/src/main/kotlin/io/github/joshsymonds/orrery/ui/SessionScreen.kt), reopens its conversation stream one second after any end, from the last delta it holds.
+- The Android session screen, in [`SessionScreen`](../android/app/src/main/kotlin/io/github/joshsymonds/vada/ui/SessionScreen.kt), reopens its conversation stream one second after any end, from the last delta it holds.
 
 A stream keeps no state that a reconnect would lose. The store holds every event that a cursor can name, and a new stream sends the text of each unfinished block on its first caught-up read.
 
@@ -308,24 +308,24 @@ A notice is a pane that turns `waiting` or `done`, a headless session that needs
 Each sink has its own transport:
 
 - The desk. Each machine's `vada node` serves the desk stream on `notices.sock`, and it feeds the stream from the controller's `Fleet.WatchDesk`, which the controller's [`deskstream.Hub`](../internal/deskstream/deskstream.go) answers, so every machine's stream carries the notices of the whole fleet. `vada notices` relays it over ssh to the desk machine, and `vada desk` shows each notice with `notify-send` and plays its sound with `pw-play` ([`desk.Popup`](../internal/desk/popup.go)).
-- The web page. The alert inbox ([`alertinbox.Inbox`](../internal/alertinbox/alertinbox.go)) holds the open alerts that open pages show, and the page reads them through `orrery.v1.Inbox`.
+- The web page. The alert inbox ([`alertinbox.Inbox`](../internal/alertinbox/alertinbox.go)) holds the open alerts that open pages show, and the page reads them through `vada.v1.Inbox`.
 - The phone. The alert inbox ([`alertinbox.Inbox`](../internal/alertinbox/alertinbox.go)) pushes each alert once to each subscription in `push.json`, through its relay, [`push.Publisher`](../internal/push/publish.go). Each payload is one RFC 8291 `aes128gcm` record. A seen on any device sends one clear push to each subscription that has the alert's push.
 
 Every routing event is written to `notices.jsonl`, one JSON line per ping, silence, hold or route.
 
 ## Web page
 
-The web page is a Preact application in [`web/src`](../web/src/main.tsx). [`start`](../web/src/main.tsx) loads the panes with `Panes.List`, the sessions and their seq with `Sessions.List`, the headless sessions with `Sessions.ListHeadless` and the host status with `Host.Status`. It opens `Events.Watch` from the newest `seq` and reloads only what an event can change ([`affectsOf`](../web/src/refresh.ts)): a session event reloads the rows, and an agent's streaming text reloads nothing. While the tab is hidden it fetches nothing and closes `Events.Watch`, and showing it reloads once and reopens it. It reports the age of the newest input through `Presence.Report`. That report is how the router knows the owner is at the desk. It reads the alert inbox with `Inbox.List` once at load, and again only after a failed read, and takes it through one `Inbox.Take` stream, which feed the notice stack, the notice centre and the bell, and it sends its seen acks as `Inbox.Ack` alerts ([In-app notices](reference.md#in-app-notices)). [`client.ts`](../web/src/client.ts) builds the Connect transport and sends the `X-Orrery-Client` header on each call.
+The web page is a Preact application in [`web/src`](../web/src/main.tsx). [`start`](../web/src/main.tsx) loads the panes with `Panes.List`, the sessions and their seq with `Sessions.List`, the headless sessions with `Sessions.ListHeadless` and the host status with `Host.Status`. It opens `Events.Watch` from the newest `seq` and reloads only what an event can change ([`affectsOf`](../web/src/refresh.ts)): a session event reloads the rows, and an agent's streaming text reloads nothing. While the tab is hidden it fetches nothing and closes `Events.Watch`, and showing it reloads once and reopens it. It reports the age of the newest input through `Presence.Report`. That report is how the router knows the owner is at the desk. It reads the alert inbox with `Inbox.List` once at load, and again only after a failed read, and takes it through one `Inbox.Take` stream, which feed the notice stack, the notice centre and the bell, and it sends its seen acks as `Inbox.Ack` alerts ([In-app notices](reference.md#in-app-notices)). [`client.ts`](../web/src/client.ts) builds the Connect transport and sends the `X-Vada-Client` header on each call.
 
 `scripts/build-web.sh` bundles the page with esbuild into `web/build/page`. The flake copies that directory into `internal/webui/dist`, and [`webui.FS`](../internal/webui/webui.go) embeds it, so the `vada` binary serves the page itself. `serve` returns `index.html` for `/` after the login check and sets a content security policy on each page response. The page's tests run in `just web-check`.
 
-The page knows its own build. `scripts/build-web.sh` bundles the page once with an empty build, takes the sha256 of that `main.js` as the build, bundles it again with the build compiled in as `ORRERY_PAGE_BUILD`, and writes the build to `build.txt` beside it. `serve` reports that file in `Host.Status`, so a tab an earlier `serve` sent sees a build other than its own and reloads itself, once, at the first moment it is hidden and no text box on it holds unsent text ([`watchPageBuild`](../web/src/pagebuild.ts)).
+The page knows its own build. `scripts/build-web.sh` bundles the page once with an empty build, takes the sha256 of that `main.js` as the build, bundles it again with the build compiled in as `VADA_PAGE_BUILD`, and writes the build to `build.txt` beside it. `serve` reports that file in `Host.Status`, so a tab an earlier `serve` sent sees a build other than its own and reloads itself, once, at the first moment it is hidden and no text box on it holds unsent text ([`watchPageBuild`](../web/src/pagebuild.ts)).
 
 ## Android app
 
-The Android app is Kotlin and Jetpack Compose, under [`android/`](../android/). [`VadaClient`](../android/app/src/main/kotlin/io/github/joshsymonds/orrery/api/VadaClient.kt) wraps the Connect clients that `just generate` writes from the same schema, and sends the `X-Orrery-Client` header on each call. The screens cover the pane list and pane, headless sessions and settings. [`SessionScreen`](../android/app/src/main/kotlin/io/github/joshsymonds/orrery/ui/SessionScreen.kt) streams a session's conversation and reconnects as the web page does.
+The Android app is Kotlin and Jetpack Compose, under [`android/`](../android/). [`VadaClient`](../android/app/src/main/kotlin/io/github/joshsymonds/vada/api/VadaClient.kt) wraps the Connect clients that `just generate` writes from the same schema, and sends the `X-Vada-Client` header on each call. The screens cover the pane list and pane, headless sessions and settings. [`SessionScreen`](../android/app/src/main/kotlin/io/github/joshsymonds/vada/ui/SessionScreen.kt) streams a session's conversation and reconnects as the web page does.
 
-Push uses the UnifiedPush connector ([`PushSetup`](../android/app/src/main/kotlin/io/github/joshsymonds/orrery/push/PushSetup.kt)). [`PushRegistration`](../android/app/src/main/kotlin/io/github/joshsymonds/orrery/push/PushRegistration.kt) sends the endpoint and its keys to `Push.Register`. [`OrreryPushService`](../android/app/src/main/kotlin/io/github/joshsymonds/orrery/push/OrreryPushService.kt) shows only messages that decrypted, and [`PushNotifier`](../android/app/src/main/kotlin/io/github/joshsymonds/orrery/push/PushNotifier.kt) tags each notification by host and pane, so a clear can remove the matching one. The server address is a setting that the app keeps in its preferences, read through [`ServerSettings`](../android/app/src/main/kotlin/io/github/joshsymonds/orrery/ServerSettings.kt).
+Push uses the UnifiedPush connector ([`PushSetup`](../android/app/src/main/kotlin/io/github/joshsymonds/vada/push/PushSetup.kt)). [`PushRegistration`](../android/app/src/main/kotlin/io/github/joshsymonds/vada/push/PushRegistration.kt) sends the endpoint and its keys to `Push.Register`. [`VadaPushService`](../android/app/src/main/kotlin/io/github/joshsymonds/vada/push/VadaPushService.kt) shows only messages that decrypted, and [`PushNotifier`](../android/app/src/main/kotlin/io/github/joshsymonds/vada/push/PushNotifier.kt) tags each notification by host and pane, so a clear can remove the matching one. The server address is a setting that the app keeps in its preferences, read through [`ServerSettings`](../android/app/src/main/kotlin/io/github/joshsymonds/vada/ServerSettings.kt).
 
 ## Data model
 
@@ -352,20 +352,20 @@ Each pane carries these options. Values are single-line, and an unset option rea
 
 | Option | Holds |
 |---|---|
-| `@orrery_id` | The pane's row id in the store, minted once. |
-| `@orrery_state` | `working`, `waiting` or `done`. |
-| `@orrery_changed` | Unix seconds of the last state change. |
-| `@orrery_seen` | Unix seconds the owner last looked at the pane. |
-| `@orrery_question` | The question a waiting pane is asking. |
-| `@orrery_summary` | The one-line summary of the pane's work. |
-| `@orrery_label` | The pane's label. |
-| `@orrery_context` | The proxy context from the applicable stamp or session base URL. |
-| `@orrery_tool` | The newest open tool call from the transcript, as JSON. |
-| `@orrery_turn_start` | Unix seconds of the newest prompt, which moves on every prompt. |
-| `@orrery_claude_session` | The Claude Code session id. |
-| `@orrery_transcript` | The transcript path. |
-| `@orrery_command` | The name Claude Code runs under in the pane, read from `#{pane_current_command}` at each registry update that binds the pane. A pane whose foreground no longer matches it has lost its Claude. |
-| `@orrery_dir` | The project directory, set on the session rather than the pane. |
+| `@vada_id` | The pane's row id in the store, minted once. |
+| `@vada_state` | `working`, `waiting` or `done`. |
+| `@vada_changed` | Unix seconds of the last state change. |
+| `@vada_seen` | Unix seconds the owner last looked at the pane. |
+| `@vada_question` | The question a waiting pane is asking. |
+| `@vada_summary` | The one-line summary of the pane's work. |
+| `@vada_label` | The pane's label. |
+| `@vada_context` | The proxy context from the applicable stamp or session base URL. |
+| `@vada_tool` | The newest open tool call from the transcript, as JSON. |
+| `@vada_turn_start` | Unix seconds of the newest prompt, which moves on every prompt. |
+| `@vada_claude_session` | The Claude Code session id. |
+| `@vada_transcript` | The transcript path. |
+| `@vada_command` | The name Claude Code runs under in the pane, read from `#{pane_current_command}` at each registry update that binds the pane. A pane whose foreground no longer matches it has lost its Claude. |
+| `@vada_dir` | The project directory, set on the session rather than the pane. |
 
 ### Files on disk
 
@@ -373,19 +373,19 @@ Paths follow the XDG base directories, with the fallbacks that [`store.Path`](..
 
 | Path | Written by | What it holds |
 |---|---|---|
-| `$XDG_RUNTIME_DIR/orrery/orreryd.sock` | `vada node` on each machine | The daemon socket of that machine. It takes seen, read and input reports and sessions questions, one JSON line each. |
-| `$XDG_RUNTIME_DIR/orrery/notices.sock` | `vada node` on each machine | The desk stream. |
-| `$XDG_RUNTIME_DIR/orrery/sessions.sock` | `vadad --sessions` | The session services, at mode `0600`. The controller's node dials it, and each remote host's node reaches it through the relay. |
-| `$XDG_STATE_HOME/orrery/orrery.db.postgres` | provisioning, read by `vadad` and `serve` | The store's location: its socket, database, and reader and writer roles. |
-| `…/orrery/ledger.db` | `vadad` and the gateway | The [usage ledger](usage.md) also stores execution observations. The gateway records HTTP attempts. The controller records holder, helper and step evidence and exposes the combined metrics once. |
-| `…/orrery/push.json` | `vada serve` (`Push.Register`, `Push.Unregister`), read by `vadad` | Web Push subscriptions. |
-| `…/orrery/notices.jsonl` | `vadad` | The notice log. |
-| `…/orrery/archive.jsonl` | the tree's `X` and `D` keys | Closed Claude panes, for resume. |
-| `…/orrery/holders/<session>/` | `vada holder` | `holder.sock`, `holder.lock`, `holder.json` (pids), `stdout-<offset>` segments and `exit.json`. |
-| `…/orrery/step-worktrees/` | `vadad` | Git worktrees for steps. |
-| `$XDG_CONFIG_HOME/orrery/role-definitions.toml` | the Nix module | Each role's harness, model, effort, prompt and tools. |
+| `$XDG_RUNTIME_DIR/vada/vadad.sock` | `vada node` on each machine | The daemon socket of that machine. It takes seen, read and input reports and sessions questions, one JSON line each. |
+| `$XDG_RUNTIME_DIR/vada/notices.sock` | `vada node` on each machine | The desk stream. |
+| `$XDG_RUNTIME_DIR/vada/sessions.sock` | `vadad --sessions` | The session services, at mode `0600`. The controller's node dials it, and each remote host's node reaches it through the relay. |
+| `$XDG_STATE_HOME/vada/vada.db.postgres` | provisioning, read by `vadad` and `serve` | The store's location: its socket, database, and reader and writer roles. |
+| `…/vada/ledger.db` | `vadad` and the gateway | The [usage ledger](usage.md) also stores execution observations. The gateway records HTTP attempts. The controller records holder, helper and step evidence and exposes the combined metrics once. |
+| `…/vada/push.json` | `vada serve` (`Push.Register`, `Push.Unregister`), read by `vadad` | Web Push subscriptions. |
+| `…/vada/notices.jsonl` | `vadad` | The notice log. |
+| `…/vada/archive.jsonl` | the tree's `X` and `D` keys | Closed Claude panes, for resume. |
+| `…/vada/holders/<session>/` | `vada holder` | `holder.sock`, `holder.lock`, `holder.json` (pids), `stdout-<offset>` segments and `exit.json`. |
+| `…/vada/step-worktrees/` | `vadad` | Git worktrees for steps. |
+| `$XDG_CONFIG_HOME/vada/role-definitions.toml` | the Nix module | Each role's harness, model, effort, prompt and tools. |
 
-`…` stands for the state directory, the directory that holds `orrery.db.postgres`.
+`…` stands for the state directory, the directory that holds `vada.db.postgres`.
 
 ## Design decisions
 
@@ -406,7 +406,7 @@ Each row gives a decision, its reason, and the code that carries it. A reason is
 | A plain `done` is judged before it pings the phone. | A `done` does not always need the owner. The judge decides which ones need the phone, and an unneeded one goes out quiet. | [`donejudge.Judge`](../internal/donejudge/judge.go) |
 | Push payloads are encrypted for each subscription. | A push relay sees only ciphertext. | [`push.Publisher`](../internal/push/publish.go), [`push.Encrypt`](../internal/push/encrypt.go) |
 | The server admits only loopback addresses, named logins and client headers. | The surface is reachable only through the local proxy, and a cross-origin page cannot add the client header. | [`server.Listen`](../internal/server/server.go), [`server.HeaderClient`](../internal/server/server.go) |
-| One proto schema generates the Go, TypeScript and Kotlin clients. | The clients share one source for each message's shape, and `gen-diff` fails when a generated client drifts from it. | [`orrery.v1`](../proto/orrery/v1/orrery.proto) |
+| One proto schema generates the Go, TypeScript and Kotlin clients. | The clients share one source for each message's shape, and `gen-diff` fails when a generated client drifts from it. | [`vada.v1`](../proto/vada/v1/vada.proto) |
 | A read-only step runs in a detached worktree at its start commit. | A checkout that moves during a read-only step fails its return, which is sent back to restore the checkout, so a reviewing step cannot change the tree it reviews unnoticed. A writing step never runs in the main working tree. | [`addReadOnlyStep`](../internal/enginehost/step.go) |
 | A pane closes only after its Claude conversation is archived. | The archive keeps the session id, so `vada open` can resume the conversation after the pane is gone. | [`closer.Close`](../internal/closer/closer.go) |
 | Every routing event is logged as one JSON line. | An owner can see after the fact why a notice was held, sent, or ended. | [`route.Log`](../internal/route/log.go) |

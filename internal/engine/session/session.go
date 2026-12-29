@@ -14,7 +14,7 @@ import (
 
 // The request id and write id of the initialize request, and the longest write id a write may carry in bytes.
 const (
-	initializeRequestID = "orrery-initialize"
+	initializeRequestID = "vada-initialize"
 	initializeWriteID   = "initialize"
 	maxWriteIDBytes     = 256
 )
@@ -493,14 +493,14 @@ func (s *Session) end(detach bool) error {
 	return s.stopErr
 }
 
-// newRequestID returns a fresh control request id: orrery- and 32 random hex digits. An interrupt and a mode change
+// newRequestID returns a fresh control request id: vada- and 32 random hex digits. An interrupt and a mode change
 // use it as both their request id and their write id.
 func newRequestID() (string, error) {
 	var raw [16]byte
 	if _, err := rand.Read(raw[:]); err != nil {
 		return "", fmt.Errorf("session: request id: %w", err)
 	}
-	return "orrery-" + hex.EncodeToString(raw[:]), nil
+	return "vada-" + hex.EncodeToString(raw[:]), nil
 }
 
 // write runs send, which writes one envelope through the transport, with every stdin write it makes carrying id.

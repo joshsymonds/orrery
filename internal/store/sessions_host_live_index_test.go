@@ -17,7 +17,7 @@ const sessionsHostLiveIndexName = "sessions_host_live"
 func TestSessionsHostLiveIndexInQueryPlan(t *testing.T) {
 	t.Parallel()
 	texts := sqlcQueryTexts(t)
-	s := openWriterAt(t, filepath.Join(t.TempDir(), "orrery.db"))
+	s := openWriterAt(t, filepath.Join(t.TempDir(), "vada.db"))
 	for _, name := range []string{"ListServerSessions", "ListHostSessions"} {
 		text, ok := texts[name]
 		if !ok {

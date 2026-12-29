@@ -14,7 +14,7 @@ import (
 	"github.com/joshsymonds/vada/internal/delivery/acceptance"
 	"github.com/joshsymonds/vada/internal/delivery/capture"
 	"github.com/joshsymonds/vada/internal/delivery/workspace"
-	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
+	v1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
 )
 
 // integratorPolicy names the project's command that makes the commit to

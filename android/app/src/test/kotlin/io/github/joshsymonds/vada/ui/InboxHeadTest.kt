@@ -30,10 +30,10 @@ import io.github.joshsymonds.vada.api.LiveStreams
 import io.github.joshsymonds.vada.api.LocalLiveStreams
 import io.github.joshsymonds.vada.api.VadaClient
 import io.github.joshsymonds.vada.awaitUntil
-import io.github.joshsymonds.orrery.gen.orrery.v1.Alert
-import io.github.joshsymonds.orrery.gen.orrery.v1.HostStatusResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.ListHeadlessResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.PanesListResponse
+import io.github.joshsymonds.vada.gen.vada.v1.Alert
+import io.github.joshsymonds.vada.gen.vada.v1.HostStatusResponse
+import io.github.joshsymonds.vada.gen.vada.v1.ListHeadlessResponse
+import io.github.joshsymonds.vada.gen.vada.v1.PanesListResponse
 import io.github.joshsymonds.vada.mainThreadComposeRule
 import io.github.joshsymonds.vada.ui.theme.VadaTokens
 import org.junit.Assert.assertEquals
@@ -95,16 +95,16 @@ class InboxHeadTest {
      * the rest is taken by Inbox.Take once it is open, as the streams run while the lifecycle is started.
      */
     private fun setScreen(server: FakeVadaServer, unread: Int) {
-        server.respond("/orrery.v1.Host/Status", HostStatusResponse.newBuilder().setHost("example-host").build())
-        server.respond("/orrery.v1.Panes/List", PanesListResponse.getDefaultInstance())
-        server.respond("/orrery.v1.Sessions/ListHeadless", ListHeadlessResponse.getDefaultInstance())
+        server.respond("/vada.v1.Host/Status", HostStatusResponse.newBuilder().setHost("example-host").build())
+        server.respond("/vada.v1.Panes/List", PanesListResponse.getDefaultInstance())
+        server.respond("/vada.v1.Sessions/ListHeadless", ListHeadlessResponse.getDefaultInstance())
         val inbox = FakeInbox(server)
         val alerts = (0 until unread).map { unreadAlert(it) }
         val listed = unread / 2
         inbox.listAlerts(*alerts.take(listed).toTypedArray())
         alerts.drop(listed).forEachIndexed { index, alert -> inbox.pushAlert(index + 1L, alert) }
         val context: Context = ApplicationProvider.getApplicationContext()
-        context.getSharedPreferences("orrery-alerts", Context.MODE_PRIVATE).edit().clear().commit()
+        context.getSharedPreferences("vada-alerts", Context.MODE_PRIVATE).edit().clear().commit()
         // Made once, outside the composition, so a recomposition does not hand the screen a client it has not read with.
         val identity = DeviceIdentity(context)
         val client = VadaClient(server.baseUrl, device = identity)

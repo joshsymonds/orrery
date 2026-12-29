@@ -16,7 +16,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"github.com/joshsymonds/vada/internal/clock"
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
 	"github.com/joshsymonds/vada/internal/hostexec"
 	"github.com/joshsymonds/vada/internal/protocol"
 	"github.com/joshsymonds/vada/internal/schedule"
@@ -224,7 +224,7 @@ func as[Req, Resp any](
 }
 
 // create makes a schedule as session.
-func (r *scheduleRig) create(session string, msg *orreryv1.SchedulesCreateRequest) *orreryv1.Schedule {
+func (r *scheduleRig) create(session string, msg *vadav1.SchedulesCreateRequest) *vadav1.Schedule {
 	r.t.Helper()
 	msg.Title, msg.Prompt = cmp.Or(msg.GetTitle(), "Evaluate caching experiment"), cmp.Or(msg.GetPrompt(), cachePrompt)
 	resp, err := as(r.t.Context(), session, msg, r.Create)
@@ -235,16 +235,16 @@ func (r *scheduleRig) create(session string, msg *orreryv1.SchedulesCreateReques
 }
 
 // get reads a schedule and its newest runs as the owner.
-func (r *scheduleRig) get(id string) *orreryv1.SchedulesGetResponse {
+func (r *scheduleRig) get(id string) *vadav1.SchedulesGetResponse {
 	r.t.Helper()
-	resp, err := as(r.t.Context(), "", &orreryv1.SchedulesGetRequest{Id: id}, r.Get)
+	resp, err := as(r.t.Context(), "", &vadav1.SchedulesGetRequest{Id: id}, r.Get)
 	if err != nil {
 		r.t.Fatalf("Get: %v", err)
 	}
 	return resp
 }
 
-func (r *scheduleRig) update(msg *orreryv1.SchedulesUpdateRequest) *orreryv1.Schedule {
+func (r *scheduleRig) update(msg *vadav1.SchedulesUpdateRequest) *vadav1.Schedule {
 	r.t.Helper()
 	resp, err := as(r.t.Context(), "", msg, r.Update)
 	if err != nil {
@@ -255,14 +255,14 @@ func (r *scheduleRig) update(msg *orreryv1.SchedulesUpdateRequest) *orreryv1.Sch
 
 func (r *scheduleRig) pause(id string) {
 	r.t.Helper()
-	if _, err := as(r.t.Context(), "", &orreryv1.SchedulesPauseRequest{Id: id}, r.Pause); err != nil {
+	if _, err := as(r.t.Context(), "", &vadav1.SchedulesPauseRequest{Id: id}, r.Pause); err != nil {
 		r.t.Fatalf("Pause: %v", err)
 	}
 }
 
-func (r *scheduleRig) resume(id string) *orreryv1.Schedule {
+func (r *scheduleRig) resume(id string) *vadav1.Schedule {
 	r.t.Helper()
-	resp, err := as(r.t.Context(), "", &orreryv1.SchedulesResumeRequest{Id: id}, r.Resume)
+	resp, err := as(r.t.Context(), "", &vadav1.SchedulesResumeRequest{Id: id}, r.Resume)
 	if err != nil {
 		r.t.Fatalf("Resume: %v", err)
 	}
@@ -284,16 +284,16 @@ func wantScheduleCode(t *testing.T, what string, err error, code connect.Code) {
 	}
 }
 
-func recurring(cron string) *orreryv1.ScheduleTiming {
-	return &orreryv1.ScheduleTiming{Cron: cron, TimeZone: "UTC"}
+func recurring(cron string) *vadav1.ScheduleTiming {
+	return &vadav1.ScheduleTiming{Cron: cron, TimeZone: "UTC"}
 }
 
 // A one-shot made from a conversation runs once, at its time, whatever happened to that conversation and to vadad.
 func TestScheduleInTenDaysOutlivesItsCreator(t *testing.T) {
 	t.Parallel()
 	rig := newScheduleRig(t)
-	made := rig.create(alphaSession, &orreryv1.SchedulesCreateRequest{
-		Timing: &orreryv1.ScheduleTiming{After: "10d", TimeZone: "Asia/Tokyo"},
+	made := rig.create(alphaSession, &vadav1.SchedulesCreateRequest{
+		Timing: &vadav1.ScheduleTiming{After: "10d", TimeZone: "Asia/Tokyo"},
 	})
 	if made.GetNextRunText() != "Thu 2027-01-14 18:00 JST" || made.GetTiming().GetAt() != "2027-01-14T18:00:00+09:00" ||
 		made.GetCreator() != alphaSession || made.GetProject().GetDir() != alphaDir {
@@ -335,7 +335,7 @@ func TestScheduleInTenDaysOutlivesItsCreator(t *testing.T) {
 func TestScheduleWeeklyRunsUntilCancelled(t *testing.T) {
 	t.Parallel()
 	rig := newScheduleRig(t)
-	id := rig.create(alphaSession, &orreryv1.SchedulesCreateRequest{Timing: recurring("0 9 * * 1")}).GetId()
+	id := rig.create(alphaSession, &vadav1.SchedulesCreateRequest{Timing: recurring("0 9 * * 1")}).GetId()
 	for _, day := range []string{"11", "18", "25"} {
 		rig.fire("2027-01-" + day + "T08:59:00Z")
 		rig.fire("2027-01-" + day + "T09:00:10Z")
@@ -353,12 +353,12 @@ func TestScheduleWeeklyRunsUntilCancelled(t *testing.T) {
 		got.GetSchedule().GetNextRunText() != "Mon 2027-02-01 09:00 UTC" {
 		t.Fatalf("history = %v", got)
 	}
-	page, err := as(t.Context(), "", &orreryv1.SchedulesGetRequest{Id: id, RunsBefore: 3, RunsLimit: 1}, rig.Get)
+	page, err := as(t.Context(), "", &vadav1.SchedulesGetRequest{Id: id, RunsBefore: 3, RunsLimit: 1}, rig.Get)
 	if err != nil || len(page.GetRuns()) != 1 || page.GetRuns()[0].GetNumber() != 2 {
 		t.Fatalf("page before run 3 = %v, %v", page, err)
 	}
 	for range 2 {
-		if _, err = as(t.Context(), "", &orreryv1.SchedulesCancelRequest{Id: id}, rig.Cancel); err != nil {
+		if _, err = as(t.Context(), "", &vadav1.SchedulesCancelRequest{Id: id}, rig.Cancel); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -377,23 +377,23 @@ func TestScheduleSelectionInheritsAndOverrides(t *testing.T) {
 	remote, sonnet, codex, none := otherHost, "sonnet", "codex", ""
 	cases := []struct {
 		name                 string
-		overrides            *orreryv1.ScheduleOverrides
+		overrides            *vadav1.ScheduleOverrides
 		host, harness, model string
 		id                   string
 	}{
 		{"nothing", nil, testHostName, "claude", "opus", ""},
-		{"host", &orreryv1.ScheduleOverrides{Host: &remote}, otherHost, "claude", "opus", ""},
-		{"model", &orreryv1.ScheduleOverrides{Model: &sonnet}, testHostName, "claude", "sonnet", ""},
-		{"both", &orreryv1.ScheduleOverrides{Host: &remote, Model: &sonnet}, otherHost, "claude", "sonnet", ""},
-		{"harness", &orreryv1.ScheduleOverrides{Harness: &codex}, testHostName, "codex", "", ""},
+		{"host", &vadav1.ScheduleOverrides{Host: &remote}, otherHost, "claude", "opus", ""},
+		{"model", &vadav1.ScheduleOverrides{Model: &sonnet}, testHostName, "claude", "sonnet", ""},
+		{"both", &vadav1.ScheduleOverrides{Host: &remote, Model: &sonnet}, otherHost, "claude", "sonnet", ""},
+		{"harness", &vadav1.ScheduleOverrides{Harness: &codex}, testHostName, "codex", "", ""},
 	}
-	want := func(i int) *orreryv1.ScheduleSelection {
+	want := func(i int) *vadav1.ScheduleSelection {
 		tc := cases[i]
-		return &orreryv1.ScheduleSelection{Host: tc.host, Dir: alphaDir, Harness: tc.harness, Model: tc.model}
+		return &vadav1.ScheduleSelection{Host: tc.host, Dir: alphaDir, Harness: tc.harness, Model: tc.model}
 	}
 	for i, tc := range cases {
-		made := rig.create(alphaSession, &orreryv1.SchedulesCreateRequest{
-			Title: tc.name, Overrides: tc.overrides, Timing: &orreryv1.ScheduleTiming{After: "1h"},
+		made := rig.create(alphaSession, &vadav1.SchedulesCreateRequest{
+			Title: tc.name, Overrides: tc.overrides, Timing: &vadav1.ScheduleTiming{After: "1h"},
 		})
 		cases[i].id = made.GetId()
 		if !proto.Equal(made.GetEffective(), want(i)) {
@@ -419,8 +419,8 @@ func TestScheduleSelectionInheritsAndOverrides(t *testing.T) {
 		if start.Host != tc.host || start.Dir != alphaDir || start.Harness != tc.harness || start.Model != tc.model {
 			t.Errorf("%s: started = %+v", tc.name, start)
 		}
-		back := rig.update(&orreryv1.SchedulesUpdateRequest{
-			Id: tc.id, Overrides: &orreryv1.ScheduleOverrides{Host: &none, Harness: &none, Model: &none},
+		back := rig.update(&vadav1.SchedulesUpdateRequest{
+			Id: tc.id, Overrides: &vadav1.ScheduleOverrides{Host: &none, Harness: &none, Model: &none},
 		})
 		if back.GetEffective().GetHost() != testHostName || back.GetEffective().GetModel() != "opus" {
 			t.Errorf("%s: without overrides = %v", tc.name, back.GetEffective())
@@ -450,8 +450,8 @@ func TestScheduleHoldsUpAnUnavailableRun(t *testing.T) {
 			"host is edited", func(r *scheduleRig) { r.starter.away[otherHost] = true }, "host remote is not answering",
 			func(r *scheduleRig, id string) {
 				none := ""
-				got := r.update(&orreryv1.SchedulesUpdateRequest{
-					Id: id, Overrides: &orreryv1.ScheduleOverrides{Host: &none},
+				got := r.update(&vadav1.SchedulesUpdateRequest{
+					Id: id, Overrides: &vadav1.ScheduleOverrides{Host: &none},
 				})
 				if got.GetProblem() != "" || got.GetNextRun() == 0 {
 					r.t.Errorf("after the edit = %v", got)
@@ -462,8 +462,8 @@ func TestScheduleHoldsUpAnUnavailableRun(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			rig := newScheduleRig(t)
-			id := rig.create(alphaSession, &orreryv1.SchedulesCreateRequest{
-				Timing: &orreryv1.ScheduleTiming{After: "1h"}, Overrides: &orreryv1.ScheduleOverrides{Host: &remote},
+			id := rig.create(alphaSession, &vadav1.SchedulesCreateRequest{
+				Timing: &vadav1.ScheduleTiming{After: "1h"}, Overrides: &vadav1.ScheduleOverrides{Host: &remote},
 			}).GetId()
 			tc.broken(rig)
 			rig.fire("2027-01-04T10:00:00Z")
@@ -501,13 +501,13 @@ func TestScheduleHoldsUpAnUnavailableRun(t *testing.T) {
 func TestScheduleRenameKeepsTheNotice(t *testing.T) {
 	t.Parallel()
 	rig := newScheduleRig(t)
-	id := rig.create(alphaSession, &orreryv1.SchedulesCreateRequest{
-		Timing: &orreryv1.ScheduleTiming{After: "1h"},
+	id := rig.create(alphaSession, &vadav1.SchedulesCreateRequest{
+		Timing: &vadav1.ScheduleTiming{After: "1h"},
 	}).GetId()
 	rig.starter.gone[alphaDir] = true
 	rig.fire("2027-01-04T10:00:00Z")
 	title := "Renamed"
-	if got := rig.update(&orreryv1.SchedulesUpdateRequest{Id: id, Title: &title}); got.GetProblem() == "" {
+	if got := rig.update(&vadav1.SchedulesUpdateRequest{Id: id, Title: &title}); got.GetProblem() == "" {
 		t.Fatalf("renamed = %v, want it still held up", got)
 	}
 	rig.fire("2027-01-04T10:01:00Z")
@@ -527,20 +527,20 @@ func TestScheduleEditsLeaveAnUnresolvableSelectionAlone(t *testing.T) {
 	t.Parallel()
 	rig := newScheduleRig(t)
 	remote, title, prompt, unknown := otherHost, "Later", "Look later.", "nowhere"
-	id := rig.create(alphaSession, &orreryv1.SchedulesCreateRequest{
-		Timing: recurring("0 9 * * 1"), Overrides: &orreryv1.ScheduleOverrides{Host: &remote},
+	id := rig.create(alphaSession, &vadav1.SchedulesCreateRequest{
+		Timing: recurring("0 9 * * 1"), Overrides: &vadav1.ScheduleOverrides{Host: &remote},
 	}).GetId()
 	rig.starter.dropped[otherHost] = true
-	got := rig.update(&orreryv1.SchedulesUpdateRequest{
-		Id: id, Title: &title, Prompt: &prompt, Timing: &orreryv1.ScheduleTiming{After: "7d", TimeZone: "UTC"},
-		Overrides: &orreryv1.ScheduleOverrides{},
+	got := rig.update(&vadav1.SchedulesUpdateRequest{
+		Id: id, Title: &title, Prompt: &prompt, Timing: &vadav1.ScheduleTiming{After: "7d", TimeZone: "UTC"},
+		Overrides: &vadav1.ScheduleOverrides{},
 	})
 	if got.GetPrompt() != prompt || got.GetNextRunText() != "Mon 2027-01-11 09:00 UTC" ||
 		got.GetEffective().GetHost() != otherHost {
 		t.Fatalf("edited = %v", got)
 	}
-	_, err := as(t.Context(), "", &orreryv1.SchedulesUpdateRequest{
-		Id: id, Overrides: &orreryv1.ScheduleOverrides{Host: &unknown},
+	_, err := as(t.Context(), "", &vadav1.SchedulesUpdateRequest{
+		Id: id, Overrides: &vadav1.ScheduleOverrides{Host: &unknown},
 	}, rig.Update)
 	wantScheduleCode(t, "an unknown host", err, connect.CodeInvalidArgument)
 }
@@ -549,7 +549,7 @@ func TestScheduleEditsLeaveAnUnresolvableSelectionAlone(t *testing.T) {
 func TestScheduleCatchesUpWithOneRun(t *testing.T) {
 	t.Parallel()
 	rig := newScheduleRig(t)
-	id := rig.create(alphaSession, &orreryv1.SchedulesCreateRequest{Timing: recurring("0 * * * *")}).GetId()
+	id := rig.create(alphaSession, &vadav1.SchedulesCreateRequest{Timing: recurring("0 * * * *")}).GetId()
 	rig.restart()
 	rig.fire("2027-01-04T15:30:00Z")
 	rig.fire("2027-01-04T15:31:00Z")
@@ -572,8 +572,8 @@ func TestScheduleCatchesUpWithOneRun(t *testing.T) {
 func TestScheduleRetriesAFailedStart(t *testing.T) {
 	t.Parallel()
 	rig := newScheduleRig(t)
-	id := rig.create(alphaSession, &orreryv1.SchedulesCreateRequest{
-		Timing: &orreryv1.ScheduleTiming{After: "1h"},
+	id := rig.create(alphaSession, &vadav1.SchedulesCreateRequest{
+		Timing: &vadav1.ScheduleTiming{After: "1h"},
 	}).GetId()
 	rig.starter.failing = errManagerClosed
 	rig.fire("2027-01-04T10:00:00Z")
@@ -594,15 +594,15 @@ func TestScheduleRetriesAFailedStart(t *testing.T) {
 func TestSchedulePauseResumeEditAndRunNow(t *testing.T) {
 	t.Parallel()
 	rig := newScheduleRig(t)
-	id := rig.create(alphaSession, &orreryv1.SchedulesCreateRequest{Timing: recurring("0 9 * * *")}).GetId()
+	id := rig.create(alphaSession, &vadav1.SchedulesCreateRequest{Timing: recurring("0 9 * * *")}).GetId()
 	rig.pause(id)
 	rig.pause(id)
 	rig.fire("2027-01-05T09:00:00Z")
 	rig.wantStarts(0, "while paused")
 
-	runNow := func(session string) *orreryv1.SchedulesRunNowResponse {
+	runNow := func(session string) *vadav1.SchedulesRunNowResponse {
 		t.Helper()
-		resp, err := as(t.Context(), "", &orreryv1.SchedulesRunNowRequest{Id: id, Session: session}, rig.RunNow)
+		resp, err := as(t.Context(), "", &vadav1.SchedulesRunNowRequest{Id: id, Session: session}, rig.RunNow)
 		if err != nil {
 			t.Fatalf("RunNow: %v", err)
 		}
@@ -615,18 +615,18 @@ func TestSchedulePauseResumeEditAndRunNow(t *testing.T) {
 		first.GetSchedule().GetStatus() != schedule.Paused {
 		t.Fatalf("run by hand = %v then %v", first, again)
 	}
-	_, err := as(t.Context(), "", &orreryv1.SchedulesRunNowRequest{Id: id, Session: betaSession}, rig.RunNow)
+	_, err := as(t.Context(), "", &vadav1.SchedulesRunNowRequest{Id: id, Session: betaSession}, rig.RunNow)
 	wantScheduleCode(t, "a session id in use", err, connect.CodeInvalidArgument)
 
 	if got := rig.resume(id); got.GetNextRunText() != "Wed 2027-01-06 09:00 UTC" {
 		t.Fatalf("resumed = %v, want the missed matches skipped", got)
 	}
 	title, prompt := "Second look", "Look again."
-	edited := rig.update(&orreryv1.SchedulesUpdateRequest{Id: id, Title: &title, Prompt: &prompt})
+	edited := rig.update(&vadav1.SchedulesUpdateRequest{Id: id, Title: &title, Prompt: &prompt})
 	if edited.GetNextRunText() != "Wed 2027-01-06 09:00 UTC" {
 		t.Fatalf("a new prompt moved the next run to %s", edited.GetNextRunText())
 	}
-	_, err = as(t.Context(), "", &orreryv1.SchedulesPauseRequest{Id: id, Version: edited.GetVersion() - 1}, rig.Pause)
+	_, err = as(t.Context(), "", &vadav1.SchedulesPauseRequest{Id: id, Version: edited.GetVersion() - 1}, rig.Pause)
 	wantScheduleCode(t, "a stale version", err, connect.CodeFailedPrecondition)
 	runNow("")
 	if got := rig.get(id).GetSchedule(); got.GetNextRunText() != "Wed 2027-01-06 09:00 UTC" {
@@ -640,19 +640,19 @@ func TestSchedulePauseResumeEditAndRunNow(t *testing.T) {
 	if rig.starter.starts[0].Prompt != cachePrompt {
 		t.Fatal("the edit reached an earlier run")
 	}
-	got := rig.update(&orreryv1.SchedulesUpdateRequest{Id: id, Timing: recurring("30 12 * * *")})
+	got := rig.update(&vadav1.SchedulesUpdateRequest{Id: id, Timing: recurring("30 12 * * *")})
 	if got.GetNextRunText() != "Wed 2027-01-06 12:30 UTC" {
 		t.Fatalf("new timing = %v", got)
 	}
 
-	if _, err = as(t.Context(), "", &orreryv1.SchedulesCancelRequest{Id: id}, rig.Cancel); err != nil {
+	if _, err = as(t.Context(), "", &vadav1.SchedulesCancelRequest{Id: id}, rig.Cancel); err != nil {
 		t.Fatal(err)
 	}
-	_, err = as(t.Context(), "", &orreryv1.SchedulesResumeRequest{Id: id}, rig.Resume)
+	_, err = as(t.Context(), "", &vadav1.SchedulesResumeRequest{Id: id}, rig.Resume)
 	wantScheduleCode(t, "resume of a cancelled schedule", err, connect.CodeFailedPrecondition)
-	_, err = as(t.Context(), "", &orreryv1.SchedulesRunNowRequest{Id: id}, rig.RunNow)
+	_, err = as(t.Context(), "", &vadav1.SchedulesRunNowRequest{Id: id}, rig.RunNow)
 	wantScheduleCode(t, "run of a cancelled schedule", err, connect.CodeFailedPrecondition)
-	_, err = as(t.Context(), "", &orreryv1.SchedulesUpdateRequest{Id: id, Title: &title}, rig.Update)
+	_, err = as(t.Context(), "", &vadav1.SchedulesUpdateRequest{Id: id, Title: &title}, rig.Update)
 	wantScheduleCode(t, "edit of a cancelled schedule", err, connect.CodeFailedPrecondition)
 }
 
@@ -660,8 +660,8 @@ func TestSchedulePauseResumeEditAndRunNow(t *testing.T) {
 func TestScheduleOneShotResumesAndIsGivenANewTime(t *testing.T) {
 	t.Parallel()
 	rig := newScheduleRig(t)
-	id := rig.create(alphaSession, &orreryv1.SchedulesCreateRequest{
-		Timing: &orreryv1.ScheduleTiming{After: "1h"},
+	id := rig.create(alphaSession, &vadav1.SchedulesCreateRequest{
+		Timing: &vadav1.ScheduleTiming{After: "1h"},
 	}).GetId()
 	rig.pause(id)
 	rig.fire("2027-01-05T09:00:00Z")
@@ -669,11 +669,11 @@ func TestScheduleOneShotResumesAndIsGivenANewTime(t *testing.T) {
 	rig.resume(id)
 	rig.fire("2027-01-05T09:00:01Z")
 	rig.wantStarts(1, "resumed after its time")
-	_, err := as(t.Context(), "", &orreryv1.SchedulesPauseRequest{Id: id}, rig.Pause)
+	_, err := as(t.Context(), "", &vadav1.SchedulesPauseRequest{Id: id}, rig.Pause)
 	wantScheduleCode(t, "pause of a completed schedule", err, connect.CodeFailedPrecondition)
 
-	got := rig.update(&orreryv1.SchedulesUpdateRequest{
-		Id: id, Timing: &orreryv1.ScheduleTiming{At: "2027-01-07 09:00", TimeZone: "UTC"},
+	got := rig.update(&vadav1.SchedulesUpdateRequest{
+		Id: id, Timing: &vadav1.ScheduleTiming{At: "2027-01-07 09:00", TimeZone: "UTC"},
 	})
 	if got.GetStatus() != schedule.Scheduled {
 		t.Fatalf("with a new time = %v", got)
@@ -686,15 +686,15 @@ func TestScheduleOneShotResumesAndIsGivenANewTime(t *testing.T) {
 func TestScheduleRunNowTakesTheHeldUpRun(t *testing.T) {
 	t.Parallel()
 	rig := newScheduleRig(t)
-	id := rig.create(alphaSession, &orreryv1.SchedulesCreateRequest{
-		Timing: &orreryv1.ScheduleTiming{After: "1h"},
+	id := rig.create(alphaSession, &vadav1.SchedulesCreateRequest{
+		Timing: &vadav1.ScheduleTiming{After: "1h"},
 	}).GetId()
 	rig.starter.gone[alphaDir] = true
 	rig.fire("2027-01-04T10:00:00Z")
-	_, err := as(t.Context(), "", &orreryv1.SchedulesRunNowRequest{Id: id}, rig.RunNow)
+	_, err := as(t.Context(), "", &vadav1.SchedulesRunNowRequest{Id: id}, rig.RunNow)
 	wantScheduleCode(t, "run by hand while unavailable", err, connect.CodeFailedPrecondition)
 	delete(rig.starter.gone, alphaDir)
-	resp, err := as(t.Context(), "", &orreryv1.SchedulesRunNowRequest{Id: id}, rig.RunNow)
+	resp, err := as(t.Context(), "", &vadav1.SchedulesRunNowRequest{Id: id}, rig.RunNow)
 	if err != nil || resp.GetRun().GetTrigger() != "scheduled" || resp.GetSchedule().GetStatus() != schedule.Completed {
 		t.Fatalf("run by hand once available = %v, %v", resp, err)
 	}
@@ -707,10 +707,10 @@ func TestScheduleRunNowRefusesAnotherSchedulesRun(t *testing.T) {
 	t.Parallel()
 	rig := newScheduleRig(t)
 	const session = "cccccccccccccccccccccccccccccccc"
-	first := rig.create(alphaSession, &orreryv1.SchedulesCreateRequest{Timing: recurring("0 9 * * *")}).GetId()
-	second := rig.create(alphaSession, &orreryv1.SchedulesCreateRequest{Timing: recurring("0 9 * * *")}).GetId()
-	runNow := func(id string) (*orreryv1.SchedulesRunNowResponse, error) {
-		return as(t.Context(), "", &orreryv1.SchedulesRunNowRequest{Id: id, Session: session}, rig.RunNow)
+	first := rig.create(alphaSession, &vadav1.SchedulesCreateRequest{Timing: recurring("0 9 * * *")}).GetId()
+	second := rig.create(alphaSession, &vadav1.SchedulesCreateRequest{Timing: recurring("0 9 * * *")}).GetId()
+	runNow := func(id string) (*vadav1.SchedulesRunNowResponse, error) {
+		return as(t.Context(), "", &vadav1.SchedulesRunNowRequest{Id: id, Session: session}, rig.RunNow)
 	}
 	if _, err := runNow(first); err != nil {
 		t.Fatal(err)
@@ -733,13 +733,13 @@ func TestScheduleRunNowRefusesAnotherSchedulesRun(t *testing.T) {
 func TestScheduleChangeDuringTheHostCheckWins(t *testing.T) {
 	t.Parallel()
 	rig := newScheduleRig(t)
-	moved := rig.create(betaSession, &orreryv1.SchedulesCreateRequest{
-		Timing: &orreryv1.ScheduleTiming{After: "30m"},
+	moved := rig.create(betaSession, &vadav1.SchedulesCreateRequest{
+		Timing: &vadav1.ScheduleTiming{After: "30m"},
 	}).GetId()
 	rig.starter.checking = func() {
 		rig.starter.checking = nil
 		remote := otherHost
-		rig.update(&orreryv1.SchedulesUpdateRequest{Id: moved, Overrides: &orreryv1.ScheduleOverrides{Host: &remote}})
+		rig.update(&vadav1.SchedulesUpdateRequest{Id: moved, Overrides: &vadav1.ScheduleOverrides{Host: &remote}})
 	}
 	rig.fire("2027-01-04T09:30:00Z")
 	rig.wantStarts(1, "moved during the check")
@@ -747,8 +747,8 @@ func TestScheduleChangeDuringTheHostCheckWins(t *testing.T) {
 		t.Fatalf("started on %s, want the host it was moved to", host)
 	}
 
-	id := rig.create(alphaSession, &orreryv1.SchedulesCreateRequest{
-		Timing: &orreryv1.ScheduleTiming{After: "1h"},
+	id := rig.create(alphaSession, &vadav1.SchedulesCreateRequest{
+		Timing: &vadav1.ScheduleTiming{After: "1h"},
 	}).GetId()
 	rig.starter.checking = func() {
 		rig.starter.checking = nil
@@ -766,11 +766,11 @@ func TestScheduleProjectsAreDistinct(t *testing.T) {
 	t.Parallel()
 	rig := newScheduleRig(t)
 	hourly := recurring("0 * * * *")
-	alpha := rig.create(alphaSession, &orreryv1.SchedulesCreateRequest{Title: "Alpha", Timing: hourly})
-	beta := rig.create(betaSession, &orreryv1.SchedulesCreateRequest{Title: "Beta", Timing: hourly})
+	alpha := rig.create(alphaSession, &vadav1.SchedulesCreateRequest{Title: "Alpha", Timing: hourly})
+	beta := rig.create(betaSession, &vadav1.SchedulesCreateRequest{Title: "Beta", Timing: hourly})
 	// The same directory on another host is another project.
-	remote := rig.create("", &orreryv1.SchedulesCreateRequest{
-		Title: "Remote alpha", Timing: hourly, Project: &orreryv1.ScheduleProject{Host: otherHost, Dir: alphaDir},
+	remote := rig.create("", &vadav1.SchedulesCreateRequest{
+		Title: "Remote alpha", Timing: hourly, Project: &vadav1.ScheduleProject{Host: otherHost, Dir: alphaDir},
 	})
 	if remote.GetCreator() != "" || remote.GetEffective().GetHost() != otherHost ||
 		remote.GetEffective().GetHarness() != "claude" {
@@ -782,9 +782,9 @@ func TestScheduleProjectsAreDistinct(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	list := func(session string, project *orreryv1.ScheduleProject) (*orreryv1.SchedulesListResponse, []string) {
+	list := func(session string, project *vadav1.ScheduleProject) (*vadav1.SchedulesListResponse, []string) {
 		t.Helper()
-		resp, err := as(t.Context(), session, &orreryv1.SchedulesListRequest{Project: project}, rig.List)
+		resp, err := as(t.Context(), session, &vadav1.SchedulesListRequest{Project: project}, rig.List)
 		if err != nil {
 			t.Fatalf("List: %v", err)
 		}
@@ -811,21 +811,21 @@ func TestScheduleProjectsAreDistinct(t *testing.T) {
 		"Alpha of "+testHostName+":"+alphaDir, "Beta of "+testHostName+":"+betaDir, "Remote alpha of remote:"+alphaDir,
 	)
 	rig.starter.linked = map[string]string{alphaDir + ".worktrees/topic": alphaDir}
-	resp, titles := list("", &orreryv1.ScheduleProject{Dir: alphaDir + ".worktrees/topic"})
+	resp, titles := list("", &vadav1.ScheduleProject{Dir: alphaDir + ".worktrees/topic"})
 	if len(titles) != 1 || resp.GetSchedules()[0].GetId() != alpha.GetId() ||
 		resp.GetProject().GetDir() != alphaDir || resp.GetProject().GetHost() != testHostName {
 		t.Fatalf("owner's list of alpha = %v of %v", titles, resp.GetProject())
 	}
-	for _, project := range []*orreryv1.ScheduleProject{nil, {Dir: alphaDir}} {
+	for _, project := range []*vadav1.ScheduleProject{nil, {Dir: alphaDir}} {
 		if resp, titles = list(alphaSession, project); len(titles) != 1 ||
 			resp.GetSchedules()[0].GetId() != alpha.GetId() || resp.GetProject().GetDir() != alphaDir {
 			t.Fatalf("alpha's list = %v of %v", titles, resp.GetProject())
 		}
 	}
-	for _, project := range []*orreryv1.ScheduleProject{{Dir: betaDir}, {Host: otherHost, Dir: alphaDir}} {
-		_, err := as(t.Context(), alphaSession, &orreryv1.SchedulesListRequest{Project: project}, rig.List)
+	for _, project := range []*vadav1.ScheduleProject{{Dir: betaDir}, {Host: otherHost, Dir: alphaDir}} {
+		_, err := as(t.Context(), alphaSession, &vadav1.SchedulesListRequest{Project: project}, rig.List)
 		wantScheduleCode(t, "alpha's list of "+project.String(), err, connect.CodePermissionDenied)
-		_, err = as(t.Context(), alphaSession, &orreryv1.SchedulesCreateRequest{
+		_, err = as(t.Context(), alphaSession, &vadav1.SchedulesCreateRequest{
 			Project: project, Title: "x", Prompt: "x", Timing: hourly,
 		}, rig.Create)
 		wantScheduleCode(t, "alpha's create in "+project.String(), err, connect.CodePermissionDenied)
@@ -833,27 +833,27 @@ func TestScheduleProjectsAreDistinct(t *testing.T) {
 	title := "taken over"
 	for what, call := range map[string]func(context.Context, string, string) error{
 		"Get": func(ctx context.Context, session, id string) error {
-			_, err := as(ctx, session, &orreryv1.SchedulesGetRequest{Id: id}, rig.Get)
+			_, err := as(ctx, session, &vadav1.SchedulesGetRequest{Id: id}, rig.Get)
 			return err
 		},
 		"Update": func(ctx context.Context, session, id string) error {
-			_, err := as(ctx, session, &orreryv1.SchedulesUpdateRequest{Id: id, Title: &title}, rig.Update)
+			_, err := as(ctx, session, &vadav1.SchedulesUpdateRequest{Id: id, Title: &title}, rig.Update)
 			return err
 		},
 		"Pause": func(ctx context.Context, session, id string) error {
-			_, err := as(ctx, session, &orreryv1.SchedulesPauseRequest{Id: id}, rig.Pause)
+			_, err := as(ctx, session, &vadav1.SchedulesPauseRequest{Id: id}, rig.Pause)
 			return err
 		},
 		"Resume": func(ctx context.Context, session, id string) error {
-			_, err := as(ctx, session, &orreryv1.SchedulesResumeRequest{Id: id}, rig.Resume)
+			_, err := as(ctx, session, &vadav1.SchedulesResumeRequest{Id: id}, rig.Resume)
 			return err
 		},
 		"Cancel": func(ctx context.Context, session, id string) error {
-			_, err := as(ctx, session, &orreryv1.SchedulesCancelRequest{Id: id}, rig.Cancel)
+			_, err := as(ctx, session, &vadav1.SchedulesCancelRequest{Id: id}, rig.Cancel)
 			return err
 		},
 		"RunNow": func(ctx context.Context, session, id string) error {
-			_, err := as(ctx, session, &orreryv1.SchedulesRunNowRequest{Id: id}, rig.RunNow)
+			_, err := as(ctx, session, &vadav1.SchedulesRunNowRequest{Id: id}, rig.RunNow)
 			return err
 		},
 	} {
@@ -868,7 +868,7 @@ func TestScheduleProjectsAreDistinct(t *testing.T) {
 	if got := rig.get(beta.GetId()).GetSchedule(); got.GetTitle() != "Beta" || got.GetStatus() != schedule.Paused {
 		t.Fatalf("beta's schedule = %v", got)
 	}
-	_, err := as(t.Context(), alphaSession, &orreryv1.SchedulesCreateRequest{
+	_, err := as(t.Context(), alphaSession, &vadav1.SchedulesCreateRequest{
 		Creator: betaSession, Title: "x", Prompt: "x", Timing: hourly,
 	}, rig.Create)
 	wantScheduleCode(t, "a create as another conversation", err, connect.CodePermissionDenied)
@@ -878,9 +878,9 @@ func TestScheduleProjectsAreDistinct(t *testing.T) {
 func TestScheduleUnverifiedCallerGetsNothing(t *testing.T) {
 	t.Parallel()
 	rig := newScheduleRig(t)
-	rig.create(alphaSession, &orreryv1.SchedulesCreateRequest{Timing: recurring("0 * * * *")})
+	rig.create(alphaSession, &vadav1.SchedulesCreateRequest{Timing: recurring("0 * * * *")})
 	call := func(set map[string]string) error {
-		req := connect.NewRequest(&orreryv1.SchedulesListRequest{})
+		req := connect.NewRequest(&vadav1.SchedulesListRequest{})
 		for name, value := range set {
 			req.Header().Set(name, value)
 		}
@@ -903,14 +903,14 @@ func TestScheduleUnverifiedCallerGetsNothing(t *testing.T) {
 func TestScheduleCallerInAPane(t *testing.T) {
 	t.Parallel()
 	rig := newScheduleRig(t)
-	for server, dir := range map[string]string{"-L orrery": alphaDir, "-S /run/other": betaDir} {
+	for server, dir := range map[string]string{"-L vada": alphaDir, "-S /run/other": betaDir} {
 		panes := []store.Pane{{ID: "pane of " + dir, Pane: "%3", Fields: store.Fields{Dir: dir}}}
 		if err := rig.st.SyncServer(t.Context(), testHostName, server, panes, time.Unix(1, 0)); err != nil {
 			t.Fatal(err)
 		}
 	}
-	for tmux, dir := range map[string]string{"/tmp/tmux-1000/orrery,1,0": alphaDir, "/run/other,1,0": betaDir} {
-		req := connect.NewRequest(&orreryv1.SchedulesListRequest{})
+	for tmux, dir := range map[string]string{"/tmp/tmux-1000/vada,1,0": alphaDir, "/run/other,1,0": betaDir} {
+		req := connect.NewRequest(&vadav1.SchedulesListRequest{})
 		req.Header().Set(protocol.HeaderTmux, tmux)
 		req.Header().Set(protocol.HeaderTmuxPane, "%3")
 		req.Header().Set(protocol.HeaderHost, testHostName)
@@ -925,29 +925,29 @@ func TestScheduleRefusesWhatCannotRun(t *testing.T) {
 	t.Parallel()
 	rig := newScheduleRig(t)
 	unknownHost, badModel, relative := "nowhere", "no such model", "alpha"
-	for name, change := range map[string]func(*orreryv1.SchedulesCreateRequest){
-		"no title":          func(m *orreryv1.SchedulesCreateRequest) { m.Title = " " },
-		"no prompt":         func(m *orreryv1.SchedulesCreateRequest) { m.Prompt = "\n" },
-		"no timing":         func(m *orreryv1.SchedulesCreateRequest) { m.Timing = nil },
-		"two timings":       func(m *orreryv1.SchedulesCreateRequest) { m.Timing.After = "1h" },
-		"bad cron":          func(m *orreryv1.SchedulesCreateRequest) { m.Timing.Cron = "every monday" },
-		"cron with no time": func(m *orreryv1.SchedulesCreateRequest) { m.Timing.Cron = "0 0 31 2 *" },
-		"bad zone":          func(m *orreryv1.SchedulesCreateRequest) { m.Timing.TimeZone = "Mars/Olympus" },
-		"a time in the past": func(m *orreryv1.SchedulesCreateRequest) {
-			m.Timing = &orreryv1.ScheduleTiming{At: "2026-01-01 09:00"}
+	for name, change := range map[string]func(*vadav1.SchedulesCreateRequest){
+		"no title":          func(m *vadav1.SchedulesCreateRequest) { m.Title = " " },
+		"no prompt":         func(m *vadav1.SchedulesCreateRequest) { m.Prompt = "\n" },
+		"no timing":         func(m *vadav1.SchedulesCreateRequest) { m.Timing = nil },
+		"two timings":       func(m *vadav1.SchedulesCreateRequest) { m.Timing.After = "1h" },
+		"bad cron":          func(m *vadav1.SchedulesCreateRequest) { m.Timing.Cron = "every monday" },
+		"cron with no time": func(m *vadav1.SchedulesCreateRequest) { m.Timing.Cron = "0 0 31 2 *" },
+		"bad zone":          func(m *vadav1.SchedulesCreateRequest) { m.Timing.TimeZone = "Mars/Olympus" },
+		"a time in the past": func(m *vadav1.SchedulesCreateRequest) {
+			m.Timing = &vadav1.ScheduleTiming{At: "2026-01-01 09:00"}
 		},
-		"unknown host": func(m *orreryv1.SchedulesCreateRequest) {
-			m.Overrides = &orreryv1.ScheduleOverrides{Host: &unknownHost}
+		"unknown host": func(m *vadav1.SchedulesCreateRequest) {
+			m.Overrides = &vadav1.ScheduleOverrides{Host: &unknownHost}
 		},
-		"bad model": func(m *orreryv1.SchedulesCreateRequest) {
-			m.Overrides = &orreryv1.ScheduleOverrides{Model: &badModel}
+		"bad model": func(m *vadav1.SchedulesCreateRequest) {
+			m.Overrides = &vadav1.ScheduleOverrides{Model: &badModel}
 		},
-		"bad id":           func(m *orreryv1.SchedulesCreateRequest) { m.Id = "mine" },
-		"relative project": func(m *orreryv1.SchedulesCreateRequest) { m.Project.Dir = relative },
-		"unknown creator":  func(m *orreryv1.SchedulesCreateRequest) { m.Creator = "ffffffffffffffffffffffffffffffff" },
+		"bad id":           func(m *vadav1.SchedulesCreateRequest) { m.Id = "mine" },
+		"relative project": func(m *vadav1.SchedulesCreateRequest) { m.Project.Dir = relative },
+		"unknown creator":  func(m *vadav1.SchedulesCreateRequest) { m.Creator = "ffffffffffffffffffffffffffffffff" },
 	} {
-		msg := &orreryv1.SchedulesCreateRequest{
-			Project: &orreryv1.ScheduleProject{
+		msg := &vadav1.SchedulesCreateRequest{
+			Project: &vadav1.ScheduleProject{
 				Dir: alphaDir,
 			},
 			Title:  "Weekly look",
@@ -968,12 +968,12 @@ func TestScheduleCreateIsRepeatable(t *testing.T) {
 	t.Parallel()
 	rig := newScheduleRig(t)
 	const id = "12121212121212121212121212121212"
-	first := rig.create(alphaSession, &orreryv1.SchedulesCreateRequest{Id: id, Timing: recurring("0 9 * * 1")})
-	again := rig.create(alphaSession, &orreryv1.SchedulesCreateRequest{Id: id, Timing: recurring("0 9 * * 1")})
+	first := rig.create(alphaSession, &vadav1.SchedulesCreateRequest{Id: id, Timing: recurring("0 9 * * 1")})
+	again := rig.create(alphaSession, &vadav1.SchedulesCreateRequest{Id: id, Timing: recurring("0 9 * * 1")})
 	if first.GetId() != id || again.GetVersion() != 1 {
 		t.Fatalf("created %v then %v", first, again)
 	}
-	_, err := as(t.Context(), betaSession, &orreryv1.SchedulesCreateRequest{
+	_, err := as(t.Context(), betaSession, &vadav1.SchedulesCreateRequest{
 		Id: id, Title: "x", Prompt: "x", Timing: recurring("0 9 * * 1"),
 	}, rig.Create)
 	wantScheduleCode(t, "another project's id", err, connect.CodeInvalidArgument)
@@ -986,10 +986,10 @@ func TestScheduleCreateIsRepeatableLater(t *testing.T) {
 	rig := newScheduleRig(t)
 	const id = "12121212121212121212121212121212"
 	remote := otherHost
-	msg := &orreryv1.SchedulesCreateRequest{
+	msg := &vadav1.SchedulesCreateRequest{
 		Id: id, Title: "Look once", Prompt: "Look.", Creator: alphaSession,
-		Timing:    &orreryv1.ScheduleTiming{At: "2027-01-04T10:00:00Z"},
-		Overrides: &orreryv1.ScheduleOverrides{Host: &remote},
+		Timing:    &vadav1.ScheduleTiming{At: "2027-01-04T10:00:00Z"},
+		Overrides: &vadav1.ScheduleOverrides{Host: &remote},
 	}
 	rig.create("", msg)
 	rig.fire("2027-01-04T10:00:00Z")
@@ -1018,7 +1018,7 @@ func TestScheduleLoopWakesForDueRunsAndChanges(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = driven.Close() })
-	rig.create(alphaSession, &orreryv1.SchedulesCreateRequest{Timing: &orreryv1.ScheduleTiming{After: "1d"}})
+	rig.create(alphaSession, &vadav1.SchedulesCreateRequest{Timing: &vadav1.ScheduleTiming{After: "1d"}})
 	// Start with a persisted schedule and no pending wake from creating it.
 	rig.restart()
 	rig.cfg.Clock = driven
@@ -1029,7 +1029,7 @@ func TestScheduleLoopWakesForDueRunsAndChanges(t *testing.T) {
 	if err = driver.AwaitWaitOf(ctx, scheduleRecheck); err != nil {
 		t.Fatal(err)
 	}
-	soon := rig.create(alphaSession, &orreryv1.SchedulesCreateRequest{Timing: &orreryv1.ScheduleTiming{After: "30s"}})
+	soon := rig.create(alphaSession, &vadav1.SchedulesCreateRequest{Timing: &vadav1.ScheduleTiming{After: "30s"}})
 	if err = driver.AwaitWaitOf(ctx, 30*time.Second); err != nil {
 		t.Fatalf("the change did not shorten the wait: %v", err)
 	}
@@ -1050,24 +1050,24 @@ func TestScheduleListTrimsEnded(t *testing.T) {
 	for range 3 {
 		made := rig.create(
 			alphaSession,
-			&orreryv1.SchedulesCreateRequest{Timing: &orreryv1.ScheduleTiming{After: "10d"}},
+			&vadav1.SchedulesCreateRequest{Timing: &vadav1.ScheduleTiming{After: "10d"}},
 		)
 		open[made.GetId()] = true
 	}
 	for range scheduleRecentEnded + 5 {
 		made := rig.create(
 			alphaSession,
-			&orreryv1.SchedulesCreateRequest{Timing: &orreryv1.ScheduleTiming{After: "10d"}},
+			&vadav1.SchedulesCreateRequest{Timing: &vadav1.ScheduleTiming{After: "10d"}},
 		)
-		if _, err := as(t.Context(), "", &orreryv1.SchedulesCancelRequest{Id: made.GetId()}, rig.Cancel); err != nil {
+		if _, err := as(t.Context(), "", &vadav1.SchedulesCancelRequest{Id: made.GetId()}, rig.Cancel); err != nil {
 			t.Fatalf("Cancel: %v", err)
 		}
 	}
-	all, err := as(t.Context(), "", &orreryv1.SchedulesListRequest{}, rig.List)
+	all, err := as(t.Context(), "", &vadav1.SchedulesListRequest{}, rig.List)
 	if err != nil || len(all.GetSchedules()) != 3+scheduleRecentEnded+5 {
 		t.Fatalf("unasked list = %d schedules, %v; want all of them", len(all.GetSchedules()), err)
 	}
-	page, err := as(t.Context(), "", &orreryv1.SchedulesListRequest{TrimEnded: true}, rig.List)
+	page, err := as(t.Context(), "", &vadav1.SchedulesListRequest{TrimEnded: true}, rig.List)
 	if err != nil {
 		t.Fatalf("List trimmed: %v", err)
 	}
@@ -1083,10 +1083,10 @@ func TestScheduleListTrimsEnded(t *testing.T) {
 		t.Fatalf("trimmed list keeps %d open and %d ended, want 3 and %d", kept, ended, scheduleRecentEnded)
 	}
 	// The MCP index is scoped before ordering and paging, and offers every ended row.
-	rig.create(betaSession, &orreryv1.SchedulesCreateRequest{Timing: &orreryv1.ScheduleTiming{After: "10d"}})
+	rig.create(betaSession, &vadav1.SchedulesCreateRequest{Timing: &vadav1.ScheduleTiming{After: "10d"}})
 	seen := map[string]bool{}
 	for offset := int64(0); offset < int64(len(all.Schedules)); {
-		part, readErr := as(t.Context(), alphaSession, &orreryv1.SchedulesListRequest{IndexOffset: &offset}, rig.List)
+		part, readErr := as(t.Context(), alphaSession, &vadav1.SchedulesListRequest{IndexOffset: &offset}, rig.List)
 		if readErr != nil || part.GetIndexTotal() != int64(len(all.Schedules)) || len(part.Schedules) == 0 ||
 			len(part.Schedules) > scheduleRecentEnded {
 			t.Fatalf("page at %d: %v %v", offset, part, readErr)
@@ -1112,12 +1112,12 @@ func TestScheduleHeldRunDoesNotHoldUpAnother(t *testing.T) {
 	rig.starter.away[otherHost] = true
 	rig.starter.blocked = map[string]chan struct{}{otherHost: release}
 	remote := otherHost
-	held := rig.create(alphaSession, &orreryv1.SchedulesCreateRequest{
-		Timing:    &orreryv1.ScheduleTiming{At: "2027-01-04T10:00:00Z"},
-		Overrides: &orreryv1.ScheduleOverrides{Host: &remote},
+	held := rig.create(alphaSession, &vadav1.SchedulesCreateRequest{
+		Timing:    &vadav1.ScheduleTiming{At: "2027-01-04T10:00:00Z"},
+		Overrides: &vadav1.ScheduleOverrides{Host: &remote},
 	})
-	free := rig.create(alphaSession, &orreryv1.SchedulesCreateRequest{
-		Timing: &orreryv1.ScheduleTiming{At: "2027-01-04T10:00:01Z"},
+	free := rig.create(alphaSession, &vadav1.SchedulesCreateRequest{
+		Timing: &vadav1.ScheduleTiming{At: "2027-01-04T10:00:01Z"},
 	})
 
 	// Start from the saved schedules. A pending create wake can cancel the
@@ -1175,9 +1175,9 @@ func TestScheduleHeldStartEndsWithShutdown(t *testing.T) {
 	rig.starter.away[otherHost] = true
 	rig.starter.blocked = map[string]chan struct{}{otherHost: make(chan struct{})}
 	remote := otherHost
-	held := rig.create(alphaSession, &orreryv1.SchedulesCreateRequest{
-		Timing:    &orreryv1.ScheduleTiming{At: "2027-01-04T10:00:00Z"},
-		Overrides: &orreryv1.ScheduleOverrides{Host: &remote},
+	held := rig.create(alphaSession, &vadav1.SchedulesCreateRequest{
+		Timing:    &vadav1.ScheduleTiming{At: "2027-01-04T10:00:00Z"},
+		Overrides: &vadav1.ScheduleOverrides{Host: &remote},
 	})
 
 	driver, err := clock.NewDriver(t.TempDir(), time.Date(2027, 1, 4, 10, 0, 0, 0, time.UTC))
@@ -1251,8 +1251,8 @@ func TestScheduleAndSessionCronAreSeparate(t *testing.T) {
 		Session: func(context.Context, string) error { return nil },
 	})
 	storeFireJob(t, rig.st, deliverJob(creator, cronFireJob, cronFireDaily))
-	made, err := as(t.Context(), creator, &orreryv1.SchedulesCreateRequest{
-		Title: "Look again", Prompt: cachePrompt, Timing: &orreryv1.ScheduleTiming{After: "10d"},
+	made, err := as(t.Context(), creator, &vadav1.SchedulesCreateRequest{
+		Title: "Look again", Prompt: cachePrompt, Timing: &vadav1.ScheduleTiming{After: "10d"},
 	}, schedules.Create)
 	if err != nil {
 		t.Fatalf("Create: %v", err)
@@ -1299,7 +1299,7 @@ func TestScheduleInheritsSolWithoutDaybreak(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	made := rig.create(creator, &orreryv1.SchedulesCreateRequest{Timing: &orreryv1.ScheduleTiming{After: "1h"}})
+	made := rig.create(creator, &vadav1.SchedulesCreateRequest{Timing: &vadav1.ScheduleTiming{After: "1h"}})
 	if got := made.GetEffective(); got.GetHarness() != "codex" || got.GetModel() != "gpt-6-sol" {
 		t.Fatalf("inherited %v", got)
 	}

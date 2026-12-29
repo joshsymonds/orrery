@@ -187,7 +187,7 @@ func optionalCommit(ctx context.Context, repo, ref string) (string, error) {
 // Patch returns the change of one file from before to after as a patch that git apply accepts at the repository's
 // root. The file is new when before is nil. Nothing is written to a repository.
 func Patch(ctx context.Context, name string, before *string, after string) (patch string, err error) {
-	dir, err := os.MkdirTemp("", "orrery-guide-")
+	dir, err := os.MkdirTemp("", "vada-guide-")
 	if err != nil {
 		return "", fmt.Errorf("prepare patch: %w", err)
 	}

@@ -9,11 +9,11 @@ import {
   AlertAckState,
   type Inbox,
   type InboxTakeResponse,
-} from "./gen/orrery/v1/inbox_pb";
+} from "./gen/vada/v1/inbox_pb";
 import { realClock, type SeenClock } from "./seen";
 
 // The local storage key the seq of the last inbox item the device acknowledged is kept under, beside its device id.
-export const ackedStorageKey = "orrery.device.acked";
+export const ackedStorageKey = "vada.device.acked";
 
 // How long the first item of a burst waits before the one Ack that acknowledges the burst is sent, so the items that
 // arrive together share it.

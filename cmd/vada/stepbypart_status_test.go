@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
+	v1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
 )
 
 // TestStepByPartStatusCommandIsStateOnly checks that `vada tool step_status` prints a step's state only: one line
@@ -30,7 +30,7 @@ func TestStepByPartStatusCommandIsStateOnly(t *testing.T) {
 		Started: 1700000000,
 		Ended:   1700000600,
 	}
-	daemon := filepath.Join(t.TempDir(), "orreryd.sock")
+	daemon := filepath.Join(t.TempDir(), "vadad.sock")
 	serveStepsFake(t, daemon, &stepsFake{rows: map[string]*v1.Step{"s1": row}})
 	res := runToolCommand(t, envFrom(nil), daemon, `{"id":"s1"}`, "step_status")
 	if res.code != exitOK {

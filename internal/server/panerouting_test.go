@@ -16,8 +16,8 @@ import (
 
 	"connectrpc.com/connect"
 
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
-	"github.com/joshsymonds/vada/internal/gen/orrery/v1/orreryv1connect"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
+	"github.com/joshsymonds/vada/internal/gen/vada/v1/vadav1connect"
 	"github.com/joshsymonds/vada/internal/node"
 	"github.com/joshsymonds/vada/internal/protocol"
 	"github.com/joshsymonds/vada/internal/server"
@@ -78,7 +78,7 @@ func (routingPanes) DeclinePane(context.Context, string, string) error {
 
 // routingClient serves a controller over the tmux server tmux, with the settings of cfg, which the routing tests name
 // the controller's own host in, and returns the Panes client that reaches it.
-func routingClient(t *testing.T, tmux *tmuxctl.Client, cfg server.Config) orreryv1connect.PanesClient {
+func routingClient(t *testing.T, tmux *tmuxctl.Client, cfg server.Config) vadav1connect.PanesClient {
 	t.Helper()
 	cfg.Logins = []string{allowedLogin}
 	cfg.Tmux = tmux
@@ -201,35 +201,35 @@ func routedPrompt(text string) string {
 // routedCall is one Panes call of the routing tests. It names host, and returns the error the call answers with.
 type routedCall struct {
 	name string
-	call func(ctx context.Context, panes orreryv1connect.PanesClient, host string) error
+	call func(ctx context.Context, panes vadav1connect.PanesClient, host string) error
 }
 
 // routedCalls returns one call of each Panes method that names a host and that serve still forwards, each on
 // routingPane. SendText and SendKeys are refused by serve, so no call of them names a host.
 func routedCalls() []routedCall {
 	return []routedCall{
-		{"Screen", func(ctx context.Context, panes orreryv1connect.PanesClient, host string) error {
-			_, err := panes.Screen(ctx, connect.NewRequest(&orreryv1.ScreenRequest{Pane: routingPane, Host: host}))
+		{"Screen", func(ctx context.Context, panes vadav1connect.PanesClient, host string) error {
+			_, err := panes.Screen(ctx, connect.NewRequest(&vadav1.ScreenRequest{Pane: routingPane, Host: host}))
 			return err
 		}},
-		{"Conversation", func(ctx context.Context, panes orreryv1connect.PanesClient, host string) error {
-			_, err := panes.Conversation(ctx, connect.NewRequest(&orreryv1.ConversationRequest{
+		{"Conversation", func(ctx context.Context, panes vadav1connect.PanesClient, host string) error {
+			_, err := panes.Conversation(ctx, connect.NewRequest(&vadav1.ConversationRequest{
 				Pane: routingPane, Host: host,
 			}))
 			return err
 		}},
-		{"MarkSeen", func(ctx context.Context, panes orreryv1connect.PanesClient, host string) error {
-			_, err := panes.MarkSeen(ctx, connect.NewRequest(&orreryv1.MarkSeenRequest{Pane: routingPane, Host: host}))
+		{"MarkSeen", func(ctx context.Context, panes vadav1connect.PanesClient, host string) error {
+			_, err := panes.MarkSeen(ctx, connect.NewRequest(&vadav1.MarkSeenRequest{Pane: routingPane, Host: host}))
 			return err
 		}},
-		{"PullQueued", func(ctx context.Context, panes orreryv1connect.PanesClient, host string) error {
-			_, err := panes.PullQueued(ctx, connect.NewRequest(&orreryv1.PullQueuedRequest{
+		{"PullQueued", func(ctx context.Context, panes vadav1connect.PanesClient, host string) error {
+			_, err := panes.PullQueued(ctx, connect.NewRequest(&vadav1.PullQueuedRequest{
 				Pane: routingPane, Host: host,
 			}))
 			return err
 		}},
-		{"Older", func(ctx context.Context, panes orreryv1connect.PanesClient, host string) error {
-			_, err := panes.Older(ctx, connect.NewRequest(&orreryv1.OlderRequest{
+		{"Older", func(ctx context.Context, panes vadav1connect.PanesClient, host string) error {
+			_, err := panes.Older(ctx, connect.NewRequest(&vadav1.OlderRequest{
 				Pane: routingPane, Transcript: "transcript.jsonl", Host: host,
 			}))
 			return err
@@ -240,8 +240,8 @@ func routedCalls() []routedCall {
 
 // routedWatchError opens a WatchConversation of routingPane that names host, and returns the error it answers with. A
 // stream that delivers a delta has no error here, so the caller sees the call as having succeeded.
-func routedWatchError(ctx context.Context, panes orreryv1connect.PanesClient, host string) error {
-	stream, err := panes.WatchConversation(ctx, connect.NewRequest(&orreryv1.WatchConversationRequest{
+func routedWatchError(ctx context.Context, panes vadav1connect.PanesClient, host string) error {
+	stream, err := panes.WatchConversation(ctx, connect.NewRequest(&vadav1.WatchConversationRequest{
 		Pane: routingPane, Host: host,
 	}))
 	if err != nil {
@@ -297,7 +297,7 @@ func TestPaneRoutingReachesHost(t *testing.T) {
 	client := routingClient(t, a, server.Config{Hosts: []string{routingHost}, Fleet: rig.fleet})
 
 	readUpTo := int64(routedSeen)
-	if _, err := client.MarkSeen(ctx, connect.NewRequest(&orreryv1.MarkSeenRequest{
+	if _, err := client.MarkSeen(ctx, connect.NewRequest(&vadav1.MarkSeenRequest{
 		Pane: routingPane, ReadUpTo: &readUpTo, Host: routingHost,
 	})); err != nil {
 		t.Fatalf("MarkSeen of %s on %s: %v", routingPane, routingHost, err)
@@ -306,7 +306,7 @@ func TestPaneRoutingReachesHost(t *testing.T) {
 		t.Fatalf("seen of %s on %s = %q, want %d", bPane, routingHost, got, routedSeen)
 	}
 
-	screen, err := client.Screen(ctx, connect.NewRequest(&orreryv1.ScreenRequest{Pane: routingPane, Host: routingHost}))
+	screen, err := client.Screen(ctx, connect.NewRequest(&vadav1.ScreenRequest{Pane: routingPane, Host: routingHost}))
 	if err != nil {
 		t.Fatalf("Screen of %s on %s: %v", routingPane, routingHost, err)
 	}
@@ -316,7 +316,7 @@ func TestPaneRoutingReachesHost(t *testing.T) {
 
 	bTranscript := writeNewestTranscript(t, routedPrompt("b older prompt"), routedPrompt("b newer prompt"))
 	setRoutedOptions(t, b, bPane, liveOptions(bTranscript))
-	conv, err := client.Conversation(ctx, connect.NewRequest(&orreryv1.ConversationRequest{
+	conv, err := client.Conversation(ctx, connect.NewRequest(&vadav1.ConversationRequest{
 		Pane: routingPane, Host: routingHost,
 	}))
 	if err != nil {
@@ -327,7 +327,7 @@ func TestPaneRoutingReachesHost(t *testing.T) {
 		t.Fatalf("Conversation of %s on %s = %q, want b's transcript", routingPane, routingHost, texts)
 	}
 
-	older, err := client.Older(ctx, connect.NewRequest(&orreryv1.OlderRequest{
+	older, err := client.Older(ctx, connect.NewRequest(&vadav1.OlderRequest{
 		Pane: routingPane, Transcript: filepath.Base(bTranscript),
 		Before: int64(len(routedPrompt("b older prompt")) + 1), Host: routingHost,
 	}))
@@ -338,7 +338,7 @@ func TestPaneRoutingReachesHost(t *testing.T) {
 		t.Fatalf("Older of %s on %s = %q, want the prompt before the newest line", routingPane, routingHost, texts)
 	}
 
-	stream, err := client.WatchConversation(ctx, connect.NewRequest(&orreryv1.WatchConversationRequest{
+	stream, err := client.WatchConversation(ctx, connect.NewRequest(&vadav1.WatchConversationRequest{
 		Pane: routingPane, Host: routingHost,
 	}))
 	if err != nil {
@@ -379,7 +379,7 @@ func TestPaneRoutingReachesHost(t *testing.T) {
 	pqAssertQuiet(t, a, aPane, aFile)
 
 	_, hostHandler := server.HostPanesHandler(server.HostPanesConfig{Tmux: b, Host: routingHost, NewTimer: neverTimer})
-	listed, err := panesClient(t, hostHandler).List(ctx, connect.NewRequest(&orreryv1.PanesListRequest{}))
+	listed, err := panesClient(t, hostHandler).List(ctx, connect.NewRequest(&vadav1.PanesListRequest{}))
 	if err != nil {
 		t.Fatalf("List of the panes of %s: %v", routingHost, err)
 	}
@@ -397,10 +397,10 @@ func TestPaneRoutingReachesHost(t *testing.T) {
 
 // pullCall runs Panes.PullQueued of routingPane that names host in a goroutine, and returns the channel its result
 // arrives on.
-func pullCall(ctx context.Context, panes orreryv1connect.PanesClient, host string) <-chan pqResult {
+func pullCall(ctx context.Context, panes vadav1connect.PanesClient, host string) <-chan pqResult {
 	ch := make(chan pqResult, 1)
 	go func() {
-		resp, err := panes.PullQueued(ctx, connect.NewRequest(&orreryv1.PullQueuedRequest{
+		resp, err := panes.PullQueued(ctx, connect.NewRequest(&vadav1.PullQueuedRequest{
 			Pane: routingPane, Host: host,
 		}))
 		if err != nil {
@@ -458,7 +458,7 @@ func TestPaneRoutingUnreachableHost(t *testing.T) {
 	screen := make(chan error, 1)
 	watch := make(chan error, 1)
 	go func() {
-		_, err := client.Screen(ctx, connect.NewRequest(&orreryv1.ScreenRequest{
+		_, err := client.Screen(ctx, connect.NewRequest(&vadav1.ScreenRequest{
 			Pane: routingPane, Host: routingHost,
 		}))
 		screen <- err
@@ -497,7 +497,7 @@ func TestPaneRoutingUnreachableHost(t *testing.T) {
 	}
 
 	noFleet := routingClient(t, a, server.Config{Hosts: []string{routingHost}})
-	_, err := noFleet.Screen(t.Context(), connect.NewRequest(&orreryv1.ScreenRequest{
+	_, err := noFleet.Screen(t.Context(), connect.NewRequest(&vadav1.ScreenRequest{
 		Pane: routingPane, Host: routingHost,
 	}))
 	requireRoutedError(t, "Screen naming a host with no Hosts client", err, connect.CodeUnavailable,
@@ -525,7 +525,7 @@ func TestPaneRoutingNoHost(t *testing.T) {
 	}
 	pqAssertQuiet(t, a, aPane, aFile)
 
-	screen, err := withAgent.Screen(ctx, connect.NewRequest(&orreryv1.ScreenRequest{
+	screen, err := withAgent.Screen(ctx, connect.NewRequest(&vadav1.ScreenRequest{
 		Pane: routingPane, Host: routingController,
 	}))
 	if err != nil {

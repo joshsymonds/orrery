@@ -37,20 +37,20 @@ import io.github.joshsymonds.vada.awaitExactlyOne
 import io.github.joshsymonds.vada.awaitNone
 import io.github.joshsymonds.vada.awaitUntil
 import io.github.joshsymonds.vada.awaitUntilAfterIdle
-import io.github.joshsymonds.orrery.gen.orrery.v1.ClientMessage
-import io.github.joshsymonds.orrery.gen.orrery.v1.ConversationContext as ConversationContextProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.ConversationItem as ConversationItemProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.ConversationResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.HostStat as HostStatProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.HostStatusResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.MarkSeenRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.MarkSeenResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.MessageReceipt as MessageReceiptProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.Pane as PaneProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.PanesListResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.ReceiptState as ReceiptStateProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.ScreenResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.WaitingMessage
+import io.github.joshsymonds.vada.gen.vada.v1.ClientMessage
+import io.github.joshsymonds.vada.gen.vada.v1.ConversationContext as ConversationContextProto
+import io.github.joshsymonds.vada.gen.vada.v1.ConversationItem as ConversationItemProto
+import io.github.joshsymonds.vada.gen.vada.v1.ConversationResponse
+import io.github.joshsymonds.vada.gen.vada.v1.HostStat as HostStatProto
+import io.github.joshsymonds.vada.gen.vada.v1.HostStatusResponse
+import io.github.joshsymonds.vada.gen.vada.v1.MarkSeenRequest
+import io.github.joshsymonds.vada.gen.vada.v1.MarkSeenResponse
+import io.github.joshsymonds.vada.gen.vada.v1.MessageReceipt as MessageReceiptProto
+import io.github.joshsymonds.vada.gen.vada.v1.Pane as PaneProto
+import io.github.joshsymonds.vada.gen.vada.v1.PanesListResponse
+import io.github.joshsymonds.vada.gen.vada.v1.ReceiptState as ReceiptStateProto
+import io.github.joshsymonds.vada.gen.vada.v1.ScreenResponse
+import io.github.joshsymonds.vada.gen.vada.v1.WaitingMessage
 import io.github.joshsymonds.vada.mainThreadAndroidComposeRule
 import java.util.concurrent.atomic.AtomicInteger
 import org.junit.Assert.assertEquals
@@ -76,12 +76,12 @@ private fun deliveredReceipt(message: ClientMessage): MessageReceiptProto = Mess
     .build()
 
 private const val PANE_ID = "%3"
-private const val SCREEN_PATH = "/orrery.v1.Panes/Screen"
-private const val SEEN_PATH = "/orrery.v1.Panes/MarkSeen"
-private const val PANES_PATH = "/orrery.v1.Panes/List"
-private const val CONVERSATION_PATH = "/orrery.v1.Panes/Conversation"
-private const val HOST_PATH = "/orrery.v1.Host/Status"
-private const val STREAM_PATH = "/orrery.v1.Panes/WatchConversation"
+private const val SCREEN_PATH = "/vada.v1.Panes/Screen"
+private const val SEEN_PATH = "/vada.v1.Panes/MarkSeen"
+private const val PANES_PATH = "/vada.v1.Panes/List"
+private const val CONVERSATION_PATH = "/vada.v1.Panes/Conversation"
+private const val HOST_PATH = "/vada.v1.Host/Status"
+private const val STREAM_PATH = "/vada.v1.Panes/WatchConversation"
 private const val FIXED_NOW_SECONDS = 1_800_000_000L
 private const val FIXTURE_SEEN = 4102444900L
 // Made-up unix seconds for the seen-at-open tests: the pane's seen time sits between the two replies.

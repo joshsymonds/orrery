@@ -17,8 +17,8 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"github.com/joshsymonds/vada/internal/enginehost"
-	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
-	"github.com/joshsymonds/vada/internal/gen/orrery/engine/v1/enginev1connect"
+	v1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
+	"github.com/joshsymonds/vada/internal/gen/vada/engine/v1/enginev1connect"
 	"github.com/joshsymonds/vada/internal/protocol"
 )
 
@@ -91,7 +91,7 @@ func (f *deliveryFake) Guide(
 }
 
 func guideAnswer() *v1.GuideResponse {
-	return &v1.GuideResponse{Proposal: &v1.GuideProposal{Path: ".orrery/delivery.md", Patch: "+# Delivery\n"}}
+	return &v1.GuideResponse{Proposal: &v1.GuideProposal{Path: ".vada/delivery.md", Patch: "+# Delivery\n"}}
 }
 
 func (f *deliveryFake) Act(
@@ -157,7 +157,7 @@ func startDelivery(t *testing.T, fake *deliveryFake) string {
 			t.Errorf("serve session socket: %v", err)
 		}
 	})
-	return filepath.Join(dir, "orreryd.sock")
+	return filepath.Join(dir, "vadad.sock")
 }
 
 // runVadaCommand runs `vada --socket DAEMON ARGS...` with stdin on a retry clock that costs no time.
@@ -251,7 +251,7 @@ func TestDeliveryCommandCarriesOwnerOperations(t *testing.T) {
 		t.Run(op.verb, func(t *testing.T) {
 			t.Parallel()
 			fake := &deliveryFake{}
-			getenv := envFrom(map[string]string{"TMUX": "/tmp/tmux-1000/orrery-test,4242,0", "TMUX_PANE": "%3"})
+			getenv := envFrom(map[string]string{"TMUX": "/tmp/tmux-1000/vada-test,4242,0", "TMUX_PANE": "%3"})
 			got := runVadaCommand(t, getenv, startDelivery(t, fake), op.input, "delivery", op.verb)
 			if got.code != exitOK || got.stderr != "" {
 				t.Fatalf("exit %d stderr %q, want exit %d and no stderr", got.code, got.stderr, exitOK)
@@ -342,7 +342,7 @@ func TestDeliveryCommandRefusesBadInput(t *testing.T) {
 func TestDeliveryRecoverNeedsNoController(t *testing.T) {
 	t.Parallel()
 	state := map[string]string{"HOME": t.TempDir(), "XDG_STATE_HOME": t.TempDir()}
-	nowhere := filepath.Join(t.TempDir(), "orreryd.sock")
+	nowhere := filepath.Join(t.TempDir(), "vadad.sock")
 	got := runVadaCommand(t, envFrom(state), nowhere, "", "delivery", "recover", "operation-1")
 	if got.code != exitFailure || !strings.Contains(got.stderr, `no guarded command "operation-1" on this host`) {
 		t.Fatalf("exit %d stderr %q", got.code, got.stderr)
@@ -626,7 +626,7 @@ func TestDeliveryToolsCarryRoleCalls(t *testing.T) {
 	fake := &deliveryFake{}
 	daemon := startDelivery(t, fake)
 	getenv := envFrom(map[string]string{
-		protocol.EnvSession: deliverySession, "TMUX": "/tmp/tmux-1000/orrery-test,4242,0", "TMUX_PANE": "%3",
+		protocol.EnvSession: deliverySession, "TMUX": "/tmp/tmux-1000/vada-test,4242,0", "TMUX_PANE": "%3",
 	})
 	cmd := startCallerRun(t, getenv, "--socket", daemon, "mcp", "--step")
 	cmd.send(mcpInitialize)

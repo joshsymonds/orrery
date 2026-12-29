@@ -4,15 +4,15 @@ import (
 	"path/filepath"
 	"testing"
 
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
 	"github.com/joshsymonds/vada/internal/store"
 )
 
 // interruptMarkState is the state of eventEngine as addEngine writes it, in state, with its interrupting mark as given.
 // A set mark carries eventAt as its interrupting_since, the time applyEngineOps stamps the interrupt at. A working state
 // carries eventAt as its turn_since, the time applyEngineOps stamps the state change at.
-func interruptMarkState(state string, interrupting bool) *orreryv1.ConversationState {
-	marked := &orreryv1.ConversationState{Session: engineSession(state), Interrupting: interrupting}
+func interruptMarkState(state string, interrupting bool) *vadav1.ConversationState {
+	marked := &vadav1.ConversationState{Session: engineSession(state), Interrupting: interrupting}
 	if interrupting {
 		marked.InterruptingSince = eventAt
 	}
@@ -39,7 +39,7 @@ func interruptMarkTurnEnd(owner bool) store.EngineTurnEnded {
 // that is working. The first delta carries the mark, and the state stays working.
 func TestSessionWatchInterruptMarkServesWhileTurnRuns(t *testing.T) {
 	t.Parallel()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openEventStore(t, path)
 	addEngine(t, s)
 	applyEngineOps(t, s,
@@ -49,7 +49,7 @@ func TestSessionWatchInterruptMarkServesWhileTurnRuns(t *testing.T) {
 	client := sessionsWatchClient(t, sessionsHandler(t, store.NewReader(path), nil, nil, 0))
 
 	stream := openSessionStream(t, client, sessionReq(eventEngine, 0, 0))
-	wantStreamMessage(t, stream.next(t), &orreryv1.SessionsWatchConversationResponse{
+	wantStreamMessage(t, stream.next(t), &vadav1.SessionsWatchConversationResponse{
 		Transcript: eventEngine,
 		Seq:        3,
 		Reset_:     true,
@@ -61,7 +61,7 @@ func TestSessionWatchInterruptMarkServesWhileTurnRuns(t *testing.T) {
 // delta that follows clears the mark and leaves the state working.
 func TestSessionWatchInterruptMarkClearsAtTurnEnd(t *testing.T) {
 	t.Parallel()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openEventStore(t, path)
 	addEngine(t, s)
 	applyEngineOps(t, s,
@@ -73,7 +73,7 @@ func TestSessionWatchInterruptMarkClearsAtTurnEnd(t *testing.T) {
 	stream.next(t)
 
 	applyEngineOps(t, s, interruptMarkTurnEnd(false))
-	wantStreamMessage(t, stream.nextDelta(t), &orreryv1.SessionsWatchConversationResponse{
+	wantStreamMessage(t, stream.nextDelta(t), &vadav1.SessionsWatchConversationResponse{
 		Transcript: eventEngine,
 		Seq:        4,
 		State:      interruptMarkState("working", false),
@@ -84,7 +84,7 @@ func TestSessionWatchInterruptMarkClearsAtTurnEnd(t *testing.T) {
 // session's move to idle with no turn end. The delta that follows clears the mark.
 func TestSessionWatchInterruptMarkClearsWhenStateLeavesWorking(t *testing.T) {
 	t.Parallel()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openEventStore(t, path)
 	addEngine(t, s)
 	applyEngineOps(t, s,
@@ -96,7 +96,7 @@ func TestSessionWatchInterruptMarkClearsWhenStateLeavesWorking(t *testing.T) {
 	stream.next(t)
 
 	applyEngineOps(t, s, interruptMarkSetState("idle"))
-	wantStreamMessage(t, stream.nextDelta(t), &orreryv1.SessionsWatchConversationResponse{
+	wantStreamMessage(t, stream.nextDelta(t), &vadav1.SessionsWatchConversationResponse{
 		Transcript: eventEngine,
 		Seq:        4,
 		State:      interruptMarkState("idle", false),
@@ -107,7 +107,7 @@ func TestSessionWatchInterruptMarkClearsWhenStateLeavesWorking(t *testing.T) {
 // interrupt writes it, on a working session. The first delta carries no mark.
 func TestSessionWatchInterruptMarkTurningFalseMarksNothing(t *testing.T) {
 	t.Parallel()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openEventStore(t, path)
 	addEngine(t, s)
 	applyEngineOps(t, s,
@@ -117,7 +117,7 @@ func TestSessionWatchInterruptMarkTurningFalseMarksNothing(t *testing.T) {
 	client := sessionsWatchClient(t, sessionsHandler(t, store.NewReader(path), nil, nil, 0))
 
 	stream := openSessionStream(t, client, sessionReq(eventEngine, 0, 0))
-	wantStreamMessage(t, stream.next(t), &orreryv1.SessionsWatchConversationResponse{
+	wantStreamMessage(t, stream.next(t), &vadav1.SessionsWatchConversationResponse{
 		Transcript: eventEngine,
 		Seq:        3,
 		Reset_:     true,
@@ -129,20 +129,20 @@ func TestSessionWatchInterruptMarkTurningFalseMarksNothing(t *testing.T) {
 // first delta carries one interrupted item, stamped with the event's time.
 func TestSessionWatchInterruptMarkOwnerTurnEndServesInterruptedItem(t *testing.T) {
 	t.Parallel()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openEventStore(t, path)
 	addEngine(t, s)
 	applyEngineOps(t, s, interruptMarkTurnEnd(true))
 	client := sessionsWatchClient(t, sessionsHandler(t, store.NewReader(path), nil, nil, 0))
 
 	stream := openSessionStream(t, client, sessionReq(eventEngine, 0, 0))
-	wantStreamMessage(t, stream.next(t), &orreryv1.SessionsWatchConversationResponse{
+	wantStreamMessage(t, stream.next(t), &vadav1.SessionsWatchConversationResponse{
 		Transcript: eventEngine,
 		Seq:        2,
 		Reset_:     true,
 		Oldest:     2,
-		Items:      []*orreryv1.ConversationItem{{Kind: "interrupted", Time: eventAt}},
-		State:      &orreryv1.ConversationState{Session: engineSession("idle")},
+		Items:      []*vadav1.ConversationItem{{Kind: "interrupted", Time: eventAt}},
+		State:      &vadav1.ConversationState{Session: engineSession("idle")},
 	})
 }
 
@@ -150,7 +150,7 @@ func TestSessionWatchInterruptMarkOwnerTurnEndServesInterruptedItem(t *testing.T
 // failed with an error. The first delta carries no item.
 func TestSessionWatchInterruptMarkOtherTurnEndServesNoItem(t *testing.T) {
 	t.Parallel()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openEventStore(t, path)
 	addEngine(t, s)
 	applyEngineOps(t, s, store.EngineTurnEnded{
@@ -159,11 +159,11 @@ func TestSessionWatchInterruptMarkOtherTurnEndServesNoItem(t *testing.T) {
 	client := sessionsWatchClient(t, sessionsHandler(t, store.NewReader(path), nil, nil, 0))
 
 	stream := openSessionStream(t, client, sessionReq(eventEngine, 0, 0))
-	wantStreamMessage(t, stream.next(t), &orreryv1.SessionsWatchConversationResponse{
+	wantStreamMessage(t, stream.next(t), &vadav1.SessionsWatchConversationResponse{
 		Transcript: eventEngine,
 		Seq:        2,
 		Reset_:     true,
-		State:      &orreryv1.ConversationState{Session: engineSession("idle")},
+		State:      &vadav1.ConversationState{Session: engineSession("idle")},
 	})
 }
 
@@ -171,7 +171,7 @@ func TestSessionWatchInterruptMarkOtherTurnEndServesNoItem(t *testing.T) {
 // session's move to stopped with no turn end, then its return to working. The first delta carries no mark.
 func TestSessionWatchInterruptMarkStaysClearedAfterLeavingWorking(t *testing.T) {
 	t.Parallel()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openEventStore(t, path)
 	addEngine(t, s)
 	applyEngineOps(t, s,
@@ -183,7 +183,7 @@ func TestSessionWatchInterruptMarkStaysClearedAfterLeavingWorking(t *testing.T) 
 	client := sessionsWatchClient(t, sessionsHandler(t, store.NewReader(path), nil, nil, 0))
 
 	stream := openSessionStream(t, client, sessionReq(eventEngine, 0, 0))
-	wantStreamMessage(t, stream.next(t), &orreryv1.SessionsWatchConversationResponse{
+	wantStreamMessage(t, stream.next(t), &vadav1.SessionsWatchConversationResponse{
 		Transcript: eventEngine,
 		Seq:        5,
 		Reset_:     true,
@@ -196,7 +196,7 @@ func TestSessionWatchInterruptMarkStaysClearedAfterLeavingWorking(t *testing.T) 
 // running. The first delta carries the mark again, and the state stays working.
 func TestSessionWatchInterruptMarkReturnsOnNewInterrupt(t *testing.T) {
 	t.Parallel()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openEventStore(t, path)
 	addEngine(t, s)
 	applyEngineOps(t, s,
@@ -209,7 +209,7 @@ func TestSessionWatchInterruptMarkReturnsOnNewInterrupt(t *testing.T) {
 	client := sessionsWatchClient(t, sessionsHandler(t, store.NewReader(path), nil, nil, 0))
 
 	stream := openSessionStream(t, client, sessionReq(eventEngine, 0, 0))
-	wantStreamMessage(t, stream.next(t), &orreryv1.SessionsWatchConversationResponse{
+	wantStreamMessage(t, stream.next(t), &vadav1.SessionsWatchConversationResponse{
 		Transcript: eventEngine,
 		Seq:        6,
 		Reset_:     true,

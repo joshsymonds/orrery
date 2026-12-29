@@ -9,8 +9,8 @@ import (
 
 	"github.com/joshsymonds/vada/internal/deskstream"
 	"github.com/joshsymonds/vada/internal/fleetctl"
-	fleetv1 "github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1"
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
+	fleetv1 "github.com/joshsymonds/vada/internal/gen/vada/fleet/v1"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
 	"github.com/joshsymonds/vada/internal/protocol"
 	"github.com/joshsymonds/vada/internal/store"
 )
@@ -25,7 +25,7 @@ const (
 
 // sendNoticeWork returns the Work of sending sendNoticeText to sendNoticePane, without an id.
 func sendNoticeWork() *fleetv1.Work {
-	return &fleetv1.Work{Kind: &fleetv1.Work_SendText{SendText: &orreryv1.SendTextRequest{
+	return &fleetv1.Work{Kind: &fleetv1.Work_SendText{SendText: &vadav1.SendTextRequest{
 		Pane: sendNoticePane, Text: sendNoticeText,
 	}}}
 }
@@ -81,7 +81,7 @@ func reportSendNoticeResult(t *testing.T, keeper *fleetctl.Keeper, host string, 
 func TestOfflineSendQueuesNoticeOnFailedLanding(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	st := openPaneStore(t, filepath.Join(t.TempDir(), "orrery.db"))
+	st := openPaneStore(t, filepath.Join(t.TempDir(), "vada.db"))
 	f := subscribedInbox(t, st)
 	sinks := f.clock
 	hub := newInboxHostRelay(t, f)
@@ -122,7 +122,7 @@ func TestOfflineSendQueuesNoticeOnFailedLanding(t *testing.T) {
 func TestOfflineSendQueuesNoticeNoneWhenAnswered(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	st := openPaneStore(t, filepath.Join(t.TempDir(), "orrery.db"))
+	st := openPaneStore(t, filepath.Join(t.TempDir(), "vada.db"))
 	f := subscribedInbox(t, st)
 	sinks := f.clock
 	hub := newInboxHostRelay(t, f)

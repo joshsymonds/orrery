@@ -11,18 +11,18 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
 import com.connectrpc.Code
-import io.github.joshsymonds.orrery.MainActivity
+import io.github.joshsymonds.vada.MainActivity
 import io.github.joshsymonds.vada.api.FakeInbox
 import io.github.joshsymonds.vada.api.FakeVadaServer
 import io.github.joshsymonds.vada.api.Quiescence
 import io.github.joshsymonds.vada.api.Reply
-import io.github.joshsymonds.orrery.gen.orrery.v1.Alert
-import io.github.joshsymonds.orrery.gen.orrery.v1.AlertAckState as AlertAckStateProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.HostStatusResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.InboxAckResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.ListHeadlessResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.PanesListResponse
-import io.github.joshsymonds.orrery.push.OrreryPushService
+import io.github.joshsymonds.vada.gen.vada.v1.Alert
+import io.github.joshsymonds.vada.gen.vada.v1.AlertAckState as AlertAckStateProto
+import io.github.joshsymonds.vada.gen.vada.v1.HostStatusResponse
+import io.github.joshsymonds.vada.gen.vada.v1.InboxAckResponse
+import io.github.joshsymonds.vada.gen.vada.v1.ListHeadlessResponse
+import io.github.joshsymonds.vada.gen.vada.v1.PanesListResponse
+import io.github.joshsymonds.vada.push.VadaPushService
 import io.github.joshsymonds.vada.push.PushNotifier.Companion.EXTRA_ALERT_ID
 import java.util.concurrent.atomic.AtomicBoolean
 import org.json.JSONObject
@@ -50,10 +50,10 @@ private const val ALERT = "alert-synthetic"
 private const val OTHER = "alert-other"
 private const val FIRST = "disk-full"
 private const val SECOND = "backup-late"
-private const val TAKE_PATH = "/orrery.v1.Inbox/Take"
-private const val HOST_STATUS = "/orrery.v1.Host/Status"
-private const val PANES_LIST = "/orrery.v1.Panes/List"
-private const val LIST_HEADLESS = "/orrery.v1.Sessions/ListHeadless"
+private const val TAKE_PATH = "/vada.v1.Inbox/Take"
+private const val HOST_STATUS = "/vada.v1.Host/Status"
+private const val PANES_LIST = "/vada.v1.Panes/List"
+private const val LIST_HEADLESS = "/vada.v1.Sessions/ListHeadless"
 private const val BELL = "open-notices"
 private const val NOTICES_BACK = "notices-back"
 private const val NOTICE_ROW = "notice-row"
@@ -77,7 +77,7 @@ class AlertAcksDroidTest {
 
     private val context: Context = ApplicationProvider.getApplicationContext()
     private val manager = context.getSystemService(NotificationManager::class.java)
-    private val service: OrreryPushService = Robolectric.buildService(OrreryPushService::class.java).create().get()
+    private val service: VadaPushService = Robolectric.buildService(VadaPushService::class.java).create().get()
     private val deliveredAck = AlertAckStateProto.ALERT_ACK_STATE_DELIVERED
     private val seenAck = AlertAckStateProto.ALERT_ACK_STATE_SEEN
     private lateinit var server: FakeVadaServer

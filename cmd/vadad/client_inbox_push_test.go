@@ -26,7 +26,7 @@ import (
 func TestDeviceForgottenKeepsSubscription(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	st := openPaneStore(t, filepath.Join(t.TempDir(), "orrery.db"))
+	st := openPaneStore(t, filepath.Join(t.TempDir(), "vada.db"))
 	if _, err := st.RegisterDevice(ctx, inboxDevice, inboxLogin, "web", "laptop", inboxStart()); err != nil {
 		t.Fatalf("register device %s: %v", inboxDevice, err)
 	}

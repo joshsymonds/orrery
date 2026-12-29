@@ -1,5 +1,5 @@
 import { putOffWords } from "./dockwords";
-import type { NoticeKey } from "./gen/orrery/v1/notice_pb";
+import type { NoticeKey } from "./gen/vada/v1/notice_pb";
 import { stateWord } from "./glyphs";
 import { quietRow, stateWaiting } from "./inboxrow";
 import type { Row } from "./rows";

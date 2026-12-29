@@ -10,7 +10,7 @@ import (
 )
 
 const (
-	sheet     = "orrery-cheatsheet-serve.service"
+	sheet     = "vada-cheatsheet-serve.service"
 	prom      = "prometheus.service"
 	bothUnits = sheet + ", " + prom
 	dryRun    = "would stop the following units: " + bothUnits +
@@ -51,20 +51,20 @@ func fixtureSystem(t *testing.T, store, digit string) string {
 		fixtureLink(t, base+"system-units/"+name, file)
 		fixtureFile(t, file, "[Service]\nExecStart="+start+"\n", 0o444)
 	}
-	const script = "unit-script-orrery-cheatsheet-serve-start/bin/orrery-cheatsheet-serve-start"
+	const script = "unit-script-vada-cheatsheet-serve-start/bin/vada-cheatsheet-serve-start"
 	unit(sheet, ref+script+" ")
 	const tailscale = "/nix/store/73sq19m9qcr8fs8lkm9661bfclyz4y4s-tailscale-1.104.5/bin/tailscale"
 	fixtureFile(t, base+script, "#!/bin/sh\n  if "+tailscale+" serve --bg --https=10003 "+
-		ref+"orrery-cheatsheet.html; then\n    exit 0\n  fi\n", 0o555)
-	fixtureFile(t, base+"orrery-cheatsheet.html", "<p>commands</p>", 0o444)
+		ref+"vada-cheatsheet.html; then\n    exit 0\n  fi\n", 0o555)
+	fixtureFile(t, base+"vada-cheatsheet.html", "<p>commands</p>", 0o444)
 
 	const server = "/nix/store/xd2q7ix36b4p0nq8bd5x3hp1hp3fyg4n-prometheus-3.16.0/bin/prometheus"
 	unit(prom, server+" \\\n  --config.file="+ref+"prometheus.yml-checkconfig-checked \\\n"+
 		"  --web.listen-address=127.0.0.1:9090")
 	fixtureLink(t, base+"prometheus.yml-checkconfig-checked", base+"prometheus.yml")
 	fixtureFile(t, base+"prometheus.yml", "rule_files:\n- "+ref+"rules-checkrules-checked\nscrape_configs: []\n", 0o444)
-	fixtureLink(t, base+"rules-checkrules-checked", base+"source/observability/orrery-rules.yml")
-	fixtureFile(t, base+"source/observability/orrery-rules.yml", "groups: []\n", 0o444)
+	fixtureLink(t, base+"rules-checkrules-checked", base+"source/observability/vada-rules.yml")
+	fixtureFile(t, base+"source/observability/vada-rules.yml", "groups: []\n", 0o444)
 	return system
 }
 
@@ -164,16 +164,16 @@ func editFixture(t *testing.T, file, change string) {
 }
 
 func TestEquivalentUnitsRefusals(t *testing.T) {
-	const script = "unit-script-orrery-cheatsheet-serve-start/bin/orrery-cheatsheet-serve-start"
-	const rules = "source/observability/orrery-rules.yml"
+	const script = "unit-script-vada-cheatsheet-serve-start/bin/vada-cheatsheet-serve-start"
+	const rules = "source/observability/vada-rules.yml"
 	for _, tc := range []struct{ name, unit, path, change string }{
-		{"HTML", sheet, "orrery-cheatsheet.html", "edited"},
+		{"HTML", sheet, "vada-cheatsheet.html", "edited"},
 		{"rules", prom, rules, "edited"},
 		{"other store hash", sheet, script, "other hash"},
 		{"script", sheet, script, "echo another change\n"},
 		{"config", prom, "prometheus.yml", "global: {}\n"},
 		{"unit", prom, "unit-" + prom + "/" + prom, "User=root\n"},
-		{"missing", sheet, "orrery-cheatsheet.html", "remove"},
+		{"missing", sheet, "vada-cheatsheet.html", "remove"},
 		{"directory", prom, rules, "directory"},
 		{"executable mode", sheet, script, "mode"},
 		{"extra rule", prom, "prometheus.yml", "extra rule"},
@@ -242,7 +242,7 @@ func TestEquivalentUnitsReuse(t *testing.T) {
 		t.Fatal("reused the preparation after withdrawing the Prometheus opt-in")
 	}
 	h.EquivalentUnits = names
-	if err := os.Remove(dir + "/" + strings.Repeat("1", 32) + "-orrery-cheatsheet.html"); err != nil {
+	if err := os.Remove(dir + "/" + strings.Repeat("1", 32) + "-vada-cheatsheet.html"); err != nil {
 		t.Fatal(err)
 	}
 	if h.holds(t.Context(), p) {

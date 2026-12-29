@@ -7,12 +7,12 @@ import androidx.compose.ui.test.hasText
 import io.github.joshsymonds.vada.api.FakeVadaServer
 import io.github.joshsymonds.vada.api.VadaClient
 import io.github.joshsymonds.vada.awaitUntil
-import io.github.joshsymonds.orrery.gen.orrery.v1.HeadlessSession
-import io.github.joshsymonds.orrery.gen.orrery.v1.HostStatusResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.ListHeadlessResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.ListResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.Pane as PaneProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.PanesListResponse
+import io.github.joshsymonds.vada.gen.vada.v1.HeadlessSession
+import io.github.joshsymonds.vada.gen.vada.v1.HostStatusResponse
+import io.github.joshsymonds.vada.gen.vada.v1.ListHeadlessResponse
+import io.github.joshsymonds.vada.gen.vada.v1.ListResponse
+import io.github.joshsymonds.vada.gen.vada.v1.Pane as PaneProto
+import io.github.joshsymonds.vada.gen.vada.v1.PanesListResponse
 import io.github.joshsymonds.vada.mainThreadComposeRule
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -35,10 +35,10 @@ class HostsDroidHostLabelTest {
         const val SERVING = "example-host"
         const val REMOTE = "example-remote"
         const val ALPHA = "/home/user/alpha"
-        const val PANES_LIST = "/orrery.v1.Panes/List"
-        const val SESSIONS_LIST = "/orrery.v1.Sessions/List"
-        const val LIST_HEADLESS = "/orrery.v1.Sessions/ListHeadless"
-        const val HOST_STATUS = "/orrery.v1.Host/Status"
+        const val PANES_LIST = "/vada.v1.Panes/List"
+        const val SESSIONS_LIST = "/vada.v1.Sessions/List"
+        const val LIST_HEADLESS = "/vada.v1.Sessions/ListHeadless"
+        const val HOST_STATUS = "/vada.v1.Host/Status"
         const val SERVING_SESSION = "10000000000000000000000000000001"
         const val REMOTE_SESSION = "10000000000000000000000000000002"
         const val REMOTE_HEADLESS = "20000000000000000000000000000001"
@@ -64,7 +64,7 @@ class HostsDroidHostLabelTest {
         .setQuestion("")
         .setQuestionHash("")
         .setNewestReply(NOW - 60)
-        .setOrreryId(vadaId)
+        .setVadaId(vadaId)
         .setClaudeSession("synthetic-claude-$id")
         .build()
 

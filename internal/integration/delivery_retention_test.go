@@ -37,7 +37,7 @@ func TestDeliveryRetentionStale(t *testing.T) {
 
 func TestDeliveryRetentionRetainedAccepted(t *testing.T) {
 	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	p.repair(t)
 	p.accept(t)
@@ -78,7 +78,7 @@ func TestDeliveryRetentionRetainedAccepted(t *testing.T) {
 	d.send(t, fields{"prose": "Continue once accepted"})
 	p.returned(t, d.Session)
 	wantExit(t, daemon.stop(t), 0)
-	daemon = p.startOrreryd(t, true)
+	daemon = p.startVadad(t, true)
 	s := p.inspect(t, 0).Design
 	if !s.Waits[0].Satisfied || !s.Waits[1].Satisfied || s.Changes[1].Engineer == e.Session {
 		t.Errorf("only the later wait on the same accepted Change was satisfied")
@@ -97,7 +97,7 @@ func TestDeliveryRetentionRetainedAccepted(t *testing.T) {
 
 func TestDeliveryRetentionAcceptanceNoCheck(t *testing.T) {
 	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	a := p.agreement()
 	delete(a, "checks")
@@ -156,7 +156,7 @@ func TestDeliveryRetentionRetainNotice(t *testing.T) {
 
 func TestDeliveryRetentionEffect(t *testing.T) {
 	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	p.repair(t)
 	p.accept(t)

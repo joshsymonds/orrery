@@ -13,7 +13,7 @@ import (
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/proto"
 
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
 	"github.com/joshsymonds/vada/internal/node"
 	"github.com/joshsymonds/vada/internal/open"
 	"github.com/joshsymonds/vada/internal/server"
@@ -90,9 +90,9 @@ func startProposeServer(t *testing.T, root string, aFolders, bFolders []string, 
 }
 
 // propose asks handler for the proposals of text through Picker.Propose, and returns them or the error it answered.
-func propose(t *testing.T, handler http.Handler, text string) ([]*orreryv1.StartProposal, error) {
+func propose(t *testing.T, handler http.Handler, text string) ([]*vadav1.StartProposal, error) {
 	t.Helper()
-	request := connect.NewRequest(&orreryv1.ProposeRequest{Text: text})
+	request := connect.NewRequest(&vadav1.ProposeRequest{Text: text})
 	answer, err := pickerClient(t, handler).Propose(t.Context(), request)
 	if err != nil {
 		return nil, err
@@ -111,7 +111,7 @@ func readStdin(t *testing.T, path string) []string {
 }
 
 // requireProposals fails unless got holds the proposals of want, in order, each with the same host and directory.
-func requireProposals(t *testing.T, want, got []*orreryv1.StartProposal) {
+func requireProposals(t *testing.T, want, got []*vadav1.StartProposal) {
 	t.Helper()
 	if len(got) != len(want) {
 		t.Fatalf("proposals = %v, want %v", got, want)
@@ -174,7 +174,7 @@ func TestStartProposalsRankedAndFiltered(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Picker.Propose: %v", err)
 	}
-	requireProposals(t, []*orreryv1.StartProposal{
+	requireProposals(t, []*vadav1.StartProposal{
 		{Host: routingHost, Dir: hostDir},
 		{Host: routingController, Dir: controllerDir},
 	}, got)

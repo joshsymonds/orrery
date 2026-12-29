@@ -24,7 +24,7 @@ const (
 	// dirScratch is a directory no session carries, which a system prompt names.
 	dirScratch = "/home/ada/work/scratch"
 	// worktreeStep is the worktree of the step whose workspace is dirAcme.
-	worktreeStep = "/home/ada/.local/state/orrery/worktrees/step-7"
+	worktreeStep = "/home/ada/.local/state/vada/worktrees/step-7"
 
 	sessionPane     = "claude-pane"
 	sessionHeadless = "claude-headless"

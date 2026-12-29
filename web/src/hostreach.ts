@@ -1,7 +1,7 @@
 // Each listed host's entry, and the page's judgement of it on the page's clock: whether the host is offline, and, once it
 // is, when it was last heard. A host the status does not list is not known to be offline, and reads as live.
 
-import type { HostEntry, HostStatusResponse } from "./gen/orrery/v1/orrery_pb";
+import type { HostEntry, HostStatusResponse } from "./gen/vada/v1/vada_pb";
 
 // HostSight is each listed host's entry, mapped by name: the page reads a host's last hearing and inbox from it.
 export type HostSight = ReadonlyMap<string, HostEntry>;

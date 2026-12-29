@@ -9,7 +9,7 @@ import { act } from "preact/test-utils";
 import { emptyBook, listAlerts } from "./alertbook";
 import { App } from "./app";
 import { createClients, createTransport } from "./client";
-import { type Alert, AlertSchema } from "./gen/orrery/v1/inbox_pb";
+import { type Alert, AlertSchema } from "./gen/vada/v1/inbox_pb";
 import { type Address, formatAddress } from "./router";
 import type { Row } from "./rows";
 import { mockTimers } from "./testclock";

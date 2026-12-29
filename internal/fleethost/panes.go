@@ -4,8 +4,8 @@ import (
 	"context"
 	"fmt"
 
-	fleetv1 "github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1"
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
+	fleetv1 "github.com/joshsymonds/vada/internal/gen/vada/fleet/v1"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
 	"github.com/joshsymonds/vada/internal/node"
 )
 
@@ -61,12 +61,12 @@ func (h *Host) Roots(ctx context.Context) ([]string, error) {
 }
 
 // ListPanes returns every pane of the host's tmux servers, as its stored heartbeat lists them.
-func (h *Host) ListPanes(ctx context.Context) ([]*orreryv1.Pane, error) {
+func (h *Host) ListPanes(ctx context.Context) ([]*vadav1.Pane, error) {
 	heartbeat, err := storedHeartbeat(ctx, h)
 	if err != nil {
 		return nil, err
 	}
-	panes := make([]*orreryv1.Pane, 0, len(heartbeat.GetPanes()))
+	panes := make([]*vadav1.Pane, 0, len(heartbeat.GetPanes()))
 	for _, hostPane := range heartbeat.GetPanes() {
 		panes = append(panes, hostPane.GetPane())
 	}

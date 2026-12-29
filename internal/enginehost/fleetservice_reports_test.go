@@ -8,7 +8,7 @@ import (
 
 	"connectrpc.com/connect"
 
-	fleetv1 "github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1"
+	fleetv1 "github.com/joshsymonds/vada/internal/gen/vada/fleet/v1"
 	"github.com/joshsymonds/vada/internal/notice"
 	"github.com/joshsymonds/vada/internal/protocol"
 )
@@ -65,7 +65,7 @@ func (s *fleetReportSink) received() ([]readReport, []inputReport) {
 }
 
 // TestPaneNoticesEveryHostPathReportsReadAndInput checks that ReportRead and ReportInput reach the sink with the caller's
-// host, as the Orrery-Host header names it, and that a call with no host is refused as invalid argument and reaches the
+// host, as the Vada-Host header names it, and that a call with no host is refused as invalid argument and reaches the
 // sink not at all.
 func TestPaneNoticesEveryHostPathReportsReadAndInput(t *testing.T) {
 	t.Parallel()
@@ -111,11 +111,11 @@ func TestPaneNoticesEveryHostPathReportsReadAndInput(t *testing.T) {
 		_, err := client.ReportRead(t.Context(), connect.NewRequest(&fleetv1.ReportReadRequest{
 			Pane: reportsPane, Read: reportsRead,
 		}))
-		wantConnectError(t, err, connect.CodeInvalidArgument, "the Orrery-Host header names no host")
+		wantConnectError(t, err, connect.CodeInvalidArgument, "the Vada-Host header names no host")
 		_, err = client.ReportInput(t.Context(), connect.NewRequest(&fleetv1.ReportInputRequest{
 			Input: reportsInput, ViewPane: reportsPane,
 		}))
-		wantConnectError(t, err, connect.CodeInvalidArgument, "the Orrery-Host header names no host")
+		wantConnectError(t, err, connect.CodeInvalidArgument, "the Vada-Host header names no host")
 		reads, inputs := sink.received()
 		if len(reads) != 0 || len(inputs) != 0 {
 			t.Errorf("reads = %+v, inputs = %+v, want none", reads, inputs)

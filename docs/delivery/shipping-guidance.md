@@ -3,10 +3,10 @@
 [Shipping](shipping.md) · Running behavior, 26 December 2026. The design is in
 [Which instructions travel with a Release](project-publishers.md#which-instructions-travel-with-a-release).
 
-A project can explain its own delivery in `.orrery/delivery.md`. When a Release gets its first Shipper, Vada selects
+A project can explain its own delivery in `.vada/delivery.md`. When a Release gets its first Shipper, Vada selects
 the instructions that apply and records them on the Release. Every later Shipper continues from that record, on any host.
 **Guidance is context. It grants nothing.** The [policy](shipping.md#the-policy-file), grants, holds, approvals and
-checks are read where they always were, and `.orrery/shipping.json` is never guidance, even if a guide links to it.
+checks are read where they always were, and `.vada/shipping.json` is never guidance, even if a guide links to it.
 
 ## What is selected
 
@@ -80,7 +80,7 @@ jq -Rs '{repository:"/srv/src/app",proposal:.}' guide.md | vada delivery guide |
 The first call shows what a Release of `feature` would get. `include` adds other tracked files, such as workflows and the
 scripts they start. With `proposal`, the complete text of a guide, the answer has a patch against the integration branch
 and lists links that name nothing tracked. Somebody with write access applies it. Neither call writes, fetches or starts
-anything. The [setup skill](../../skills/orrery-delivery-setup/SKILL.md) says how to investigate.
+anything. The [setup skill](../../skills/vada-delivery-setup/SKILL.md) says how to investigate.
 
 ## For other parts of the controller
 

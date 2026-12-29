@@ -8,16 +8,16 @@ import (
 
 	"connectrpc.com/connect"
 
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
-	"github.com/joshsymonds/vada/internal/gen/orrery/v1/orreryv1connect"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
+	"github.com/joshsymonds/vada/internal/gen/vada/v1/vadav1connect"
 	"github.com/joshsymonds/vada/internal/store"
 )
 
 // servedStarts returns the started time each row serves through client, by id: each pane row of Sessions.List and
 // each headless row of ListHeadless.
-func servedStarts(t *testing.T, client orreryv1connect.SessionsClient) map[string]int64 {
+func servedStarts(t *testing.T, client vadav1connect.SessionsClient) map[string]int64 {
 	t.Helper()
-	resp, err := client.List(t.Context(), connect.NewRequest(&orreryv1.ListRequest{}))
+	resp, err := client.List(t.Context(), connect.NewRequest(&vadav1.ListRequest{}))
 	if err != nil {
 		t.Fatalf("List: %v", err)
 	}
@@ -34,7 +34,7 @@ func servedStarts(t *testing.T, client orreryv1connect.SessionsClient) map[strin
 func TestInboxOrderHoldsServedStarts(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	paneAt := inboxNow()
 	engineAt := paneAt.Add(time.Hour)
 	serveAt := paneAt.Add(3 * time.Hour)

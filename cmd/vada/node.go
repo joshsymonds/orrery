@@ -30,8 +30,8 @@ import (
 	"github.com/joshsymonds/vada/internal/deskstream"
 	"github.com/joshsymonds/vada/internal/enginehost"
 	"github.com/joshsymonds/vada/internal/fleetagent"
-	fleetv1 "github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1"
-	"github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1/fleetv1connect"
+	fleetv1 "github.com/joshsymonds/vada/internal/gen/vada/fleet/v1"
+	"github.com/joshsymonds/vada/internal/gen/vada/fleet/v1/fleetv1connect"
 	"github.com/joshsymonds/vada/internal/holder"
 	"github.com/joshsymonds/vada/internal/holderhost"
 	"github.com/joshsymonds/vada/internal/hostexec"
@@ -847,7 +847,7 @@ func noticeStateName(state fleetv1.NoticeState) string {
 	}
 }
 
-// nodeHostDirs returns the Vada config directory, $XDG_CONFIG_HOME/orrery or else $HOME/.config/orrery, and Claude's
+// nodeHostDirs returns the Vada config directory, $XDG_CONFIG_HOME/vada or else $HOME/.config/vada, and Claude's
 // directory, $HOME/.claude. The agent's file ops may name paths under them, beside its roots and its state
 // directory. The Claude directory is empty when HOME is not set. It fails when neither XDG_CONFIG_HOME nor HOME is set,
 // since then there is no config directory.
@@ -863,7 +863,7 @@ func nodeHostDirs(getenv func(string) string) (configDir, claudeDir string, err 
 	if home != "" {
 		claudeDir = filepath.Join(home, ".claude")
 	}
-	return filepath.Join(configHome, "orrery"), claudeDir, nil
+	return filepath.Join(configHome, "vada"), claudeDir, nil
 }
 
 // nodeStateDir returns the absolute directory that the store file lies in, which is the state directory vadad's

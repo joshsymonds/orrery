@@ -15,9 +15,9 @@ import (
 
 	"github.com/joshsymonds/vada/internal/fleetagent"
 	"github.com/joshsymonds/vada/internal/fleetctl"
-	fleetv1 "github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1"
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
-	"github.com/joshsymonds/vada/internal/gen/orrery/v1/orreryv1connect"
+	fleetv1 "github.com/joshsymonds/vada/internal/gen/vada/fleet/v1"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
+	"github.com/joshsymonds/vada/internal/gen/vada/v1/vadav1connect"
 	"github.com/joshsymonds/vada/internal/node"
 	"github.com/joshsymonds/vada/internal/store"
 )
@@ -59,20 +59,20 @@ func (p *fakePanes) DeclinePane(context.Context, string, string) error {
 }
 
 // newFakePanes returns a host that lists panes, and whose watch sends events.
-func newFakePanes(listed []*orreryv1.Pane, events ...node.PaneEvent) *fakePanes {
+func newFakePanes(listed []*vadav1.Pane, events ...node.PaneEvent) *fakePanes {
 	return &fakePanes{handler: panesHandler(listed), events: events, delivered: make(chan struct{})}
 }
 
 // panesHandler returns the handler that answers Panes.List with listed.
-func panesHandler(listed []*orreryv1.Pane) http.Handler {
-	list := connect.NewUnaryHandler(orreryv1connect.PanesListProcedure,
-		func(context.Context, *connect.Request[orreryv1.PanesListRequest]) (
-			*connect.Response[orreryv1.PanesListResponse], error,
+func panesHandler(listed []*vadav1.Pane) http.Handler {
+	list := connect.NewUnaryHandler(vadav1connect.PanesListProcedure,
+		func(context.Context, *connect.Request[vadav1.PanesListRequest]) (
+			*connect.Response[vadav1.PanesListResponse], error,
 		) {
-			return connect.NewResponse(&orreryv1.PanesListResponse{Panes: listed}), nil
+			return connect.NewResponse(&vadav1.PanesListResponse{Panes: listed}), nil
 		})
 	mux := http.NewServeMux()
-	mux.Handle(orreryv1connect.PanesListProcedure, list)
+	mux.Handle(vadav1connect.PanesListProcedure, list)
 	return mux
 }
 
@@ -176,9 +176,9 @@ func testConfig(panes *fakePanes, fleet *fakeFleet, clock *fakeClock) fleetagent
 }
 
 // listedPaneA is the pane that the host's Panes.List answers for pane A: it runs on the host's default tmux server.
-func listedPaneA() *orreryv1.Pane {
-	return &orreryv1.Pane{
-		Id: "%1", OrreryId: "id-a", Host: testHost, Session: "work", Window: 0,
+func listedPaneA() *vadav1.Pane {
+	return &vadav1.Pane{
+		Id: "%1", VadaId: "id-a", Host: testHost, Session: "work", Window: 0,
 		State: "working", Changed: 1700000100, Summary: "reading the logs",
 	}
 }
@@ -222,8 +222,8 @@ func checkHeartbeat(t *testing.T, hb *fleetv1.Heartbeat, repo, physicalRepo stri
 			Transcript: "/home/u/.claude/projects/a.jsonl",
 		},
 		{
-			Pane: &orreryv1.Pane{
-				Id: "%7", OrreryId: "id-b", Host: testHost, Session: "side", Window: 2,
+			Pane: &vadav1.Pane{
+				Id: "%7", VadaId: "id-b", Host: testHost, Session: "side", Window: 2,
 				State: "waiting", Changed: 1700000200, Seen: 1700000250, Question: "Proceed?",
 			},
 			Server:     "-S /tmp/other.sock",
@@ -260,7 +260,7 @@ func checkHeartbeat(t *testing.T, hb *fleetv1.Heartbeat, repo, physicalRepo stri
 // clock, and that each heartbeat carries the host's full pane listing, load and memory, folders, roots, build and
 // protocol version. Each tick also sends a health message after its heartbeat.
 func TestHostReportsHeartbeatEveryTenSeconds(t *testing.T) {
-	panes := newFakePanes([]*orreryv1.Pane{listedPaneA()}, fullListing(snapshotA(), snapshotB()))
+	panes := newFakePanes([]*vadav1.Pane{listedPaneA()}, fullListing(snapshotA(), snapshotB()))
 	fleet := newFakeFleet()
 	clock := newFakeClock()
 	ctx, cancel := context.WithCancel(t.Context())
@@ -315,7 +315,7 @@ func TestHostReportsPaneReportOnChange(t *testing.T) {
 	changedB.Fields.Question = ""
 	changedB.Fields.Seen = "1700000400"
 	panes := newFakePanes(
-		[]*orreryv1.Pane{listedPaneA()},
+		[]*vadav1.Pane{listedPaneA()},
 		fullListing(snapshotA(), snapshotB()),
 		node.PaneEvent{Pane: &changedA, Transition: &node.PaneTransition{
 			From: "working", To: "done", Cwd: "/work/a", BaseURL: "https://api.example",
@@ -340,8 +340,8 @@ func TestHostReportsPaneReportOnChange(t *testing.T) {
 	want := []*fleetv1.ReportRequest{
 		{Body: &fleetv1.ReportRequest_Pane{Pane: &fleetv1.PaneReport{
 			Pane: &fleetv1.HostPane{
-				Pane: &orreryv1.Pane{
-					Id: "%1", OrreryId: "id-a", Host: testHost, Session: "work", Window: 0,
+				Pane: &vadav1.Pane{
+					Id: "%1", VadaId: "id-a", Host: testHost, Session: "work", Window: 0,
 					State: "done", Changed: 1700000300, Summary: "reading the logs",
 				},
 				Server:     "-L work",
@@ -355,8 +355,8 @@ func TestHostReportsPaneReportOnChange(t *testing.T) {
 		}}},
 		{Body: &fleetv1.ReportRequest_Pane{Pane: &fleetv1.PaneReport{
 			Pane: &fleetv1.HostPane{
-				Pane: &orreryv1.Pane{
-					Id: "%7", OrreryId: "id-b", Host: testHost, Session: "side", Window: 2,
+				Pane: &vadav1.Pane{
+					Id: "%7", VadaId: "id-b", Host: testHost, Session: "side", Window: 2,
 					State: "waiting", Changed: 1700000200, Seen: 1700000400,
 				},
 				Server:     "-S /tmp/other.sock",

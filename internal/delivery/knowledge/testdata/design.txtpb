@@ -1,5 +1,5 @@
-# proto-file: orrery/engine/v1/delivery.proto
-# proto-message: orrery.engine.v1.Design
+# proto-file: vada/engine/v1/delivery.proto
+# proto-message: vada.engine.v1.Design
 generation: 2
 execution: EXECUTION_INTENT_ACTIVE
 agreements {

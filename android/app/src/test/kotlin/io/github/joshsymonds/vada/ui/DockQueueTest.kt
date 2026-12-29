@@ -17,16 +17,16 @@ import io.github.joshsymonds.vada.api.QueuedItem
 import io.github.joshsymonds.vada.api.Reply
 import io.github.joshsymonds.vada.api.WaitingItem
 import io.github.joshsymonds.vada.awaitUntil
-import io.github.joshsymonds.orrery.gen.orrery.v1.ClientMessage
-import io.github.joshsymonds.orrery.gen.orrery.v1.InboxSendResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.InterruptRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.InterruptResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.MessageReceipt as MessageReceiptProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.PullQueuedRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.PullQueuedResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.ReceiptState
-import io.github.joshsymonds.orrery.gen.orrery.v1.WithdrawRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.WithdrawResponse
+import io.github.joshsymonds.vada.gen.vada.v1.ClientMessage
+import io.github.joshsymonds.vada.gen.vada.v1.InboxSendResponse
+import io.github.joshsymonds.vada.gen.vada.v1.InterruptRequest
+import io.github.joshsymonds.vada.gen.vada.v1.InterruptResponse
+import io.github.joshsymonds.vada.gen.vada.v1.MessageReceipt as MessageReceiptProto
+import io.github.joshsymonds.vada.gen.vada.v1.PullQueuedRequest
+import io.github.joshsymonds.vada.gen.vada.v1.PullQueuedResponse
+import io.github.joshsymonds.vada.gen.vada.v1.ReceiptState
+import io.github.joshsymonds.vada.gen.vada.v1.WithdrawRequest
+import io.github.joshsymonds.vada.gen.vada.v1.WithdrawResponse
 import io.github.joshsymonds.vada.mainThreadComposeRule
 import java.util.concurrent.CountDownLatch
 import org.junit.After
@@ -48,10 +48,10 @@ private const val CANCELED_TEXT = "canceled text"
 private const val LIVE_TEXT = "live text"
 private const val PULLED_TEXT = "pulled text"
 private const val WAITING_TEXT = "waiting text"
-private const val WITHDRAW_PATH = "/orrery.v1.Control/Withdraw"
-private const val INTERRUPT_PATH = "/orrery.v1.Control/Interrupt"
-private const val INBOX_SEND_PATH = "/orrery.v1.Inbox/Send"
-private const val PULL_PATH = "/orrery.v1.Panes/PullQueued"
+private const val WITHDRAW_PATH = "/vada.v1.Control/Withdraw"
+private const val INTERRUPT_PATH = "/vada.v1.Control/Interrupt"
+private const val INBOX_SEND_PATH = "/vada.v1.Inbox/Send"
+private const val PULL_PATH = "/vada.v1.Panes/PullQueued"
 private const val REFUSAL_REASON = "synthetic refusal"
 private const val TAKE_BACK_TAG = "dock-take-back"
 private const val PUT_BACK_TAG = "dock-put-back"

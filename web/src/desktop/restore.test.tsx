@@ -16,8 +16,8 @@ import { findMatches } from "../find";
 import { Reader, type ReaderHandle } from "../reader";
 import { ConversationPlaces, createClients } from "../client";
 import { watchInbox, type InboxClient } from "../inboxtake";
-import { InboxSendResponseSchema, InboxTakeResponseSchema, ReceiptState } from "../gen/orrery/v1/inbox_pb";
-import { SessionsWatchConversationResponseSchema, SayRequestSchema } from "../gen/orrery/v1/orrery_pb";
+import { InboxSendResponseSchema, InboxTakeResponseSchema, ReceiptState } from "../gen/vada/v1/inbox_pb";
+import { SessionsWatchConversationResponseSchema, SayRequestSchema } from "../gen/vada/v1/vada_pb";
 import type { Row } from "../rows";
 import { mockTimers } from "../testclock";
 import { turn, until } from "../testwait";
@@ -438,7 +438,7 @@ test("A restored Shipper draft uses the original target and prompt after a mappi
 
 test("DesktopRestore retries an unanswered Say from its saved pane without another copy of the draft", async (t) => {
   const { app, tabs, root, input, draw } = fixture(t);
-  window.localStorage.setItem("orrery.device", "desktop");
+  window.localStorage.setItem("vada.device", "desktop");
   const messages: unknown[] = [];
   const references: unknown[] = [];
   const restart = async (index: number) => {
@@ -549,7 +549,7 @@ test("Restoring the same words about another Shipper answer leaves the old reque
   const { app, tabs, root, input, draw } = fixture(t);
   tabs.splice(1);
   const pane = tabs[0].panes[0];
-  window.localStorage.setItem("orrery.device", "desktop");
+  window.localStorage.setItem("vada.device", "desktop");
   app.rows = [{ ...row, serviceRole: "shipper" }];
   const sent: unknown[] = [];
   for (const observed of ["A", "B"]) {

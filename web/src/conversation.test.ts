@@ -20,7 +20,7 @@ import {
   type SessionsOlderResponse,
   type SessionsWatchConversationResponse,
   type WatchConversationResponse,
-} from "./gen/orrery/v1/orrery_pb";
+} from "./gen/vada/v1/vada_pb";
 import { applyDelta, type Conversation, prependOlder, shownItems } from "./conversation";
 
 function makeItem(text: string): ConversationItem {

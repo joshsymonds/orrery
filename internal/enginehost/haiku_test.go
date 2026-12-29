@@ -64,7 +64,7 @@ func haikuEnviron() []string {
 		"PATH=" + os.Getenv("PATH"),
 		"HOME=" + haikuHome,
 		"ANTHROPIC_BASE_URL=http://proxy.invalid/ctx/work",
-		"ORRERY_SUMMARIZER=0",
+		"VADA_SUMMARIZER=0",
 		"HAIKU_TEST_MARK=kept",
 	}
 }
@@ -211,10 +211,10 @@ func TestHaikuCallRunsClaudeWithArgvEnvCwdAndStdin(t *testing.T) {
 	marked := false
 	for _, line := range env {
 		switch {
-		case line == "ORRERY_SUMMARIZER=1":
+		case line == "VADA_SUMMARIZER=1":
 			summarizer++
-		case strings.HasPrefix(line, "ORRERY_SUMMARIZER="):
-			t.Fatalf("env kept %q, want only ORRERY_SUMMARIZER=1", line)
+		case strings.HasPrefix(line, "VADA_SUMMARIZER="):
+			t.Fatalf("env kept %q, want only VADA_SUMMARIZER=1", line)
 		case strings.HasPrefix(line, "ANTHROPIC_BASE_URL="):
 			base++
 		case line == "HAIKU_TEST_MARK=kept":
@@ -222,7 +222,7 @@ func TestHaikuCallRunsClaudeWithArgvEnvCwdAndStdin(t *testing.T) {
 		}
 	}
 	if summarizer != 1 {
-		t.Fatalf("ORRERY_SUMMARIZER=1 count = %d, want 1", summarizer)
+		t.Fatalf("VADA_SUMMARIZER=1 count = %d, want 1", summarizer)
 	}
 	if base != 0 {
 		t.Fatalf("env kept ANTHROPIC_BASE_URL")
@@ -436,14 +436,14 @@ func TestHaikuWithEnvPutsEnvInSettings(t *testing.T) {
 			t.Fatalf("process env kept %q; the bound base URL must reach claude only through --settings", line)
 		case strings.HasPrefix(line, "CTX_EXAMPLE="):
 			t.Fatalf("process env kept %q; the bound env must reach claude only through --settings", line)
-		case line == "ORRERY_SUMMARIZER=1":
+		case line == "VADA_SUMMARIZER=1":
 			summarizer++
 		case line == "HAIKU_TEST_MARK=kept":
 			marked = true
 		}
 	}
 	if summarizer != 1 {
-		t.Fatalf("ORRERY_SUMMARIZER=1 count = %d, want 1", summarizer)
+		t.Fatalf("VADA_SUMMARIZER=1 count = %d, want 1", summarizer)
 	}
 	if !marked {
 		t.Fatalf("env dropped the caller's HAIKU_TEST_MARK")

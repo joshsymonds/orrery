@@ -6,8 +6,8 @@ import (
 	"path/filepath"
 	"testing"
 
-	enginev1connect "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1/enginev1connect"
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
+	enginev1connect "github.com/joshsymonds/vada/internal/gen/vada/engine/v1/enginev1connect"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
 	"github.com/joshsymonds/vada/internal/server"
 	"github.com/joshsymonds/vada/internal/store"
 )
@@ -77,7 +77,7 @@ func writeContextTranscript(t *testing.T, home, text string) {
 }
 
 // wantFigure fails the test unless figure has tokens tokens out of window.
-func wantFigure(t *testing.T, figure *orreryv1.ConversationContext, tokens, window int64) {
+func wantFigure(t *testing.T, figure *vadav1.ConversationContext, tokens, window int64) {
 	t.Helper()
 	if figure.GetTokens() != tokens || figure.GetWindow() != window {
 		t.Fatalf("context figure tokens=%d window=%d, want tokens %d and window %d",
@@ -90,7 +90,7 @@ func wantFigure(t *testing.T, figure *orreryv1.ConversationContext, tokens, wind
 func TestSessionWatchHeadlessContextFigure(t *testing.T) {
 	t.Parallel()
 	home := t.TempDir()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openEventStore(t, path)
 	addContextSession(t, s)
 	writeContextTranscript(t, home, contextAssistantLine)
@@ -105,7 +105,7 @@ func TestSessionWatchHeadlessContextFigure(t *testing.T) {
 func TestSessionWatchHeadlessContextHonoursCompaction(t *testing.T) {
 	t.Parallel()
 	home := t.TempDir()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openEventStore(t, path)
 	addContextSession(t, s)
 	writeContextTranscript(t, home, contextAssistantLine)
@@ -124,7 +124,7 @@ func TestSessionWatchHeadlessContextHonoursCompaction(t *testing.T) {
 func TestSessionWatchHeadlessContextMissingTranscriptServesZeroFigure(t *testing.T) {
 	t.Parallel()
 	home := t.TempDir()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openEventStore(t, path)
 	addContextSession(t, s)
 	applyEngineOps(t, s, replyBlock(1))

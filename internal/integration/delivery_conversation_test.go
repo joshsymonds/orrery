@@ -47,7 +47,7 @@ func TestConversationDelivery(t *testing.T) {
 	p := newDeliveryProject(t)
 	stepReadoptWrite(
 		t,
-		filepath.Join(p.root, "config", "orrery", "role-definitions.toml"),
+		filepath.Join(p.root, "config", "vada", "role-definitions.toml"),
 		"[astra-high]\nharness = \"claude\"\n",
 	)
 	startDaemon, _ := portableController(t, p, p.destinationWithDefault(t, "destination"))
@@ -56,7 +56,7 @@ func TestConversationDelivery(t *testing.T) {
 	const words = "Agree list without starting work and save second as a draft."
 	localConversation := func() *deliveryPeer {
 		t.Helper()
-		out := p.orrery(t, "session", "start", "--host", testHost, p.repo, words)
+		out := p.vada(t, "session", "start", "--host", testHost, p.repo, words)
 		wantExit(t, out, 0)
 		return p.startedConversation(t, strings.TrimSpace(out.stdout))
 	}
@@ -78,7 +78,7 @@ func TestConversationDelivery(t *testing.T) {
 		}
 	}
 	checkDraft("destination", "hosts.toml default")
-	move := p.orrery(t, "delivery", "move", "second", "--host", testHost)
+	move := p.vada(t, "delivery", "move", "second", "--host", testHost)
 	wantExit(t, move, 0)
 	s := p.inspect(t, 0).Design
 	if s.Generation != 1 || s.Agreements[0].AuthorizeWork || len(s.Invocations) != 0 ||
@@ -126,7 +126,7 @@ func TestConversationDelivery(t *testing.T) {
 		t.Fatalf("replay %s != %s", again, got)
 	}
 	const start = "Start work on second only."
-	wantExit(t, p.orrery(t, "session", "say", d.Session, start), 0)
+	wantExit(t, p.vada(t, "session", "say", d.Session, start), 0)
 	if text := d.run(t, fields{"notice": true}, true); !strings.Contains(text, start) {
 		t.Fatal(text)
 	}
@@ -180,7 +180,7 @@ func TestConversationDelivery(t *testing.T) {
 
 func TestConversationDirector(t *testing.T) {
 	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	a := p.agreement()
 	a["authorizeWork"] = false
@@ -214,7 +214,7 @@ func TestConversationDirector(t *testing.T) {
 
 func TestConversationBatch(t *testing.T) {
 	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	const words = "Submit all four for agreement without starting work. Keep notes as a draft."
 	d := p.conversation(t, words)
@@ -248,7 +248,7 @@ func TestConversationBatch(t *testing.T) {
 
 func TestDeliveryPrivateDirector(t *testing.T) {
 	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	a := p.agreement()
 	a["directorSession"] = "d311beefb00000000000000000000000"

@@ -16,8 +16,8 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"github.com/joshsymonds/vada/internal/cli"
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
-	"github.com/joshsymonds/vada/internal/gen/orrery/v1/orreryv1connect"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
+	"github.com/joshsymonds/vada/internal/gen/vada/v1/vadav1connect"
 )
 
 // usageNow is the fixed clock the usage tests read: 2026-12-08 12:00:00 UTC.
@@ -25,36 +25,36 @@ var usageNow = time.Date(2026, time.December, 8, 12, 0, 0, 0, time.UTC) //nolint
 
 // fakeUsage answers ModelTotals with totals and keeps each request it was sent.
 type fakeUsage struct {
-	orreryv1connect.UnimplementedUsageHandler
+	vadav1connect.UnimplementedUsageHandler
 
-	totals []*orreryv1.UsageModelTotal
+	totals []*vadav1.UsageModelTotal
 
 	mu   sync.Mutex
-	sent []*orreryv1.UsageModelTotalsRequest
+	sent []*vadav1.UsageModelTotalsRequest
 }
 
 // ModelTotals keeps req and answers the fake's totals.
 func (f *fakeUsage) ModelTotals(
 	_ context.Context,
-	req *connect.Request[orreryv1.UsageModelTotalsRequest],
-) (*connect.Response[orreryv1.UsageModelTotalsResponse], error) {
+	req *connect.Request[vadav1.UsageModelTotalsRequest],
+) (*connect.Response[vadav1.UsageModelTotalsResponse], error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.sent = append(f.sent, req.Msg)
-	return connect.NewResponse(&orreryv1.UsageModelTotalsResponse{Totals: f.totals}), nil
+	return connect.NewResponse(&vadav1.UsageModelTotalsResponse{Totals: f.totals}), nil
 }
 
 // requests returns the requests the fake was sent.
-func (f *fakeUsage) requests() []*orreryv1.UsageModelTotalsRequest {
+func (f *fakeUsage) requests() []*vadav1.UsageModelTotalsRequest {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return append([]*orreryv1.UsageModelTotalsRequest(nil), f.sent...)
+	return append([]*vadav1.UsageModelTotalsRequest(nil), f.sent...)
 }
 
 // usageTotals is the answer the fake gives: model A in a step role and in an engine session, model B in a pane
 // session, and requests no answer named a model for, from no Vada session, with no list price.
-func usageTotals() []*orreryv1.UsageModelTotal {
-	return []*orreryv1.UsageModelTotal{
+func usageTotals() []*vadav1.UsageModelTotal {
+	return []*vadav1.UsageModelTotal{
 		{Model: "", Requests: 4, UnpricedRequests: 4},
 		{
 			Model: "synthetic-model-a", SessionKind: "engine", Requests: 10, InputTokens: 1_000_000,
@@ -80,7 +80,7 @@ func usageTotals() []*orreryv1.UsageModelTotal {
 // serveFakeUsage serves fake's Usage API and returns its URL.
 func serveFakeUsage(t *testing.T, fake *fakeUsage) string {
 	t.Helper()
-	path, handler := orreryv1connect.NewUsageHandler(fake)
+	path, handler := vadav1connect.NewUsageHandler(fake)
 	mux := http.NewServeMux()
 	mux.Handle(path, handler)
 	srv := httptest.NewServer(mux)
@@ -129,7 +129,7 @@ func TestUsageTables(t *testing.T) {
 
 	sent := fake.requests()
 	// The span is the two days before the second after now.
-	wantSent := &orreryv1.UsageModelTotalsRequest{
+	wantSent := &vadav1.UsageModelTotalsRequest{
 		From: usageNow.Unix() + 1 - 2*24*60*60, To: usageNow.Unix() + 1,
 	}
 	if len(sent) != 1 || !proto.Equal(sent[0], wantSent) {
@@ -161,11 +161,11 @@ func TestUsageJSON(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Usage --json: %v", err)
 	}
-	var got orreryv1.UsageModelTotalsResponse
+	var got vadav1.UsageModelTotalsResponse
 	if err := protojson.Unmarshal([]byte(out), &got); err != nil {
 		t.Fatalf("the output is not one ModelTotals answer: %v\n%s", err, out)
 	}
-	if want := (&orreryv1.UsageModelTotalsResponse{Totals: usageTotals()}); !proto.Equal(&got, want) {
+	if want := (&vadav1.UsageModelTotalsResponse{Totals: usageTotals()}); !proto.Equal(&got, want) {
 		t.Errorf("Usage --json = %v, want %v", &got, want)
 	}
 	// Without --days the span is the seven days before the second after now.

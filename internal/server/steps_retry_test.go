@@ -12,8 +12,8 @@ import (
 
 	"connectrpc.com/connect"
 
-	enginev1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
+	enginev1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
 )
 
 // retryClock is an rpcretry.Clock whose time moves only when a retry waits: each After call advances it by the wait and
@@ -130,7 +130,7 @@ func TestNudgeCutMidCallIsSentOnceAndAnswered(t *testing.T) {
 	t.Parallel()
 	fake := &stepsFake{forwardErr: restartUnavailable()}
 	client := stepsClient(t, fake)
-	_, err := client.Nudge(t.Context(), connect.NewRequest(&orreryv1.StepsNudgeRequest{
+	_, err := client.Nudge(t.Context(), connect.NewRequest(&vadav1.StepsNudgeRequest{
 		Id: stepsKnown, Text: stepsNudgeText,
 	}))
 	requireConnectError(t, err, connect.CodeUnavailable, controlUnavailable)
@@ -145,7 +145,7 @@ func TestNudgeNeverConnectedIsRetriedAndSucceeds(t *testing.T) {
 	inner := &stepsFake{}
 	fake := &retryFake{StepClient: inner, failures: map[string][]error{"nudge": {refusedDial()}}}
 	client := stepsClient(t, fake)
-	_, err := client.Nudge(t.Context(), connect.NewRequest(&orreryv1.StepsNudgeRequest{
+	_, err := client.Nudge(t.Context(), connect.NewRequest(&vadav1.StepsNudgeRequest{
 		Id: stepsKnown, Text: stepsNudgeText,
 	}))
 	if err != nil {
@@ -206,7 +206,7 @@ func TestStepsRetryAttemptsEachUnderTheTimeout(t *testing.T) {
 		inner := &stepsFake{}
 		fake := &retryFake{StepClient: inner, stalls: map[string]int{"hold": 1}}
 		srv := stepsServer{steps: fake, timeout: defaultControlTimeout, clock: newRetryClock()}
-		_, err := srv.Hold(t.Context(), connect.NewRequest(&orreryv1.StepsHoldRequest{Id: stepsKnown}))
+		_, err := srv.Hold(t.Context(), connect.NewRequest(&vadav1.StepsHoldRequest{Id: stepsKnown}))
 		if err != nil {
 			t.Fatalf("Hold after one stalled attempt: %v, want success on the retry", err)
 		}
@@ -225,7 +225,7 @@ func TestStepsRetryEndedByCallerAnswersTheLastAttempt(t *testing.T) {
 	inner := &stepsFake{}
 	fake := &retryFake{StepClient: inner, stalls: map[string]int{"status": 1}, stalled: cancel}
 	srv := stepsServer{steps: fake, timeout: time.Minute, clock: newRetryClock()}
-	_, err := srv.Hold(ctx, connect.NewRequest(&orreryv1.StepsHoldRequest{Id: stepsKnown}))
+	_, err := srv.Hold(ctx, connect.NewRequest(&vadav1.StepsHoldRequest{Id: stepsKnown}))
 	requireConnectError(t, err, connect.CodeUnavailable, controlUnavailable)
 	if len(inner.calls) != 0 {
 		t.Fatalf("forwarded %+v after a failed lookup, want nothing", inner.calls)

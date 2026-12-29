@@ -1,7 +1,7 @@
 import type { JSX, RefObject } from "preact";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 
-import type { InAppNotice } from "./gen/orrery/v1/notice_pb";
+import type { InAppNotice } from "./gen/vada/v1/notice_pb";
 import { Icon, StateGlyph } from "./glyphs";
 import type { Row } from "./rows";
 import { type NoticeAct, type NoticeHead, noticeKey, type NoticeLead } from "./noticewords";

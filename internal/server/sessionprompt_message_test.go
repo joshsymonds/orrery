@@ -12,7 +12,7 @@ import (
 	"github.com/joshsymonds/vada/internal/clientinbox/clientinboxtest"
 	"github.com/joshsymonds/vada/internal/clientsend"
 	"github.com/joshsymonds/vada/internal/clientsend/clientsendtest"
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
 	"github.com/joshsymonds/vada/internal/store"
 )
 
@@ -32,7 +32,7 @@ const (
 func saySender(t *testing.T, s *store.Store) *clientsend.Sender {
 	t.Helper()
 	registry := clientinboxtest.NewRegistry()
-	registry.SetDevice(&orreryv1.Device{Id: sayDevice, User: allowedLogin})
+	registry.SetDevice(&vadav1.Device{Id: sayDevice, User: allowedLogin})
 	sender := clientsend.New(clientsend.Config{
 		Store:    s,
 		Registry: registry,
@@ -48,13 +48,13 @@ func saySender(t *testing.T, s *store.Store) *clientsend.Sender {
 // fails the test when the send is refused.
 func sendSay(t *testing.T, sender *clientsend.Sender, id, session string, seq int64) {
 	t.Helper()
-	msg := &orreryv1.ClientMessage{
+	msg := &vadav1.ClientMessage{
 		Id:        id,
 		DeviceSeq: seq,
-		Body:      &orreryv1.ClientMessage_Say{Say: &orreryv1.SayRequest{Id: session, Text: "hello"}},
+		Body:      &vadav1.ClientMessage_Say{Say: &vadav1.SayRequest{Id: session, Text: "hello"}},
 	}
 	caller := clientinbox.Caller{Login: allowedLogin, Device: sayDevice}
-	if _, err := sender.Part()(t.Context(), caller, &orreryv1.InboxSendRequest{Message: msg}); err != nil {
+	if _, err := sender.Part()(t.Context(), caller, &vadav1.InboxSendRequest{Message: msg}); err != nil {
 		t.Fatalf("Send %s to %s: %v", id, session, err)
 	}
 }
@@ -66,7 +66,7 @@ func sendSay(t *testing.T, sender *clientsend.Sender, id, session string, seq in
 // message.
 func TestSessionSayPromptCarriesMessage(t *testing.T) {
 	t.Parallel()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openEventStore(t, path)
 	addEngine(t, s)
 	sender := saySender(t, s)
@@ -80,7 +80,7 @@ func TestSessionSayPromptCarriesMessage(t *testing.T) {
 		prompt("check it", sayPrompt),
 		prompt("elsewhere", elsewherePrompt),
 	)
-	want := []*orreryv1.ConversationItem{
+	want := []*vadav1.ConversationItem{
 		{
 			Kind: "prompt", Time: eventAt, Text: "fix the bug", Sender: store.PromptSenderOwner,
 			PromptId: messagePrompt, Message: messagePrompt,
@@ -102,7 +102,7 @@ func TestSessionSayPromptCarriesMessage(t *testing.T) {
 
 	t.Run("Older", func(t *testing.T) {
 		t.Parallel()
-		resp, err := client.Older(t.Context(), connect.NewRequest(&orreryv1.SessionsOlderRequest{
+		resp, err := client.Older(t.Context(), connect.NewRequest(&vadav1.SessionsOlderRequest{
 			Id: eventEngine, Before: math.MaxInt64, Limit: 10,
 		}))
 		if err != nil {

@@ -14,15 +14,15 @@ import (
 
 	"google.golang.org/protobuf/proto"
 
-	fleetv1 "github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1"
+	fleetv1 "github.com/joshsymonds/vada/internal/gen/vada/fleet/v1"
 	"github.com/joshsymonds/vada/internal/store/sqlcgen"
 )
 
 // InboxItem is one item of a host's inbox. ID is the item's id, which the host names in its Result. Host is the host
 // whose inbox holds it, Kind the kind of work, and Work the marshaled
-// orrery.fleet.v1.Work. Follow is the id, in decimal, of the follow a write or cursor item belongs to, and is empty for
+// vada.fleet.v1.Work. Follow is the id, in decimal, of the follow a write or cursor item belongs to, and is empty for
 // any other item. Queued is when the item was queued. Taken and Settled are when the host took the item and when its Result
-// arrived, zero when not yet; Result is the marshaled orrery.fleet.v1.Result, nil when the item is not settled.
+// arrived, zero when not yet; Result is the marshaled vada.fleet.v1.Result, nil when the item is not settled.
 type InboxItem struct {
 	ID      int64
 	Host    string
@@ -361,7 +361,7 @@ func settleInboxItem(
 	return rows > 0, nil
 }
 
-// Settle is one Result to record: Result is the marshaled orrery.fleet.v1.Result of item ID in host's inbox, and At
+// Settle is one Result to record: Result is the marshaled vada.fleet.v1.Result of item ID in host's inbox, and At
 // when it settles.
 type Settle struct {
 	Host   string

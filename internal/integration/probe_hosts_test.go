@@ -65,22 +65,22 @@ func (f *probeFleet) breakHost(t *testing.T, host string) (mend func()) {
 // namesGnomon lists the third host in the controller's hosts file. Its node is told apart from the others by the relay.
 func (f *probeFleet) namesGnomon(t *testing.T) {
 	t.Helper()
-	writeFile(t, filepath.Join(f.root, "config", "orrery", "hosts.toml"),
+	writeFile(t, filepath.Join(f.root, "config", "vada", "hosts.toml"),
 		"name = \""+testHost+"\"\n[[hosts]]\nname = \""+probeCanary+"\"\naddress = \"fixture-node:1\"\n"+
 			"[[hosts]]\nname = \""+gnomonHost+"\"\naddress = \""+gnomonHost+":1\"\n", 0o600)
 }
 
 // startGnomon runs the node of the third host from the package of build. It names itself to the relay as that host.
-func (f *probeFleet) startGnomon(t *testing.T, build string) *orreryProcess {
+func (f *probeFleet) startGnomon(t *testing.T, build string) *vadaProcess {
 	t.Helper()
 	return f.runs(t, gnomonHost, portableNodeFrom(
 		t,
 		f.deliveryProject,
-		f.program(t, build, "orrery"),
+		f.program(t, build, "vada"),
 		f.addr,
 		f.secret,
 		gnomonHost,
-		"ORRERY_TEST_HOST="+gnomonHost,
+		"VADA_TEST_HOST="+gnomonHost,
 	))
 }
 

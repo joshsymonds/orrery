@@ -93,7 +93,7 @@ func TestStepStampIsReadOnTheStepsHost(t *testing.T) {
 	if err != nil {
 		t.Fatalf("bindHaiku on the step's host: %v", err)
 	}
-	if bound.env["ORRERY_STAMP_MARK"] != "kept" {
+	if bound.env["VADA_STAMP_MARK"] != "kept" {
 		t.Errorf("bound env = %v, want the stamp's env read from the step's host", bound.env)
 	}
 

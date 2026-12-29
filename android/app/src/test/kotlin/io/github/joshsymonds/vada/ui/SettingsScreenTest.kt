@@ -29,7 +29,7 @@ import io.github.joshsymonds.vada.BuildConfig
 import io.github.joshsymonds.vada.ServerSettings
 import io.github.joshsymonds.vada.api.FakeVadaServer
 import io.github.joshsymonds.vada.awaitUntilAfterIdle
-import io.github.joshsymonds.orrery.gen.orrery.v1.HostStatusResponse
+import io.github.joshsymonds.vada.gen.vada.v1.HostStatusResponse
 import io.github.joshsymonds.vada.mainThreadComposeRule
 import io.github.joshsymonds.vada.push.PushNotifier
 import io.github.joshsymonds.vada.push.PushPreferences
@@ -53,7 +53,7 @@ class SettingsScreenTest {
         const val ADDRESS_FIELD_TAG = "server-address"
         const val BUILT_IN = "https://vada.example.invalid:8490"
         const val SAVED = "https://vada.example.invalid:9000"
-        const val HOST_STATUS = "/orrery.v1.Host/Status"
+        const val HOST_STATUS = "/vada.v1.Host/Status"
         const val NO_ANSWER = "No answer from that address. Nothing was changed."
         val QUESTIONS = PushNotifier.QUESTIONS_CHANNEL_NAME
         val REST = PushNotifier.REST_CHANNEL_NAME
@@ -75,8 +75,8 @@ class SettingsScreenTest {
     @Before
     fun clearSettings() {
         context = ApplicationProvider.getApplicationContext()
-        context.getSharedPreferences("orrery-settings", Context.MODE_PRIVATE).edit().clear().commit()
-        context.getSharedPreferences("orrery-push", Context.MODE_PRIVATE).edit().clear().commit()
+        context.getSharedPreferences("vada-settings", Context.MODE_PRIVATE).edit().clear().commit()
+        context.getSharedPreferences("vada-push", Context.MODE_PRIVATE).edit().clear().commit()
     }
 
     @Test

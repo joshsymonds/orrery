@@ -7,7 +7,7 @@ import (
 
 	"connectrpc.com/connect"
 
-	public "github.com/joshsymonds/vada/internal/gen/orrery/v1"
+	public "github.com/joshsymonds/vada/internal/gen/vada/v1"
 	"github.com/joshsymonds/vada/internal/store"
 )
 

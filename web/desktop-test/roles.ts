@@ -76,7 +76,7 @@ async function draftAcrossReply(page: Page, pane: Locator, api: SyntheticService
   assert.ok(!await pane.locator(".jump-latest").isVisible());
   await box.press("End");
   await box.pressSequentially(" that one");
-  const sent = page.waitForResponse("**/orrery.v1.Inbox/Send");
+  const sent = page.waitForResponse("**/vada.v1.Inbox/Send");
   await box.press("Enter");
   const response = await sent;
   assert.ok(response.ok());
@@ -102,7 +102,7 @@ async function restoreDraft(page: Page, view: Locator, api: SyntheticService) {
   ]);
   await view.locator(".reader").getByText("Hold C.", {exact:true}).waitFor();
   await box.fill("Check again please");
-  const sent = page.waitForResponse("**/orrery.v1.Inbox/Send");
+  const sent = page.waitForResponse("**/vada.v1.Inbox/Send");
   await box.press("Enter");
   const response = await sent;
   assert.ok(response.ok());
@@ -145,7 +145,7 @@ async function backscroll(page: Page, panes: Locator, api: SyntheticService) {
   await shot(page,"backscroll",1170);
   const box = right.locator(".dock-input textarea");
   await box.fill("lift that one");
-  const followup = page.waitForRequest("**/orrery.v1.Inbox/Send");
+  const followup = page.waitForRequest("**/vada.v1.Inbox/Send");
   await box.press("Enter");
   const say = (await followup).postDataJSON().message.say;
   assert.equal(say.id, "release");
@@ -162,8 +162,8 @@ async function mappedProject(page: Page, view: Locator, api: SyntheticService) {
   // The synthetic desktop service has no scheduler. Return the checkout
   // from the request on both Create and List so the renderer routes the job.
   const schedules: Record<string, unknown>[] = [];
-  await page.route("**/orrery.v1.Schedules/List", route => route.fulfill({json:{schedules}}));
-  await page.route("**/orrery.v1.Schedules/Create", route => {
+  await page.route("**/vada.v1.Schedules/List", route => route.fulfill({json:{schedules}}));
+  await page.route("**/vada.v1.Schedules/Create", route => {
     const {id, title, prompt, project} = route.request().postDataJSON();
     const at = new Date((time+3600)*1000).toISOString();
     const schedule = {id, title, prompt, project, status:"scheduled", effective:{...project, harness:"codex"},
@@ -190,7 +190,7 @@ async function mappedProject(page: Page, view: Locator, api: SyntheticService) {
   await form.getByLabel("Title").fill("Atlas");
   await form.getByLabel("Prompt").fill("Run later");
   await form.getByLabel("From now").fill("1h");
-  const create = page.waitForRequest("**/orrery.v1.Schedules/Create");
+  const create = page.waitForRequest("**/vada.v1.Schedules/Create");
   await form.getByText("Schedule it").click();
   const schedule = (await create).postDataJSON();
   assert.deepEqual(schedule.project, older);
@@ -201,7 +201,7 @@ async function mappedProject(page: Page, view: Locator, api: SyntheticService) {
   await badge.getByText("1 scheduled", {exact:true}).waitFor();
   // Only List can bring this failure to the card. Change the Shipper status to trigger a refresh.
   schedules[0].problem = "Host unavailable";
-  const read = page.waitForResponse("**/orrery.v1.Schedules/List");
+  const read = page.waitForResponse("**/vada.v1.Schedules/List");
   await api.seed(inventory.map(row => row.id === "release" ? {...row, roleStatus:"Scheduling · In review"} : row));
   assert.deepEqual((await (await read).json()).schedules[0].project, older);
   await badge.getByText("1 could not start", {exact:true}).waitFor();
@@ -216,9 +216,9 @@ async function mappedProject(page: Page, view: Locator, api: SyntheticService) {
   await project.getByText("New session here").click();
   const startAt = {host:await form.getByLabel("Host").inputValue(), dir:await form.getByLabel("Folder").inputValue()};
   assert.deepEqual(startAt, older);
-  await page.route("**/orrery.v1.Control/Start", route => route.abort());
+  await page.route("**/vada.v1.Control/Start", route => route.abort());
   await form.getByLabel("Prompt").fill("Run now");
-  const start = page.waitForRequest("**/orrery.v1.Control/Start");
+  const start = page.waitForRequest("**/vada.v1.Control/Start");
   await form.getByText("Start the session").click();
   const {host, dir} = (await start).postDataJSON();
   assert.deepEqual({host, dir}, older);
@@ -265,7 +265,7 @@ async function run() {
         await page.locator(`[role=tab][aria-selected=true] svg[data-service=${turn.role}]`).waitFor();
         const box = view.locator(".dock-input textarea");
         await box.fill(turn.text);
-        const sent = page.waitForResponse("**/orrery.v1.Inbox/Send");
+        const sent = page.waitForResponse("**/vada.v1.Inbox/Send");
         await box.press("Enter");
         const response = await sent;
         assert.ok(response.ok());

@@ -8,19 +8,19 @@ import { act } from "preact/test-utils";
 
 import { App } from "./app";
 import { createClients, createTransport } from "./client";
-import { PaneSchema, SessionSchema } from "./gen/orrery/v1/orrery_pb";
+import { PaneSchema, SessionSchema } from "./gen/vada/v1/vada_pb";
 import { formatAddress } from "./router";
 import { rowsFrom, type Row } from "./rows";
 import { assertNone, installTestDom, removeTestDom, teardownOnce } from "./testdom";
 import { turn, until as waitUntil } from "./testwait";
 
 const now = 1000;
-const archivePath = "/orrery.v1.Control/Archive";
-const unarchivePath = "/orrery.v1.Control/Unarchive";
-const withdrawPath = "/orrery.v1.Control/Withdraw";
-const interruptPath = "/orrery.v1.Control/Interrupt";
-const markPanePath = "/orrery.v1.Panes/MarkSeen";
-const markSessionPath = "/orrery.v1.Control/Seen";
+const archivePath = "/vada.v1.Control/Archive";
+const unarchivePath = "/vada.v1.Control/Unarchive";
+const withdrawPath = "/vada.v1.Control/Withdraw";
+const interruptPath = "/vada.v1.Control/Interrupt";
+const markPanePath = "/vada.v1.Panes/MarkSeen";
+const markSessionPath = "/vada.v1.Control/Seen";
 const archiveFailedText = "could not change archive";
 // The turns a test lets a write it started run to its end before it reads that nothing was sent.
 const flushRounds = 10;
@@ -379,7 +379,7 @@ test("ArchivePaneRow: a pane whose Session is archived leaves the inbox, and sho
         label: "api",
         state: "working",
         claudeSession: "claude-1",
-        orreryId: "sess-7",
+        vadaId: "sess-7",
       }),
     ],
     [create(SessionSchema, { id: "sess-7", pane: "%3", archived: true })],

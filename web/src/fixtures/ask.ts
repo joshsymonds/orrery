@@ -15,7 +15,7 @@ import {
   type SessionsWatchConversationResponse,
   WatchConversationResponseSchema,
   type WatchConversationResponse,
-} from "../gen/orrery/v1/orrery_pb";
+} from "../gen/vada/v1/vada_pb";
 import { at } from "./clock";
 import { mergeSession } from "./dock";
 import { call, reply } from "./panes";
@@ -91,7 +91,7 @@ const pushPermission = JSON.stringify({
 
 // inboxSend is the procedure an answer to a pane's or a session's question is sent as: the page's outbox sends it through
 // Inbox.Send.
-const inboxSend = "orrery.v1.Inbox/Send";
+const inboxSend = "vada.v1.Inbox/Send";
 
 // answeredFrame is tidepool's next frame once its answer is sent: the question is gone, and the session works on an Edit.
 const beaconPane = must(sample.panes.panes.find((pane) => pane.id === "%12"), "pane %12");
@@ -174,7 +174,7 @@ export const askSlices = {
   "ask-later": askLater(),
   "ask-stale": withPane("%21", (pane) => ({
     ...pane,
-    orreryId: "sess-stale-21",
+    vadaId: "sess-stale-21",
     question: askUser({
       question: fleetQuestion,
       options: staleOptions,

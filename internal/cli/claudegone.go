@@ -19,11 +19,11 @@ var ErrClaudeGone = errors.New("claude is not running in the pane")
 const claudeFieldSeparator = "\x1f"
 
 // claudeFormat is the display-message format claudeRuns reads: the pane's foreground command, then its
-// @orrery_command.
+// @vada_command.
 const claudeFormat = "#{pane_current_command}" + claudeFieldSeparator + "#{" + protocol.OptionCommand + "}"
 
 // claudeRuns reports whether Claude Code runs in pane's foreground, as protocol.ClaudeGone decides from the pane's
-// command and its @orrery_command, read in one tmux invocation.
+// command and its @vada_command, read in one tmux invocation.
 func claudeRuns(ctx context.Context, client *tmuxctl.Client, pane string) (bool, error) {
 	out, err := client.Run(ctx, "display-message", "-p", "-t", pane, claudeFormat)
 	if err != nil {

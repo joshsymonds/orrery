@@ -12,7 +12,7 @@ import { App } from "./app";
 import { type createClients, createTransport } from "./client";
 import type { Conversation } from "./conversation";
 import { accepting, carried, clientsOver, FakeInbox } from "./fakeinbox";
-import { ConversationStateSchema, OpenRequestSchema } from "./gen/orrery/v1/orrery_pb";
+import { ConversationStateSchema, OpenRequestSchema } from "./gen/vada/v1/vada_pb";
 import type { Row } from "./rows";
 import { installTestDom, removeTestDom, teardownOnce } from "./testdom";
 import { settledFlag, turn, until as waitUntil } from "./testwait";
@@ -22,10 +22,10 @@ import { settledFlag, turn, until as waitUntil } from "./testwait";
 // name carries the token InboxSendWeb or ReceiptResolvesAnswerWeb.
 
 const now = 1000;
-const sendKeysPath = "/orrery.v1.Panes/SendKeys";
-const answerPath = "/orrery.v1.Control/Answer";
-const sessionWatchPath = "/orrery.v1.Sessions/WatchConversation";
-const paneWatchPath = "/orrery.v1.Panes/WatchConversation";
+const sendKeysPath = "/vada.v1.Panes/SendKeys";
+const answerPath = "/vada.v1.Control/Answer";
+const sessionWatchPath = "/vada.v1.Sessions/WatchConversation";
+const paneWatchPath = "/vada.v1.Panes/WatchConversation";
 // refusedWords is the Ask's note for an answer whose receipt failed.
 const refusedWords = "Not answered: the question changed before your answer arrived. This is what it asks now.";
 // The turns a test lets a write it started run to its end before it reads what was drawn.

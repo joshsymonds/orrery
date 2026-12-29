@@ -8,7 +8,7 @@ test("Panes.List goes to the base URL with the web client header", async () => {
   const fakeFetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
     const request = new Request(input, init);
     seen.url = request.url;
-    seen.header = request.headers.get("X-Orrery-Client");
+    seen.header = request.headers.get("X-Vada-Client");
     return new Response("{}", { headers: { "content-type": "application/json" } });
   };
 
@@ -16,6 +16,6 @@ test("Panes.List goes to the base URL with the web client header", async () => {
   const { panes } = createClients(transport);
   await panes.list({});
 
-  assert.equal(seen.url, "https://vada.test/orrery.v1.Panes/List");
-  assert.equal(seen.header, "orrery web");
+  assert.equal(seen.url, "https://vada.test/vada.v1.Panes/List");
+  assert.equal(seen.header, "vada web");
 });

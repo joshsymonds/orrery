@@ -11,9 +11,9 @@ import (
 	"connectrpc.com/connect"
 
 	"github.com/joshsymonds/vada/internal/fleetctl"
-	fleetv1connect "github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1/fleetv1connect"
-	v1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
-	orreryv1connect "github.com/joshsymonds/vada/internal/gen/orrery/v1/orreryv1connect"
+	fleetv1connect "github.com/joshsymonds/vada/internal/gen/vada/fleet/v1/fleetv1connect"
+	v1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
+	vadav1connect "github.com/joshsymonds/vada/internal/gen/vada/v1/vadav1connect"
 	"github.com/joshsymonds/vada/internal/open"
 	"github.com/joshsymonds/vada/internal/store"
 	"github.com/joshsymonds/vada/internal/tmuxctl"
@@ -26,7 +26,7 @@ const (
 	proposeBadRequestMessage = "bad request"
 )
 
-// pickerServer answers orrery.v1.Picker with the configuration, token store, tmux client, Hosts client and clock. Ask
+// pickerServer answers vada.v1.Picker with the configuration, token store, tmux client, Hosts client and clock. Ask
 // lists the rows over the controller's tmux. Run carries each action out on the controller, named name, through its
 // inbox on fleet. Propose ranks its proposals over the controller and each of hosts that is online by the health it
 // last sent, read from reader.
@@ -58,7 +58,7 @@ func newPickerHandler(
 	answers := pickerServer{
 		picker: picker, tokens: tokens, tmux: tmux, fleet: fleet, reader: reader, now: now, name: name, hosts: hosts,
 	}
-	return orreryv1connect.NewPickerHandler(answers, opts...)
+	return vadav1connect.NewPickerHandler(answers, opts...)
 }
 
 // Ask answers Picker.Ask with the rows askPicker returns.

@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
+	v1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
 
 	"github.com/joshsymonds/vada/internal/delivery/workspace"
 )
@@ -206,7 +206,7 @@ func TestTypeScriptReview(t *testing.T) {
 	if err != nil || strings.Contains(body, "other.ts") {
 		t.Fatal(body, err)
 	}
-	if os.Getenv("ORRERY_REVIEW_TYPESCRIPT") == "" {
+	if os.Getenv("VADA_REVIEW_TYPESCRIPT") == "" {
 		if !strings.Contains(plan.Gaps, "TypeScript") && !strings.Contains(body, "use()") {
 			t.Fatal("unreported index loss", plan.Gaps)
 		}

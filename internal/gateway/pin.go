@@ -13,7 +13,7 @@ import (
 
 // accountPinHeader is the header a loopback caller names a stored account with, to pin the account its forward request
 // is sent with. It is the gateway's own header and never the upstream's, so it is removed from every upstream request.
-const accountPinHeader = "X-Orrery-Account"
+const accountPinHeader = "X-Vada-Account"
 
 // The messages a refused account pin's body carries.
 const (
@@ -31,7 +31,7 @@ type pinFailure struct {
 	err     error
 }
 
-// pinnedToken returns the token of the account the request pins with its X-Orrery-Account header, or the empty string
+// pinnedToken returns the token of the account the request pins with its X-Vada-Account header, or the empty string
 // when the request pins none. A pin is honored only from a loopback peer, only for an account the store holds, and only
 // on a forward seat. Any other pin is refused, so that nothing is sent upstream for it.
 func pinnedToken(r *http.Request, seat llmroutes.Seat, accountTokens map[string]string) (string, *pinFailure) {

@@ -56,7 +56,7 @@ model = "muse-ember-1.1"
 Install `agy` or `muse` on the node service's PATH. The versions used for the trials were 1.5.21 and 1.4.25 respectively. Sign in with the provider's own CLI in a dedicated private home. Run this from a neutral directory for the providers you want to enable.
 
 ```sh
-state="${XDG_STATE_HOME:-$HOME/.local/state}/orrery"
+state="${XDG_STATE_HOME:-$HOME/.local/state}/vada"
 install -d -m 700 "$state/agy-home" "$state/muse-home"
 HOME="$state/agy-home" agy acp --login
 HOME="$state/muse-home" muse login

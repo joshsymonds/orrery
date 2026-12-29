@@ -16,8 +16,8 @@ import (
 	"github.com/joshsymonds/vada/internal/clientsend"
 	"github.com/joshsymonds/vada/internal/clientsend/clientsendtest"
 	"github.com/joshsymonds/vada/internal/enginehost"
-	fleetv1 "github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1"
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
+	fleetv1 "github.com/joshsymonds/vada/internal/gen/vada/fleet/v1"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
 	"github.com/joshsymonds/vada/internal/protocol"
 	"github.com/joshsymonds/vada/internal/store"
 	"github.com/joshsymonds/vada/internal/waittest"
@@ -117,9 +117,9 @@ type env struct {
 // newEnv returns an env whose registry knows two of alice's devices, devA and devB, and one of bob's, devC.
 func newEnv() *env {
 	registry := clientinboxtest.NewRegistry()
-	registry.SetDevice(&orreryv1.Device{Id: devA, User: alice})
-	registry.SetDevice(&orreryv1.Device{Id: devB, User: alice})
-	registry.SetDevice(&orreryv1.Device{Id: devC, User: bob})
+	registry.SetDevice(&vadav1.Device{Id: devA, User: alice})
+	registry.SetDevice(&vadav1.Device{Id: devB, User: alice})
+	registry.SetDevice(&vadav1.Device{Id: devC, User: bob})
 	return &env{
 		store:    clientsendtest.NewStore(),
 		carrier:  clientsendtest.NewCarrier(),
@@ -155,11 +155,11 @@ func aliceOn(device string) clientinbox.Caller {
 }
 
 // say returns a say to session1, with id, sent as device_seq seq.
-func say(id string, seq int64) *orreryv1.ClientMessage {
-	return &orreryv1.ClientMessage{
+func say(id string, seq int64) *vadav1.ClientMessage {
+	return &vadav1.ClientMessage{
 		Id:        id,
 		DeviceSeq: seq,
-		Body:      &orreryv1.ClientMessage_Say{Say: &orreryv1.SayRequest{Id: session1, Text: "hello"}},
+		Body:      &vadav1.ClientMessage_Say{Say: &vadav1.SayRequest{Id: session1, Text: "hello"}},
 	}
 }
 
@@ -168,10 +168,10 @@ func send(
 	t *testing.T,
 	s *clientsend.Sender,
 	c clientinbox.Caller,
-	msg *orreryv1.ClientMessage,
-) *orreryv1.MessageReceipt {
+	msg *vadav1.ClientMessage,
+) *vadav1.MessageReceipt {
 	t.Helper()
-	resp, err := s.Part()(t.Context(), c, &orreryv1.InboxSendRequest{Message: msg})
+	resp, err := s.Part()(t.Context(), c, &vadav1.InboxSendRequest{Message: msg})
 	if err != nil {
 		t.Fatalf("Send %s = %v, want an answer", msg.GetId(), err)
 	}
@@ -183,10 +183,10 @@ func sendErr(
 	t *testing.T,
 	s *clientsend.Sender,
 	c clientinbox.Caller,
-	msg *orreryv1.ClientMessage,
+	msg *vadav1.ClientMessage,
 ) error {
 	t.Helper()
-	_, err := s.Part()(t.Context(), c, &orreryv1.InboxSendRequest{Message: msg})
+	_, err := s.Part()(t.Context(), c, &vadav1.InboxSendRequest{Message: msg})
 	return err
 }
 
@@ -232,9 +232,9 @@ func TestSendAnswersWhenStored(t *testing.T) {
 	s := e.sender(t)
 
 	receipt := send(t, s, aliceOn(devA), say("m1", 1))
-	want := &orreryv1.MessageReceipt{
+	want := &vadav1.MessageReceipt{
 		Id:     "m1",
-		State:  orreryv1.ReceiptState_RECEIPT_STATE_SENT,
+		State:  vadav1.ReceiptState_RECEIPT_STATE_SENT,
 		At:     fixedNow().Unix(),
 		Queued: true,
 	}
@@ -279,11 +279,11 @@ func TestSendOrderPerTarget(t *testing.T) {
 func TestSendReceiptReachesSender(t *testing.T) {
 	e := newEnv()
 	e.carrier.SetOutcome("m1", clientsend.Outcome{
-		State:  orreryv1.ReceiptState_RECEIPT_STATE_FAILED,
+		State:  vadav1.ReceiptState_RECEIPT_STATE_FAILED,
 		Code:   "unavailable",
 		Reason: "the host went away",
 	})
-	e.carrier.SetOutcome("m2", clientsend.Outcome{State: orreryv1.ReceiptState_RECEIPT_STATE_DELIVERED})
+	e.carrier.SetOutcome("m2", clientsend.Outcome{State: vadav1.ReceiptState_RECEIPT_STATE_DELIVERED})
 	s := e.sender(t)
 	send(t, s, aliceOn(devA), say("m1", 1))
 	send(t, s, aliceOn(devB), say("m2", 1))
@@ -303,7 +303,7 @@ func TestSendReceiptReachesSender(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Receipt(m1) = %v", err)
 	}
-	if receipt.GetState() != orreryv1.ReceiptState_RECEIPT_STATE_FAILED || receipt.GetCode() != "unavailable" {
+	if receipt.GetState() != vadav1.ReceiptState_RECEIPT_STATE_FAILED || receipt.GetCode() != "unavailable" {
 		t.Fatalf("Receipt(m1) = %v, want failed with code unavailable", receipt)
 	}
 }
@@ -334,27 +334,27 @@ func TestSendSurvivesRestart(t *testing.T) {
 // kindCase names one of the four kinds, and set sets the body of a message of that kind.
 type kindCase struct {
 	name string
-	set  func(*orreryv1.ClientMessage)
+	set  func(*vadav1.ClientMessage)
 }
 
 // fourKinds sets the body of a message of each of the four kinds.
 func fourKinds() []kindCase {
 	return []kindCase{
-		{"say", func(m *orreryv1.ClientMessage) {
-			m.Body = &orreryv1.ClientMessage_Say{Say: &orreryv1.SayRequest{Id: session1, Text: "hello"}}
+		{"say", func(m *vadav1.ClientMessage) {
+			m.Body = &vadav1.ClientMessage_Say{Say: &vadav1.SayRequest{Id: session1, Text: "hello"}}
 		}},
-		{"answer", func(m *orreryv1.ClientMessage) {
-			m.Body = &orreryv1.ClientMessage_Answer{Answer: &orreryv1.AnswerRequest{
+		{"answer", func(m *vadav1.ClientMessage) {
+			m.Body = &vadav1.ClientMessage_Answer{Answer: &vadav1.AnswerRequest{
 				Id: session1, RequestId: "r1", Answer: "yes",
 			}}
 		}},
-		{"send_text", func(m *orreryv1.ClientMessage) {
-			m.Body = &orreryv1.ClientMessage_SendText{SendText: &orreryv1.SendTextRequest{
+		{"send_text", func(m *vadav1.ClientMessage) {
+			m.Body = &vadav1.ClientMessage_SendText{SendText: &vadav1.SendTextRequest{
 				Pane: "%1", Text: "ls", Host: host1,
 			}}
 		}},
-		{"send_keys", func(m *orreryv1.ClientMessage) {
-			m.Body = &orreryv1.ClientMessage_SendKeys{SendKeys: &orreryv1.SendKeysRequest{
+		{"send_keys", func(m *vadav1.ClientMessage) {
+			m.Body = &vadav1.ClientMessage_SendKeys{SendKeys: &vadav1.SendKeysRequest{
 				Pane: "%1", Keys: []string{"Enter"}, Host: host1,
 			}}
 		}},
@@ -362,8 +362,8 @@ func fourKinds() []kindCase {
 }
 
 // kindMessage returns the message of case c with id, sent as device_seq seq.
-func kindMessage(c kindCase, id string, seq int64) *orreryv1.ClientMessage {
-	msg := &orreryv1.ClientMessage{Id: id, DeviceSeq: seq}
+func kindMessage(c kindCase, id string, seq int64) *vadav1.ClientMessage {
+	msg := &vadav1.ClientMessage{Id: id, DeviceSeq: seq}
 	c.set(msg)
 	return msg
 }
@@ -373,7 +373,7 @@ func TestSendDedupesByID(t *testing.T) {
 	s := e.sender(t)
 	for i, c := range fourKinds() {
 		id := fmt.Sprintf("m-%d", i)
-		e.carrier.SetOutcome(id, clientsend.Outcome{State: orreryv1.ReceiptState_RECEIPT_STATE_DELIVERED})
+		e.carrier.SetOutcome(id, clientsend.Outcome{State: vadav1.ReceiptState_RECEIPT_STATE_DELIVERED})
 		msg := kindMessage(c, id, int64(i+1))
 
 		first := send(t, s, aliceOn(devA), msg)
@@ -383,7 +383,7 @@ func TestSendDedupesByID(t *testing.T) {
 		}
 		e.carrier.Release(id)
 		<-e.told
-		if after := send(t, s, aliceOn(devA), msg); after.GetState() != orreryv1.ReceiptState_RECEIPT_STATE_DELIVERED {
+		if after := send(t, s, aliceOn(devA), msg); after.GetState() != vadav1.ReceiptState_RECEIPT_STATE_DELIVERED {
 			t.Fatalf("%s: repeat after delivery answered %v, want delivered", c.name, after)
 		}
 	}
@@ -396,7 +396,7 @@ func TestSendDedupesByID(t *testing.T) {
 	for i, c := range fourKinds() {
 		id := fmt.Sprintf("m-%d", i)
 		again := send(t, restarted, aliceOn(devA), kindMessage(c, id, int64(i+1)))
-		if again.GetState() != orreryv1.ReceiptState_RECEIPT_STATE_DELIVERED {
+		if again.GetState() != vadav1.ReceiptState_RECEIPT_STATE_DELIVERED {
 			t.Fatalf("%s: repeat after a restart answered %v, want delivered", c.name, again)
 		}
 		if got := carriesOf(e.carrier, id); got != 1 {
@@ -409,7 +409,7 @@ func TestSendRefusesWithoutStoring(t *testing.T) {
 	tests := []struct {
 		name   string
 		caller clientinbox.Caller
-		msg    *orreryv1.ClientMessage
+		msg    *vadav1.ClientMessage
 		code   connect.Code
 		words  string
 	}{
@@ -429,7 +429,7 @@ func TestSendRefusesWithoutStoring(t *testing.T) {
 		{
 			name:   "message with no body",
 			caller: aliceOn(devA),
-			msg:    &orreryv1.ClientMessage{Id: "m1", DeviceSeq: 1},
+			msg:    &vadav1.ClientMessage{Id: "m1", DeviceSeq: 1},
 			code:   connect.CodeInvalidArgument,
 		},
 		{
@@ -589,14 +589,14 @@ func TestSendDuringOtherTargetSettlement(t *testing.T) {
 	defer s.Close()
 	settled := make(chan error, 1)
 	go func() {
-		settled <- s.Settled(t.Context(), row.Work, clientsend.Outcome{State: orreryv1.ReceiptState_RECEIPT_STATE_DELIVERED})
+		settled <- s.Settled(t.Context(), row.Work, clientsend.Outcome{State: vadav1.ReceiptState_RECEIPT_STATE_DELIVERED})
 	}()
 	<-q.entered
 
 	accepted := make(chan error, 1)
 	go func() {
-		resp, err := s.Part()(t.Context(), aliceOn(devA), &orreryv1.InboxSendRequest{Message: say("m2", 2)})
-		if err == nil && resp.GetReceipt().GetState() != orreryv1.ReceiptState_RECEIPT_STATE_SENT {
+		resp, err := s.Part()(t.Context(), aliceOn(devA), &vadav1.InboxSendRequest{Message: say("m2", 2)})
+		if err == nil && resp.GetReceipt().GetState() != vadav1.ReceiptState_RECEIPT_STATE_SENT {
 			err = fmt.Errorf("got receipt %v, want sent", resp.GetReceipt())
 		}
 		accepted <- err
@@ -617,7 +617,7 @@ func TestSendDuringOtherTargetSettlement(t *testing.T) {
 	}
 	// The id still identifies the original pane message even if the retry names a session.
 	retry := send(t, s, aliceOn(devA), say(row.ID, 1))
-	if retry.GetState() != orreryv1.ReceiptState_RECEIPT_STATE_DELIVERED || !retry.GetQueued() {
+	if retry.GetState() != vadav1.ReceiptState_RECEIPT_STATE_DELIVERED || !retry.GetQueued() {
 		t.Fatalf("retry answered %v, want the original queued, delivered receipt", retry)
 	}
 	if got := queuedOf(e.queue); !slices.Equal(got, []string{"dev-a receipt m1"}) {
@@ -636,7 +636,7 @@ func TestSendSettlesWork(t *testing.T) {
 	}
 
 	if err := s.Settled(t.Context(), 9, clientsend.Outcome{
-		State: orreryv1.ReceiptState_RECEIPT_STATE_DELIVERED,
+		State: vadav1.ReceiptState_RECEIPT_STATE_DELIVERED,
 	}); err != nil {
 		t.Fatalf("Settled = %v", err)
 	}
@@ -644,9 +644,9 @@ func TestSendSettlesWork(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Receipt(m1) = %v", err)
 	}
-	want := &orreryv1.MessageReceipt{
+	want := &vadav1.MessageReceipt{
 		Id:     "m1",
-		State:  orreryv1.ReceiptState_RECEIPT_STATE_DELIVERED,
+		State:  vadav1.ReceiptState_RECEIPT_STATE_DELIVERED,
 		At:     fixedNow().Unix(),
 		Queued: true,
 	}
@@ -659,7 +659,7 @@ func TestSendSettlesWork(t *testing.T) {
 
 	// A later outcome of the same Work changes nothing: the message has already changed.
 	if err := s.Settled(t.Context(), 9, clientsend.Outcome{
-		State:  orreryv1.ReceiptState_RECEIPT_STATE_FAILED,
+		State:  vadav1.ReceiptState_RECEIPT_STATE_FAILED,
 		Code:   "internal",
 		Reason: "late",
 	}); err != nil {
@@ -695,7 +695,7 @@ func TestSendStartResumes(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Receipt(m-begun) = %v", err)
 	}
-	if receipt.GetState() != orreryv1.ReceiptState_RECEIPT_STATE_FAILED ||
+	if receipt.GetState() != vadav1.ReceiptState_RECEIPT_STATE_FAILED ||
 		receipt.GetCode() != "aborted" || receipt.GetReason() != restartedWhy {
 		t.Fatalf("Receipt(m-begun) = %v, want failed as aborted for the restart", receipt)
 	}
@@ -741,14 +741,14 @@ func TestSendStartSettlesStoredResult(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Receipt(m-ok) = %v", err)
 	}
-	if okReceipt.GetState() != orreryv1.ReceiptState_RECEIPT_STATE_DELIVERED {
+	if okReceipt.GetState() != vadav1.ReceiptState_RECEIPT_STATE_DELIVERED {
 		t.Fatalf("Receipt(m-ok) = %v, want delivered", okReceipt)
 	}
 	failedReceipt, err := s.Receipt(t.Context(), "m-failed")
 	if err != nil {
 		t.Fatalf("Receipt(m-failed) = %v", err)
 	}
-	if failedReceipt.GetState() != orreryv1.ReceiptState_RECEIPT_STATE_FAILED ||
+	if failedReceipt.GetState() != vadav1.ReceiptState_RECEIPT_STATE_FAILED ||
 		failedReceipt.GetCode() != "unavailable" || failedReceipt.GetReason() != "the host went away" {
 		t.Fatalf("Receipt(m-failed) = %v, want failed as unavailable with the detail", failedReceipt)
 	}
@@ -791,7 +791,7 @@ func TestSendStartSettlesWithLiveCodes(t *testing.T) {
 			if err != nil {
 				t.Fatalf("Receipt(m1) = %v", err)
 			}
-			if receipt.GetState() != orreryv1.ReceiptState_RECEIPT_STATE_FAILED ||
+			if receipt.GetState() != vadav1.ReceiptState_RECEIPT_STATE_FAILED ||
 				receipt.GetCode() != tc.want || receipt.GetReason() != detail {
 				t.Fatalf("Receipt(m1) = %v, want failed as %s with the detail", receipt, tc.want)
 			}
@@ -820,7 +820,7 @@ func TestSendServiceReconnect(t *testing.T) {
 	t.Cleanup(s.Close)
 	m := say("book", 1)
 	m.GetSay().Id = protocol.ServiceID("scheduler")
-	e.carrier.SetOutcome(m.Id, clientsend.Outcome{State: orreryv1.ReceiptState_RECEIPT_STATE_DELIVERED})
+	e.carrier.SetOutcome(m.Id, clientsend.Outcome{State: vadav1.ReceiptState_RECEIPT_STATE_DELIVERED})
 	send(t, s, aliceOn(devA), m)
 	<-e.carrier.Entered(m.Id)
 	e.carrier.Release(m.Id)
@@ -832,7 +832,7 @@ func TestSendServiceReconnect(t *testing.T) {
 		s,
 		aliceOn(devA),
 		m,
-	); retry.State != orreryv1.ReceiptState_RECEIPT_STATE_DELIVERED ||
+	); retry.State != vadav1.ReceiptState_RECEIPT_STATE_DELIVERED ||
 		carriesOf(e.carrier, m.Id) != 1 {
 		t.Fatal(retry)
 	}
@@ -867,7 +867,7 @@ func TestSendPriorServicePrefix(t *testing.T) {
 		t.Fatalf("unowned service send: %v", err)
 	}
 	m.GetSay().Id = st.id
-	e.carrier.SetOutcome(m.Id, clientsend.Outcome{State: orreryv1.ReceiptState_RECEIPT_STATE_DELIVERED})
+	e.carrier.SetOutcome(m.Id, clientsend.Outcome{State: vadav1.ReceiptState_RECEIPT_STATE_DELIVERED})
 	send(t, s, aliceOn(devA), m)
 	<-e.carrier.Entered(m.Id)
 	e.carrier.Release(m.Id)
@@ -881,7 +881,7 @@ func TestSendPriorServicePrefix(t *testing.T) {
 		s,
 		aliceOn(devA),
 		m,
-	); retry.State != orreryv1.ReceiptState_RECEIPT_STATE_DELIVERED ||
+	); retry.State != vadav1.ReceiptState_RECEIPT_STATE_DELIVERED ||
 		carriesOf(e.carrier, m.Id) != 1 {
 		t.Fatal(retry)
 	}

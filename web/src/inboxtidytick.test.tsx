@@ -14,7 +14,7 @@ import {
   Panes,
   Presence,
   Sessions,
-} from "./gen/orrery/v1/orrery_pb";
+} from "./gen/vada/v1/vada_pb";
 import { start } from "./main";
 import { mockTimers } from "./testclock";
 import { installTestDom, removeTestDom, teardownOnce } from "./testdom";

@@ -14,8 +14,8 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"github.com/joshsymonds/vada/internal/fleetctl"
-	fleetv1 "github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1"
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
+	fleetv1 "github.com/joshsymonds/vada/internal/gen/vada/fleet/v1"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
 	"github.com/joshsymonds/vada/internal/store"
 	"github.com/joshsymonds/vada/internal/storetest"
 )
@@ -39,7 +39,7 @@ type messageRig struct {
 // newMessageRig returns a messageRig over a new store, which the test closes when it ends.
 func newMessageRig(t *testing.T) *messageRig {
 	t.Helper()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	storetest.Seed(t, path)
 	st, err := store.Open(t.Context(), path, storetest.NoSync())
 	if err != nil {
@@ -149,7 +149,7 @@ func sendMessage(t *testing.T, keeper *fleetctl.Keeper, message string, work *fl
 // sendKeysWork returns the Work of sending keys to a pane, without an id. The keys are sent only while the pane shows the
 // question Proceed?.
 func sendKeysWork() *fleetv1.Work {
-	return &fleetv1.Work{Kind: &fleetv1.Work_SendKeys{SendKeys: &orreryv1.SendKeysRequest{
+	return &fleetv1.Work{Kind: &fleetv1.Work_SendKeys{SendKeys: &vadav1.SendKeysRequest{
 		Pane: "%1", Keys: []string{"y", "Enter"}, ExpectQuestion: proto.String("Proceed?"),
 	}}}
 }

@@ -1,20 +1,20 @@
 package io.github.joshsymonds.vada.api
 
 import com.connectrpc.Code
-import io.github.joshsymonds.orrery.gen.orrery.v1.Account as AccountProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.AccountsAddRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.AccountsAddResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.AccountsListResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.AccountsRemoveRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.AccountsRemoveResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.AccountsRenameRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.AccountsRenameResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.AccountsSetDefaultRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.AccountsSetDefaultResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.RouteContext as RouteContextProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.RouteRegistry as RouteRegistryProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.RouteSeat as RouteSeatProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.RoutesGetResponse
+import io.github.joshsymonds.vada.gen.vada.v1.Account as AccountProto
+import io.github.joshsymonds.vada.gen.vada.v1.AccountsAddRequest
+import io.github.joshsymonds.vada.gen.vada.v1.AccountsAddResponse
+import io.github.joshsymonds.vada.gen.vada.v1.AccountsListResponse
+import io.github.joshsymonds.vada.gen.vada.v1.AccountsRemoveRequest
+import io.github.joshsymonds.vada.gen.vada.v1.AccountsRemoveResponse
+import io.github.joshsymonds.vada.gen.vada.v1.AccountsRenameRequest
+import io.github.joshsymonds.vada.gen.vada.v1.AccountsRenameResponse
+import io.github.joshsymonds.vada.gen.vada.v1.AccountsSetDefaultRequest
+import io.github.joshsymonds.vada.gen.vada.v1.AccountsSetDefaultResponse
+import io.github.joshsymonds.vada.gen.vada.v1.RouteContext as RouteContextProto
+import io.github.joshsymonds.vada.gen.vada.v1.RouteRegistry as RouteRegistryProto
+import io.github.joshsymonds.vada.gen.vada.v1.RouteSeat as RouteSeatProto
+import io.github.joshsymonds.vada.gen.vada.v1.RoutesGetResponse
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
 import org.junit.Test
@@ -210,16 +210,16 @@ class VadaClientAccountsTest {
         assertEquals("POST", request.method)
         assertEquals(procedure, request.rawPath)
         assertEquals("application/proto", request.headers["content-type"])
-        assertEquals("orrery-android", request.headers["x-orrery-client"])
+        assertEquals("vada-android", request.headers["x-vada-client"])
     }
 
     private companion object {
-        const val ACCOUNTS_LIST = "/orrery.v1.Accounts/List"
-        const val ACCOUNTS_ADD = "/orrery.v1.Accounts/Add"
-        const val ACCOUNTS_RENAME = "/orrery.v1.Accounts/Rename"
-        const val ACCOUNTS_REMOVE = "/orrery.v1.Accounts/Remove"
-        const val ROUTES_GET = "/orrery.v1.Routes/Get"
-        const val ACCOUNTS_SET_DEFAULT = "/orrery.v1.Accounts/SetDefault"
+        const val ACCOUNTS_LIST = "/vada.v1.Accounts/List"
+        const val ACCOUNTS_ADD = "/vada.v1.Accounts/Add"
+        const val ACCOUNTS_RENAME = "/vada.v1.Accounts/Rename"
+        const val ACCOUNTS_REMOVE = "/vada.v1.Accounts/Remove"
+        const val ROUTES_GET = "/vada.v1.Routes/Get"
+        const val ACCOUNTS_SET_DEFAULT = "/vada.v1.Accounts/SetDefault"
 
         /** An invented token in the shape of a Claude OAuth token. It is sent once and asserted on, never logged. */
         const val EXAMPLE_TOKEN = "sk-ant-oat01-example-token"

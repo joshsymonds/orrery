@@ -29,10 +29,10 @@ import (
 	"github.com/joshsymonds/vada/internal/fleetagent"
 	"github.com/joshsymonds/vada/internal/fleetctl"
 	"github.com/joshsymonds/vada/internal/fleethost"
-	fleetv1 "github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1"
-	"github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1/fleetv1connect"
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
-	"github.com/joshsymonds/vada/internal/gen/orrery/v1/orreryv1connect"
+	fleetv1 "github.com/joshsymonds/vada/internal/gen/vada/fleet/v1"
+	"github.com/joshsymonds/vada/internal/gen/vada/fleet/v1/fleetv1connect"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
+	"github.com/joshsymonds/vada/internal/gen/vada/v1/vadav1connect"
 	"github.com/joshsymonds/vada/internal/holderhost"
 	"github.com/joshsymonds/vada/internal/hostexec"
 	"github.com/joshsymonds/vada/internal/hostrelay"
@@ -149,7 +149,7 @@ type Options struct {
 	WakePane func(ctx context.Context, server, pane, text string) (bool, error)
 	// Panes serves each agent's Panes beyond the List that every agent answers, so a test can give a pane call its own
 	// handler. Nil serves the List alone.
-	Panes orreryv1connect.PanesHandler
+	Panes vadav1connect.PanesHandler
 	// AfterSettle is each agent's fleetagent.Config.AfterSettle: it is called with each host-work Work once its Result is sent and
 	// its records are removed, before the Work's run ends. Nil calls nothing.
 	AfterSettle func(work *fleetv1.Work)
@@ -183,7 +183,7 @@ func startFleet(tb testing.TB, opts Options, agents []string, withOrigin bool) *
 	tb.Helper()
 	base := tb.TempDir()
 	clock := newFakeClock(fleetEpoch())
-	path := filepath.Join(base, "orrery.db")
+	path := filepath.Join(base, "vada.db")
 	pgtest.Seed(tb, path)
 	st, err := store.Open(tb.Context(), path, storetest.NoSync())
 	if err != nil {
@@ -1152,29 +1152,29 @@ func (t secretTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 // fakePanes is the HostPanes of each agent. Its Handler serves the panes of the fleet's Options, or lists no panes when
 // they give none, and its Watch sends the empty listing and then waits for ctx to end.
 type fakePanes struct {
-	panes orreryv1connect.PanesHandler
+	panes vadav1connect.PanesHandler
 }
 
 // emptyPanes answers Panes.List with no panes. The other Panes calls are not served.
 type emptyPanes struct {
-	orreryv1connect.UnimplementedPanesHandler
+	vadav1connect.UnimplementedPanesHandler
 }
 
 // List answers with no panes.
 func (emptyPanes) List(
-	context.Context, *connect.Request[orreryv1.PanesListRequest],
-) (*connect.Response[orreryv1.PanesListResponse], error) {
-	return connect.NewResponse(&orreryv1.PanesListResponse{}), nil
+	context.Context, *connect.Request[vadav1.PanesListRequest],
+) (*connect.Response[vadav1.PanesListResponse], error) {
+	return connect.NewResponse(&vadav1.PanesListResponse{}), nil
 }
 
 // Handler serves the panes of the fleet's Options, or Panes.List with no panes when it gives none. The agent reads each
 // heartbeat's listing through this handler, so a handler the Options give still answers List with no panes.
 func (p fakePanes) Handler() http.Handler {
-	var svc orreryv1connect.PanesHandler = emptyPanes{}
+	var svc vadav1connect.PanesHandler = emptyPanes{}
 	if p.panes != nil {
 		svc = listedPanes{PanesHandler: p.panes}
 	}
-	path, handler := orreryv1connect.NewPanesHandler(svc)
+	path, handler := vadav1connect.NewPanesHandler(svc)
 	mux := http.NewServeMux()
 	mux.Handle(path, handler)
 	return mux
@@ -1183,12 +1183,12 @@ func (p fakePanes) Handler() http.Handler {
 // listedPanes is the Panes of an agent whose Options give a handler. Its List answers with no panes, as emptyPanes does, and
 // each other call goes to the handler.
 type listedPanes struct {
-	orreryv1connect.PanesHandler
+	vadav1connect.PanesHandler
 }
 
 // List answers with no panes.
-func (listedPanes) List(ctx context.Context, req *connect.Request[orreryv1.PanesListRequest]) (
-	*connect.Response[orreryv1.PanesListResponse], error,
+func (listedPanes) List(ctx context.Context, req *connect.Request[vadav1.PanesListRequest]) (
+	*connect.Response[vadav1.PanesListResponse], error,
 ) {
 	return emptyPanes{}.List(ctx, req)
 }

@@ -22,7 +22,7 @@ func testStart() time.Time {
 }
 
 // childEnv marks a re-executed test binary as the child of TestClockDrivenAcrossProcesses.
-const childEnv = "ORRERY_CLOCK_TEST_CHILD"
+const childEnv = "VADA_CLOCK_TEST_CHILD"
 
 // childEnded is the line the child prints once its wait ends.
 const childEnded = "CHILD ENDED"

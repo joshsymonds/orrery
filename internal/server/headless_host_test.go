@@ -7,13 +7,13 @@ import (
 
 	"connectrpc.com/connect"
 
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
 	"github.com/joshsymonds/vada/internal/store"
 )
 
 func TestStartHostListHeadlessCarriesRowHost(t *testing.T) {
 	t.Parallel()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openHeadlessStore(t, path)
 	applyHeadless(t, s, time.Now(), store.EngineAdd{
 		ID: headlessAlphaID, Dir: "/work/alpha", State: "working", Host: "b",
@@ -24,7 +24,7 @@ func TestStartHostListHeadlessCarriesRowHost(t *testing.T) {
 
 	got, err := listHeadlessClient(t, path).ListHeadless(
 		t.Context(),
-		connect.NewRequest(&orreryv1.ListHeadlessRequest{}),
+		connect.NewRequest(&vadav1.ListHeadlessRequest{}),
 	)
 	if err != nil {
 		t.Fatalf("ListHeadless: %v", err)

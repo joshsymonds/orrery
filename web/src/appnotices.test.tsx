@@ -9,7 +9,7 @@ import { type AlertBook, emptyBook, endHere, listAlerts, markSeen } from "./aler
 import { App } from "./app";
 import { createTransport } from "./client";
 import { accepting, clientsOver, FakeInbox } from "./fakeinbox";
-import { type Alert, AlertSchema } from "./gen/orrery/v1/inbox_pb";
+import { type Alert, AlertSchema } from "./gen/vada/v1/inbox_pb";
 import type { Row } from "./rows";
 import { assertNone, installTestDom, removeTestDom, teardownOnce } from "./testdom";
 import { until } from "./testwait";
@@ -354,8 +354,8 @@ function keysSent(server: FakeServer): string[][] {
   return server.inbox.messages.flatMap((message) => (message.body.case === "sendKeys" ? [message.body.value.keys] : []));
 }
 
-const markSeenSuffix = "/orrery.v1.Panes/MarkSeen";
-const archiveSuffix = "/orrery.v1.Control/Archive";
+const markSeenSuffix = "/vada.v1.Panes/MarkSeen";
+const archiveSuffix = "/vada.v1.Control/Archive";
 
 test("NoticeBell: the inbox head draws the bell between search and New, labelled Notices", (t) =>
   withDesk(t.signal, { width: wideWidth }, (container) => {

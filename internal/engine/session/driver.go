@@ -55,7 +55,7 @@ func CodexQuotaKey(login, workspace string) QuotaKey {
 	if login == "" || workspace == "" {
 		return ""
 	}
-	scope := fmt.Sprintf("orrery:quota:codex:v1:%q:%q", login, workspace)
+	scope := fmt.Sprintf("vada:quota:codex:v1:%q:%q", login, workspace)
 	return QuotaKey(fmt.Sprintf("quota:%x", sha256.Sum256([]byte(scope))))
 }
 

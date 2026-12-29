@@ -9,7 +9,7 @@ import (
 	"testing"
 
 	"github.com/joshsymonds/vada/internal/enginehost"
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
 	"github.com/joshsymonds/vada/internal/holderhost"
 	"github.com/joshsymonds/vada/internal/store"
 )
@@ -35,7 +35,7 @@ type waitsRun struct {
 // The writer and the manager close at cleanup. The Manager runs as production does, through a running writer.
 func startWaitsRun(t *testing.T, prompt string) waitsRun {
 	t.Helper()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openEventStore(t, path)
 
 	ctx, cancel := context.WithCancel(t.Context())
@@ -138,7 +138,7 @@ func (r waitsRun) wantStored(t *testing.T, promptID string, stored bool) {
 }
 
 // waitForRequest reads the stream until the state carries the session's open request, and returns that message.
-func waitForRequest(t *testing.T, stream *sessionStream) *orreryv1.SessionsWatchConversationResponse {
+func waitForRequest(t *testing.T, stream *sessionStream) *vadav1.SessionsWatchConversationResponse {
 	t.Helper()
 	msg := stream.next(t)
 	for msg.GetState().GetRequest() == nil {
@@ -149,7 +149,7 @@ func waitForRequest(t *testing.T, stream *sessionStream) *orreryv1.SessionsWatch
 
 // nextWaits reads the stream's deltas until one labels the session's pending event waits, and returns that delta. The
 // deltas it reads past carry the event under another label.
-func nextWaits(t *testing.T, stream *sessionStream, waits string) *orreryv1.SessionsWatchConversationResponse {
+func nextWaits(t *testing.T, stream *sessionStream, waits string) *vadav1.SessionsWatchConversationResponse {
 	t.Helper()
 	for {
 		msg := stream.nextDelta(t)

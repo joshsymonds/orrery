@@ -3,7 +3,7 @@
 
 import type { createClients } from "./client";
 import { runWrite, type WriteOutcome } from "./accountswrite";
-import type { AccountsSetDefaultResponse } from "./gen/orrery/v1/accounts_pb";
+import type { AccountsSetDefaultResponse } from "./gen/vada/v1/accounts_pb";
 
 // AccountsClient is the Accounts client Use writes through, as createClients makes it.
 export type AccountsClient = ReturnType<typeof createClients>["accounts"];

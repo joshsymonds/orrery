@@ -5,7 +5,7 @@ import (
 	"errors"
 	"fmt"
 
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
 	"github.com/joshsymonds/vada/internal/store"
 )
 
@@ -16,8 +16,8 @@ import (
 func (q *DeviceQueue) Take(
 	ctx context.Context,
 	caller Caller,
-	req *orreryv1.InboxTakeRequest,
-	send func(*orreryv1.InboxTakeResponse) error,
+	req *vadav1.InboxTakeRequest,
+	send func(*vadav1.InboxTakeResponse) error,
 ) error {
 	if err := q.owns(ctx, caller); err != nil {
 		return err
@@ -34,7 +34,7 @@ func (q *DeviceQueue) takeLoop(
 	ctx context.Context,
 	device string,
 	after int64,
-	send func(*orreryv1.InboxTakeResponse) error,
+	send func(*vadav1.InboxTakeResponse) error,
 ) error {
 	for {
 		// The wake channel is taken before the read, so an item queued after the read ends the wait at once.
@@ -61,7 +61,7 @@ func (q *DeviceQueue) sendItems(
 	ctx context.Context,
 	stored []store.DeviceItem,
 	after int64,
-	send func(*orreryv1.InboxTakeResponse) error,
+	send func(*vadav1.InboxTakeResponse) error,
 ) (int64, error) {
 	for _, row := range stored {
 		item := Item{Device: row.Device, Kind: ItemKind(row.Kind), Item: row.Item}
@@ -89,7 +89,7 @@ func (q *DeviceQueue) sendItems(
 func (q *DeviceQueue) await(
 	ctx context.Context,
 	wake <-chan struct{},
-	send func(*orreryv1.InboxTakeResponse) error,
+	send func(*vadav1.InboxTakeResponse) error,
 ) error {
 	fired, stop := q.clock.NewTimer(Keepalive)
 	defer stop()
@@ -99,7 +99,7 @@ func (q *DeviceQueue) await(
 	case <-wake:
 		return nil
 	case <-fired:
-		if err := send(&orreryv1.InboxTakeResponse{Item: &orreryv1.InboxTakeResponse_None{None: true}}); err != nil {
+		if err := send(&vadav1.InboxTakeResponse{Item: &vadav1.InboxTakeResponse_None{None: true}}); err != nil {
 			return fmt.Errorf("send keepalive: %w", err)
 		}
 		return nil
@@ -108,7 +108,7 @@ func (q *DeviceQueue) await(
 
 // renderItem renders item with the renderer of its kind. ErrItemGone passes through, wrapped. A missing renderer, a
 // renderer error, or a renderer that returns no response ends the stream with an Internal error that names the kind.
-func (q *DeviceQueue) renderItem(ctx context.Context, item Item) (*orreryv1.InboxTakeResponse, error) {
+func (q *DeviceQueue) renderItem(ctx context.Context, item Item) (*vadav1.InboxTakeResponse, error) {
 	renderer, ok := q.render[item.Kind]
 	if !ok {
 		return nil, internalError(fmt.Sprintf("clientinbox: no renderer for %s item", item.Kind), nil)

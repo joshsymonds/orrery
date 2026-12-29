@@ -26,7 +26,7 @@ import {
   RoutesGetResponseSchema,
   type RoutesReplaceRequest,
   RoutesReplaceResponseSchema,
-} from "../gen/orrery/v1/accounts_pb";
+} from "../gen/vada/v1/accounts_pb";
 
 // accounts are the invented accounts the fixture starts from, three Claude Max
 // accounts and one Claude Pro account. created is fixed, in unix seconds, one day apart from 12 November 2026.

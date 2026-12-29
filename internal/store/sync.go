@@ -47,15 +47,15 @@ type Fields struct {
 	Tool          string `json:"tool"`
 	ClaudeSession string `json:"claudeSession"`
 	Transcript    string `json:"transcript"`
-	// ConversationSummary is the pane's @orrery_conversation_summary option.
+	// ConversationSummary is the pane's @vada_conversation_summary option.
 	ConversationSummary string `json:"conversationSummary"`
-	// Dir is the pane's @orrery_cwd option, the working directory of its session. The store keeps it as the session's
+	// Dir is the pane's @vada_cwd option, the working directory of its session. The store keeps it as the session's
 	// dir, and an empty Dir leaves the stored dir as it is. It is not a changed field (see named).
 	Dir string `json:"dir"`
 }
 
 // Pane is one tmux pane's snapshot. Host is the Vada name of the host the pane runs on, and ID is the row id (the
-// pane's @orrery_id) and Pane is the tmux pane id. Session and Window locate the pane in tmux; the store keeps neither,
+// pane's @vada_id) and Pane is the tmux pane id. Session and Window locate the pane in tmux; the store keeps neither,
 // and a host reports them with the pane.
 type Pane struct {
 	Host    string

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# The per-package test CPU budget. scripts/test-deadline.sh, run as go test's -exec program with $ORRERY_TEST_CPU_FILE
+# The per-package test CPU budget. scripts/test-deadline.sh, run as go test's -exec program with $VADA_TEST_CPU_FILE
 # set, appends one line per test binary to that file: the package's directory and the user+sys CPU seconds its binary
 # used, "internal/store 158.420". The baseline, testdata/test-budget.json, maps each package to its CPU seconds under
 # `go test -count=1 -race ./...`.

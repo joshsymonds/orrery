@@ -179,7 +179,7 @@ func smallRoutes() llmroutes.Registry {
 func TestStoreLLMAccountsAddListRenameRemove(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openLLMStore(t, path)
 
 	alpha := store.Account{
@@ -257,7 +257,7 @@ func TestStoreLLMAccountsAddListRenameRemove(t *testing.T) {
 func TestStoreLLMRoutesReplaceReadBack(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openLLMStore(t, path)
 	addRouteAccounts(t, s)
 	assertRoutes(t, s, path, llmroutes.Registry{})
@@ -279,7 +279,7 @@ func TestStoreLLMRoutesReplaceReadBack(t *testing.T) {
 func TestStoreLLMRoutesRefusedLeavesStore(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openLLMStore(t, path)
 	addRouteAccounts(t, s)
 	full := fullRoutes()
@@ -305,7 +305,7 @@ func TestStoreLLMRoutesRefusedLeavesStore(t *testing.T) {
 
 func TestStoreLLMDefaultReadBack(t *testing.T) {
 	t.Parallel()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openLLMStore(t, path)
 	addRouteAccounts(t, s)
 	assertDefault(t, s, path, "")

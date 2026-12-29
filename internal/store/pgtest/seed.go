@@ -28,14 +28,14 @@ var scratch string
 // directory and stops the server on EOF even if the test binary panics.
 const supervisor = `
 set -eu
-parent=${ORRERY_TEST_PG_TMPDIR:-/tmp}
+parent=${VADA_TEST_PG_TMPDIR:-/tmp}
 reap_pg_scratch "$parent"
-root=$(mktemp -d "$parent/orrery-test.XXXXXXXX")
+root=$(mktemp -d "$parent/vada-test.XXXXXXXX")
 # Publish only after acquiring the directory lock. pg_ctl passes this
 # descriptor on to postgres, including across a supervisor SIGKILL.
 exec 8<"$root"
 flock 8
-(umask 077; printf 'orrery-pgtest-v1 %s\n' "${root##*/}" >"$root/.pgtest")
+(umask 077; printf 'vada-pgtest-v1 %s\n' "${root##*/}" >"$root/.pgtest")
 export PGDATA="$root/data"
 cleanup() {
     pg_ctl -D "$PGDATA" -w -m immediate stop >/dev/null 2>&1 || :

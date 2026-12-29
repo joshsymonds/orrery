@@ -12,8 +12,8 @@ import (
 	"connectrpc.com/connect"
 
 	"github.com/joshsymonds/vada/internal/accountroute"
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
-	"github.com/joshsymonds/vada/internal/gen/orrery/v1/orreryv1connect"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
+	"github.com/joshsymonds/vada/internal/gen/vada/v1/vadav1connect"
 	"github.com/joshsymonds/vada/internal/ledger"
 	"github.com/joshsymonds/vada/internal/rpcretry"
 	"github.com/joshsymonds/vada/internal/store"
@@ -57,7 +57,7 @@ type failoverSetup struct {
 	ctx    context.Context
 	store  *store.Store
 	ledger *ledger.Ledger
-	pins   orreryv1connect.PinsClient
+	pins   vadav1connect.PinsClient
 }
 
 // newFailoverSetup returns a failoverSetup over a store with the accounts and pin above, a ledger beside it, and a
@@ -65,7 +65,7 @@ type failoverSetup struct {
 func newFailoverSetup(t *testing.T) failoverSetup {
 	t.Helper()
 	ctx := t.Context()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	storetest.Seed(t, path)
 	st, err := store.Open(ctx, path, storetest.NoSync())
 	if err != nil {
@@ -122,7 +122,7 @@ func newFailoverSetup(t *testing.T) failoverSetup {
 		ctx:    ctx,
 		store:  st,
 		ledger: led,
-		pins:   orreryv1connect.NewPinsClient(srv.Client(), srv.URL),
+		pins:   vadav1connect.NewPinsClient(srv.Client(), srv.URL),
 	}
 }
 
@@ -151,9 +151,9 @@ func failoverFiveHourReading(status string, utilization float64) ledger.Claim {
 }
 
 // resolveEntry asks the Pins service to resolve dir and returns the one entry it answers.
-func (s failoverSetup) resolveEntry(dir string) *orreryv1.PinsResolveEntry {
+func (s failoverSetup) resolveEntry(dir string) *vadav1.PinsResolveEntry {
 	s.t.Helper()
-	resolved, err := s.pins.Resolve(s.ctx, connect.NewRequest(&orreryv1.PinsResolveRequest{Dir: dir}))
+	resolved, err := s.pins.Resolve(s.ctx, connect.NewRequest(&vadav1.PinsResolveRequest{Dir: dir}))
 	if err != nil {
 		s.t.Fatalf("Resolve %s: %v", dir, err)
 	}
@@ -167,7 +167,7 @@ func (s failoverSetup) resolveEntry(dir string) *orreryv1.PinsResolveEntry {
 
 // requireFallback fails the test unless entry reports the fallback account, claim and reset given, or none when
 // account is empty.
-func requireFallback(t *testing.T, entry *orreryv1.PinsResolveEntry, account, claim string, until int64) {
+func requireFallback(t *testing.T, entry *vadav1.PinsResolveEntry, account, claim string, until int64) {
 	t.Helper()
 	got := [3]any{entry.GetFallbackAccount(), entry.GetFallbackClaim(), entry.GetFallbackUntil()}
 	want := [3]any{account, claim, until}

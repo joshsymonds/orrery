@@ -367,20 +367,20 @@ func TestReloadClampsWhenCursorPaneIsGone(t *testing.T) {
 }
 
 // actionPane is one pane of a synthetic tmux layout. dir is a directory name under the
-// test's temp dir, and changed is the @orrery_changed value.
+// test's temp dir, and changed is the @vada_changed value.
 type actionPane struct {
 	session string
 	dir     string
 	state   protocol.State
 	label   string
 	changed string
-	// claude and transcript are the @orrery_claude_session and @orrery_transcript values of a
+	// claude and transcript are the @vada_claude_session and @vada_transcript values of a
 	// Claude pane. A pane with an empty claude has neither option set.
 	claude     string
 	transcript string
 }
 
-// seenBefore is the @orrery_seen value every layout pane starts with. An action that marks a
+// seenBefore is the @vada_seen value every layout pane starts with. An action that marks a
 // pane seen replaces it with the current time.
 const seenBefore = "100"
 
@@ -452,7 +452,7 @@ func (l *seenLog) reporter() cli.SeenReporter {
 }
 
 // reportedOnce returns nil when the log holds exactly one report, for pane, carrying the value of
-// the pane's @orrery_seen option.
+// the pane's @vada_seen option.
 func (a *actionTree) reportedOnce(log *seenLog, pane string) error {
 	reports := log.got()
 	if len(reports) != 1 {
@@ -466,7 +466,7 @@ func (a *actionTree) reportedOnce(log *seenLog, pane string) error {
 		return fmt.Errorf("seen of %s: %w", pane, err)
 	}
 	if got := strconv.FormatInt(reports[0].seen, 10); got != stored {
-		return fmt.Errorf("reported seen %s, stored @orrery_seen %s", got, stored)
+		return fmt.Errorf("reported seen %s, stored @vada_seen %s", got, stored)
 	}
 	return nil
 }
@@ -527,7 +527,7 @@ func (a *actionTree) dir(name string) string {
 }
 
 // addPane creates the session for p, running a long-lived command in p's directory, and sets
-// the @orrery options the tree reads.
+// the @vada options the tree reads.
 func (a *actionTree) addPane(p actionPane) {
 	a.t.Helper()
 	out, err := a.client.Run(a.t.Context(), "-f", tuiNoConfig, "new-session", "-d", "-P", "-F", "#{pane_id}",
@@ -542,7 +542,7 @@ func (a *actionTree) addPane(p actionPane) {
 }
 
 // splitPane adds a pane to the session p.session, running the command addPane runs there, and
-// sets the @orrery options the tree reads.
+// sets the @vada options the tree reads.
 func (a *actionTree) splitPane(p actionPane) {
 	a.t.Helper()
 	out, err := a.client.Run(a.t.Context(), "split-window", "-d", "-P", "-F", "#{pane_id}",
@@ -588,7 +588,7 @@ func (a *actionTree) paneCommand(p actionPane) string {
 	return "cd " + shellQuote(dir) + " && printf . >> " + shellQuote(changes) + " && exec sleep infinity"
 }
 
-// setOptions sets the @orrery options of pane id from p and records p's label.
+// setOptions sets the @vada options of pane id from p and records p's label.
 func (a *actionTree) setOptions(id string, p actionPane) {
 	a.t.Helper()
 	a.labels = append(a.labels, p.label)
@@ -765,7 +765,7 @@ func (a *actionTree) windowCount(session string) (int, error) {
 }
 
 // check returns nil when the invoking client shows session invokingSession, the second client
-// still shows s4, and exactly the panes of the sessions in marked have had @orrery_seen replaced.
+// still shows s4, and exactly the panes of the sessions in marked have had @vada_seen replaced.
 // Every layout session holds one pane, so a client shows the pane of its session.
 func (a *actionTree) check(invokingSession string, marked ...string) error {
 	clients, err := a.clients()
@@ -785,7 +785,7 @@ func (a *actionTree) check(invokingSession string, marked ...string) error {
 		}
 		isMarked := slices.Contains(marked, session)
 		if isMarked != (seen != seenBefore) {
-			return fmt.Errorf("session %s @orrery_seen = %q, marked = %v", session, seen, isMarked)
+			return fmt.Errorf("session %s @vada_seen = %q, marked = %v", session, seen, isMarked)
 		}
 	}
 	return nil
@@ -793,7 +793,7 @@ func (a *actionTree) check(invokingSession string, marked ...string) error {
 
 // shellPopupErr returns an error unless the popup shell for dir is attached by a client other
 // than the invoking one, that popup client is smaller than the invoking client, and the shell
-// session holds @orrery_dir as dir. A popup is sized from the client it is drawn on, so a popup
+// session holds @vada_dir as dir. A popup is sized from the client it is drawn on, so a popup
 // drawn on the wider second client is larger than one drawn on the invoking client.
 func (a *actionTree) shellPopupErr(dir string) error {
 	infos, err := a.listClients()
@@ -1533,8 +1533,8 @@ func TestClosePlanErrorShowsStatusAndNoPrompt(t *testing.T) {
 const projectTranscript = "/home/user/.claude/projects/alpha/s.jsonl"
 
 // projectTree builds the project that D closes. Session s1 holds three panes in alpha, with
-// @orrery_dir set to alpha, and alpha's shell session exists. Session s2 holds a pane in alpha
-// without @orrery_dir, so that pane stays open. The invoking client is attached to s1. The
+// @vada_dir set to alpha, and alpha's shell session exists. Session s2 holds a pane in alpha
+// without @vada_dir, so that pane stays open. The invoking client is attached to s1. The
 // second pane, alpha-tests, is in state tests.
 func projectTree(t *testing.T, src *waitSource, tests protocol.State) *actionTree {
 	t.Helper()
@@ -1553,7 +1553,7 @@ func projectTree(t *testing.T, src *waitSource, tests protocol.State) *actionTre
 	return a
 }
 
-// setSessionDir sets @orrery_dir on session to dir.
+// setSessionDir sets @vada_dir on session to dir.
 func (a *actionTree) setSessionDir(session, dir string) {
 	a.t.Helper()
 	if _, err := a.client.Run(a.t.Context(), "set-option", "-t", "="+session+":", protocol.OptionDir, dir); err != nil {
@@ -1561,7 +1561,7 @@ func (a *actionTree) setSessionDir(session, dir string) {
 	}
 }
 
-// addShellSession creates the detached shell session of dir as shell.Open does, with @orrery_dir
+// addShellSession creates the detached shell session of dir as shell.Open does, with @vada_dir
 // set to dir.
 func (a *actionTree) addShellSession(dir string) {
 	a.t.Helper()

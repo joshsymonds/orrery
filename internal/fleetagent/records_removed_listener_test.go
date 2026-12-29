@@ -9,7 +9,7 @@ import (
 	"testing"
 
 	"github.com/joshsymonds/vada/internal/fleetagent"
-	fleetv1 "github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1"
+	fleetv1 "github.com/joshsymonds/vada/internal/gen/vada/fleet/v1"
 )
 
 // removedTell is what the records-removed listener of a test is told of one Work: the id of the Work, and the errors of

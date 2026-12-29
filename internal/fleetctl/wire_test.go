@@ -13,7 +13,7 @@ import (
 	"google.golang.org/protobuf/reflect/protoreflect"
 	"google.golang.org/protobuf/types/descriptorpb"
 
-	fleetv1 "github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1"
+	fleetv1 "github.com/joshsymonds/vada/internal/gen/vada/fleet/v1"
 	"github.com/joshsymonds/vada/internal/protocol"
 	"github.com/joshsymonds/vada/internal/store"
 )
@@ -47,7 +47,7 @@ func inboxIDForm(seq int64) (string, error) {
 // fleetWire keeps fleet.proto first and adds imported definitions in field traversal order.
 // Including entire imports would tie the protocol to unrelated delivery messages.
 func fleetWire() *descriptorpb.FileDescriptorSet {
-	fleet := fleetv1.File_orrery_fleet_v1_fleet_proto
+	fleet := fleetv1.File_vada_fleet_v1_fleet_proto
 	files := &descriptorpb.FileDescriptorSet{
 		File: []*descriptorpb.FileDescriptorProto{protodesc.ToFileDescriptorProto(fleet)},
 	}
@@ -190,7 +190,7 @@ func TestFleetProtocolCoversWire(t *testing.T) {
 		changed := fleetWire()
 		for _, file := range changed.File {
 			for _, msg := range file.MessageType {
-				if file.GetPackage() != "orrery.engine.v1" || msg.GetName() != "Schedule" {
+				if file.GetPackage() != "vada.engine.v1" || msg.GetName() != "Schedule" {
 					continue
 				}
 				fields := make(map[string]*descriptorpb.FieldDescriptorProto)

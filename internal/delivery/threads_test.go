@@ -19,10 +19,10 @@ import (
 	"github.com/joshsymonds/vada/internal/clientsend"
 	"github.com/joshsymonds/vada/internal/delivery/scheduling/fleet"
 	"github.com/joshsymonds/vada/internal/enginehost"
-	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
-	private "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1/enginev1connect"
-	public "github.com/joshsymonds/vada/internal/gen/orrery/v1"
-	api "github.com/joshsymonds/vada/internal/gen/orrery/v1/orreryv1connect"
+	v1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
+	private "github.com/joshsymonds/vada/internal/gen/vada/engine/v1/enginev1connect"
+	public "github.com/joshsymonds/vada/internal/gen/vada/v1"
+	api "github.com/joshsymonds/vada/internal/gen/vada/v1/vadav1connect"
 	"github.com/joshsymonds/vada/internal/push"
 	"github.com/joshsymonds/vada/internal/server"
 	"github.com/joshsymonds/vada/internal/store"
@@ -286,7 +286,7 @@ func TestThreadOwnerAndRecovery(t *testing.T) {
 	for len(items) < 2 {
 		items = append(items, nextThread(t, s).Items...)
 	}
-	if items[0].Message != "one" || items[0].Client != "orrery web" || items[1].Kind != "reply" ||
+	if items[0].Message != "one" || items[0].Client != "vada web" || items[1].Kind != "reply" ||
 		!strings.Contains(items[1].Text, "unavailable") ||
 		!strings.Contains(items[1].Text, "No change") {
 		t.Fatal(items)
@@ -559,10 +559,10 @@ func TestThreadFailedReply(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = y.beginService(ctx, d, id, prior.ID, "lift list/demo", "orrery web"); err != nil {
+	if err = y.beginService(ctx, d, id, prior.ID, "lift list/demo", "vada web"); err != nil {
 		t.Fatal(err)
 	}
-	if err = y.ServiceSay(ctx, save("later", "Why is publication held?", "sent", 2), "orrery web"); err != nil {
+	if err = y.ServiceSay(ctx, save("later", "Why is publication held?", "sent", 2), "vada web"); err != nil {
 		t.Fatal(err)
 	}
 	turns, err := y.db.ServiceTurns(ctx, id)
@@ -580,7 +580,7 @@ func TestThreadFailedReply(t *testing.T) {
 		t.Fatal(err)
 	}
 	last := save("terminal", "lift list/demo", "sent", 3)
-	if err = y.beginService(ctx, d, id, last.ID, "lift list/demo", "orrery web"); err != nil {
+	if err = y.beginService(ctx, d, id, last.ID, "lift list/demo", "vada web"); err != nil {
 		t.Fatal(err)
 	}
 	if err = y.db.ChangeClientMessage(

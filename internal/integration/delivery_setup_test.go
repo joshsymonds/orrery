@@ -10,8 +10,8 @@ import (
 func TestDeliveryCheckSetup(t *testing.T) {
 	p := boundedProject(t)
 	marker := filepath.Join(p.root, "unexpected-setup")
-	p.git(t, "config", "--local", "orrery.checkSetup", "touch "+marker)
-	daemon := p.startOrreryd(t, true)
+	p.git(t, "config", "--local", "vada.checkSetup", "touch "+marker)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	peers := wave(t, p, p.repair(t))
 	for _, r := range peers {

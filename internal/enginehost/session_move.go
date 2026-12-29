@@ -527,7 +527,7 @@ func copySession(
 	if checkErr := checkID(p.ID); checkErr != nil {
 		return "", checkErr
 	}
-	name := fmt.Sprintf("orrery-session-%s-%d", p.ID, p.Generation)
+	name := fmt.Sprintf("vada-session-%s-%d", p.ID, p.Generation)
 	target := filepath.Join(parent, name)
 	checkpoint := filepath.Join(filepath.Dir(root), "."+name+"-checkpoint")
 	if copyErr := portable.Copy(

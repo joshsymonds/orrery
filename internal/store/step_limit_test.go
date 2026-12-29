@@ -109,7 +109,7 @@ func TestStepLoopWithoutLimitClearsTheLimit(t *testing.T) {
 func TestStepLimitSurvivesReopeningTheStore(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	seedMigrated(t, path)
 	resets := time.Unix(1_700_003_600, 0)
 

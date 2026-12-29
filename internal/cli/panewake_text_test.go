@@ -9,13 +9,13 @@ import (
 	"github.com/joshsymonds/vada/internal/protocol"
 )
 
-// Synthetic <orrery-event> tags, shaped as store.CallerEventBlock writes them.
+// Synthetic <vada-event> tags, shaped as store.CallerEventBlock writes them.
 const (
-	paneWakeOpenTag  = `<orrery-event kind="step_end" id="step:synthetic">`
-	paneWakeCloseTag = "</orrery-event>"
+	paneWakeOpenTag  = `<vada-event kind="step_end" id="step:synthetic">`
+	paneWakeCloseTag = "</vada-event>"
 )
 
-// paneWakeBlock returns an <orrery-event> block whose body is the given lines.
+// paneWakeBlock returns an <vada-event> block whose body is the given lines.
 func paneWakeBlock(body ...string) string {
 	return strings.Join(append(append([]string{paneWakeOpenTag}, body...), paneWakeCloseTag), "\n")
 }
@@ -66,7 +66,7 @@ func TestPaneWakeCallerCleansText(t *testing.T) {
 	}
 }
 
-// TestPaneWakeCallerCutsLongBlock requires the text of an <orrery-event> block that needs more than 200 typed
+// TestPaneWakeCallerCutsLongBlock requires the text of an <vada-event> block that needs more than 200 typed
 // invocations to be cut to 200 or fewer, and to keep the opening tag, the cut line and the closing tag. A block with
 // 300 lines keeps as many body lines as fit. A block whose body is one 200 KB line keeps as many pieces of it as fit.
 func TestPaneWakeCallerCutsLongBlock(t *testing.T) {

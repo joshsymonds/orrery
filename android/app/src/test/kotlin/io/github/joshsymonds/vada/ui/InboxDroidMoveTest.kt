@@ -17,12 +17,12 @@ import io.github.joshsymonds.vada.api.FakeVadaServer
 import io.github.joshsymonds.vada.api.VadaClient
 import io.github.joshsymonds.vada.api.Pane
 import io.github.joshsymonds.vada.awaitUntil
-import io.github.joshsymonds.orrery.gen.orrery.v1.HostStatusResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.ListHeadlessResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.ListResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.Pane as PaneProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.PanesListResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.Session as SessionProto
+import io.github.joshsymonds.vada.gen.vada.v1.HostStatusResponse
+import io.github.joshsymonds.vada.gen.vada.v1.ListHeadlessResponse
+import io.github.joshsymonds.vada.gen.vada.v1.ListResponse
+import io.github.joshsymonds.vada.gen.vada.v1.Pane as PaneProto
+import io.github.joshsymonds.vada.gen.vada.v1.PanesListResponse
+import io.github.joshsymonds.vada.gen.vada.v1.Session as SessionProto
 import io.github.joshsymonds.vada.mainThreadComposeRule
 import io.github.joshsymonds.vada.ui.theme.Move
 import org.junit.Assert.assertEquals
@@ -47,10 +47,10 @@ class InboxDroidMoveTest {
         const val ALPHA = "/home/user/alpha"
         const val BETA = "/home/user/beta"
         const val HOST = "example-host"
-        const val PANES_LIST = "/orrery.v1.Panes/List"
-        const val SESSIONS_LIST = "/orrery.v1.Sessions/List"
-        const val LIST_HEADLESS = "/orrery.v1.Sessions/ListHeadless"
-        const val HOST_STATUS = "/orrery.v1.Host/Status"
+        const val PANES_LIST = "/vada.v1.Panes/List"
+        const val SESSIONS_LIST = "/vada.v1.Sessions/List"
+        const val LIST_HEADLESS = "/vada.v1.Sessions/ListHeadless"
+        const val HOST_STATUS = "/vada.v1.Host/Status"
         const val ALPHA_TAG = "project:$HOST|$ALPHA"
         const val BETA_TAG = "project:$HOST|$BETA"
         const val ALPHA_ENDED_TAG = "ended:$HOST|$ALPHA"
@@ -89,11 +89,11 @@ class InboxDroidMoveTest {
         .setQuestion("")
         .setQuestionHash("")
         .setNewestReply(NOW - 60)
-        .setOrreryId(vadaId)
+        .setVadaId(vadaId)
         .setClaudeSession("synthetic-claude-$id")
         .build()
 
-    /** A tmux pane's Session row: its marks, which serve sends with the id of the pane's @orrery_id. */
+    /** A tmux pane's Session row: its marks, which serve sends with the id of the pane's @vada_id. */
     private fun tmuxSession(id: String, ended: Boolean = false): SessionProto =
         SessionProto.newBuilder().setId(id).setEnded(ended).build()
 

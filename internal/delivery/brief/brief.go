@@ -12,7 +12,7 @@ import (
 
 	"github.com/joshsymonds/vada/internal/delivery/assurance"
 	"github.com/joshsymonds/vada/internal/delivery/obligation"
-	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
+	v1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
 )
 
 // A brief carries the text its reader works from, extracts of the rest and the latest few of each list, and says where

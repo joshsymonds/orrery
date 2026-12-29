@@ -8,7 +8,7 @@ import (
 	"connectrpc.com/connect"
 
 	"github.com/joshsymonds/vada/internal/clientinbox"
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
 	"github.com/joshsymonds/vada/internal/notice"
 	"github.com/joshsymonds/vada/internal/store"
 )
@@ -20,13 +20,13 @@ const seenReason = "seen"
 // recorded and then handed to delivered. A seen ack is recorded and clears the alert on the caller's other devices. An
 // ack for an unknown alert is logged and skipped. A caller with no device is refused with clientinbox.ErrNoDevice, and an
 // ack with no state is an invalid argument, refused before any ack is recorded.
-func (in *Inbox) AckAlerts(ctx context.Context, caller clientinbox.Caller, acks []*orreryv1.AlertAck) error {
+func (in *Inbox) AckAlerts(ctx context.Context, caller clientinbox.Caller, acks []*vadav1.AlertAck) error {
 	if caller.Device == "" {
 		return clientinbox.ErrNoDevice
 	}
 	for _, ack := range acks {
 		switch ack.GetState() {
-		case orreryv1.AlertAckState_ALERT_ACK_STATE_DELIVERED, orreryv1.AlertAckState_ALERT_ACK_STATE_SEEN:
+		case vadav1.AlertAckState_ALERT_ACK_STATE_DELIVERED, vadav1.AlertAckState_ALERT_ACK_STATE_SEEN:
 		default:
 			return unackedState(ack)
 		}
@@ -53,15 +53,15 @@ func (in *Inbox) AckAlerts(ctx context.Context, caller clientinbox.Caller, acks 
 }
 
 // unackedState is the invalid-argument error of an ack that has no state the inbox acts on.
-func unackedState(ack *orreryv1.AlertAck) *connect.Error {
+func unackedState(ack *vadav1.AlertAck) *connect.Error {
 	return connect.NewError(connect.CodeInvalidArgument,
 		fmt.Errorf("alertinbox: ack of alert %s has state %s", ack.GetAlertId(), ack.GetState()))
 }
 
 // recordAck records the ack of alert id by device at at, and then acts on its state: a delivered ack is handed to
 // delivered, and a seen ack clears the alert on the device's other devices.
-func (in *Inbox) recordAck(ctx context.Context, ack *orreryv1.AlertAck, id, device string, at int64) error {
-	seen := ack.GetState() == orreryv1.AlertAckState_ALERT_ACK_STATE_SEEN
+func (in *Inbox) recordAck(ctx context.Context, ack *vadav1.AlertAck, id, device string, at int64) error {
+	seen := ack.GetState() == vadav1.AlertAckState_ALERT_ACK_STATE_SEEN
 	row := store.AlertAckRow{Alert: id, Device: device}
 	if seen {
 		row.Seen = at

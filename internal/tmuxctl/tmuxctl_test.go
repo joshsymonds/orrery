@@ -36,7 +36,7 @@ func newServer(t *testing.T) *tmuxctl.Client {
 	if _, err := rand.Read(suffix[:]); err != nil {
 		t.Fatalf("random server name: %v", err)
 	}
-	name := fmt.Sprintf("orrery-test-%d-%x", os.Getpid(), suffix)
+	name := fmt.Sprintf("vada-test-%d-%x", os.Getpid(), suffix)
 	client, err := tmuxctl.New(tmuxctl.Server{Name: name})
 	if err != nil {
 		t.Fatalf("New(Name=%q): %v", name, err)
@@ -151,7 +151,7 @@ func setPaneOption(t *testing.T, client *tmuxctl.Client, pane, name, value strin
 
 func TestNewRejectsNameAndSocket(t *testing.T) {
 	_, err := tmuxctl.New(tmuxctl.Server{
-		Name:   "orrery-test-both",
+		Name:   "vada-test-both",
 		Socket: filepath.Join(t.TempDir(), "both.sock"),
 	})
 	if err == nil {
@@ -437,7 +437,7 @@ func TestListRejectsNonNumericTurnStart(t *testing.T) {
 
 	_, err := client.List(t.Context())
 	if err == nil {
-		t.Fatal("List with non-numeric @orrery_turn_start: want error, got nil")
+		t.Fatal("List with non-numeric @vada_turn_start: want error, got nil")
 	}
 	if !strings.Contains(err.Error(), pane) {
 		t.Fatalf("List error %q does not name pane %s", err, pane)

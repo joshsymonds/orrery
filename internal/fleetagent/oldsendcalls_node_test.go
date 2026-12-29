@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	fleetv1 "github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1"
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
+	fleetv1 "github.com/joshsymonds/vada/internal/gen/vada/fleet/v1"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
 	"github.com/joshsymonds/vada/internal/server"
 	"github.com/joshsymonds/vada/internal/tmuxctl"
 	"github.com/joshsymonds/vada/internal/tmuxtest"
@@ -35,7 +35,7 @@ func newOldSendTmux(t *testing.T) *tmuxctl.Client {
 	if _, err := rand.Read(suffix[:]); err != nil {
 		t.Fatalf("random server name: %v", err)
 	}
-	name := fmt.Sprintf("orrery-test-%d-%x", os.Getpid(), suffix)
+	name := fmt.Sprintf("vada-test-%d-%x", os.Getpid(), suffix)
 	tmux, err := tmuxctl.New(tmuxctl.Server{Name: name})
 	if err != nil {
 		t.Fatalf("tmuxctl.New(%q): %v", name, err)
@@ -83,9 +83,9 @@ func TestOldSendCallsGoneNodeTypesWork(t *testing.T) {
 	pane := startOldSendPane(t, tmux, file)
 	_, handler := server.HostPanesHandler(server.HostPanesConfig{Tmux: tmux, Host: testHost, NewTimer: oldSendNoTimer})
 	works := []*fleetv1.Work{
-		{Id: "1", Kind: &fleetv1.Work_SendText{SendText: &orreryv1.SendTextRequest{Pane: pane, Text: oldSendText}}},
+		{Id: "1", Kind: &fleetv1.Work_SendText{SendText: &vadav1.SendTextRequest{Pane: pane, Text: oldSendText}}},
 		{Id: "2", Kind: &fleetv1.Work_SendKeys{
-			SendKeys: &orreryv1.SendKeysRequest{Pane: pane, Keys: []string{"Escape"}},
+			SendKeys: &vadav1.SendKeysRequest{Pane: pane, Keys: []string{"Escape"}},
 		}},
 	}
 	controller := newPaneController(nil, takeStream{works: works, hold: true})

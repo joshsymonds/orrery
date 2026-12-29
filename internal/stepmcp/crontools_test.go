@@ -6,7 +6,7 @@ import (
 
 	"connectrpc.com/connect"
 
-	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
+	v1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
 )
 
 type cronReply string
@@ -22,16 +22,16 @@ func TestCronToolRecognizesCurrentAndLegacyReplies(t *testing.T) {
 	const (
 		detail   = " refused this call, so nothing was scheduled or canceled: the id is empty."
 		canceled = " canceled job cron-12345678; it will not fire again."
-		list     = "This session's Vada cron jobs:\ncron-12345678  prompt \"orrery refused this call\""
+		list     = "This session's Vada cron jobs:\ncron-12345678  prompt \"vada refused this call\""
 	)
 	for _, tc := range []struct {
 		tool, input, reason, want string
 		refused                   bool
 	}{
 		{"CronDelete", "{}", "Vada" + detail, "Vada" + detail, true},
-		{"CronDelete", "{}", "orrery" + detail, "Vada" + detail, true},
+		{"CronDelete", "{}", "vada" + detail, "Vada" + detail, true},
 		{"CronDelete", `{"id":"cron-12345678"}`, "Vada" + canceled, "Vada" + canceled, false},
-		{"CronDelete", `{"id":"cron-12345678"}`, "orrery" + canceled, "orrery" + canceled, false},
+		{"CronDelete", `{"id":"cron-12345678"}`, "vada" + canceled, "vada" + canceled, false},
 		{"CronList", "{}", list, list, false},
 	} {
 		got, err := cronCall(t.Context(), cronReply(tc.reason), tc.tool, tc.input)

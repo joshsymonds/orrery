@@ -8,8 +8,8 @@ import (
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/proto"
 
-	enginev1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
+	enginev1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
 )
 
 // TestWithdrawQueuedControlForwardsAndReturnsTheTexts withdraws one queued message through Control. The engine receives
@@ -19,7 +19,7 @@ func TestWithdrawQueuedControlForwardsAndReturnsTheTexts(t *testing.T) {
 	fake := &fakeEngine{}
 	control := controlClient(t, newControlHandler(t, newFakeDaemon(t, fake), 0))
 
-	resp, err := control.Withdraw(t.Context(), connect.NewRequest(&orreryv1.WithdrawRequest{
+	resp, err := control.Withdraw(t.Context(), connect.NewRequest(&vadav1.WithdrawRequest{
 		Id: synthSessionID, PromptId: "p-held",
 	}))
 	if err != nil {
@@ -42,7 +42,7 @@ func TestWithdrawQueuedControlPassesFailedPreconditionThrough(t *testing.T) {
 	fake := &fakeEngine{err: refusal}
 	control := controlClient(t, newControlHandler(t, newFakeDaemon(t, fake), 0))
 
-	_, err := control.Withdraw(t.Context(), connect.NewRequest(&orreryv1.WithdrawRequest{
+	_, err := control.Withdraw(t.Context(), connect.NewRequest(&vadav1.WithdrawRequest{
 		Id: synthSessionID, PromptId: "p-gone",
 	}))
 	assertConnectError(t, err, connect.CodeFailedPrecondition, "synthetic no held message")
@@ -56,7 +56,7 @@ func TestWithdrawQueuedControlRefusesAStepWithoutForward(t *testing.T) {
 	steps := &fakeSteps{known: synthStepID}
 	control := controlClient(t, newStepControlHandler(t, newFakeDaemon(t, fake), steps))
 
-	_, err := control.Withdraw(t.Context(), connect.NewRequest(&orreryv1.WithdrawRequest{Id: synthStepID}))
+	_, err := control.Withdraw(t.Context(), connect.NewRequest(&vadav1.WithdrawRequest{Id: synthStepID}))
 	assertConnectError(t, err, connect.CodeFailedPrecondition, stepRefusedMessage)
 	if calls := fake.recorded(); len(calls) != 0 {
 		t.Fatalf("Withdraw on a step forwarded %d requests, want none", len(calls))

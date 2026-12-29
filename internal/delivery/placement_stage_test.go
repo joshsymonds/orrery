@@ -9,7 +9,7 @@ import (
 	"testing"
 
 	"github.com/joshsymonds/vada/internal/fleettest"
-	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
+	v1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
 	"github.com/joshsymonds/vada/internal/hostexec"
 	"github.com/joshsymonds/vada/internal/portable"
 )
@@ -34,7 +34,7 @@ func (h *interruptedStage) Git(ctx context.Context, call hostexec.GitCall) ([]by
 	out, err := h.Host.Git(ctx, call)
 	if h.loseAdd && err == nil && strings.HasSuffix(call.Dir, "-source") && len(args) >= 2 {
 		path := args[len(args)-2]
-		if strings.HasPrefix(filepath.Base(path), ".orrery-") && filepath.Dir(path) == filepath.Dir(call.Dir) {
+		if strings.HasPrefix(filepath.Base(path), ".vada-") && filepath.Dir(path) == filepath.Dir(call.Dir) {
 			h.stage = path
 			h.cancel()
 			return nil, ctx.Err()
@@ -136,7 +136,7 @@ func checkStageRetry(t *testing.T, c *Controller, env *v1.ProjectEnvironment, ba
 // A lone clean registration still requires its creation receipt.
 func checkMissingStageReceipt(t *testing.T, source string, retry func() error) {
 	t.Helper()
-	receipt := filepath.Join(source, ".git", "orrery-stage")
+	receipt := filepath.Join(source, ".git", "vada-stage")
 	if err := os.Rename(receipt, receipt+".saved"); err != nil {
 		t.Fatal(err)
 	}

@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"github.com/joshsymonds/vada/internal/clientinbox"
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
 	"github.com/joshsymonds/vada/internal/store"
 )
 
@@ -40,15 +40,15 @@ func SessionTarget(id string) string {
 }
 
 // bodyOf returns the kind of msg's body and the target it is about, or errNoBody for a message with no body.
-func bodyOf(msg *orreryv1.ClientMessage) (Kind, string, error) {
+func bodyOf(msg *vadav1.ClientMessage) (Kind, string, error) {
 	switch body := msg.GetBody().(type) {
-	case *orreryv1.ClientMessage_Say:
+	case *vadav1.ClientMessage_Say:
 		return KindSay, SessionTarget(body.Say.GetId()), nil
-	case *orreryv1.ClientMessage_Answer:
+	case *vadav1.ClientMessage_Answer:
 		return KindAnswer, SessionTarget(body.Answer.GetId()), nil
-	case *orreryv1.ClientMessage_SendText:
+	case *vadav1.ClientMessage_SendText:
 		return KindSendText, "pane:" + body.SendText.GetHost() + "/" + body.SendText.GetPane(), nil
-	case *orreryv1.ClientMessage_SendKeys:
+	case *vadav1.ClientMessage_SendKeys:
 		return KindSendKeys, "pane:" + body.SendKeys.GetHost() + "/" + body.SendKeys.GetPane(), nil
 	default:
 		return "", "", errNoBody
@@ -57,14 +57,14 @@ func bodyOf(msg *orreryv1.ClientMessage) (Kind, string, error) {
 
 // KindOf returns the kind of message, which is the field its body oneof sets. It is an error for a message with no
 // body.
-func KindOf(msg *orreryv1.ClientMessage) (Kind, error) {
+func KindOf(msg *vadav1.ClientMessage) (Kind, error) {
 	kind, _, err := bodyOf(msg)
 	return kind, err
 }
 
 // TargetOf returns the target message is about: session:<id> for a say and an answer, and pane:<host>/<pane> for a
 // send text and send keys. It is an error for a message with no body.
-func TargetOf(msg *orreryv1.ClientMessage) (string, error) {
+func TargetOf(msg *vadav1.ClientMessage) (string, error) {
 	_, target, err := bodyOf(msg)
 	return target, err
 }
@@ -84,7 +84,7 @@ func Repeatable(kind Kind) bool {
 // which case Work is the id of the host Work that now holds the message. An Outcome whose State is neither delivered
 // nor failed changes nothing.
 type Outcome struct {
-	State  orreryv1.ReceiptState
+	State  vadav1.ReceiptState
 	Code   string
 	Reason string
 	Work   int64

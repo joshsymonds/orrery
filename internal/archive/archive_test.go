@@ -23,17 +23,17 @@ func TestPath(t *testing.T) {
 		{
 			name: "XDG_STATE_HOME wins over HOME",
 			env:  map[string]string{"XDG_STATE_HOME": "/xdg/state", "HOME": "/home/synthetic"},
-			want: "/xdg/state/orrery/archive.jsonl",
+			want: "/xdg/state/vada/archive.jsonl",
 		},
 		{
 			name: "HOME fallback when XDG_STATE_HOME is unset",
 			env:  map[string]string{"HOME": "/home/synthetic"},
-			want: "/home/synthetic/.local/state/orrery/archive.jsonl",
+			want: "/home/synthetic/.local/state/vada/archive.jsonl",
 		},
 		{
 			name: "HOME fallback when XDG_STATE_HOME is empty",
 			env:  map[string]string{"XDG_STATE_HOME": "", "HOME": "/home/synthetic"},
-			want: "/home/synthetic/.local/state/orrery/archive.jsonl",
+			want: "/home/synthetic/.local/state/vada/archive.jsonl",
 		},
 	}
 	for _, tc := range cases {
@@ -55,7 +55,7 @@ func TestPathErrorsWhenNoStateLocation(t *testing.T) {
 }
 
 func TestAppendCreatesDirectoryAndFileAndAppendsLines(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "state", "orrery", "archive.jsonl")
+	path := filepath.Join(t.TempDir(), "state", "vada", "archive.jsonl")
 
 	first := archive.Record{
 		Dir:           "/work/alpha",

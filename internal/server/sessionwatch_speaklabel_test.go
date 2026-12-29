@@ -7,7 +7,7 @@ import (
 	"time"
 
 	"github.com/joshsymonds/vada/internal/enginehost"
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
 	"github.com/joshsymonds/vada/internal/store"
 )
 
@@ -26,8 +26,8 @@ const speakBrief = "Return: First line...\nNot shown: return (22 bytes)\nReason:
 	"More: step_result id step-speak"
 
 // speakPending is the one pending event of the speak-label tests, labeled waits.
-func speakPending(waits string) *orreryv1.PendingEvent {
-	return &orreryv1.PendingEvent{
+func speakPending(waits string) *vadav1.PendingEvent {
+	return &vadav1.PendingEvent{
 		Id:     speakEvent,
 		Kind:   "step_end",
 		Step:   speakStep,

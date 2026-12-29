@@ -33,7 +33,7 @@ func seenServer(t *testing.T) *tmuxctl.Client {
 	if _, err := rand.Read(suffix[:]); err != nil {
 		t.Fatalf("random server name: %v", err)
 	}
-	name := fmt.Sprintf("orrery-test-seen-%d-%x", os.Getpid(), suffix)
+	name := fmt.Sprintf("vada-test-seen-%d-%x", os.Getpid(), suffix)
 	client, err := tmuxctl.New(tmuxctl.Server{Name: name})
 	if err != nil {
 		t.Fatalf("New(Name=%q): %v", name, err)

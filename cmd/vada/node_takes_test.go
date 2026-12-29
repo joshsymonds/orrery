@@ -13,8 +13,8 @@ import (
 
 	"github.com/joshsymonds/vada/internal/enginehost"
 	"github.com/joshsymonds/vada/internal/fleetctl"
-	fleetv1 "github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1"
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
+	fleetv1 "github.com/joshsymonds/vada/internal/gen/vada/fleet/v1"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
 	"github.com/joshsymonds/vada/internal/hostrelay"
 	"github.com/joshsymonds/vada/internal/hosts"
 	"github.com/joshsymonds/vada/internal/store"
@@ -51,7 +51,7 @@ func (k *nodeTakeKeeper) Report(
 func startNodeTakeController(t *testing.T, hostAddr string, keeper enginehost.Keeper) string {
 	t.Helper()
 	whois := &relayWhoIs{
-		relay: nodeAnswer(&tailcfg.Node{ComputedName: "orreryd-box"}),
+		relay: nodeAnswer(&tailcfg.Node{ComputedName: "vadad-box"}),
 		peer: nodeAnswer(&tailcfg.Node{
 			Name:         "b.tail1234.ts.net.",
 			ComputedName: "b",
@@ -116,7 +116,7 @@ func TestHostTakesThroughTheRelayDialsNoHost(t *testing.T) {
 	t.Parallel()
 	hostAddr, dials := listenNodeTakeDials(t)
 
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	storetest.Seed(t, path)
 	st, err := store.Open(t.Context(), path, storetest.NoSync())
 	if err != nil {
@@ -133,7 +133,7 @@ func TestHostTakesThroughTheRelayDialsNoHost(t *testing.T) {
 	})
 	// The host holds no Take yet, so the send is queued and answers at once.
 	id, queued, _, err := controller.Send(t.Context(), "b", &fleetv1.Work{Kind: &fleetv1.Work_MarkSeen{
-		MarkSeen: &orreryv1.MarkSeenRequest{Pane: "%1"},
+		MarkSeen: &vadav1.MarkSeenRequest{Pane: "%1"},
 	}})
 	if err != nil || !queued {
 		t.Fatalf("Send = queued %v, error %v, want queued", queued, err)

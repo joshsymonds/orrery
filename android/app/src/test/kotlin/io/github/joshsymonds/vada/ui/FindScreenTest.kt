@@ -23,15 +23,15 @@ import io.github.joshsymonds.vada.api.VadaClient
 import io.github.joshsymonds.vada.api.Reply
 import io.github.joshsymonds.vada.api.StreamEnd
 import io.github.joshsymonds.vada.awaitExactlyOne
-import io.github.joshsymonds.orrery.gen.orrery.v1.ConversationItem as ConversationItemProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.ConversationResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.ConversationState
-import io.github.joshsymonds.orrery.gen.orrery.v1.HeadlessSession
-import io.github.joshsymonds.orrery.gen.orrery.v1.MarkSeenResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.Pane as PaneProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.PanesListResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.SeenResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.SessionsWatchConversationResponse
+import io.github.joshsymonds.vada.gen.vada.v1.ConversationItem as ConversationItemProto
+import io.github.joshsymonds.vada.gen.vada.v1.ConversationResponse
+import io.github.joshsymonds.vada.gen.vada.v1.ConversationState
+import io.github.joshsymonds.vada.gen.vada.v1.HeadlessSession
+import io.github.joshsymonds.vada.gen.vada.v1.MarkSeenResponse
+import io.github.joshsymonds.vada.gen.vada.v1.Pane as PaneProto
+import io.github.joshsymonds.vada.gen.vada.v1.PanesListResponse
+import io.github.joshsymonds.vada.gen.vada.v1.SeenResponse
+import io.github.joshsymonds.vada.gen.vada.v1.SessionsWatchConversationResponse
 import io.github.joshsymonds.vada.mainThreadAndroidComposeRule
 import io.github.joshsymonds.vada.ui.theme.VadaTokens
 import io.github.joshsymonds.vada.ui.theme.inLabelCase
@@ -44,13 +44,13 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 private const val SESSION_ID = "0123456789abcdef0123456789abcdef"
-private const val WATCH_PATH = "/orrery.v1.Sessions/WatchConversation"
-private const val SESSION_SEEN_PATH = "/orrery.v1.Control/Seen"
+private const val WATCH_PATH = "/vada.v1.Sessions/WatchConversation"
+private const val SESSION_SEEN_PATH = "/vada.v1.Control/Seen"
 private const val PANE_ID = "%3"
-private const val PANES_PATH = "/orrery.v1.Panes/List"
-private const val PANE_CONVERSATION_PATH = "/orrery.v1.Panes/Conversation"
-private const val PANE_STREAM_PATH = "/orrery.v1.Panes/WatchConversation"
-private const val PANE_SEEN_PATH = "/orrery.v1.Panes/MarkSeen"
+private const val PANES_PATH = "/vada.v1.Panes/List"
+private const val PANE_CONVERSATION_PATH = "/vada.v1.Panes/Conversation"
+private const val PANE_STREAM_PATH = "/vada.v1.Panes/WatchConversation"
+private const val PANE_SEEN_PATH = "/vada.v1.Panes/MarkSeen"
 private const val FIXTURE_CHANGED = 4102444800L
 private const val FIXTURE_SEEN = 4102444900L
 private const val SYNTHETIC_ORIGIN = "synthetic origin"

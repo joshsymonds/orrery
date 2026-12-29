@@ -40,10 +40,10 @@ func TestCodexLocalLaunch(t *testing.T) {
 	local.cfg.Environ = append(
 		local.cfg.Environ,
 		"CODEX_HOME="+personal,
-		"ORRERY_SOCKET="+socket,
+		"VADA_SOCKET="+socket,
 		"TMUX=stale",
-		"ORRERY_SUMMARIZER=yes",
-		"ORRERY_SESSION=stale",
+		"VADA_SUMMARIZER=yes",
+		"VADA_SESSION=stale",
 		"ANTHROPIC_API_KEY=example-secret",
 		"OPENAI_API_KEY=example-secret",
 	)
@@ -140,10 +140,10 @@ func TestCodexLocalLaunch(t *testing.T) {
 				`model_reasoning_effort="high"`,
 				`agents.enabled=false`, `features.multi_agent_v2=false`, `features.apps=false`, `features.goals=false`,
 				`features.plugins=false`, hooks, `approval_policy="never"`, sandbox,
-				`project_doc_fallback_filenames=["CLAUDE.md"]`, `mcp_servers.orrery.command="` + binary + `"`,
-				`mcp_servers.orrery.env_vars=["ORRERY_SESSION"]`, `mcp_servers.orrery.required=true`,
-				`mcp_servers.orrery.default_tools_approval_mode="approve"`,
-				`mcp_servers.orrery.args=` + string(mcp),
+				`project_doc_fallback_filenames=["CLAUDE.md"]`, `mcp_servers.vada.command="` + binary + `"`,
+				`mcp_servers.vada.env_vars=["VADA_SESSION"]`, `mcp_servers.vada.required=true`,
+				`mcp_servers.vada.default_tools_approval_mode="approve"`,
+				`mcp_servers.vada.args=` + string(mcp),
 			} {
 				if !slices.Contains(got.Argv, want) {
 					t.Errorf("missing %q in %q", want, got.Argv)
@@ -225,7 +225,7 @@ func TestCodexWriterPolicy(t *testing.T) {
 	t.Parallel()
 	local := testLocal(t, "", false)
 	local.cfg.Socket = "/run/example/daemon.sock"
-	local.cfg.Environ = append(local.cfg.Environ, "ORRERY_SOCKET=/run/stale.sock")
+	local.cfg.Environ = append(local.cfg.Environ, "VADA_SOCKET=/run/stale.sock")
 	spec := Spec{
 		Harness:         roles.HarnessCodex,
 		Dir:             t.TempDir(),
@@ -242,7 +242,7 @@ func TestCodexWriterPolicy(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !slices.Contains(args, `sandbox_mode="danger-full-access"`) ||
-		!slices.Contains(args, `mcp_servers.orrery.args=["--socket","/run/example/daemon.sock","mcp","--step"]`) {
+		!slices.Contains(args, `mcp_servers.vada.args=["--socket","/run/example/daemon.sock","mcp","--step"]`) {
 		t.Fatalf("writer policy or explicit socket missing: %q", args)
 	}
 	cfg := CodexConfig(spec)

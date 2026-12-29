@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import type { ConversationState, SessionsWatchConversationResponse } from "../gen/orrery/v1/orrery_pb";
+import type { ConversationState, SessionsWatchConversationResponse } from "../gen/vada/v1/vada_pb";
 import { fullSlices, hotSlices, warmupSession } from "./head";
 import { sampleSlices, type Slices } from "./slices";
 

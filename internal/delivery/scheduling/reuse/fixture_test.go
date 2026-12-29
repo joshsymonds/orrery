@@ -78,7 +78,7 @@ func newFixture(t *testing.T) *fixture {
 		dir: filepath.Join(t.TempDir(), "reuse"),
 		now: time.Date(2026, 12, 24, 9, 0, 0, 0, time.UTC),
 		policy: &policy{
-			grant:  reuse.Grant{Approved: true, Boundary: "orrery", Version: "p1", MaxAge: maxAge},
+			grant:  reuse.Grant{Approved: true, Boundary: "vada", Version: "p1", MaxAge: maxAge},
 			denied: map[string]bool{},
 		},
 	}
@@ -121,7 +121,7 @@ func digest(text string) string { return fmt.Sprintf("sha256:%x", sha256.Sum256(
 // inputs returns fully identified inputs that need no artifact.
 func inputs() reuse.Inputs {
 	return reuse.Inputs{
-		Repository: "orrery",
+		Repository: "vada",
 		Revision:   strings.Repeat("a", 40),
 		Tree:       strings.Repeat("b", 40),
 		Edits:      reuse.NoEdits,

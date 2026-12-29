@@ -10,7 +10,7 @@ import { nothingChanged } from "./accountswrite";
 import { App } from "./app";
 import { createClients } from "./client";
 import { type AccountsServe, accountsServe } from "./fixtures/accounts";
-import { type Account, AccountSchema, RouteRegistrySchema } from "./gen/orrery/v1/accounts_pb";
+import { type Account, AccountSchema, RouteRegistrySchema } from "./gen/vada/v1/accounts_pb";
 import type { SeenClock } from "./seen";
 import { mockTimers } from "./testclock";
 import { assertNone, installTestDom, removeTestDom, teardownOnce } from "./testdom";

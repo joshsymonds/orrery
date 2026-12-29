@@ -22,8 +22,8 @@ import (
 	"github.com/joshsymonds/vada/internal/fleetagent"
 	"github.com/joshsymonds/vada/internal/fleetctl"
 	"github.com/joshsymonds/vada/internal/fleethost"
-	fleetv1 "github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1"
-	"github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1/fleetv1connect"
+	fleetv1 "github.com/joshsymonds/vada/internal/gen/vada/fleet/v1"
+	"github.com/joshsymonds/vada/internal/gen/vada/fleet/v1/fleetv1connect"
 	"github.com/joshsymonds/vada/internal/holder"
 	"github.com/joshsymonds/vada/internal/holderhost"
 	"github.com/joshsymonds/vada/internal/hostexec"
@@ -377,7 +377,7 @@ func TestControllerRunsNodeAdmittedByName(t *testing.T) {
 	if err != nil {
 		t.Fatalf("store path: %v", err)
 	}
-	socket := filepath.Join(root, "orreryd.sock")
+	socket := filepath.Join(root, "vadad.sock")
 	opts, err := parseFlags(hostMigrationSessionArgs(t, socket), getenv)
 	if err != nil {
 		t.Fatalf("parseFlags: %v", err)
@@ -481,7 +481,7 @@ func TestControllerRunsNodeWorkThroughInbox(t *testing.T) {
 // closes when the test ends.
 func countedControllerStore(t *testing.T, option store.Option) *store.Store {
 	t.Helper()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	storetest.Seed(t, path)
 	st, err := store.Open(t.Context(), path, storetest.NoSync(), option)
 	if err != nil {
@@ -517,7 +517,7 @@ func TestControllerRunsNodeNoLocalRouting(t *testing.T) {
 	opts, err := parseFlags(
 		[]string{
 			"--sessions", "--session-shell", testShell(t), "--host", controllerNodeName,
-			"--socket", filepath.Join(root, "orreryd.sock"),
+			"--socket", filepath.Join(root, "vadad.sock"),
 		},
 		getenv,
 	)

@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
+	v1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
 )
 
 // pins gives a site whose hosts switch by themselves to what the pin names.
@@ -236,7 +236,7 @@ func TestOwnerHearsOfAStopOnce(t *testing.T) {
 			if name == "sending" {
 				tc.answer = "if test $(wc -l <" + w.world + "/asked) = 1; then echo pending; else echo told; fi"
 			}
-			w.write("tools/watch", "#!/bin/sh\necho \"$ORRERY_INCIDENT\" >>"+w.world+"/asked\n"+tc.answer+"\n")
+			w.write("tools/watch", "#!/bin/sh\necho \"$VADA_INCIDENT\" >>"+w.world+"/asked\n"+tc.answer+"\n")
 			bindings, _ := w.policy["bindings"].([]any)
 			w.policy["bindings"] = append(bindings, map[string]any{"id": "watch", "command": []string{"./tools/watch"}})
 			w.set("api", "v1")
@@ -313,7 +313,7 @@ func watchedStop(t *testing.T, status, notice string) (*site, *receiver, string)
 	t.Helper()
 	w := newSite(t)
 	inbox := w.alerted()
-	adapter, err := os.ReadFile("../../.orrery/helpers/fleet/orrery-rollout")
+	adapter, err := os.ReadFile("../../.vada/helpers/fleet/vada-rollout")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -342,12 +342,12 @@ func watchedStop(t *testing.T, status, notice string) (*site, *receiver, string)
 func TestWatchRejectionHandsBackThePage(t *testing.T) {
 	w, inbox, id := watchedStop(t, `
 if [ "$3" = watch-inbox ]; then
-	echo "$ORRERY_INCIDENT" >"$world/taken"
+	echo "$VADA_INCIDENT" >"$world/taken"
 	echo '{"outcome":"transferred"}'
 	exit
 fi
-echo "$ORRERY_INCIDENT" >"$world/asked"
-printf '{"request":{"incident":"%s"},"outcome":"armed","running":true,"test":{"delivered":true},' "$ORRERY_INCIDENT"
+echo "$VADA_INCIDENT" >"$world/asked"
+printf '{"request":{"incident":"%s"},"outcome":"armed","running":true,"test":{"delivered":true},' "$VADA_INCIDENT"
 cat "$world/notice"
 `, `"notification":{"attempts":1,"delivered":false,"problem":"rejected"},"sending":true}`)
 	w.has("asked", id)
@@ -394,11 +394,11 @@ JSON
 	echo 'echo checked >>checks; exit 1' >inbox
 	cat >receiver <<SH
 cat >/dev/null
-echo "$ORRERY_INCIDENT" >>phone-log
-echo '{"id":"$ORRERY_INCIDENT","receipt":"accepted"}'
+echo "$VADA_INCIDENT" >>phone-log
+echo '{"id":"$VADA_INCIDENT","receipt":"accepted"}'
 SH
-	echo "echo '{\"outcome\":\"failed\",\"operation\":{\"id\":\"op\",\"incident\":\"$ORRERY_INCIDENT\"}}'" >status
-	echo "{\"request\":{\"id\":\"$4\",\"incident\":\"$ORRERY_INCIDENT\",\"operation\":\"op\",\"host\":\"controller\"},\"outcome\":\"armed\",\"running\":true,\"sending\":false,$(cat notice)}" >idle
+	echo "echo '{\"outcome\":\"failed\",\"operation\":{\"id\":\"op\",\"incident\":\"$VADA_INCIDENT\"}}'" >status
+	echo "{\"request\":{\"id\":\"$4\",\"incident\":\"$VADA_INCIDENT\",\"operation\":\"op\",\"host\":\"controller\"},\"outcome\":\"armed\",\"running\":true,\"sending\":false,$(cat notice)}" >idle
 	cp idle "watches/$4.json"
 	watch watch-run >/dev/null
 	cat idle

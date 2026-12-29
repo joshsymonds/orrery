@@ -1,6 +1,6 @@
 import type { JSX } from "preact";
 
-import type { ConversationItem } from "./gen/orrery/v1/orrery_pb";
+import type { ConversationItem } from "./gen/vada/v1/vada_pb";
 import { Icon } from "./glyphs";
 import { partCurrent } from "./lines";
 import { MarkedText } from "./text";

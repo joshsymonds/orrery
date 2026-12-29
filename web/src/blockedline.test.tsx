@@ -5,7 +5,7 @@ import { create } from "@bufbuild/protobuf";
 import { render } from "preact";
 
 import type { Conversation } from "./conversation";
-import { type ConversationItem, ConversationItemSchema, ConversationStateSchema } from "./gen/orrery/v1/orrery_pb";
+import { type ConversationItem, ConversationItemSchema, ConversationStateSchema } from "./gen/vada/v1/vada_pb";
 import { Reader } from "./reader";
 import { assertNone, assertSame, installTestDom, removeTestDom } from "./testdom";
 

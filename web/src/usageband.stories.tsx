@@ -7,7 +7,7 @@ import { type Stories } from "./catalog/story";
 import { accounts, registry } from "./fixtures/accounts";
 import { at } from "./fixtures/clock";
 import { usageReadings, usageSpend } from "./fixtures/usage";
-import { type UsageReading, UsageReadingSchema } from "./gen/orrery/v1/usage_pb";
+import { type UsageReading, UsageReadingSchema } from "./gen/vada/v1/usage_pb";
 import { noUsage } from "./usagedata";
 import type { QuotaKey } from "./usagequota";
 import { QuotaRows as QuotaRowsView, UsageBand as UsageBandView } from "./usageband";

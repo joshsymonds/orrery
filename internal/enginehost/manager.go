@@ -20,7 +20,7 @@ import (
 
 	"github.com/joshsymonds/vada/internal/engine/session"
 	"github.com/joshsymonds/vada/internal/engine/transport"
-	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
+	v1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
 	"github.com/joshsymonds/vada/internal/holder"
 	"github.com/joshsymonds/vada/internal/holderhost"
 	"github.com/joshsymonds/vada/internal/hostexec"
@@ -594,7 +594,7 @@ func (m *Manager) Reach(ctx context.Context, id string) (SessionReach, error) {
 
 // StartRequest is what Start needs: the directory the session runs in, its first prompt, and the model alias it runs.
 // An empty Harness and Model select the controller's conversation default. An empty ID mints a session id.
-// Client is the X-Orrery-Client of the request, stored with the first prompt; empty when none was sent. Host is the Vada
+// Client is the X-Vada-Client of the request, stored with the first prompt; empty when none was sent. Host is the Vada
 // name of the host the session runs on. Empty selects the configured default or the controller.
 //
 // Title titles the session, and Effort replaces the effort that the harness and model select, when they are set. With is
@@ -939,7 +939,7 @@ func (m *Manager) Seen(ctx context.Context, id string) error {
 
 // SayRequest is what Say needs: the session ID, the text of the prompt, and the client-chosen PromptID. An empty
 // PromptID is replaced by a minted one, so the message is stored under a prompt id like every other. Client is the
-// X-Orrery-Client of the request, stored with the prompt; empty when none was sent.
+// X-Vada-Client of the request, stored with the prompt; empty when none was sent.
 type SayRequest struct {
 	OwnerVerified bool
 	ID            string

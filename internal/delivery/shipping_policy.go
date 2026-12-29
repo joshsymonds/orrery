@@ -15,11 +15,11 @@ import (
 	"github.com/joshsymonds/vada/internal/delivery/rollout"
 	"github.com/joshsymonds/vada/internal/delivery/selection"
 	"github.com/joshsymonds/vada/internal/delivery/workspace"
-	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
+	v1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
 )
 
 // policyFile is the project's shipping policy, tracked in its repository.
-const policyFile = ".orrery/shipping.json"
+const policyFile = ".vada/shipping.json"
 
 // shippingPolicy is what a project decides about its own releases. It is read
 // at an agreed base and never from a Candidate, which could widen it.

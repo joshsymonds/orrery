@@ -13,11 +13,11 @@ import (
 const (
 	storeFile       = 0o444
 	storeExecutable = 0o555
-	sheetUnit       = "orrery-cheatsheet-serve.service"
+	sheetUnit       = "vada-cheatsheet-serve.service"
 	promUnit        = "prometheus.service"
 	storeHash       = `[0-9abcdfghijklmnpqrsvwxyz]{32}-`
 	storeRef        = `/nix/store/` + storeHash
-	scriptName      = "unit-script-orrery-cheatsheet-serve-start/bin/orrery-cheatsheet-serve-start"
+	scriptName      = "unit-script-vada-cheatsheet-serve-start/bin/vada-cheatsheet-serve-start"
 )
 
 var (
@@ -25,7 +25,7 @@ var (
 	sheetStart = regexp.MustCompile(`(?m)^ExecStart=(` + storeRef + scriptName + `) *$`)
 	sheetHTML  = regexp.MustCompile(
 		`(?m)^  if ` + storeRef + `tailscale-[0-9.]+/bin/tailscale serve --bg --https=10003 (` +
-			storeRef + `orrery-cheatsheet\.html); then$`,
+			storeRef + `vada-cheatsheet\.html); then$`,
 	)
 	promStart = regexp.MustCompile(
 		`(?m)^ExecStart=` + storeRef + `prometheus-[0-9.]+/bin/prometheus \\\n  --config\.file=(` +
@@ -97,7 +97,7 @@ func (h *host) unitText(system, unit string) (string, bool) {
 	// Refuse overrides, including systemd's type and dash-prefix drop-ins.
 	overrides := []string{"service.d", unit + ".d", unit + ".wants", unit + ".requires"}
 	if unit == sheetUnit {
-		overrides = append(overrides, "orrery-.service.d", "orrery-cheatsheet-.service.d")
+		overrides = append(overrides, "vada-.service.d", "vada-cheatsheet-.service.d")
 	}
 	for _, suffix := range overrides {
 		if _, err := os.Lstat(dir + "/" + suffix); !errors.Is(err, os.ErrNotExist) {
@@ -129,7 +129,7 @@ func (h *host) inputs(system, name string) (unitInputs, bool) {
 		if !ok {
 			return in, false
 		}
-		in.wrapper, in.dataRef, ok = storeReference(wrapper, sheetHTML, "orrery-cheatsheet.html")
+		in.wrapper, in.dataRef, ok = storeReference(wrapper, sheetHTML, "vada-cheatsheet.html")
 		if !ok {
 			return in, false
 		}
@@ -147,7 +147,7 @@ func (h *host) inputs(system, name string) (unitInputs, bool) {
 		if !ok || strings.Count(wrapper, "rule_files:") != 1 {
 			return in, false
 		}
-		leaf = h.storeLink(h.storeDir+"/"+in.dataRef, "source/observability/orrery-rules.yml")
+		leaf = h.storeLink(h.storeDir+"/"+in.dataRef, "source/observability/vada-rules.yml")
 	default:
 		return in, false
 	}

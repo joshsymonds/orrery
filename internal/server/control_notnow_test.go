@@ -7,8 +7,8 @@ import (
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/proto"
 
-	enginev1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
+	enginev1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
 )
 
 // TestControlNotNowForwardsHeadlessAndPane puts a headless question and a pane question off through Control. The engine
@@ -18,15 +18,15 @@ func TestControlNotNowForwardsHeadlessAndPane(t *testing.T) {
 	fake := &fakeEngine{}
 	control := controlClient(t, newControlHandler(t, newFakeDaemon(t, fake), 0))
 
-	headless := &orreryv1.NotNowRequest{Kind: "headless", Id: synthSessionID, RequestId: "synthetic-request"}
-	pane := &orreryv1.NotNowRequest{
+	headless := &vadav1.NotNowRequest{Kind: "headless", Id: synthSessionID, RequestId: "synthetic-request"}
+	pane := &vadav1.NotNowRequest{
 		Kind:         "pane",
 		Id:           "%3",
 		QuestionHash: "synthetic-hash",
 		Changed:      1700000000,
 		Host:         "vermissian",
 	}
-	for _, req := range []*orreryv1.NotNowRequest{headless, pane} {
+	for _, req := range []*vadav1.NotNowRequest{headless, pane} {
 		if _, err := control.NotNow(t.Context(), connect.NewRequest(req)); err != nil {
 			t.Fatalf("NotNow %v: %v", req, err)
 		}
@@ -52,15 +52,15 @@ func TestControlNotNowBringBackForwardsHeadlessAndPane(t *testing.T) {
 	fake := &fakeEngine{}
 	control := controlClient(t, newControlHandler(t, newFakeDaemon(t, fake), 0))
 
-	headless := &orreryv1.BringBackRequest{Kind: "headless", Id: synthSessionID, RequestId: "synthetic-request"}
-	pane := &orreryv1.BringBackRequest{
+	headless := &vadav1.BringBackRequest{Kind: "headless", Id: synthSessionID, RequestId: "synthetic-request"}
+	pane := &vadav1.BringBackRequest{
 		Kind:         "pane",
 		Id:           "%3",
 		QuestionHash: "synthetic-hash",
 		Changed:      1700000000,
 		Host:         "vermissian",
 	}
-	for _, req := range []*orreryv1.BringBackRequest{headless, pane} {
+	for _, req := range []*vadav1.BringBackRequest{headless, pane} {
 		if _, err := control.BringBack(t.Context(), connect.NewRequest(req)); err != nil {
 			t.Fatalf("BringBack %v: %v", req, err)
 		}
@@ -87,7 +87,7 @@ func TestControlNotNowRefusalPassesThrough(t *testing.T) {
 	fake := &fakeEngine{err: refusal}
 	control := controlClient(t, newControlHandler(t, newFakeDaemon(t, fake), 0))
 
-	_, err := control.NotNow(t.Context(), connect.NewRequest(&orreryv1.NotNowRequest{
+	_, err := control.NotNow(t.Context(), connect.NewRequest(&vadav1.NotNowRequest{
 		Kind: "pane", Id: "%3", QuestionHash: "synthetic-hash", Changed: 1700000000,
 	}))
 	assertConnectError(t, err, connect.CodeFailedPrecondition, "synthetic question not open")

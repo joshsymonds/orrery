@@ -22,7 +22,7 @@ export interface HeadStore {
   setHidden(hidden: boolean): void;
 }
 
-const headKey = "orrery.head.hidden";
+const headKey = "vada.head.hidden";
 
 // memoryHeadStore keeps the setting in memory, for a page with no storage to keep it in.
 export function memoryHeadStore(initial = false): HeadStore {

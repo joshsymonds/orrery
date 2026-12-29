@@ -13,8 +13,8 @@ import (
 
 	"connectrpc.com/connect"
 
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
-	"github.com/joshsymonds/vada/internal/gen/orrery/v1/orreryv1connect"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
+	"github.com/joshsymonds/vada/internal/gen/vada/v1/vadav1connect"
 	"github.com/joshsymonds/vada/internal/protocol"
 )
 
@@ -80,7 +80,7 @@ func scanStoredRows(t *testing.T, path, query string, scan func(rows *sql.Rows) 
 	return n
 }
 
-// TestClientInboxUnservedTablesEmpty proves that serve and orreryd, registering a device, attempting a send, and taking a
+// TestClientInboxUnservedTablesEmpty proves that serve and vadad, registering a device, attempting a send, and taking a
 // notice and a heartbeat, write only the users and devices rows of that registration among the client inbox's tables,
 // and the one device_inbox row of the alert that the notice raised for the registered device, and write the columns the
 // client inbox adds to the existing tables at their defaults.
@@ -91,9 +91,9 @@ func TestClientInboxUnservedTablesEmpty(t *testing.T) {
 	pane := startPane(t, client, "sleep infinity")
 	dir := t.TempDir()
 	stateHome := t.TempDir()
-	// serve names its controller by the hosts file's name, which is the name the controller's orreryd and node carry.
+	// serve names its controller by the hosts file's name, which is the name the controller's vadad and node carry.
 	configHome := t.TempDir()
-	hostsDir := filepath.Join(configHome, "orrery")
+	hostsDir := filepath.Join(configHome, "vada")
 	if err := os.Mkdir(hostsDir, 0o700); err != nil {
 		t.Fatalf("make hosts directory: %v", err)
 	}
@@ -101,13 +101,13 @@ func TestClientInboxUnservedTablesEmpty(t *testing.T) {
 	daemon, socket := startControllerDaemon(t, name, dir, stateHome)
 	serve, addr := startServe(t, stateHome, configHome, socket, name, exampleLogin, otherLogin)
 	base := "http://" + addr
-	dbPath := filepath.Join(stateHome, "orrery", "orrery.db")
+	dbPath := filepath.Join(stateHome, "vada", "vada.db")
 	registerServeDevices(t, base, exampleLogin)
 	waitForServePane(t, base, pane)
 
 	// A send: serve refuses Panes.SendText, so the send records no pane_sends row and types nothing.
-	panes := orreryv1connect.NewPanesClient(&http.Client{}, base)
-	sent := withHeaders(&orreryv1.SendTextRequest{Pane: pane, Text: unservedSendText, Host: testHost},
+	panes := vadav1connect.NewPanesClient(&http.Client{}, base)
+	sent := withHeaders(&vadav1.SendTextRequest{Pane: pane, Text: unservedSendText, Host: testHost},
 		guardHeaders(exampleLogin))
 	if _, err := panes.SendText(t.Context(), sent); connect.CodeOf(err) != connect.CodeUnimplemented {
 		t.Fatalf("Panes.SendText = %v, want unimplemented: serve forwards no send", err)
@@ -125,11 +125,11 @@ func TestClientInboxUnservedTablesEmpty(t *testing.T) {
 	session.requestPermission(t)
 	waitForOption(t, daemon, client, pane, protocol.OptionState, string(protocol.StateWaiting))
 	waitUntil(t, func() bool { return rowCount(t, dbPath, "notice_history") > 0 })
-	t.Logf("orreryd took a notice: pane %s went waiting and its notice was stored", pane)
+	t.Logf("vadad took a notice: pane %s went waiting and its notice was stored", pane)
 
-	// A heartbeat: Presence.Report with foreground set reports the page's input to orreryd.
-	presence := orreryv1connect.NewPresenceClient(&http.Client{}, base)
-	heartbeat := withHeaders(&orreryv1.PresenceReportRequest{Foreground: true}, guardHeaders(exampleLogin))
+	// A heartbeat: Presence.Report with foreground set reports the page's input to vadad.
+	presence := vadav1connect.NewPresenceClient(&http.Client{}, base)
+	heartbeat := withHeaders(&vadav1.PresenceReportRequest{Foreground: true}, guardHeaders(exampleLogin))
 	if _, err := presence.Report(t.Context(), heartbeat); err != nil {
 		t.Fatalf("Presence.Report: %v", err)
 	}

@@ -7,8 +7,8 @@ import (
 )
 
 func TestOptionCommandName(t *testing.T) {
-	if protocol.OptionCommand != "@orrery_command" {
-		t.Fatalf("OptionCommand = %q, want @orrery_command", protocol.OptionCommand)
+	if protocol.OptionCommand != "@vada_command" {
+		t.Fatalf("OptionCommand = %q, want @vada_command", protocol.OptionCommand)
 	}
 }
 

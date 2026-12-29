@@ -17,11 +17,11 @@ import (
 
 	"google.golang.org/protobuf/proto"
 
-	holderv1 "github.com/joshsymonds/vada/internal/gen/orrery/holder/v1"
+	holderv1 "github.com/joshsymonds/vada/internal/gen/vada/holder/v1"
 )
 
 // WireVersion is the protocol version this holder speaks. It is raised only by an incompatible change. Version 2 is the
-// protobuf wire of orrery.holder.v1: a holder of version 1 speaks JSON lines, which no frame of this version is sent to.
+// protobuf wire of vada.holder.v1: a holder of version 1 speaks JSON lines, which no frame of this version is sent to.
 const WireVersion = 2
 
 // legacyWireVersion is the wire version of the JSON wire, which a holder speaks before it writes its wire file and before
@@ -142,7 +142,7 @@ type Exit struct {
 }
 
 // The frame on a holder's socket is a uvarint, the length of the marshaled frame in bytes, written least significant
-// group first as encoding/binary.AppendUvarint writes it, followed by the marshaled orrery.holder.v1 Frame. The length
+// group first as encoding/binary.AppendUvarint writes it, followed by the marshaled vada.holder.v1 Frame. The length
 // and the marshaled frame are at most MaxFrameBytes together. A reader refuses a length past that bound before it reads
 // the frame.
 

@@ -14,9 +14,9 @@ import { turn, until as waitUntil } from "./testwait";
 // back the texts the interrupt cancels, and never calls Control.Withdraw. Each test's name carries the token EscapeQueued.
 
 const now = 1000;
-const sessionWatchPath = "/orrery.v1.Sessions/WatchConversation";
-const interruptPath = "/orrery.v1.Control/Interrupt";
-const withdrawPath = "/orrery.v1.Control/Withdraw";
+const sessionWatchPath = "/vada.v1.Sessions/WatchConversation";
+const interruptPath = "/vada.v1.Control/Interrupt";
+const withdrawPath = "/vada.v1.Control/Withdraw";
 
 type Clients = ReturnType<typeof createClients>;
 

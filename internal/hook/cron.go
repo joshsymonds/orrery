@@ -11,8 +11,8 @@ import (
 
 	"github.com/joshsymonds/vada/internal/cron"
 	"github.com/joshsymonds/vada/internal/engine/wire"
-	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
-	"github.com/joshsymonds/vada/internal/gen/orrery/engine/v1/enginev1connect"
+	v1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
+	"github.com/joshsymonds/vada/internal/gen/vada/engine/v1/enginev1connect"
 )
 
 // cronInput is the part of a PreToolUse hook's stdin that a cron call needs. Claude Code spells these fields in
@@ -67,7 +67,7 @@ func cronReason(ctx context.Context, stdin io.Reader, client enginev1connect.Cro
 	if err != nil {
 		return notScheduled("could not reach vadad", err, in.ToolName)
 	}
-	return cron.DisplayReason(resp.Msg.GetReason())
+	return resp.Msg.GetReason()
 }
 
 // notScheduled returns the reason of a call that got no answer. It says the job was not scheduled, names cause, and

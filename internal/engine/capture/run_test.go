@@ -803,15 +803,15 @@ func TestRunLingerLongerThanTimeoutStopsProcess(t *testing.T) {
 
 // runEnvRecord writes what the child sees to the file named by $1: the variable set only in the
 // command's environment, the variable set only in the test process, and the working directory.
-const runEnvRecord = `printf '%s\n' "$ORRERY_TEST_MARK" "${ORRERY_TEST_PARENT-unset}" "$(pwd -P)" > "$1"` + "\n"
+const runEnvRecord = `printf '%s\n' "$VADA_TEST_MARK" "${VADA_TEST_PARENT-unset}" "$(pwd -P)" > "$1"` + "\n"
 
 func TestRunStartsChildWithCommandEnvAndDir(t *testing.T) {
-	t.Setenv("ORRERY_TEST_PARENT", "from-parent")
+	t.Setenv("VADA_TEST_PARENT", "from-parent")
 	seenPath := filepath.Join(t.TempDir(), "seen")
 	var in, out bytes.Buffer
 	probe := Probe{Name: "env", PermissionMode: "default", Prompts: []string{"ONE"}}
 	cmd := runCommand(t, runEnvRecord+runScript(runUserResult), seenPath)
-	cmd.Env = []string{"ORRERY_TEST_MARK=from-command"}
+	cmd.Env = []string{"VADA_TEST_MARK=from-command"}
 
 	outcome := runExecute(t, probe, cmd, Sinks{In: &in, Out: &out})
 

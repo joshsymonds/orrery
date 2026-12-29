@@ -17,7 +17,7 @@ func pendingAt() time.Time {
 // openPendingStore opens a migrated store file and returns it with its path, so a Reader reads the same file.
 func openPendingStore(t *testing.T) (*Store, string) {
 	t.Helper()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	seedMigrated(t, path)
 	s, err := Open(context.Background(), path, noSync())
 	if err != nil {

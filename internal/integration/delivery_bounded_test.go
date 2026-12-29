@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
+	v1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
 )
 
 func boundedProject(t *testing.T) *deliveryProject {
@@ -100,7 +100,7 @@ func reviewWork(t *testing.T, p *deliveryProject, s *v1.Design, want map[string]
 
 func TestBoundedClean(t *testing.T) {
 	p := boundedProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	peers := wave(t, p, p.repair(t))
 	snapshot := peers[0].Cwd
@@ -165,7 +165,7 @@ func TestBoundedClean(t *testing.T) {
 	reviewWork(t, p, s, map[string]int{"discovery": 5, "materiality": 1})
 	before := p.inspect(t, 0)
 	wantExit(t, daemon.stop(t), 0)
-	daemon = p.startOrreryd(t, true)
+	daemon = p.startVadad(t, true)
 	p.agree(t)
 	if after := p.inspect(t, 0); after.Version != before.Version {
 		t.Fatal("work after Delivered", after)
@@ -186,7 +186,7 @@ func boundedDefect(t *testing.T, delay, interrupted bool) {
 	p := boundedProject(t)
 	driver := newClockDriver(t)
 	p.env = clockEnv(p.env, driver)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	e := p.direct(t, "")
 	rev := e.commit(t, `sed -i 's/1:-null/2:-null/' list`)
@@ -347,7 +347,7 @@ func TestBoundedNoDeadline(t *testing.T) {
 	p := boundedProject(t)
 	driver := newClockDriver(t)
 	p.env = clockEnv(p.env, driver)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	peers := wave(t, p, p.repair(t))
 	peers[0].finish(t, "blocked", "Missing baseline behavior for empty output")
@@ -369,14 +369,14 @@ func TestBoundedNoDeadline(t *testing.T) {
 
 func TestBoundedRecovery(t *testing.T) {
 	p := boundedProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	rev := p.repair(t)
 	peers := wave(t, p, rev)
 	peers[0].finish(t, "done", "empty example holds")
 	before := p.returned(t, peers[0].Session).Reviews[0]
 	wantExit(t, daemon.stop(t), 0)
-	daemon = p.startOrreryd(t, true)
+	daemon = p.startVadad(t, true)
 	peers[1].finish(t, "blocked", "missing required evidence")
 	for _, r := range peers[2:] {
 		r.finish(t, "done", "checks hold")
@@ -455,7 +455,7 @@ func TestBoundedRecovery(t *testing.T) {
 
 func TestBoundedSupersession(t *testing.T) {
 	p := boundedProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	peers := wave(t, p, p.repair(t))
 	p.control(t, "replace", "replaceEngineer", "render")
@@ -492,7 +492,7 @@ func TestBoundedSupersession(t *testing.T) {
 
 func TestBoundedLegacyLimits(t *testing.T) {
 	p := boundedProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	a := p.agreement()
 	a["reviewLimits"] = fields{"capacity": 1, "starts": 6}
@@ -519,7 +519,7 @@ func TestBoundedMixedAssembly(t *testing.T) { boundedAssembly(t, true) }
 func boundedAssembly(t *testing.T, mixed bool) {
 	t.Helper()
 	p := boundedProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	p.agree(t)
 	d := p.next(t, "Director", "agreement")
@@ -631,7 +631,7 @@ func TestReviewInterfacePlanningUncovered(t *testing.T) { reviewInterface(t, tru
 func reviewInterface(t *testing.T, extra bool) {
 	t.Helper()
 	p := boundedProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	a := p.agreement()
 	a["reviewLimits"] = fields{"capacity": 2, "starts": 11}
@@ -709,7 +709,7 @@ func TestBoundedExperimentGap(t *testing.T) { boundedExperiment(t, "gap") }
 func boundedExperiment(t *testing.T, outcome string) {
 	t.Helper()
 	p := boundedProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	peers := wave(t, p, p.repair(t))
 	for n, id := range []string{"first", "variant", "other", "advice"} {
@@ -815,7 +815,7 @@ func boundedExperiment(t *testing.T, outcome string) {
 
 func TestConvergencePackets(t *testing.T) {
 	p := boundedProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	a := p.agreement()
 	if code, body := p.request(t, "Agree", a); code != 200 {
@@ -925,7 +925,7 @@ func TestLargeDiscoveryDeclaration(t *testing.T) {
 	p.git(t, "add", "gone.go")
 	p.git(t, "commit", "-qm", "old contract")
 	p.base = p.git(t, "rev-parse", "HEAD")
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	if code, body := p.request(t, "Agree", p.agreement()); code != 200 {
 		t.Fatal(body)
@@ -981,7 +981,7 @@ PY`)
 
 func TestMaterialityParallelCorrections(t *testing.T) {
 	p := boundedProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	e := p.direct(t, "")
 	rev := e.commit(t, "echo true >example")

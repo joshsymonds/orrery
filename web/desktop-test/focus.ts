@@ -1,6 +1,6 @@
 import { create } from "@bufbuild/protobuf";
 import type { Page } from "playwright-core";
-import { HeadlessSessionSchema } from "../src/gen/orrery/v1/orrery_pb";
+import { HeadlessSessionSchema } from "../src/gen/vada/v1/vada_pb";
 import { rowsFrom } from "../src/rows";
 import type { Capture, Scenario } from "./api";
 import { input, ipc } from "./compositor";
@@ -8,7 +8,7 @@ import { input, ipc } from "./compositor";
 const first = "focus-one";
 const second = "focus-two";
 const interruptMethod = "Control.Interrupt";
-const interrupt = "/orrery.v1.Control/Interrupt";
+const interrupt = "/vada.v1.Control/Interrupt";
 const list = "Sessions.ListHeadless";
 const composer = ".dock-input textarea:visible";
 const focused = composer + ":focus";
@@ -159,7 +159,7 @@ async function delayed(page: Page, capture: Capture, mode: string) {
   const release = await capture.service.hold(list);
   try {
     await Promise.all([
-      page.waitForRequest(request => request.url().endsWith("/orrery.v1.Sessions/ListHeadless")),
+      page.waitForRequest(request => request.url().endsWith("/vada.v1.Sessions/ListHeadless")),
       page.reload(),
     ]);
     while ((await capture.service.calls(list)).length === before) await page.evaluate(() => new Promise(requestAnimationFrame));

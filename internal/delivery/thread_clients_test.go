@@ -16,8 +16,8 @@ import (
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/proto"
 
-	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
-	public "github.com/joshsymonds/vada/internal/gen/orrery/v1"
+	v1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
+	public "github.com/joshsymonds/vada/internal/gen/vada/v1"
 	"github.com/joshsymonds/vada/internal/store"
 )
 
@@ -34,10 +34,10 @@ func TestRoleClients(t *testing.T) {
 	var independent projectLocation
 	androidOutput := t.TempDir()
 	env := []string{
-		"ORRERY_TEST_URL=" + web.origin,
-		"ORRERY_TEST_REPOSITORY_ID=" + target.key(),
-		"ORRERY_TEST_ANDROID_OUTPUT=" + androidOutput,
-		"ORRERY_TEST_SHIPPER_BUNDLE=" + filepath.Join(t.TempDir(), "shipper.cjs"),
+		"VADA_TEST_URL=" + web.origin,
+		"VADA_TEST_REPOSITORY_ID=" + target.key(),
+		"VADA_TEST_ANDROID_OUTPUT=" + androidOutput,
+		"VADA_TEST_SHIPPER_BUNDLE=" + filepath.Join(t.TempDir(), "shipper.cjs"),
 	}
 	run := func(program string, args ...string) string {
 		t.Helper()
@@ -104,7 +104,7 @@ func TestRoleClients(t *testing.T) {
 		}
 		expected = append(
 			expected,
-			item{Kind: "prompt", Text: text, Client: "orrery web", PromptID: seen.PromptID},
+			item{Kind: "prompt", Text: text, Client: "vada web", PromptID: seen.PromptID},
 			item{Kind: "reply", Text: seen.Reply, PromptID: seen.PromptID},
 		)
 		t.Log(out)
@@ -128,12 +128,12 @@ func TestRoleClients(t *testing.T) {
 		y.Controller = y.restarted()
 		y.ShipperChat = chatScript(shipDiscussion)
 		web, _, sender = threadClients(t, y, true)
-		env[0] = "ORRERY_TEST_URL=" + web.origin
-		env[1] = "ORRERY_TEST_REPOSITORY_ID=" + target.key()
+		env[0] = "VADA_TEST_URL=" + web.origin
+		env[1] = "VADA_TEST_REPOSITORY_ID=" + target.key()
 	}
 	restart()
 	retryThreadSend(t, y, web, expected[0].PromptID)
-	env = append(env, "ORRERY_TEST_EARLY_PROMPT="+expected[0].PromptID, "ORRERY_TEST_EARLY_ID="+earlyID)
+	env = append(env, "VADA_TEST_EARLY_PROMPT="+expected[0].PromptID, "VADA_TEST_EARLY_ID="+earlyID)
 	android("beforeElectron", "held", "")
 	electron("ask", "Why is publication held?")
 	turns, err := y.db.ServiceTurns(t.Context(), id)
@@ -184,8 +184,8 @@ func TestRoleClients(t *testing.T) {
 	defer detach.Close()
 	env = append(
 		env,
-		"ORRERY_TEST_DETACH="+detach.URL,
-		"ORRERY_TEST_REMOTE="+(projectLocation{"worker", remoteRepo}).key(),
+		"VADA_TEST_DETACH="+detach.URL,
+		"VADA_TEST_REMOTE="+(projectLocation{"worker", remoteRepo}).key(),
 	)
 	android("afterElectron", "lifted", lifted)
 	resumed, err := os.ReadFile(filepath.Join(androidOutput, "detached"))

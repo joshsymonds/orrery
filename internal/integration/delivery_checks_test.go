@@ -8,7 +8,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
+	v1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
 )
 
 // holdFirstCheck commits a mandatory check that builds in its checkout and
@@ -61,7 +61,7 @@ func checkStarts(s *v1.Design) int {
 // The same physical check survives a controller restart.
 func TestDeliveryNoCandidateCommands(t *testing.T) {
 	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	a := p.agreement()
 	a["checks"] = []string{"./check", "./check"}

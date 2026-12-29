@@ -119,7 +119,7 @@ func routesImportEveryFieldWant() llmroutes.Registry {
 func startRoutesRig(t *testing.T) (*store.Store, string) {
 	t.Helper()
 	dir := t.TempDir()
-	dbPath := filepath.Join(dir, "orrery.db")
+	dbPath := filepath.Join(dir, "vada.db")
 	storetest.Seed(t, dbPath)
 	st, err := store.Open(t.Context(), dbPath, storetest.NoSync())
 	if err != nil {
@@ -151,7 +151,7 @@ func startRoutesRig(t *testing.T) (*store.Store, string) {
 			t.Errorf("ServeWith after cleanup: %v", err)
 		}
 	})
-	return st, filepath.Join(dir, "orreryd.sock")
+	return st, filepath.Join(dir, "vadad.sock")
 }
 
 // writeRoutesFile writes doc to a file in a temp directory, and returns its path.
@@ -289,7 +289,7 @@ func TestRoutesImportRequiresImportAndFile(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			daemon := filepath.Join(t.TempDir(), "orreryd.sock")
+			daemon := filepath.Join(t.TempDir(), "vadad.sock")
 			code, stdout, stderr := runRoutesCLI(t, daemon, tc.args...)
 			if code != exitUsage {
 				t.Fatalf("exit code = %d, want %d; stderr %q", code, exitUsage, stderr)

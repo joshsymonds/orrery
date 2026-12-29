@@ -13,7 +13,7 @@ import (
 
 func openSyncStore(t *testing.T) *Store {
 	t.Helper()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	seedMigrated(t, path)
 	s, err := Open(context.Background(), path, noSync())
 	if err != nil {
@@ -423,7 +423,7 @@ func TestPruneRemovesEventsOlderThanRetention(t *testing.T) {
 
 func TestSyncPaneReturnsErrorWhileStoreIsWriteLocked(t *testing.T) {
 	ctx := context.Background()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	seedMigrated(t, path)
 	// A busy timeout of 0 fails the locked write at once, so the test waits out no timeout.
 	s, err := Open(ctx, path, noSync(), WithBusyTimeout(0))
@@ -446,7 +446,7 @@ func TestSyncPaneReturnsErrorWhileStoreIsWriteLocked(t *testing.T) {
 	if err != nil {
 		t.Fatalf("second connection: %v", err)
 	}
-	if _, err := conn.ExecContext(ctx, "BEGIN; SELECT orrery_internal.begin_write('all')"); err != nil {
+	if _, err := conn.ExecContext(ctx, "BEGIN; SELECT vada_internal.begin_write('all')"); err != nil {
 		t.Fatalf("take write lock: %v", err)
 	}
 

@@ -45,7 +45,7 @@ class HeadStore(context: Context) {
         }
 
     private companion object {
-        const val PREFERENCES_NAME = "orrery-settings"
+        const val PREFERENCES_NAME = "vada-settings"
         const val HIDDEN_KEY = "head-hidden"
         const val MACHINE_HIDDEN_KEY = "machine-hidden"
     }

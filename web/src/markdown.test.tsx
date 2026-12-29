@@ -6,7 +6,7 @@ import { render } from "preact";
 
 import { create } from "@bufbuild/protobuf";
 import { act } from "preact/test-utils";
-import { ConversationStateSchema } from "./gen/orrery/v1/orrery_pb";
+import { ConversationStateSchema } from "./gen/vada/v1/vada_pb";
 import { Markdown, imageContext } from "./markdown";
 import { installTestDom, removeTestDom } from "./testdom";
 
@@ -216,11 +216,11 @@ test("workspace links and images use the conversation and release their object U
   const revoked: string[] = [];
   const original = URL.revokeObjectURL;
   try {
-    window.localStorage.setItem("orrery.device", "test-device");
+    window.localStorage.setItem("vada.device", "test-device");
     Object.defineProperty(window, "fetch", { value: async (path: string, options: RequestInit) => {
       requests.push(new URL(path, "https://vada.test/"));
-      assert.equal(new Headers(options.headers).get("X-Orrery-Client"), "orrery web");
-      assert.equal(new Headers(options.headers).get("X-Orrery-Device"), "test-device");
+      assert.equal(new Headers(options.headers).get("X-Vada-Client"), "vada web");
+      assert.equal(new Headers(options.headers).get("X-Vada-Device"), "test-device");
       return new Response(new Blob(["bytes"], { type: "image/png" }));
     } });
     URL.revokeObjectURL = (url) => { revoked.push(url); original(url); };

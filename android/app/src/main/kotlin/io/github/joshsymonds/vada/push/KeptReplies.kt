@@ -59,7 +59,7 @@ class KeptReplies(context: Context) {
     }
 
     private companion object {
-        const val PREFERENCES_NAME = "orrery-kept-replies"
+        const val PREFERENCES_NAME = "vada-kept-replies"
         const val ENTRY_ID = "id"
         const val ENTRY_TEXT = "text"
         val LOCK = Any()

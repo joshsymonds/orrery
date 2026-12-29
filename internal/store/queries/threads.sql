@@ -20,7 +20,7 @@ FROM (
  WHERE session_id = $1 AND kind IN ('engine_prompt', 'engine_block')
  ORDER BY seq DESC LIMIT NULLIF(sqlc.arg(event_count)::bigint, 0)
 ) e LEFT JOIN deliveries d ON e.kind = 'engine_block' AND
- d.id = 'thread/' || (orrery_internal.project_json(e.payload) #>> '{messageId}')
+ d.id = 'thread/' || (vada_internal.project_json(e.payload) #>> '{messageId}')
 ORDER BY e.seq;
 
 -- name: ServiceSources :many
@@ -28,5 +28,5 @@ SELECT id, version, closed FROM deliveries WHERE position('/' in id) = 0 OR (NOT
 
 -- name: PendingScheduleProjects :many
 SELECT DISTINCT project_host, project_dir FROM project_schedules
-WHERE project_dir <> '' AND NOT orrery_internal.schedule_ended(data)
+WHERE project_dir <> '' AND NOT vada_internal.schedule_ended(data)
 ORDER BY project_host, project_dir;

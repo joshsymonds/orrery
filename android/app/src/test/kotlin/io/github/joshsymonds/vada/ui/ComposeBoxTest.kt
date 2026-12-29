@@ -18,7 +18,7 @@ import io.github.joshsymonds.vada.api.VadaClient
 import io.github.joshsymonds.vada.api.Reply
 import io.github.joshsymonds.vada.api.StreamEnd
 import io.github.joshsymonds.vada.awaitUntil
-import io.github.joshsymonds.orrery.gen.orrery.v1.HostStatusResponse
+import io.github.joshsymonds.vada.gen.vada.v1.HostStatusResponse
 import io.github.joshsymonds.vada.mainThreadAndroidComposeRule
 import io.github.joshsymonds.vada.push.KeptReplies
 import java.io.IOException
@@ -42,8 +42,8 @@ private const val FIRST_KEPT = "synthetic first kept reply"
 private const val SECOND_KEPT = "synthetic second kept reply"
 private const val TYPED = "synthetic typed draft"
 private const val OTHER_TEXT = "synthetic reply kept for another conversation"
-private const val HOST_PATH = "/orrery.v1.Host/Status"
-private const val WATCH_PATH = "/orrery.v1.Sessions/WatchConversation"
+private const val HOST_PATH = "/vada.v1.Host/Status"
+private const val WATCH_PATH = "/vada.v1.Sessions/WatchConversation"
 private val HOST_BODY: HostStatusResponse = HostStatusResponse.newBuilder().setHost(HOST).build()
 
 @RunWith(RobolectricTestRunner::class)

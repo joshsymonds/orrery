@@ -28,7 +28,7 @@ func TestProviderHolder(t *testing.T) {
 			t.Setenv("PATH", dir+":"+os.Getenv("PATH"))
 			t.Setenv("OPENAI_API_KEY", "unrelated")
 			l := testLocal(t, "", false)
-			l.cfg.Environ = append(l.cfg.Environ, "ORRERY_SOCKET=/tmp/unused.sock")
+			l.cfg.Environ = append(l.cfg.Environ, "VADA_SOCKET=/tmp/unused.sock")
 			if err = os.Mkdir(filepath.Join(l.cfg.StateDir, tc.exe+"-home"), 0700); err != nil {
 				t.Fatal(err)
 			}

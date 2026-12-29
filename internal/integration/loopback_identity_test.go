@@ -28,10 +28,10 @@ func TestLoopbackIdentity(t *testing.T) {
 		}
 		writeFile(t, filepath.Join(dir, "environ"), env, 0o600)
 	}
-	owner("101", "11111", "X=1\x00ORRERY_TEST_HOST=example-peer\x00")
+	owner("101", "11111", "X=1\x00VADA_TEST_HOST=example-peer\x00")
 	owner("102", "22222", "X=1\x00")
 	owner("103", "33333", "X=1\x00")
-	owner("104", "33333", "ORRERY_TEST_HOST=example-other\x00")
+	owner("104", "33333", "VADA_TEST_HOST=example-other\x00")
 
 	who := &loopback.LoopbackIdentity{Proc: proc}
 	// ownLogin precedes admission and needs no connected socket.

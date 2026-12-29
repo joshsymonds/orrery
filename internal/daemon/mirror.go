@@ -17,10 +17,10 @@ import (
 // single-line option value.
 const mirrorSeparator = "\x1f"
 
-// mirrorFieldCount is the number of fields mirrorFormat prints: @orrery_id and the twelve mirrored options.
+// mirrorFieldCount is the number of fields mirrorFormat prints: @vada_id and the twelve mirrored options.
 const mirrorFieldCount = 13
 
-// mirrorFormat is the display-message format that prints @orrery_id, then the twelve mirrored options in the
+// mirrorFormat is the display-message format that prints @vada_id, then the twelve mirrored options in the
 // order of store.Fields, separated by mirrorSeparator.
 const mirrorFormat = "#{" + protocol.OptionID + "}" + mirrorSeparator +
 	"#{" + protocol.OptionState + "}" + mirrorSeparator +
@@ -46,12 +46,12 @@ const tidyFormat = "#{pane_id}" + mirrorSeparator +
 	"#{session_name}" + mirrorSeparator +
 	"#{window_index}" + mirrorSeparator + mirrorFormat
 
-// mirrorReadCommand returns the display-message command that reads pane's @orrery_id and mirrored options.
+// mirrorReadCommand returns the display-message command that reads pane's @vada_id and mirrored options.
 func mirrorReadCommand(pane string) []string {
 	return []string{"display-message", "-p", "-t", pane, mirrorFormat}
 }
 
-// parsePaneRead decodes the output of mirrorReadCommand: the pane's @orrery_id, which is "" when it has none, and its
+// parsePaneRead decodes the output of mirrorReadCommand: the pane's @vada_id, which is "" when it has none, and its
 // mirrored options.
 func parsePaneRead(out string) (string, store.Fields, error) {
 	values := strings.Split(strings.TrimSuffix(out, "\n"), mirrorSeparator)
@@ -61,7 +61,7 @@ func parsePaneRead(out string) (string, store.Fields, error) {
 	return values[0], fieldsOf(values[1:]), nil
 }
 
-// SetPaneID sets the @orrery_id of pane on server to id, which a host mints for a pane that has none.
+// SetPaneID sets the @vada_id of pane on server to id, which a host mints for a pane that has none.
 func SetPaneID(ctx context.Context, server tmuxctl.Server, pane, id string) error {
 	client, err := tmuxctl.New(server)
 	if err != nil {
@@ -73,7 +73,7 @@ func SetPaneID(ctx context.Context, server tmuxctl.Server, pane, id string) erro
 	return nil
 }
 
-// ListPanes returns every pane of server, read with tidyFormat: each pane's tmux id, its @orrery_id, which is "" when
+// ListPanes returns every pane of server, read with tidyFormat: each pane's tmux id, its @vada_id, which is "" when
 // it has none, and its mirrored fields. It mints nothing.
 func ListPanes(ctx context.Context, server tmuxctl.Server) ([]store.Pane, error) {
 	client, err := tmuxctl.New(server)
@@ -101,7 +101,7 @@ func MintID() (string, error) {
 	return hex.EncodeToString(raw[:]), nil
 }
 
-// fieldsOf maps the twelve mirrored option values, in mirrorFormat order after @orrery_id, to store.Fields.
+// fieldsOf maps the twelve mirrored option values, in mirrorFormat order after @vada_id, to store.Fields.
 func fieldsOf(values []string) store.Fields {
 	return store.Fields{
 		State:               values[0],
@@ -119,7 +119,7 @@ func fieldsOf(values []string) store.Fields {
 	}
 }
 
-// parseTidyPanes decodes list-panes -a output printed with tidyFormat, one pane per line. The pane's @orrery_id
+// parseTidyPanes decodes list-panes -a output printed with tidyFormat, one pane per line. The pane's @vada_id
 // is empty when the pane has none.
 func parseTidyPanes(out string) ([]store.Pane, error) {
 	var panes []store.Pane

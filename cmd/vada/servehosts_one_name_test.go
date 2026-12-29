@@ -17,7 +17,7 @@ const oneNameServeHostsName = "synthetic-desk"
 func oneNameServeEnv(t *testing.T, contents string) func(string) string {
 	t.Helper()
 	config := t.TempDir()
-	dir := filepath.Join(config, "orrery")
+	dir := filepath.Join(config, "vada")
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatalf("make hosts directory: %v", err)
 	}

@@ -13,7 +13,7 @@ import (
 func TestStepEndFactsHeadlessListSkipsStepSessionWithRecentEvents(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openWriterAt(t, path)
 	recent := engineNowAt().Add(-time.Hour)
 	cutoff := engineNowAt().Add(-14 * 24 * time.Hour).Unix()

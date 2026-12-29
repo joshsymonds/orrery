@@ -10,8 +10,8 @@ import (
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/proto"
 
-	fleetv1 "github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1"
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
+	fleetv1 "github.com/joshsymonds/vada/internal/gen/vada/fleet/v1"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
 	"github.com/joshsymonds/vada/internal/open"
 	"github.com/joshsymonds/vada/internal/server"
 	"github.com/joshsymonds/vada/internal/store"
@@ -39,7 +39,7 @@ func controllerPickerHandler(t *testing.T, root string, controller storedReport,
 // read that health: the controller is one host like the others, and its node's report is the source of its status.
 func TestControllerRunsNodeServeStatusFromHealth(t *testing.T) {
 	t.Parallel()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openEventStore(t, path)
 	saveHealthMessage(t, s, routingController, time.Unix(reportUnix, 0), &fleetv1.Health{
 		Readings: &fleetv1.HostReadings{LoadPercent: statusLocalLoad, MemoryPercent: statusLocalMemory},
@@ -51,14 +51,14 @@ func TestControllerRunsNodeServeStatusFromHealth(t *testing.T) {
 		Now:      reportNow,
 	})
 
-	got, err := hostClient(t, handler).Status(t.Context(), connect.NewRequest(&orreryv1.HostStatusRequest{}))
+	got, err := hostClient(t, handler).Status(t.Context(), connect.NewRequest(&vadav1.HostStatusRequest{}))
 	if err != nil {
 		t.Fatalf("Host.Status: %v", err)
 	}
-	want := &orreryv1.HostStatusResponse{
+	want := &vadav1.HostStatusResponse{
 		Host:  routingController,
 		Stats: controllerStats(),
-		Hosts: []*orreryv1.HostEntry{{
+		Hosts: []*vadav1.HostEntry{{
 			Name: routingController, LoadPercent: statusLocalLoad, MemoryPercent: statusLocalMemory, Heard: reportUnix,
 			Reachable: true, Stats: controllerStats(),
 		}},
@@ -87,7 +87,7 @@ func TestControllerPanesThroughNodePickerFolders(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Picker.Propose: %v", err)
 	}
-	requireProposals(t, []*orreryv1.StartProposal{{Host: routingController, Dir: reported}}, got)
+	requireProposals(t, []*vadav1.StartProposal{{Host: routingController, Dir: reported}}, got)
 }
 
 // TestControllerPanesThroughNodePickerLoad proposes over a controller whose stored health reads a load and memory that

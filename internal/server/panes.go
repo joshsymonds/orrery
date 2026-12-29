@@ -15,15 +15,15 @@ import (
 
 	"github.com/joshsymonds/vada/internal/cli"
 	"github.com/joshsymonds/vada/internal/conversation"
-	v1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
-	orreryv1connect "github.com/joshsymonds/vada/internal/gen/orrery/v1/orreryv1connect"
+	v1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
+	vadav1connect "github.com/joshsymonds/vada/internal/gen/vada/v1/vadav1connect"
 	"github.com/joshsymonds/vada/internal/inotify"
 	"github.com/joshsymonds/vada/internal/protocol"
 	"github.com/joshsymonds/vada/internal/store"
 	"github.com/joshsymonds/vada/internal/tmuxctl"
 )
 
-// panesServer answers orrery.v1.Panes with the tmux client, conversation state, locks, seen and read reporters, and
+// panesServer answers vada.v1.Panes with the tmux client, conversation state, locks, seen and read reporters, and
 // clock it holds, the store reader its turn ends come from, and the change feed and keepalive timers its
 // WatchConversation streams run on. It also holds the sends reader that marks the echoes of a conversation, or nil when
 // it marks none. host is the Vada name each pane it lists names as its host.
@@ -99,10 +99,10 @@ func newPanesServer(
 	}
 }
 
-// newPanesHandler returns the path and handler that serve orrery.v1.Panes over local alone, with every call served by
+// newPanesHandler returns the path and handler that serve vada.v1.Panes over local alone, with every call served by
 // it. The handler runs under withResponseWriter, so a stream reaches its connection.
 func newPanesHandler(local panesServer) (string, http.Handler) {
-	path, handler := orreryv1connect.NewPanesHandler(local)
+	path, handler := vadav1connect.NewPanesHandler(local)
 	return path, withResponseWriter(handler)
 }
 
@@ -157,8 +157,8 @@ func (s panesServer) List(
 }
 
 // Rename answers Panes.Rename. The title is cleaned as store.CleanTitle cleans it, and a title that is blank or
-// over-long is invalid. The pane is checked as SendText checks it, and a pane with no @orrery_id is not a Vada pane,
-// so it is a failed precondition. The title is then the pane's @orrery_label.
+// over-long is invalid. The pane is checked as SendText checks it, and a pane with no @vada_id is not a Vada pane,
+// so it is a failed precondition. The title is then the pane's @vada_label.
 func (s panesServer) Rename(
 	ctx context.Context,
 	req *connect.Request[v1.PanesRenameRequest],
@@ -379,7 +379,7 @@ func paneMessages(panes []map[string]json.RawMessage) ([]*v1.Pane, error) {
 			QuestionHash:        questionHash,
 			NewestReply:         newestReply,
 			LastTurnEnd:         lastTurnEnd,
-			OrreryId:            vadaID,
+			VadaId:            vadaID,
 			Unbound:             pane.Command == "claude" && claudeSession == "",
 			ConversationSummary: summary,
 		})
@@ -387,7 +387,7 @@ func paneMessages(panes []map[string]json.RawMessage) ([]*v1.Pane, error) {
 	return out, nil
 }
 
-// paneExtras returns the claude_session, question_hash, newest_reply, last_turn_end and orrery_id of one pane object of
+// paneExtras returns the claude_session, question_hash, newest_reply, last_turn_end and vada_id of one pane object of
 // a listing, which paneJSON does not tag.
 func paneExtras(fields map[string]json.RawMessage) (string, string, int64, int64, string, error) {
 	var claudeSession, questionHash, vadaID string
@@ -472,7 +472,7 @@ func (s panesServer) echoEarlier(ctx context.Context, pane string) earlierFunc {
 // noTranscriptMessage is the message of the 404 a pane with no transcript is answered with.
 const noTranscriptMessage = "no transcript"
 
-// paneTranscript returns the transcript path in the @orrery_transcript option of pane, as conversationAnswer reads it.
+// paneTranscript returns the transcript path in the @vada_transcript option of pane, as conversationAnswer reads it.
 // It fails as conversationAnswer does when the option cannot be read or names no transcript.
 func (s panesServer) paneTranscript(ctx context.Context, pane string) (string, error) {
 	path, ok, err := s.tmux.PaneOption(ctx, pane, protocol.OptionTranscript)

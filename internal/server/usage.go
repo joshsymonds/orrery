@@ -7,7 +7,7 @@ import (
 
 	"connectrpc.com/connect"
 
-	orreryv1connect "github.com/joshsymonds/vada/internal/gen/orrery/v1/orreryv1connect"
+	vadav1connect "github.com/joshsymonds/vada/internal/gen/vada/v1/vadav1connect"
 	"github.com/joshsymonds/vada/internal/ledger"
 	"github.com/joshsymonds/vada/internal/store"
 )
@@ -15,7 +15,7 @@ import (
 // usageUnavailable is the fixed message for a usage read when serve has no ledger reader.
 const usageUnavailable = "usage ledger unavailable"
 
-// usageServer answers orrery.v1.Usage from the ledger reader. A nil ledger answers each read unavailable.
+// usageServer answers vada.v1.Usage from the ledger reader. A nil ledger answers each read unavailable.
 type usageServer struct {
 	ledger   *ledger.Reader
 	sessions *store.Reader
@@ -42,5 +42,5 @@ func newUsageHandler(
 	opts ...connect.HandlerOption,
 ) (string, http.Handler) {
 	options := append([]connect.HandlerOption{connect.WithReadMaxBytes(maxControlBody)}, opts...)
-	return orreryv1connect.NewUsageHandler(usageServer{ledger: ledger, sessions: sessions}, options...)
+	return vadav1connect.NewUsageHandler(usageServer{ledger: ledger, sessions: sessions}, options...)
 }

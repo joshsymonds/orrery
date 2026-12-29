@@ -10,7 +10,7 @@ import (
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/proto"
 
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
 	"github.com/joshsymonds/vada/internal/ledger"
 )
 
@@ -70,8 +70,8 @@ func readingsRequests() []readingRequest {
 
 // wantReadings returns the readings TestUsageReadings expects, in account then claim order. Account A's second
 // request replaces five_hour and seven_day and adds overage, retaining seven_day_sonnet at its original time.
-func wantReadings() []*orreryv1.UsageReading {
-	return []*orreryv1.UsageReading{
+func wantReadings() []*vadav1.UsageReading {
+	return []*vadav1.UsageReading{
 		{Account: readingsAccountA, Claim: readingsClaimFive, Utilization: new(0.5),
 			Reset_: new(readingsFiveReset), Status: "allowed", Observed: readingsSecond},
 		{Account: readingsAccountA, Claim: readingsClaimOverage, Status: "rejected", Observed: readingsSecond},
@@ -123,7 +123,7 @@ func TestUsageReadings(t *testing.T) {
 	usage := usageSpendClient(t, newSpendHandler(t, ledger.NewReader(path)))
 
 	t.Run("latest reading per account and claim", func(t *testing.T) {
-		got, err := usage.Readings(ctx, connect.NewRequest(&orreryv1.UsageReadingsRequest{}))
+		got, err := usage.Readings(ctx, connect.NewRequest(&vadav1.UsageReadingsRequest{}))
 		if err != nil {
 			t.Fatalf("Readings: %v", err)
 		}
@@ -190,7 +190,7 @@ func TestUsageReadings(t *testing.T) {
 
 	t.Run("no ledger", func(t *testing.T) {
 		unavailable := usageSpendClient(t, newSpendHandler(t, nil))
-		_, err := unavailable.Readings(ctx, connect.NewRequest(&orreryv1.UsageReadingsRequest{}))
+		_, err := unavailable.Readings(ctx, connect.NewRequest(&vadav1.UsageReadingsRequest{}))
 		if code := connect.CodeOf(err); code != connect.CodeUnavailable {
 			t.Errorf("Readings with no ledger: code %v, want %v (err %v)", code, connect.CodeUnavailable, err)
 		}
@@ -202,7 +202,7 @@ func TestUsageReadings(t *testing.T) {
 			t.Fatalf("write corrupt ledger: %v", err)
 		}
 		unreadable := usageSpendClient(t, newSpendHandler(t, ledger.NewReader(corrupt)))
-		_, err := unreadable.Readings(ctx, connect.NewRequest(&orreryv1.UsageReadingsRequest{}))
+		_, err := unreadable.Readings(ctx, connect.NewRequest(&vadav1.UsageReadingsRequest{}))
 		if code := connect.CodeOf(err); code != connect.CodeUnavailable {
 			t.Errorf("Readings of an unreadable ledger: code %v, want %v (err %v)", code, connect.CodeUnavailable, err)
 		}

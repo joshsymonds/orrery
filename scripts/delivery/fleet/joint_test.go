@@ -51,12 +51,12 @@ func TestJoint(t *testing.T) {
 				Permit:   permit{"permit", later},
 				Diff:     "diff",
 			}
-			if err = os.MkdirAll(h.path("share", "orrery"), private); err != nil {
+			if err = os.MkdirAll(h.path("share", "vada"), private); err != nil {
 				t.Fatal(err)
 			}
 			writeRevision := func(revision string) {
 				t.Helper()
-				if e := os.WriteFile(h.path("share", "orrery", "commit"), []byte(revision), privateFile); e != nil {
+				if e := os.WriteFile(h.path("share", "vada", "commit"), []byte(revision), privateFile); e != nil {
 					t.Fatal(e)
 				}
 			}

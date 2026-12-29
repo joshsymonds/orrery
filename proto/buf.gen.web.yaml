@@ -1,4 +1,4 @@
-# Codegen for the web client. Only orrery/v1 is generated (see the --path in the justfile's generate recipe).
+# Codegen for the web client. Only vada/v1 is generated (see the --path in the justfile's generate recipe).
 version: v2
 plugins:
   - local: protoc-gen-es

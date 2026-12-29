@@ -327,7 +327,7 @@ func TestSessionResumes(t *testing.T) {
 
 	t.Run("waiting notice is pushed once and not pushed again after a restart", func(t *testing.T) {
 		t.Parallel()
-		path := filepath.Join(t.TempDir(), "orrery.db")
+		path := filepath.Join(t.TempDir(), "vada.db")
 		first := openRestartStore(t, path)
 		rig := newRestartRig(t, first)
 		NewNotifier(NotifierConfig{Route: rig.router}).Notify(t.Context(), waiting)
@@ -368,7 +368,7 @@ func TestSessionResumes(t *testing.T) {
 
 		// The row is the one Notify writes for a notice that has not decided yet. The process then stops before the
 		// decision runs, so the row is still deciding at the restart.
-		path := filepath.Join(t.TempDir(), "orrery.db")
+		path := filepath.Join(t.TempDir(), "vada.db")
 		first := openRestartStore(t, path)
 		if err := first.PutNotice(t.Context(), store.NoticeRow{
 			ID:         1,

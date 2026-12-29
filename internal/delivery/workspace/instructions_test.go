@@ -24,7 +24,7 @@ func TestTrackedFollowsASymlinkedGuide(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	write(t, f.repo, "docs/deploy.md", "deploy\n")
-	link(t, f.repo, ".orrery/delivery.md", "../docs/deploy.md")
+	link(t, f.repo, ".vada/delivery.md", "../docs/deploy.md")
 	rev := commit(t, f.repo, "Guide as a link")
 
 	files, err := workspace.Tracked(t.Context(), f.repo, rev)
@@ -32,8 +32,8 @@ func TestTrackedFollowsASymlinkedGuide(t *testing.T) {
 		t.Fatalf("Tracked: %v", err)
 	}
 	want := git(t, f.repo, "rev-parse", rev+":docs/deploy.md")
-	if got := files[".orrery/delivery.md"]; got != want {
-		t.Errorf("Tracked[.orrery/delivery.md] = %q, want the blob of docs/deploy.md %q", got, want)
+	if got := files[".vada/delivery.md"]; got != want {
+		t.Errorf("Tracked[.vada/delivery.md] = %q, want the blob of docs/deploy.md %q", got, want)
 	}
 	if got := files["docs/deploy.md"]; got != want {
 		t.Errorf("Tracked[docs/deploy.md] = %q, want %q", got, want)
@@ -45,7 +45,7 @@ func TestTrackedFollowsChainsOfSymlinks(t *testing.T) {
 	f := newFixture(t)
 	write(t, f.repo, "docs/deploy.md", "deploy\n")
 	link(t, f.repo, "docs/runbook.md", "deploy.md")
-	link(t, f.repo, ".orrery/delivery.md", "../docs/runbook.md")
+	link(t, f.repo, ".vada/delivery.md", "../docs/runbook.md")
 	rev := commit(t, f.repo, "Chain of links")
 
 	files, err := workspace.Tracked(t.Context(), f.repo, rev)
@@ -53,7 +53,7 @@ func TestTrackedFollowsChainsOfSymlinks(t *testing.T) {
 		t.Fatalf("Tracked: %v", err)
 	}
 	want := git(t, f.repo, "rev-parse", rev+":docs/deploy.md")
-	for _, name := range []string{".orrery/delivery.md", "docs/runbook.md"} {
+	for _, name := range []string{".vada/delivery.md", "docs/runbook.md"} {
 		if got := files[name]; got != want {
 			t.Errorf("Tracked[%s] = %q, want %q", name, got, want)
 		}

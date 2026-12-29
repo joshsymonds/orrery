@@ -13,18 +13,18 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
-import io.github.joshsymonds.orrery.MainActivity
+import io.github.joshsymonds.vada.MainActivity
 import io.github.joshsymonds.vada.api.AlertBook
 import io.github.joshsymonds.vada.api.FakeInbox
 import io.github.joshsymonds.vada.api.FakeVadaServer
 import io.github.joshsymonds.vada.api.InboxAlert
 import io.github.joshsymonds.vada.api.Quiescence
-import io.github.joshsymonds.orrery.gen.orrery.v1.Alert
-import io.github.joshsymonds.orrery.gen.orrery.v1.AlertCleared
-import io.github.joshsymonds.orrery.gen.orrery.v1.HostStatusResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.ListHeadlessResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.PanesListResponse
-import io.github.joshsymonds.orrery.push.OrreryPushService
+import io.github.joshsymonds.vada.gen.vada.v1.Alert
+import io.github.joshsymonds.vada.gen.vada.v1.AlertCleared
+import io.github.joshsymonds.vada.gen.vada.v1.HostStatusResponse
+import io.github.joshsymonds.vada.gen.vada.v1.ListHeadlessResponse
+import io.github.joshsymonds.vada.gen.vada.v1.PanesListResponse
+import io.github.joshsymonds.vada.push.VadaPushService
 import io.github.joshsymonds.vada.push.PushNotifier
 import org.json.JSONObject
 import org.junit.After
@@ -57,11 +57,11 @@ class AlertClearedDroidTest {
         const val ALERT_TIME = 4_000_000_000L
         const val CLEARED_SEEN = ALERT_TIME + 60L
         const val HOST = "example-host"
-        const val HOST_STATUS = "/orrery.v1.Host/Status"
-        const val PANES_LIST = "/orrery.v1.Panes/List"
-        const val LIST_HEADLESS = "/orrery.v1.Sessions/ListHeadless"
-        const val ALERT_PREFERENCES = "orrery-alerts"
-        const val SETTINGS_PREFERENCES = "orrery-settings"
+        const val HOST_STATUS = "/vada.v1.Host/Status"
+        const val PANES_LIST = "/vada.v1.Panes/List"
+        const val LIST_HEADLESS = "/vada.v1.Sessions/ListHeadless"
+        const val ALERT_PREFERENCES = "vada-alerts"
+        const val SETTINGS_PREFERENCES = "vada-settings"
         const val INSTANCE = "default"
         const val BELL = "open-notices"
         const val UNREAD = "notices-unread"
@@ -164,9 +164,9 @@ class AlertClearedDroidTest {
      * while the app was not running. The stream is not the setup, since an alert it takes is recorded and acked delivered,
      * and posts nothing.
      */
-    private fun postedUnreadAlerts(): OrreryPushService {
+    private fun postedUnreadAlerts(): VadaPushService {
         AlertBook(application) { ALERT_TIME }.listed(listOf(inboxAlert(cleared), inboxAlert(kept)))
-        val service = Robolectric.buildService(OrreryPushService::class.java).create().get()
+        val service = Robolectric.buildService(VadaPushService::class.java).create().get()
         service.onMessage(PushMessage(alertPush(cleared), decrypted = true), INSTANCE)
         service.onMessage(PushMessage(alertPush(kept), decrypted = true), INSTANCE)
         // Each push acks its alert delivered on the background; the wait ends once both acks have reached the server.

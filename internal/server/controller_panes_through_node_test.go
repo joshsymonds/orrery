@@ -16,9 +16,9 @@ import (
 	"connectrpc.com/connect"
 
 	"github.com/joshsymonds/vada/internal/fleetagent"
-	fleetv1 "github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1"
-	fleetv1connect "github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1/fleetv1connect"
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
+	fleetv1 "github.com/joshsymonds/vada/internal/gen/vada/fleet/v1"
+	fleetv1connect "github.com/joshsymonds/vada/internal/gen/vada/fleet/v1/fleetv1connect"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
 	"github.com/joshsymonds/vada/internal/holderhost"
 	"github.com/joshsymonds/vada/internal/node"
 	"github.com/joshsymonds/vada/internal/open"
@@ -174,7 +174,7 @@ func (c beatClock) After(time.Duration) <-chan time.Time {
 // controller is no longer refused as unavailable.
 func awaitControllerNode(t *testing.T, rig *paneWorkRig) {
 	t.Helper()
-	probe := &fleetv1.Work{Kind: &fleetv1.Work_Screen{Screen: &orreryv1.ScreenRequest{Pane: routingPane}}}
+	probe := &fleetv1.Work{Kind: &fleetv1.Work_Screen{Screen: &vadav1.ScreenRequest{Pane: routingPane}}}
 	waittest.Until(t, nil, "host "+routingController+" takes its work", func() bool {
 		_, err := rig.fleet.Call(t.Context(), connect.NewRequest(&fleetv1.HostsCallRequest{
 			Host: routingController, Work: probe,
@@ -209,7 +209,7 @@ func controllerServe(
 }
 
 // heartbeatWithPanes returns a heartbeat that reports panes, and no folders.
-func heartbeatWithPanes(panes ...*orreryv1.Pane) *fleetv1.Heartbeat {
+func heartbeatWithPanes(panes ...*vadav1.Pane) *fleetv1.Heartbeat {
 	heartbeat := &fleetv1.Heartbeat{}
 	for _, pane := range panes {
 		heartbeat.Panes = append(heartbeat.Panes, &fleetv1.HostPane{Pane: pane})
@@ -226,11 +226,11 @@ func TestControllerPanesThroughNodeList(t *testing.T) {
 	path := seedReports(t,
 		storedReport{
 			host: routingController, heard: time.Unix(reportUnix, 0),
-			heartbeat: heartbeatWithPanes(&orreryv1.Pane{Id: "%3", Session: "controller-session"}),
+			heartbeat: heartbeatWithPanes(&vadav1.Pane{Id: "%3", Session: "controller-session"}),
 		},
 		storedReport{
 			host: routingHost, heard: time.Unix(reportUnix, 0),
-			heartbeat: heartbeatWithPanes(&orreryv1.Pane{Id: "%4", Session: "host-session"}),
+			heartbeat: heartbeatWithPanes(&vadav1.Pane{Id: "%4", Session: "host-session"}),
 		},
 	)
 	handler := controllerServe(t, tmux, path, nil, []string{routingHost}, nil)
@@ -320,7 +320,7 @@ func (h *hostsRecorder) Call(
 	h.note(req.Msg.GetHost())
 	return connect.NewResponse(&fleetv1.HostsCallResponse{Result: &fleetv1.Result{
 		Ok:     true,
-		Answer: &fleetv1.Result_Screen{Screen: &orreryv1.ScreenResponse{Screen: []byte("synthetic screen")}},
+		Answer: &fleetv1.Result_Screen{Screen: &vadav1.ScreenResponse{Screen: []byte("synthetic screen")}},
 	}}), nil
 }
 
@@ -340,7 +340,7 @@ func (h *hostsRecorder) Watch(
 	stream *connect.ServerStream[fleetv1.HostsWatchResponse],
 ) error {
 	h.note(req.Msg.GetHost())
-	if err := stream.Send(&fleetv1.HostsWatchResponse{Delta: &orreryv1.WatchConversationResponse{}}); err != nil {
+	if err := stream.Send(&fleetv1.HostsWatchResponse{Delta: &vadav1.WatchConversationResponse{}}); err != nil {
 		return err
 	}
 	<-ctx.Done()
@@ -369,17 +369,17 @@ func TestControllerPanesThroughNodeCalls(t *testing.T) {
 	path := seedReports(t)
 	client := panesClient(t, controllerServe(t, tmux, path, fleet, []string{routingHost}, nil))
 
-	if _, err := client.Screen(t.Context(), connect.NewRequest(&orreryv1.ScreenRequest{
+	if _, err := client.Screen(t.Context(), connect.NewRequest(&vadav1.ScreenRequest{
 		Pane: routingPane, Host: routingController,
 	})); err != nil {
 		t.Fatalf("Panes.Screen of the controller's pane: %v", err)
 	}
-	if _, err := client.MarkSeen(t.Context(), connect.NewRequest(&orreryv1.MarkSeenRequest{
+	if _, err := client.MarkSeen(t.Context(), connect.NewRequest(&vadav1.MarkSeenRequest{
 		Pane: routingPane, Host: routingController,
 	})); err != nil {
 		t.Fatalf("Panes.MarkSeen of the controller's pane: %v", err)
 	}
-	stream := openConversation(t, client, &orreryv1.WatchConversationRequest{
+	stream := openConversation(t, client, &vadav1.WatchConversationRequest{
 		Pane: routingPane, Host: routingController,
 	})
 	stream.next(t)
@@ -402,7 +402,7 @@ func (failingWatchHosts) Watch(
 	_ *connect.Request[fleetv1.HostsWatchRequest],
 	stream *connect.ServerStream[fleetv1.HostsWatchResponse],
 ) error {
-	if err := stream.Send(&fleetv1.HostsWatchResponse{Delta: &orreryv1.WatchConversationResponse{}}); err != nil {
+	if err := stream.Send(&fleetv1.HostsWatchResponse{Delta: &vadav1.WatchConversationResponse{}}); err != nil {
 		return err
 	}
 	return connect.NewError(connect.CodeInternal, errors.New("internal server error"))
@@ -419,7 +419,7 @@ func TestControllerPanesThroughNodeWatchFailureReachesClient(t *testing.T) {
 	path := seedReports(t)
 	client := panesClient(t, controllerServe(t, tmux, path, fleet, []string{routingHost}, nil))
 
-	stream := openConversation(t, client, &orreryv1.WatchConversationRequest{
+	stream := openConversation(t, client, &vadav1.WatchConversationRequest{
 		Pane: routingPane, Host: routingController,
 	})
 	stream.next(t)

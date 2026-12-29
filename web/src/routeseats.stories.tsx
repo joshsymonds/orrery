@@ -4,7 +4,7 @@
 import { create } from "@bufbuild/protobuf";
 
 import type { Stories } from "./catalog/story";
-import { RouteRegistrySchema } from "./gen/orrery/v1/accounts_pb";
+import { RouteRegistrySchema } from "./gen/vada/v1/accounts_pb";
 import { registry } from "./fixtures/accounts";
 import { RouteSeats as RouteSeatsView } from "./routeseats";
 

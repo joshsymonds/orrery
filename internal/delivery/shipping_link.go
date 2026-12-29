@@ -17,7 +17,7 @@ import (
 	"github.com/joshsymonds/vada/internal/delivery/capture"
 	"github.com/joshsymonds/vada/internal/delivery/rollout"
 	"github.com/joshsymonds/vada/internal/delivery/selection"
-	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
+	v1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
 )
 
 // ships reports whether a record can affect when software is published.
@@ -850,7 +850,7 @@ func (s *state) unrelate(i *v1.Invocation, op string, r *v1.ShippingRelation) er
 	return nil
 }
 
-// instruct records an owner decision about timing. Orrery applies it from the
+// instruct records an owner decision about timing. Vada applies it from the
 // next decision on, and again before each write. Operation IDs are unique in
 // one Design only, so the Design is part of the instruction's own ID.
 func (s *state) instruct(op string, i *v1.ShippingInstruction, l *lane, now time.Time) error {

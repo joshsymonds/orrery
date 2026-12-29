@@ -28,7 +28,7 @@ rm -- "$target/verified"
 # Starting a server writes to its directory. Start a copy.
 copy=$target/source
 cp -a --reflink=auto -- "$source" "$copy"
-sockets=$(mktemp -d /tmp/orrery-cutover.XXXXXXXX)
+sockets=$(mktemp -d /tmp/vada-cutover.XXXXXXXX)
 mkdir "$sockets/old" "$sockets/new"
 stop() {
     for data in "$copy" "$target/pgdata"; do
@@ -43,16 +43,16 @@ start() {
 start "$copy" old
 start "$target/pgdata" new
 
-export PGUSER=orrery_owner PGDATABASE=orrery
+export PGUSER=vada_owner PGDATABASE=vada
 sql() { psql -XAtq -v ON_ERROR_STOP=1 -h "$sockets/$1" "${@:2}"; }
 
-digest='SELECT digest FROM orrery_internal.controller_schema'
+digest='SELECT digest FROM vada_internal.controller_schema'
 [[ $(sql old -c "$digest") != "$(sql new -c "$digest")" ]] ||
     refuse 'The source already has this schema. It needs no cutover.'
 
 # controller_schema describes the cluster it is in. Every other table is data.
 tables="FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-    WHERE c.relkind = 'r' AND n.nspname IN ('public','orrery_internal') AND c.relname <> 'controller_schema'"
+    WHERE c.relkind = 'r' AND n.nspname IN ('public','vada_internal') AND c.relname <> 'controller_schema'"
 columns="SELECT format('%s.%s.%s %s%s', n.nspname, c.relname, a.attname, format_type(a.atttypid, a.atttypmod),
         CASE WHEN a.attnotnull THEN ' not null' ELSE '' END)
     FROM pg_attribute a JOIN pg_class c ON c.oid = a.attrelid JOIN pg_namespace n ON n.oid = c.relnamespace
@@ -77,7 +77,7 @@ sql new -c 'SET session_replication_role = replica' \
     -c 'DELETE FROM public.pending_notice_ids WHERE id = 1' \
     -c 'DELETE FROM public.usage_account_revision WHERE id = 1'
 pg_dump -h "$sockets/old" --data-only --format=custom --file="$target/data.dump" \
-    --schema=public --schema=orrery_internal --exclude-table=orrery_internal.controller_schema
+    --schema=public --schema=vada_internal --exclude-table=vada_internal.controller_schema
 PGOPTIONS='-c session_replication_role=replica' pg_restore -h "$sockets/new" -d "$PGDATABASE" \
     --data-only --single-transaction --exit-on-error "$target/data.dump"
 

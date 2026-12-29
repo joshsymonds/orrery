@@ -1,0 +1,57 @@
+syntax = "proto3";
+package vada.engine.v1;
+
+import "vada/engine/v1/delivery.proto";
+
+service Commands {
+  rpc RunCommand(RunCommandRequest) returns (RunCommandResponse);
+}
+
+message RunCommandRequest {
+  string operation_id = 1;
+  string host = 2;
+  repeated string argv = 3;
+  string directory = 4;
+  bool cancel = 5;
+  bool await = 6;
+  Schedule schedule = 7;
+  bool reuse = 8;
+  string design_id = 9;
+  int64 generation = 10;
+  string revision = 11;
+  repeated string blueprints = 12;
+  bool readback = 13;
+  string release = 14;
+  string destination = 15;
+  // The conversation cites a verified owner request for project setup.
+  string owner_instruction = 16;
+}
+
+message RunCommandResponse {
+  string operation_id = 1;
+  string host = 2;
+  string phase = 3;
+  optional int32 exit_code = 4;
+  string output = 5;
+  bool truncated = 6;
+  bool redacted = 7;
+  string limitation = 8;
+  string execution = 9;
+  ProcessPlacement placement = 10;
+  CommandAttempt attempt = 11;
+  Observation observation = 12;
+}
+
+// Private worker input. Never included in a Commands service response.
+message CommandProfile {
+  ProjectEnvironment public = 1;
+  map<string, string> values = 2;
+  map<string, bytes> files = 3;
+  map<string, string> trusted = 4;
+  repeated ApprovedInputs approved = 5;
+  string setup = 6;
+}
+
+message ApprovedInputs {
+  map<string, string> inputs = 1;
+}

@@ -8,8 +8,8 @@ with open('launches', 'a') as log:
     print(json.dumps({
         'argv': sys.argv[1:],
         'home': os.environ['CODEX_HOME'],
-        'session': os.environ['ORRERY_SESSION'],
-        'leaked': [k for k in ('ANTHROPIC_API_KEY', 'OPENAI_API_KEY', 'TMUX', 'ORRERY_SUMMARIZER') if k in os.environ],
+        'session': os.environ['VADA_SESSION'],
+        'leaked': [k for k in ('ANTHROPIC_API_KEY', 'OPENAI_API_KEY', 'TMUX', 'VADA_SUMMARIZER') if k in os.environ],
     }), file=log)
 
 initialized = False
@@ -21,7 +21,7 @@ for line in sys.stdin:
     if method == 'initialize':
         assert not initialized
         initialized = True
-        result = {'userAgent': 'test-orrery', 'codexHome': os.environ['CODEX_HOME']}
+        result = {'userAgent': 'test-vada', 'codexHome': os.environ['CODEX_HOME']}
     elif method == 'account/read':
         assert initialized and request['params'] == {'refreshToken': False}
         result = {'account': {'type': 'chatgpt', 'email': None, 'workspaceName': None, 'planType': 'unknown'},
@@ -43,7 +43,7 @@ for line in sys.stdin:
     elif method == 'turn/start':
         def emit(method, **params):
             print(json.dumps({'method': method, 'params': dict(threadId='example-thread', **params)}), flush=True)
-        turn = {'id': os.environ['ORRERY_SESSION'], 'status': 'inProgress'}
+        turn = {'id': os.environ['VADA_SESSION'], 'status': 'inProgress'}
         print(json.dumps({'id': request['id'], 'result': {'turn': turn}}), flush=True)
         fixture = json.loads(Path('reports.json').read_text())
         for sample in fixture['reports']:
@@ -65,7 +65,7 @@ for line in sys.stdin:
             result = {'data': [{'item': {'type': 'userMessage', 'clientId': 'carried'}}],
                       'nextCursor': None}
     elif method == 'mcpServerStatus/list':
-        result = {'data': [{'name': 'orrery', 'tools': {'step_list': {'name': 'step_list'}}}]}
+        result = {'data': [{'name': 'vada', 'tools': {'step_list': {'name': 'step_list'}}}]}
     else:
         raise AssertionError(method)
     print(json.dumps({'id': request['id'], 'result': result}), flush=True)

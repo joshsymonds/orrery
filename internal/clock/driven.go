@@ -255,7 +255,7 @@ func (d *Driver) Path() string {
 	return d.path
 }
 
-// Env returns the environment entry "ORRERY_CLOCK=<path>" that points a process at the driven clock.
+// Env returns the environment entry "VADA_CLOCK=<path>" that points a process at the driven clock.
 func (d *Driver) Env() string {
 	return Env + "=" + d.path
 }

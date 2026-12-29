@@ -247,7 +247,7 @@ class AlertBook(
     }
 
     companion object {
-        private const val PREFERENCES_NAME = "orrery-alerts"
+        private const val PREFERENCES_NAME = "vada-alerts"
         private const val RECORDS_KEY = "alerts"
         private const val POSTED_KEY = "posted"
         private const val ACKS_KEY = "acks"

@@ -65,7 +65,7 @@ func (r *cadenceRun) exec(_ context.Context, cmd *exec.Cmd) error {
 		account, pinned = strings.CutPrefix(headers[0], idleProbeHeaderText)
 	}
 	if !pinned {
-		r.t.Errorf("probe %q has no single X-Orrery-Account pin: %q", cmd.Args, headers)
+		r.t.Errorf("probe %q has no single X-Vada-Account pin: %q", cmd.Args, headers)
 	}
 	model, _ := idleProbeFlag(cmd.Args, "--model")
 	offset := r.clock.now.Sub(r.start)

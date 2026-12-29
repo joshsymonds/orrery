@@ -10,7 +10,7 @@ func TestDeliveryHandoffNewBlocker(t *testing.T) {
 	for _, mode := range []string{"received", "acknowledged"} {
 		t.Run(mode, func(t *testing.T) {
 			p := newDeliveryProject(t)
-			daemon := p.startOrreryd(t, true)
+			daemon := p.startVadad(t, true)
 			defer func() { wantExit(t, daemon.stop(t), 0) }()
 			e := p.direct(t, "")
 			e.act(t, "device", "wait", fields{"event": "device-ready", "detail": "need phone"})
@@ -37,7 +37,7 @@ func TestDeliveryHandoffScratch(t *testing.T) {
 	for _, name := range []string{"example", "scratch.log"} {
 		t.Run(name, func(t *testing.T) {
 			p := newDeliveryProject(t)
-			daemon := p.startOrreryd(t, true)
+			daemon := p.startVadad(t, true)
 			defer func() { wantExit(t, daemon.stop(t), 0) }()
 			e := p.direct(t, "")
 			rev := e.commit(t, `sed -i 's/:-null/-/' list`)
@@ -56,7 +56,7 @@ func TestDeliveryHandoffScratch(t *testing.T) {
 
 func TestDeliveryHandoffAccountWait(t *testing.T) {
 	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	e := p.direct(t, "")
 	e.act(t, "device", "wait", fields{"event": "device-ready", "detail": "would like phone"})
@@ -86,7 +86,7 @@ func TestDeliveryHandoffAccountWait(t *testing.T) {
 
 func TestDeliveryHandoffAmendDuringReview(t *testing.T) {
 	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	p.repair(t)
 	r := p.next(t, "Reviewer", "candidate")
@@ -112,7 +112,7 @@ func TestDeliveryHandoffAmendDuringReview(t *testing.T) {
 
 func TestDeliveryHandoffOwnerMessage(t *testing.T) {
 	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	p.agree(t)
 	d := p.next(t, "Director", "agreement")

@@ -11,20 +11,20 @@ import (
 func TestReapKillsOnlyTheHoldersOfTestBinariesThatAreGone(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
-	// The live test binary 100 built into orrery-holder-bin-100-1; its holder stays.
+	// The live test binary 100 built into vada-holder-bin-100-1; its holder stays.
 	writeProc(t, root, 100, "/tmp/go-build/enginehost.test")
-	writeProc(t, root, 201, "/tmp/orrery-holder-bin-100-1/orrery", "holder", "--session", "a")
+	writeProc(t, root, 201, "/tmp/vada-holder-bin-100-1/vada", "holder", "--session", "a")
 	// The gone binary 300's holder is an orphan, and so is the gone binary 400's.
-	writeProc(t, root, 202, "/tmp/orrery-holder-bin-300-22/orrery", "holder", "--session", "b")
-	writeProc(t, root, 203, "/tmp/orrery-holder-bin-400-333/orrery", "holder")
+	writeProc(t, root, 202, "/tmp/vada-holder-bin-300-22/vada", "holder", "--session", "b")
+	writeProc(t, root, 203, "/tmp/vada-holder-bin-400-333/vada", "holder")
 	// Neither a hook run from a gone build, nor the owner's own Vada binary, nor a build outside the temporary directory,
 	// nor one named without a pid, is a test's holder.
-	writeProc(t, root, 204, "/tmp/orrery-holder-bin-300-22/orrery", "hook", "cron")
-	writeProc(t, root, 205, "/nix/store/x-orrery/bin/orrery", "holder", "--session", "c")
-	writeProc(t, root, 206, "/var/tmp/orrery-holder-bin-300-22/orrery", "holder")
-	writeProc(t, root, 207, "/tmp/orrery-holder-bin-123456/orrery", "holder")
+	writeProc(t, root, 204, "/tmp/vada-holder-bin-300-22/vada", "hook", "cron")
+	writeProc(t, root, 205, "/nix/store/x-vada/bin/vada", "holder", "--session", "c")
+	writeProc(t, root, 206, "/var/tmp/vada-holder-bin-300-22/vada", "holder")
+	writeProc(t, root, 207, "/tmp/vada-holder-bin-123456/vada", "holder")
 	// A gone binary's holder built under the second temporary directory is an orphan too.
-	writeProc(t, root, 208, "/var/run/user-tmp/orrery-holder-bin-500-4/orrery", "holder")
+	writeProc(t, root, 208, "/var/run/user-tmp/vada-holder-bin-500-4/vada", "holder")
 	var killed []int
 	var removed []string
 	reaper := Reaper{
@@ -47,9 +47,9 @@ func TestReapKillsOnlyTheHoldersOfTestBinariesThatAreGone(t *testing.T) {
 		t.Fatalf("Reap: %v", err)
 	}
 	want := []Orphan{
-		{PID: 202, Bin: "/tmp/orrery-holder-bin-300-22/orrery", Owner: 300},
-		{PID: 203, Bin: "/tmp/orrery-holder-bin-400-333/orrery", Owner: 400},
-		{PID: 208, Bin: "/var/run/user-tmp/orrery-holder-bin-500-4/orrery", Owner: 500},
+		{PID: 202, Bin: "/tmp/vada-holder-bin-300-22/vada", Owner: 300},
+		{PID: 203, Bin: "/tmp/vada-holder-bin-400-333/vada", Owner: 400},
+		{PID: 208, Bin: "/var/run/user-tmp/vada-holder-bin-500-4/vada", Owner: 500},
 	}
 	if !reflect.DeepEqual(reaped, want) {
 		t.Errorf("Reap = %+v, want %+v", reaped, want)
@@ -58,7 +58,7 @@ func TestReapKillsOnlyTheHoldersOfTestBinariesThatAreGone(t *testing.T) {
 		t.Errorf("killed = %v, want %v: each orphan", killed, want)
 	}
 	if wantRemoved := []string{
-		"/tmp/orrery-holder-bin-300-22", "/tmp/orrery-holder-bin-400-333", "/var/run/user-tmp/orrery-holder-bin-500-4",
+		"/tmp/vada-holder-bin-300-22", "/tmp/vada-holder-bin-400-333", "/var/run/user-tmp/vada-holder-bin-500-4",
 	}; !reflect.DeepEqual(
 		removed, wantRemoved,
 	) {
@@ -68,7 +68,7 @@ func TestReapKillsOnlyTheHoldersOfTestBinariesThatAreGone(t *testing.T) {
 
 func TestMainBuildsIntoADirectoryThatNamesItsTestBinary(t *testing.T) {
 	t.Parallel()
-	bin := filepath.Join(filepath.SplitList(os.Getenv("PATH"))[0], "orrery")
+	bin := filepath.Join(filepath.SplitList(os.Getenv("PATH"))[0], "vada")
 	// Main made its build directory in the temporary directory os.TempDir names, TMPDIR or else /tmp.
 	temp := os.Getenv("TMPDIR")
 	if temp == "" {
@@ -103,7 +103,7 @@ func TestDefaultReaperIncludesSharedAndStandaloneBuilds(t *testing.T) {
 func TestReapSparesAPidReusedBeforeItsKill(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
-	writeProc(t, root, 202, "/tmp/orrery-holder-bin-300-22/orrery", "holder")
+	writeProc(t, root, 202, "/tmp/vada-holder-bin-300-22/vada", "holder")
 	reaper := Reaper{ProcRoot: root, TempDirs: []string{"/tmp"}, RemoveAll: func(string) error { return nil }}
 	var stillAtKill bool
 	reaper.Kill = func(_ int, still func() bool) error {

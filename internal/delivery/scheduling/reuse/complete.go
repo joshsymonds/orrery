@@ -16,7 +16,7 @@ import (
 	"time"
 )
 
-const resultFormat = "orrery-reuse-result/1"
+const resultFormat = "vada-reuse-result/1"
 
 // Complete verifies and records how the current launch ended, and returns the outcome its consumers will see. That
 // differs from the reported one when a required output is missing or the work ran with other inputs than were claimed.

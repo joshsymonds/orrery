@@ -5,7 +5,7 @@ import { create } from "@bufbuild/protobuf";
 import { type JSX, render } from "preact";
 
 import { Dir } from "./dir";
-import { type HostEntry, HostEntrySchema, type HostStatusResponse, HostStatusResponseSchema } from "./gen/orrery/v1/orrery_pb";
+import { type HostEntry, HostEntrySchema, type HostStatusResponse, HostStatusResponseSchema } from "./gen/vada/v1/vada_pb";
 import { HostsView } from "./hostsview";
 import { PaneStrip } from "./strip";
 import { assertNone, installTestDom, removeTestDom } from "./testdom";

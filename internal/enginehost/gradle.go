@@ -49,14 +49,14 @@ func gradleShared() []string {
 }
 
 // MachineGradleDir returns the directory of the machine's Gradle settings for vadad's runs, as getenv names it:
-// gradle in the Vada config directory, $XDG_CONFIG_HOME/orrery, else $HOME/.config/orrery. It returns "" when getenv
+// gradle in the Vada config directory, $XDG_CONFIG_HOME/vada, else $HOME/.config/vada. It returns "" when getenv
 // names neither.
 func MachineGradleDir(getenv func(string) string) string {
 	if config := getenv("XDG_CONFIG_HOME"); config != "" {
-		return filepath.Join(config, "orrery", "gradle")
+		return filepath.Join(config, "vada", "gradle")
 	}
 	if home := getenv("HOME"); home != "" {
-		return filepath.Join(home, ".config", "orrery", "gradle")
+		return filepath.Join(home, ".config", "vada", "gradle")
 	}
 	return ""
 }
@@ -115,7 +115,7 @@ func GradleEnviron(
 }
 
 // gradleWritingSuffix ends the name a file of the Gradle home is written under before it is renamed into place.
-const gradleWritingSuffix = ".orrery-writing"
+const gradleWritingSuffix = ".vada-writing"
 
 // writeReplacing writes data to path through files in one step: under path's name with gradleWritingSuffix, then
 // renamed over path.

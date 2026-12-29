@@ -10,7 +10,7 @@ const permissionOptions: QuestionOption[] = [
   { label: "3 No", description: "" },
 ];
 
-// parseQuestion reads a pane's stored @orrery_question the way the phone does. An AskUserQuestion value
+// parseQuestion reads a pane's stored @vada_question the way the phone does. An AskUserQuestion value
 // gives its first question's text and one option per entry. A tool permission value gives "tool: detail"
 // and the three permission options. Anything else, including text that is not a JSON object, is its own title.
 export function parseQuestion(stored: string): ParsedQuestion {
@@ -82,7 +82,7 @@ export interface QuestionShape {
   count: number;
 }
 
-// readQuestion reads a pane's stored @orrery_question as the shape its Ask draws. It follows the rule parseQuestion
+// readQuestion reads a pane's stored @vada_question as the shape its Ask draws. It follows the rule parseQuestion
 // reads the value by: text that is not a JSON object, and an object with no tool or question, is text.
 export function readQuestion(stored: string): QuestionShape {
   const text: QuestionShape = { kind: "text", tool: "", detail: "", count: 1 };

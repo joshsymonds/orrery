@@ -3,7 +3,7 @@ import { test } from "node:test";
 
 import { create, type MessageInitShape } from "@bufbuild/protobuf";
 
-import { WatchResponseSchema } from "./gen/orrery/v1/orrery_pb";
+import { WatchResponseSchema } from "./gen/vada/v1/vada_pb";
 import { changesRows } from "./refresh";
 
 // A headless session the page lists as a row.

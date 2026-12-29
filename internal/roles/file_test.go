@@ -12,7 +12,7 @@ import (
 // writeRoleDefinitions writes text as the role file under configHome and returns its path.
 func writeRoleDefinitions(t *testing.T, configHome, text string) string {
 	t.Helper()
-	path := filepath.Join(configHome, "orrery", "role-definitions.toml")
+	path := filepath.Join(configHome, "vada", "role-definitions.toml")
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -118,7 +118,7 @@ func TestRoleFileEmptyAllowListStaysSet(t *testing.T) {
 func TestRoleFileAbsentFileNamesPath(t *testing.T) {
 	t.Parallel()
 	xdg := t.TempDir()
-	path := filepath.Join(xdg, "orrery", "role-definitions.toml")
+	path := filepath.Join(xdg, "vada", "role-definitions.toml")
 
 	_, err := Get(roleFileGetenv(xdg), "coder")
 	if err == nil {
@@ -321,7 +321,7 @@ func TestRoleFilePathFallsBackToHomeAndNeedsOneOfTheTwo(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Path: %v", err)
 	}
-	if want := filepath.Join(home, ".config", "orrery", "role-definitions.toml"); path != want {
+	if want := filepath.Join(home, ".config", "vada", "role-definitions.toml"); path != want {
 		t.Fatalf("Path = %q, want %q", path, want)
 	}
 }

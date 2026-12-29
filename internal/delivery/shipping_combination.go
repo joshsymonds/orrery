@@ -18,7 +18,7 @@ import (
 	"github.com/joshsymonds/vada/internal/delivery/capture"
 	"github.com/joshsymonds/vada/internal/delivery/obligation"
 	"github.com/joshsymonds/vada/internal/delivery/workspace"
-	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
+	v1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
 	"github.com/joshsymonds/vada/internal/protocol"
 )
 
@@ -36,7 +36,7 @@ type Integrator interface {
 	// governs the batch.
 	Suitable(ctx context.Context, repository, policy, revision string) (bool, error)
 	// Prepare makes the commit to publish from a proposal and returns its full ID. The commit is in the repository
-	// already. It publishes nothing. Orrery asks again under the same proposal ID when it did not record the answer, and
+	// already. It publishes nothing. Vada asks again under the same proposal ID when it did not record the answer, and
 	// after an error.
 	Prepare(ctx context.Context, policy string, p acceptance.Proposal) (string, error)
 }

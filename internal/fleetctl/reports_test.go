@@ -10,8 +10,8 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"github.com/joshsymonds/vada/internal/fleetctl"
-	fleetv1 "github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1"
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
+	fleetv1 "github.com/joshsymonds/vada/internal/gen/vada/fleet/v1"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
 	"github.com/joshsymonds/vada/internal/node"
 	"github.com/joshsymonds/vada/internal/store"
 	"github.com/joshsymonds/vada/internal/storetest"
@@ -41,7 +41,7 @@ type keeperEvent struct {
 // and its path.
 func openKeeperStore(t *testing.T) (*store.Store, string) {
 	t.Helper()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	storetest.Seed(t, path)
 	st, err := store.Open(t.Context(), path, storetest.NoSync())
 	if err != nil {
@@ -60,7 +60,7 @@ func openKeeperStore(t *testing.T) (*store.Store, string) {
 func hostPane(server, pane, id, state string) *fleetv1.HostPane {
 	return &fleetv1.HostPane{
 		Server: server,
-		Pane:   &orreryv1.Pane{Id: pane, OrreryId: id, State: state, Session: "synthetic-session"},
+		Pane:   &vadav1.Pane{Id: pane, VadaId: id, State: state, Session: "synthetic-session"},
 	}
 }
 

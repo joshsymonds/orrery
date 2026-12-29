@@ -39,8 +39,8 @@ func TestPendingWorkHoldsCallerEndConversationReceivesEndAsPrompt(t *testing.T) 
 func TestPendingWorkHoldsCallerEndPaneReceivesEndAsKeys(t *testing.T) {
 	t.Parallel()
 	s, _ := openStore(t)
-	const server, pane = "-S /tmp/tmux-1000/orrery", "%7"
-	if err := s.SyncPane(t.Context(), server, store.Pane{ID: "orrery-1", Pane: pane}, fixedClock()); err != nil {
+	const server, pane = "-S /tmp/tmux-1000/vada", "%7"
+	if err := s.SyncPane(t.Context(), server, store.Pane{ID: "vada-1", Pane: pane}, fixedClock()); err != nil {
 		t.Fatalf("SyncPane: %v", err)
 	}
 	endCallerStep(t, s, store.StepAdd{
@@ -68,7 +68,7 @@ func TestPendingWorkHoldsCallerEndPaneReceivesEndAsKeys(t *testing.T) {
 	if len(woken) != 1 || woken[0] != wantStepEndBlock("all green") {
 		t.Fatalf("keys sent to the pane = %q, want the step end block once", woken)
 	}
-	if !eventMarked(t, s, "orrery-1") {
+	if !eventMarked(t, s, "vada-1") {
 		t.Fatalf("step end not marked under the pane after its keys were sent")
 	}
 	passStep(t, pass)

@@ -1,5 +1,5 @@
 // Command fleet is the Vada project's trusted helper for distributing one package to its hosts and switching them.
-// docs/delivery/orrery-fleet.md describes its commands, records and limits. It decides nothing about a Release: it
+// docs/delivery/vada-fleet.md describes its commands, records and limits. It decides nothing about a Release: it
 // carries out authorized requests and answers with what it observed.
 package main
 
@@ -78,7 +78,7 @@ func main() {
 }
 
 func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer) int {
-	flags := flag.NewFlagSet("orrery-fleet", flag.ContinueOnError)
+	flags := flag.NewFlagSet("vada-fleet", flag.ContinueOnError)
 	flags.SetOutput(stderr)
 	config := flags.String("config", "", "the project's fleet.json")
 	name := flags.String("host", "", "the host in it that this command runs on")

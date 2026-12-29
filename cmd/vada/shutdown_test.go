@@ -17,10 +17,10 @@ import (
 
 	"github.com/joshsymonds/vada/internal/clientinbox"
 	"github.com/joshsymonds/vada/internal/clock"
-	"github.com/joshsymonds/vada/internal/gen/orrery/engine/v1/enginev1connect"
-	"github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1/fleetv1connect"
-	v1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
-	"github.com/joshsymonds/vada/internal/gen/orrery/v1/orreryv1connect"
+	"github.com/joshsymonds/vada/internal/gen/vada/engine/v1/enginev1connect"
+	"github.com/joshsymonds/vada/internal/gen/vada/fleet/v1/fleetv1connect"
+	v1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
+	"github.com/joshsymonds/vada/internal/gen/vada/v1/vadav1connect"
 	"github.com/joshsymonds/vada/internal/ledger"
 	"github.com/joshsymonds/vada/internal/push"
 	"github.com/joshsymonds/vada/internal/server"
@@ -104,7 +104,7 @@ func TestShutdownPaneBeforeUpstreamHeaders(t *testing.T) {
 	}))
 	t.Cleanup(backend.Close)
 	srv, client := startRelayServer(t, backend)
-	panes := orreryv1connect.NewPanesClient(client, srv.url)
+	panes := vadav1connect.NewPanesClient(client, srv.url)
 	result := make(chan error, 1)
 	go func() {
 		req := connect.NewRequest(&v1.WatchConversationRequest{Host: "remote"})
@@ -161,7 +161,7 @@ func TestShutdownInboxTake(t *testing.T) {
 			backend := httptest.NewServer(engine)
 			t.Cleanup(backend.Close)
 			srv, client := startRelayServer(t, backend)
-			inbox := orreryv1connect.NewInboxClient(client, srv.url)
+			inbox := vadav1connect.NewInboxClient(client, srv.url)
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 			received, result := make(chan int64, 2), make(chan error, 1)
@@ -220,7 +220,7 @@ func checkInboxResume(t *testing.T, backend *httptest.Server, parts *clientinbox
 		return send(&v1.InboxTakeResponse{Seq: req.GetAfter() + 1})
 	})
 	srv, client := startRelayServer(t, backend)
-	inbox := orreryv1connect.NewInboxClient(client, srv.url)
+	inbox := vadav1connect.NewInboxClient(client, srv.url)
 	stream, err := inbox.Take(t.Context(), connect.NewRequest(&v1.InboxTakeRequest{After: cursor}))
 	if err != nil {
 		t.Fatal(err)

@@ -10,12 +10,12 @@ import (
 
 	"github.com/joshsymonds/vada/internal/delivery/scheduling/fleet"
 	"github.com/joshsymonds/vada/internal/fleettest"
-	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
-	wire "github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1"
+	v1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
+	wire "github.com/joshsymonds/vada/internal/gen/vada/fleet/v1"
 )
 
 func TestScheduledRecoveryWithoutCapacity(t *testing.T) {
-	t.Setenv("ORRERY_PROC", t.TempDir())
+	t.Setenv("VADA_PROC", t.TempDir())
 	state := t.TempDir()
 	q := &wire.CommandWork{Operation: sampleCommand, Execution: "check"}
 	if _, err := NodeCommand(t.Context(), state, "", q); err == nil {

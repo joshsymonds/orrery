@@ -15,9 +15,9 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"github.com/joshsymonds/vada/internal/enginehost"
-	"github.com/joshsymonds/vada/internal/gen/orrery/engine/v1/enginev1connect"
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
-	"github.com/joshsymonds/vada/internal/gen/orrery/v1/orreryv1connect"
+	"github.com/joshsymonds/vada/internal/gen/vada/engine/v1/enginev1connect"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
+	"github.com/joshsymonds/vada/internal/gen/vada/v1/vadav1connect"
 	"github.com/joshsymonds/vada/internal/ledger"
 	"github.com/joshsymonds/vada/internal/server"
 	"github.com/joshsymonds/vada/internal/store"
@@ -32,8 +32,8 @@ const accountsEngineTime int64 = 1_700_000_600
 // both.
 type accountsHarness struct {
 	LedgerPath string
-	Accounts   orreryv1connect.AccountsClient
-	Routes     orreryv1connect.RoutesClient
+	Accounts   vadav1connect.AccountsClient
+	Routes     vadav1connect.RoutesClient
 	Engine     enginev1connect.AccountsClient
 	Store      *store.Store
 }
@@ -45,7 +45,7 @@ type accountsHarness struct {
 // client header.
 func newAccountsHarness(t *testing.T, opts ...store.Option) accountsHarness {
 	t.Helper()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	storetest.Seed(t, path)
 	st, err := store.Open(t.Context(), path, append([]store.Option{storetest.NoSync()}, opts...)...)
 	if err != nil {
@@ -93,17 +93,17 @@ func newAccountsHarness(t *testing.T, opts ...store.Option) accountsHarness {
 	httpClient := &http.Client{Transport: headerTransport{base: http.DefaultTransport, login: allowedLogin}}
 	return accountsHarness{
 		LedgerPath: ledgerPath,
-		Accounts:   orreryv1connect.NewAccountsClient(httpClient, srv.URL),
-		Routes:     orreryv1connect.NewRoutesClient(httpClient, srv.URL),
+		Accounts:   vadav1connect.NewAccountsClient(httpClient, srv.URL),
+		Routes:     vadav1connect.NewRoutesClient(httpClient, srv.URL),
 		Engine:     engine,
 		Store:      st,
 	}
 }
 
 // listAccountsOf lists the accounts through h's Accounts client and fails t unless it answers.
-func listAccountsOf(t *testing.T, h accountsHarness) *orreryv1.AccountsListResponse {
+func listAccountsOf(t *testing.T, h accountsHarness) *vadav1.AccountsListResponse {
 	t.Helper()
-	listed, err := h.Accounts.List(t.Context(), connect.NewRequest(&orreryv1.AccountsListRequest{}))
+	listed, err := h.Accounts.List(t.Context(), connect.NewRequest(&vadav1.AccountsListRequest{}))
 	if err != nil {
 		t.Fatalf("List: %v", err)
 	}
@@ -114,13 +114,13 @@ func TestAccountsRoundTripThroughServe(t *testing.T) {
 	t.Parallel()
 	h := newAccountsHarness(t)
 	const token = "sk-ant-oat01-roundtrip"
-	added, err := h.Accounts.Add(t.Context(), connect.NewRequest(&orreryv1.AccountsAddRequest{
+	added, err := h.Accounts.Add(t.Context(), connect.NewRequest(&vadav1.AccountsAddRequest{
 		Name: "Synthetic account", Provider: "anthropic", Plan: "synthetic-plan", Token: token,
 	}))
 	if err != nil {
 		t.Fatalf("Add: %v", err)
 	}
-	want := &orreryv1.Account{
+	want := &vadav1.Account{
 		Id:          added.Msg.GetAccount().GetId(),
 		Name:        "Synthetic account",
 		Provider:    "anthropic",
@@ -134,7 +134,7 @@ func TestAccountsRoundTripThroughServe(t *testing.T) {
 	}
 
 	listed := listAccountsOf(t, h)
-	if !proto.Equal(&orreryv1.AccountsListResponse{Accounts: []*orreryv1.Account{want}}, listed) {
+	if !proto.Equal(&vadav1.AccountsListResponse{Accounts: []*vadav1.Account{want}}, listed) {
 		t.Fatalf("List answered %v, want the added account %v", listed, want)
 	}
 	wire, err := protojson.Marshal(listed)
@@ -146,7 +146,7 @@ func TestAccountsRoundTripThroughServe(t *testing.T) {
 	}
 
 	want.Name = "Renamed account"
-	renamed, err := h.Accounts.Rename(t.Context(), connect.NewRequest(&orreryv1.AccountsRenameRequest{
+	renamed, err := h.Accounts.Rename(t.Context(), connect.NewRequest(&vadav1.AccountsRenameRequest{
 		Id: want.GetId(), Name: want.GetName(),
 	}))
 	if err != nil {
@@ -156,11 +156,11 @@ func TestAccountsRoundTripThroughServe(t *testing.T) {
 		t.Fatalf("Rename answered %v, want %v", renamed.Msg.GetAccount(), want)
 	}
 	listed = listAccountsOf(t, h)
-	if !proto.Equal(&orreryv1.AccountsListResponse{Accounts: []*orreryv1.Account{want}}, listed) {
+	if !proto.Equal(&vadav1.AccountsListResponse{Accounts: []*vadav1.Account{want}}, listed) {
 		t.Fatalf("List after rename answered %v, want %v", listed, want)
 	}
 
-	if _, err = h.Accounts.Remove(t.Context(), connect.NewRequest(&orreryv1.AccountsRemoveRequest{
+	if _, err = h.Accounts.Remove(t.Context(), connect.NewRequest(&vadav1.AccountsRemoveRequest{
 		Id: want.GetId(),
 	})); err != nil {
 		t.Fatalf("Remove: %v", err)
@@ -174,14 +174,14 @@ func TestAccountsPingWithoutQuota(t *testing.T) {
 	t.Parallel()
 	h := newAccountsHarness(t)
 	ctx := t.Context()
-	added, err := h.Accounts.Add(ctx, connect.NewRequest(&orreryv1.AccountsAddRequest{
+	added, err := h.Accounts.Add(ctx, connect.NewRequest(&vadav1.AccountsAddRequest{
 		Name: "Ping", Provider: "anthropic", Plan: "Max", Token: "sk-ant-oat01-synthetic-ping",
 	}))
 	if err != nil {
 		t.Fatal(err)
 	}
 	id := added.Msg.Account.GetId()
-	read := func() *orreryv1.Account {
+	read := func() *vadav1.Account {
 		for _, a := range listAccountsOf(t, h).GetAccounts() {
 			if a.GetId() == id {
 				return a

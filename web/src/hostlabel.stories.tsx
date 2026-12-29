@@ -4,7 +4,7 @@
 import { create } from "@bufbuild/protobuf";
 
 import type { Stories } from "./catalog/story";
-import { HostEntrySchema } from "./gen/orrery/v1/orrery_pb";
+import { HostEntrySchema } from "./gen/vada/v1/vada_pb";
 import * as hostlabel from "./hostlabel";
 
 // now is the page's clock in unix seconds, and brine a host last heard three minutes before it, so it is offline.

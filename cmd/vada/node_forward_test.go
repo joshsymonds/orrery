@@ -16,8 +16,8 @@ import (
 	"tailscale.com/tailcfg"
 
 	"github.com/joshsymonds/vada/internal/exectest"
-	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
-	"github.com/joshsymonds/vada/internal/gen/orrery/engine/v1/enginev1connect"
+	v1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
+	"github.com/joshsymonds/vada/internal/gen/vada/engine/v1/enginev1connect"
 	"github.com/joshsymonds/vada/internal/hostrelay"
 	"github.com/joshsymonds/vada/internal/hosts"
 	"github.com/joshsymonds/vada/internal/protocol"
@@ -29,7 +29,7 @@ import (
 func startNodeForwardController(t *testing.T) (string, *nodeCalls) {
 	t.Helper()
 	whois := &relayWhoIs{
-		relay: nodeAnswer(&tailcfg.Node{ComputedName: "orreryd-box"}),
+		relay: nodeAnswer(&tailcfg.Node{ComputedName: "vadad-box"}),
 		peer:  nodeAnswer(&tailcfg.Node{Name: "b.tail1234.ts.net.", ComputedName: "b"}),
 	}
 	calls := &nodeCalls{}
@@ -103,7 +103,7 @@ func startNodeForward(t *testing.T, relayAddr, daemonSocket string) error {
 // returns that daemon socket. The test fails when the node does not start.
 func startNodeForwardAgent(t *testing.T, relayAddr string) string {
 	t.Helper()
-	daemonSocket := filepath.Join(t.TempDir(), "orreryd.sock")
+	daemonSocket := filepath.Join(t.TempDir(), "vadad.sock")
 	if err := startNodeForward(t, relayAddr, daemonSocket); err != nil {
 		t.Fatalf("vada node: %v", err)
 	}
@@ -209,7 +209,7 @@ func TestNodeForwardRefusesCallWithoutSecret(t *testing.T) {
 func TestNodeForwardReplacesAStaleSocket(t *testing.T) {
 	t.Parallel()
 	relayAddr, calls := startNodeForwardController(t)
-	daemonSocket := filepath.Join(t.TempDir(), "orreryd.sock")
+	daemonSocket := filepath.Join(t.TempDir(), "vadad.sock")
 	sock := protocol.SessionSocketPath(daemonSocket)
 	exectest.StaleSocket(t, sock)
 	if err := startNodeForward(t, relayAddr, daemonSocket); err != nil {
@@ -227,7 +227,7 @@ func TestNodeForwardReplacesAStaleSocket(t *testing.T) {
 func TestNodeForwardRefusesALiveSocket(t *testing.T) {
 	t.Parallel()
 	relayAddr, _ := startNodeForwardController(t)
-	daemonSocket := filepath.Join(t.TempDir(), "orreryd.sock")
+	daemonSocket := filepath.Join(t.TempDir(), "vadad.sock")
 	sock := protocol.SessionSocketPath(daemonSocket)
 	live, err := (&net.ListenConfig{}).Listen(t.Context(), "unix", sock)
 	if err != nil {

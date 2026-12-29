@@ -11,8 +11,8 @@ import (
 
 	"connectrpc.com/connect"
 
-	enginev1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
+	enginev1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
 	"github.com/joshsymonds/vada/internal/protocol"
 	"github.com/joshsymonds/vada/internal/store"
 )
@@ -36,7 +36,7 @@ func (p *scriptedProjection) Project(
 
 func TestSessionWatchRepository(t *testing.T) {
 	t.Parallel()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openHeadlessStore(t, path)
 	applyHeadless(t, s, time.Now(), store.EngineAdd{ID: headlessAlphaID, Dir: "/work", State: "idle"})
 	closeStore(t, s)
@@ -77,14 +77,14 @@ func TestSessionWatchRepository(t *testing.T) {
 
 func TestServiceThreadReply(t *testing.T) {
 	t.Parallel()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	closeStore(t, openHeadlessStore(t, path))
 	id := protocol.ServiceID("scheduler")
 	want := strings.Repeat("界", 300)
-	row := &orreryv1.HeadlessSession{Id: id, Summary: want + "extra", NewestReply: 123, RoleStatus: "ready"}
-	p := &scriptedProjection{response: &enginev1.ProjectResponse{Threads: []*orreryv1.HeadlessSession{row}}}
+	row := &vadav1.HeadlessSession{Id: id, Summary: want + "extra", NewestReply: 123, RoleStatus: "ready"}
+	p := &scriptedProjection{response: &enginev1.ProjectResponse{Threads: []*vadav1.HeadlessSession{row}}}
 	s := sessionsServer{reader: store.NewReader(path), threads: p, now: time.Now}
-	list, err := s.ListHeadless(t.Context(), connect.NewRequest(&orreryv1.ListHeadlessRequest{}))
+	list, err := s.ListHeadless(t.Context(), connect.NewRequest(&vadav1.ListHeadlessRequest{}))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -16,7 +16,7 @@ func TestPathUsesXDGStateHome(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Path: %v", err)
 	}
-	want := filepath.Join("/xdg", "orrery", "orrery.db")
+	want := filepath.Join("/xdg", "vada", "vada.db")
 	if got != want {
 		t.Fatalf("Path = %q, want %q", got, want)
 	}
@@ -29,7 +29,7 @@ func TestPathFallsBackToHome(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Path: %v", err)
 	}
-	want := filepath.Join("/home/user", ".local", "state", "orrery", "orrery.db")
+	want := filepath.Join("/home/user", ".local", "state", "vada", "vada.db")
 	if got != want {
 		t.Fatalf("Path = %q, want %q", got, want)
 	}
@@ -43,7 +43,7 @@ func TestPathErrorsWhenNoHomeOrXDG(t *testing.T) {
 }
 
 func TestOpenDoesNotCreateOrChangeSource(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	if _, err := Open(t.Context(), path); !errors.Is(err, ErrUnavailable) {
 		t.Fatalf("missing location: %v", err)
 	}
@@ -70,7 +70,7 @@ func TestOpenDoesNotCreateOrChangeSource(t *testing.T) {
 }
 
 func TestWriterWaitRefusal(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	seedMigrated(t, path)
 	s, err := Open(t.Context(), path, WithBusyTimeout(0))
 	if err != nil {
@@ -104,7 +104,7 @@ func TestWriterWaitRefusal(t *testing.T) {
 func TestOpenRefusesNegativeBusyTimeoutBeforeCreatingTheFile(t *testing.T) {
 	t.Parallel()
 	dir := filepath.Join(t.TempDir(), "state")
-	s, err := Open(context.Background(), filepath.Join(dir, "orrery.db"), WithBusyTimeout(-time.Millisecond))
+	s, err := Open(context.Background(), filepath.Join(dir, "vada.db"), WithBusyTimeout(-time.Millisecond))
 	if err == nil {
 		s.Close()
 		t.Fatal("Open with a negative busy timeout: want error, got nil")
@@ -117,7 +117,7 @@ func TestOpenRefusesNegativeBusyTimeoutBeforeCreatingTheFile(t *testing.T) {
 func TestOpenRefusesUnknownSynchronousModeBeforeCreatingTheFile(t *testing.T) {
 	t.Parallel()
 	dir := filepath.Join(t.TempDir(), "state")
-	path := filepath.Join(dir, "orrery.db")
+	path := filepath.Join(dir, "vada.db")
 	s, err := Open(context.Background(), path, WithSynchronous("SOMETIMES"))
 	if err == nil {
 		s.Close()

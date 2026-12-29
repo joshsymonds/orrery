@@ -17,7 +17,7 @@ import (
 const (
 	deskSound = "/sounds/tick.wav"
 	// deskSocket is the --socket path a test passes to the local link.
-	deskSocket = "/run/user/1000/orrery/orreryd.sock"
+	deskSocket = "/run/user/1000/vada/vadad.sock"
 )
 
 // deskRig runs desk.Run on fake ssh, notify-send, pw-play and vada. Each fake records its argv in dir, one
@@ -208,7 +208,7 @@ func TestSSHCommandArgv(t *testing.T) {
 		"-o", "ControlPath=none",
 		"-o", "ServerAliveInterval=15",
 		"-o", "ServerAliveCountMax=3",
-		"--", "box", "orrery", "notices",
+		"--", "box", "vada", "notices",
 	}
 	if got := desk.SSHCommand("box"); !slices.Equal(got, want) {
 		t.Fatalf("SSHCommand(box) = %q, want %q", got, want)

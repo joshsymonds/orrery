@@ -8,7 +8,7 @@ import { act } from "preact/test-utils";
 import { App } from "./app";
 import { createClients, createTransport } from "./client";
 import { findMatches } from "./find";
-import { ConversationItemSchema } from "./gen/orrery/v1/orrery_pb";
+import { ConversationItemSchema } from "./gen/vada/v1/vada_pb";
 import type { Row } from "./rows";
 import { installTestDom, removeTestDom, teardownOnce } from "./testdom";
 import { turn, until as waitUntil } from "./testwait";
@@ -21,8 +21,8 @@ import { turn, until as waitUntil } from "./testwait";
 // InterruptMark.
 
 const now = 1000;
-const sessionWatchPath = "/orrery.v1.Sessions/WatchConversation";
-const interruptPath = "/orrery.v1.Control/Interrupt";
+const sessionWatchPath = "/vada.v1.Sessions/WatchConversation";
+const interruptPath = "/vada.v1.Control/Interrupt";
 const interruptFailedText = "could not interrupt";
 const interruptedText = "Interrupted by you";
 

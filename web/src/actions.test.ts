@@ -28,7 +28,7 @@ import {
   OpenRequestSchema,
   SayRequestSchema,
   SendTextRequestSchema,
-} from "./gen/orrery/v1/orrery_pb";
+} from "./gen/vada/v1/vada_pb";
 import type { Row } from "./rows";
 
 // Synthetic fixtures only: a pane and a headless session with made-up ids and text.
@@ -115,7 +115,7 @@ interface Call {
   body: unknown;
 }
 
-const pullPath = "/orrery.v1.Panes/PullQueued";
+const pullPath = "/vada.v1.Panes/PullQueued";
 
 function okJSON(body: unknown): Response {
   return new Response(JSON.stringify(body), { headers: { "content-type": "application/json" } });
@@ -131,7 +131,7 @@ function fakeClients(reply: (path: string) => Response = (path) => okJSON(path =
     const text = await request.text();
     calls.push({
       path,
-      header: request.headers.get("X-Orrery-Client"),
+      header: request.headers.get("X-Vada-Client"),
       body: text === "" ? undefined : JSON.parse(text),
     });
     return reply(path);
@@ -145,7 +145,7 @@ test("markSeen on a pane calls Panes.MarkSeen with the pane id, its host and no 
   const { clients, calls } = fakeClients();
   await markSeen(clients, paneRow);
   assert.equal(calls.length, 1);
-  assert.equal(calls[0].path, "/orrery.v1.Panes/MarkSeen");
+  assert.equal(calls[0].path, "/vada.v1.Panes/MarkSeen");
   assert.deepEqual(calls[0].body, { pane: "%3", host: "box" });
   assert.ok(calls[0].header?.trim(), "the client header is set");
 });
@@ -154,7 +154,7 @@ test("markSeen on a session calls Control.Seen with the session id", async () =>
   const { clients, calls } = fakeClients();
   await markSeen(clients, sessionRow);
   assert.equal(calls.length, 1);
-  assert.equal(calls[0].path, "/orrery.v1.Control/Seen");
+  assert.equal(calls[0].path, "/vada.v1.Control/Seen");
   assert.deepEqual(calls[0].body, { id: "s1" });
 });
 
@@ -281,7 +281,7 @@ test("interrupt on a session calls Control.Interrupt with the session id", async
   const { clients, calls } = fakeClients(() => okJSON({ texts: ["first", "second"] }));
   assert.deepEqual(await interrupt(clients, sessionRow), ["first", "second"], "the texts it cancelled, in order");
   assert.equal(calls.length, 1);
-  assert.equal(calls[0].path, "/orrery.v1.Control/Interrupt");
+  assert.equal(calls[0].path, "/vada.v1.Control/Interrupt");
   assert.deepEqual(calls[0].body, { id: "s1" });
 });
 
@@ -396,7 +396,7 @@ test("NotNow: notNow on a pane sends Control.NotNow with its kind, id, host, que
   const { clients, calls } = fakeClients();
   assert.equal(await notNow(clients, paneTarget), "");
   assert.equal(calls.length, 1);
-  assert.equal(calls[0].path, "/orrery.v1.Control/NotNow");
+  assert.equal(calls[0].path, "/vada.v1.Control/NotNow");
   assert.deepEqual(calls[0].body, { kind: "pane", id: "%3", host: "box", questionHash: "qh-1", changed: "40" });
 });
 
@@ -404,7 +404,7 @@ test("NotNow: notNow on a headless session sends Control.NotNow with its kind, i
   const { clients, calls } = fakeClients();
   assert.equal(await notNow(clients, headlessTarget), "");
   assert.equal(calls.length, 1);
-  assert.equal(calls[0].path, "/orrery.v1.Control/NotNow");
+  assert.equal(calls[0].path, "/vada.v1.Control/NotNow");
   assert.deepEqual(calls[0].body, { kind: "headless", id: "s1", requestId: "req-7" });
 });
 
@@ -412,7 +412,7 @@ test("NotNow: bringBack on a pane sends Control.BringBack with its kind, id, hos
   const { clients, calls } = fakeClients();
   assert.equal(await bringBack(clients, paneTarget), "");
   assert.equal(calls.length, 1);
-  assert.equal(calls[0].path, "/orrery.v1.Control/BringBack");
+  assert.equal(calls[0].path, "/vada.v1.Control/BringBack");
   assert.deepEqual(calls[0].body, { kind: "pane", id: "%3", host: "box", questionHash: "qh-1", changed: "40" });
 });
 
@@ -420,7 +420,7 @@ test("NotNow: bringBack on a headless session sends Control.BringBack with its k
   const { clients, calls } = fakeClients();
   assert.equal(await bringBack(clients, headlessTarget), "");
   assert.equal(calls.length, 1);
-  assert.equal(calls[0].path, "/orrery.v1.Control/BringBack");
+  assert.equal(calls[0].path, "/vada.v1.Control/BringBack");
   assert.deepEqual(calls[0].body, { kind: "headless", id: "s1", requestId: "req-7" });
 });
 
@@ -438,7 +438,7 @@ test("Decline: decline on a pane sends Control.Decline with its kind, id, host a
   const { clients, calls } = fakeClients();
   assert.equal(await decline(clients, paneTarget), "");
   assert.equal(calls.length, 1);
-  assert.equal(calls[0].path, "/orrery.v1.Control/Decline");
+  assert.equal(calls[0].path, "/vada.v1.Control/Decline");
   assert.deepEqual(calls[0].body, { id: "%3", kind: "pane", host: "box", questionHash: "qh-1" });
 });
 
@@ -446,7 +446,7 @@ test("Decline: decline on a headless session sends Control.Decline with its kind
   const { clients, calls } = fakeClients();
   assert.equal(await decline(clients, headlessTarget), "");
   assert.equal(calls.length, 1);
-  assert.equal(calls[0].path, "/orrery.v1.Control/Decline");
+  assert.equal(calls[0].path, "/vada.v1.Control/Decline");
   assert.deepEqual(calls[0].body, { id: "s1", requestId: "req-7", kind: "headless" });
 });
 
@@ -466,7 +466,7 @@ test("Propose: propose sends Picker.Propose with the prompt text and resolves th
   );
   const proposals = await propose(clients, "fix the flaky api test");
   assert.equal(calls.length, 1);
-  assert.equal(calls[0].path, "/orrery.v1.Picker/Propose");
+  assert.equal(calls[0].path, "/vada.v1.Picker/Propose");
   assert.deepEqual(calls[0].body, { text: "fix the flaky api test" });
   assert.deepEqual(
     proposals.map((proposal) => [proposal.host, proposal.dir]),
@@ -482,7 +482,7 @@ test("Start: start sends the host it is given as Control.Start's host, with the 
   const session = await start(clients, "/work/api", "fix it", "0123456789abcdef0123456789abcdef", "dock");
   assert.equal(session, "sess-1");
   assert.equal(calls.length, 1);
-  assert.equal(calls[0].path, "/orrery.v1.Control/Start");
+  assert.equal(calls[0].path, "/vada.v1.Control/Start");
   assert.deepEqual(calls[0].body, {
     dir: "/work/api",
     prompt: "fix it",

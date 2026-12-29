@@ -57,7 +57,7 @@ func TestUsageRetentionGateway(t *testing.T) {
 				rec := httptest.NewRecorder()
 				gw.ServeHTTP(rec, req)
 				upstream := onlyRequest(t, fake)
-				if rec.Code != code || upstream.header.Get("X-Orrery-Account") != "" {
+				if rec.Code != code || upstream.header.Get("X-Vada-Account") != "" {
 					t.Fatalf("status=%d want %d, or pin forwarded", rec.Code, code)
 				}
 			}

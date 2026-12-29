@@ -21,10 +21,10 @@ import (
 	"github.com/joshsymonds/vada/internal/enginehost"
 	"github.com/joshsymonds/vada/internal/fleetagent"
 	"github.com/joshsymonds/vada/internal/fleetctl"
-	fleetv1 "github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1"
-	fleetv1connect "github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1/fleetv1connect"
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
-	"github.com/joshsymonds/vada/internal/gen/orrery/v1/orreryv1connect"
+	fleetv1 "github.com/joshsymonds/vada/internal/gen/vada/fleet/v1"
+	fleetv1connect "github.com/joshsymonds/vada/internal/gen/vada/fleet/v1/fleetv1connect"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
+	"github.com/joshsymonds/vada/internal/gen/vada/v1/vadav1connect"
 	"github.com/joshsymonds/vada/internal/protocol"
 	"github.com/joshsymonds/vada/internal/server"
 	"github.com/joshsymonds/vada/internal/store"
@@ -69,7 +69,7 @@ type watchCounter struct {
 
 // ServeHTTP serves req through the handler, and counts it while it runs when it is a WatchConversation call.
 func (c *watchCounter) ServeHTTP(w http.ResponseWriter, req *http.Request) {
-	if req.URL.Path == orreryv1connect.PanesWatchConversationProcedure {
+	if req.URL.Path == vadav1connect.PanesWatchConversationProcedure {
 		c.running.Add(1)
 		defer c.running.Add(-1)
 	}
@@ -85,7 +85,7 @@ func (r *paneWorkRig) hostWatches() int64 {
 // startHost, so until then the host holds no Take.
 func newPaneWorkRig(t *testing.T) *paneWorkRig {
 	t.Helper()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	storetest.Seed(t, path)
 	st, err := store.Open(t.Context(), path, storetest.NoSync())
 	if err != nil {
@@ -173,7 +173,7 @@ func (r *paneWorkRig) startHostWith(
 // once the host takes it. A test takes its counts of the inbox after awaitHost returns.
 func (r *paneWorkRig) awaitHost(t *testing.T) {
 	t.Helper()
-	probe := &fleetv1.Work{Kind: &fleetv1.Work_Screen{Screen: &orreryv1.ScreenRequest{Pane: routingPane}}}
+	probe := &fleetv1.Work{Kind: &fleetv1.Work_Screen{Screen: &vadav1.ScreenRequest{Pane: routingPane}}}
 	waittest.Until(t, nil, "host "+routingHost+" takes its work", func() bool {
 		_, err := r.fleet.Call(t.Context(), connect.NewRequest(&fleetv1.HostsCallRequest{
 			Host: routingHost, Work: probe,
@@ -195,7 +195,7 @@ func (r *paneWorkRig) awaitTake(t *testing.T) {
 	waittest.Until(t, nil, "host "+routingHost+" takes its work", func() bool {
 		_, err := r.fleet.Call(t.Context(), connect.NewRequest(&fleetv1.HostsCallRequest{
 			Host: routingHost,
-			Work: &fleetv1.Work{Kind: &fleetv1.Work_Screen{Screen: &orreryv1.ScreenRequest{Pane: routingPane}}},
+			Work: &fleetv1.Work{Kind: &fleetv1.Work_Screen{Screen: &vadav1.ScreenRequest{Pane: routingPane}}},
 		}))
 		return connect.CodeOf(err) != connect.CodeUnavailable
 	})
@@ -227,7 +227,7 @@ func (r *paneWorkRig) pushDelta(t *testing.T, watch string) error {
 	)
 	_, err := host.Report(t.Context(), connect.NewRequest(&fleetv1.ReportRequest{
 		Body: &fleetv1.ReportRequest_PaneDelta{PaneDelta: &fleetv1.PaneDelta{
-			Watch: watch, Delta: &orreryv1.WatchConversationResponse{},
+			Watch: watch, Delta: &vadav1.WatchConversationResponse{},
 		}},
 	}))
 	return err
@@ -336,14 +336,14 @@ func dialCounter(t *testing.T) *atomic.Int64 {
 	return dials
 }
 
-// hostTransport is the http.RoundTripper of a host loop's client. It sets Orrery-Host to host on each request, as the
+// hostTransport is the http.RoundTripper of a host loop's client. It sets Vada-Host to host on each request, as the
 // relay sets it for the calls of a host.
 type hostTransport struct {
 	base http.RoundTripper
 	host string
 }
 
-// RoundTrip sends a copy of req with Orrery-Host set to the host.
+// RoundTrip sends a copy of req with Vada-Host set to the host.
 func (h hostTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	clone := req.Clone(req.Context())
 	clone.Header.Set(protocol.HeaderHost, h.host)

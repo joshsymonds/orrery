@@ -14,9 +14,9 @@ import (
 	"connectrpc.com/connect"
 
 	"github.com/joshsymonds/vada/internal/accountroute"
-	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
-	"github.com/joshsymonds/vada/internal/gen/orrery/engine/v1/enginev1connect"
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
+	v1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
+	"github.com/joshsymonds/vada/internal/gen/vada/engine/v1/enginev1connect"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
 	"github.com/joshsymonds/vada/internal/llmroutes"
 	"github.com/joshsymonds/vada/internal/store"
 )
@@ -410,7 +410,7 @@ func (s *accountService) ready() error {
 }
 
 // storedRoutes returns the route registry the store holds, in its protobuf form.
-func (s *accountService) storedRoutes(ctx context.Context) (*orreryv1.RouteRegistry, error) {
+func (s *accountService) storedRoutes(ctx context.Context) (*vadav1.RouteRegistry, error) {
 	reg, err := s.accounts.Store.Routes(ctx)
 	if err != nil {
 		return nil, accountStoreError(err)
@@ -514,8 +514,8 @@ func groupStoreError(err error) error {
 }
 
 // accountOf returns the protobuf form of account, which holds no token.
-func accountOf(account store.Account) *orreryv1.Account {
-	return &orreryv1.Account{
+func accountOf(account store.Account) *vadav1.Account {
+	return &vadav1.Account{
 		Id:          account.ID,
 		Name:        account.Name,
 		Provider:    account.Provider,
@@ -529,13 +529,13 @@ func accountOf(account store.Account) *orreryv1.Account {
 }
 
 // groupOf returns the protobuf form of group.
-func groupOf(group store.AccountGroup) *orreryv1.AccountGroup {
-	return &orreryv1.AccountGroup{Id: group.ID, Name: group.Name, Colour: group.Colour}
+func groupOf(group store.AccountGroup) *vadav1.AccountGroup {
+	return &vadav1.AccountGroup{Id: group.ID, Name: group.Name, Colour: group.Colour}
 }
 
 // groupsOf returns the protobuf form of groups, in their order.
-func groupsOf(groups []store.AccountGroup) []*orreryv1.AccountGroup {
-	out := make([]*orreryv1.AccountGroup, 0, len(groups))
+func groupsOf(groups []store.AccountGroup) []*vadav1.AccountGroup {
+	out := make([]*vadav1.AccountGroup, 0, len(groups))
 	for _, group := range groups {
 		out = append(out, groupOf(group))
 	}
@@ -543,6 +543,6 @@ func groupsOf(groups []store.AccountGroup) []*orreryv1.AccountGroup {
 }
 
 // pinOf returns the protobuf form of pin. It holds no conversations: the serving host counts those.
-func pinOf(pin accountroute.Pin) *orreryv1.Pin {
-	return &orreryv1.Pin{Dir: pin.Dir, Account: pin.Account, Created: pin.Created}
+func pinOf(pin accountroute.Pin) *vadav1.Pin {
+	return &vadav1.Pin{Dir: pin.Dir, Account: pin.Account, Created: pin.Created}
 }

@@ -44,9 +44,9 @@ func mustPgRun(t *testing.T, name string, args ...string) {
 
 func stagedAt(t *testing.T, stage string) stagedCluster {
 	t.Helper()
-	c := stagedCluster{data: filepath.Join(stage, "pgdata"), socket: stage, locator: filepath.Join(stage, "orrery.db")}
+	c := stagedCluster{data: filepath.Join(stage, "pgdata"), socket: stage, locator: filepath.Join(stage, "vada.db")}
 	raw, err := json.Marshal(DatabaseLocation{
-		Socket: c.socket, Database: "orrery", Reader: "orrery_reader", Writer: "orrery_writer",
+		Socket: c.socket, Database: "vada", Reader: "vada_reader", Writer: "vada_writer",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -67,8 +67,8 @@ func (c stagedCluster) while(t *testing.T, fn func()) {
 
 func (c stagedCluster) setDigest(t *testing.T, digest string) {
 	t.Helper()
-	mustPgRun(t, "psql", "-Xq", "-v", "ON_ERROR_STOP=1", "-h", c.socket, "-U", "orrery_owner", "-d", "orrery",
-		"-c", "UPDATE orrery_internal.controller_schema SET digest = '"+digest+"' WHERE singleton")
+	mustPgRun(t, "psql", "-Xq", "-v", "ON_ERROR_STOP=1", "-h", c.socket, "-U", "vada_owner", "-d", "vada",
+		"-c", "UPDATE vada_internal.controller_schema SET digest = '"+digest+"' WHERE singleton")
 }
 
 func readSchema(t *testing.T, name string) string {
@@ -99,7 +99,7 @@ func schemaDigestOf(baseline, changes string) string {
 func predecessor(t *testing.T, root, name string, edit func(baseline string) string) stagedCluster {
 	t.Helper()
 	baseline := without(t, readSchema(t, "baseline.sql"), "-- One row per Design.", "WHERE NOT closed;\n")
-	changes := without(t, readSchema(t, "changes.sql"), "-- A Design's record", "orrery_internal.guard_delivery();\n\n")
+	changes := without(t, readSchema(t, "changes.sql"), "-- A Design's record", "vada_internal.guard_delivery();\n\n")
 	if edit != nil {
 		baseline = edit(baseline)
 	}
@@ -260,8 +260,8 @@ func treeDigest(t *testing.T, dir string) string {
 // other test clusters use.
 func socketRoot(t *testing.T) string {
 	t.Helper()
-	parent := cmp.Or(os.Getenv("ORRERY_TEST_PG_TMPDIR"), "/tmp")
-	root, err := os.MkdirTemp(parent, "orrery-cutover-") //nolint:usetesting // t.TempDir can exceed a socket address.
+	parent := cmp.Or(os.Getenv("VADA_TEST_PG_TMPDIR"), "/tmp")
+	root, err := os.MkdirTemp(parent, "vada-cutover-") //nolint:usetesting // t.TempDir can exceed a socket address.
 	if err != nil {
 		t.Fatal(err)
 	}

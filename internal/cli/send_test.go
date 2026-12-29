@@ -36,7 +36,7 @@ func sendServer(t *testing.T) *tmuxctl.Client {
 	if _, err := rand.Read(suffix[:]); err != nil {
 		t.Fatalf("random server name: %v", err)
 	}
-	name := fmt.Sprintf("orrery-test-send-%d-%x", os.Getpid(), suffix)
+	name := fmt.Sprintf("vada-test-send-%d-%x", os.Getpid(), suffix)
 	client, err := tmuxctl.New(tmuxctl.Server{Name: name})
 	if err != nil {
 		t.Fatalf("New(Name=%q): %v", name, err)
@@ -260,7 +260,7 @@ func sendBoxScreen() string {
 	return "synthetic output\n" + rule + "\n❯ \n" + rule + "\n  synthetic footer"
 }
 
-// sendSetState sets pane's @orrery_state option to state.
+// sendSetState sets pane's @vada_state option to state.
 func sendSetState(t *testing.T, client *tmuxctl.Client, pane, state string) {
 	t.Helper()
 	sendRun(t, client, "set-option", "-p", "-t", pane, protocol.OptionState, state)
@@ -360,7 +360,7 @@ func TestSendTextPastesOutsideInputBox(t *testing.T) {
 	cases := []struct {
 		name   string
 		screen string
-		state  string // value of @orrery_state; empty means it is never set
+		state  string // value of @vada_state; empty means it is never set
 		copy   bool   // enter copy mode before sending
 		want   string // bytes the pane receives
 	}{
@@ -535,7 +535,7 @@ func TestSendExpectQuestionMatchingSends(t *testing.T) {
 	sendAwaitInput(t, client, pane, file, "k\r")
 }
 
-// TestSendExpectQuestionFragmentDelivers stores a question shaped like state's @orrery_question value
+// TestSendExpectQuestionFragmentDelivers stores a question shaped like state's @vada_question value
 // and prints only its display fragment on the pane. Each screen is written out by hand from the rule,
 // not computed by the code under test.
 func TestSendExpectQuestionFragmentDelivers(t *testing.T) {
@@ -543,7 +543,7 @@ func TestSendExpectQuestionFragmentDelivers(t *testing.T) {
 	long := strings.Repeat("abcdefghij", 5) // 50 runes; its fragment is the first 40
 	cases := []struct {
 		name   string
-		stored string // value of @orrery_question
+		stored string // value of @vada_question
 		screen string // the only text the pane shows
 	}{
 		{
@@ -614,7 +614,7 @@ func TestSendExpectQuestionRefusesBeforeSending(t *testing.T) {
 	t.Parallel()
 	cases := []struct {
 		name     string
-		question string // value of @orrery_question; empty means it is never set
+		question string // value of @vada_question; empty means it is never set
 		setIt    bool
 		expect   string
 	}{

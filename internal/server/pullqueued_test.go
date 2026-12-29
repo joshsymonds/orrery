@@ -10,8 +10,8 @@ import (
 
 	"connectrpc.com/connect"
 
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
-	"github.com/joshsymonds/vada/internal/gen/orrery/v1/orreryv1connect"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
+	"github.com/joshsymonds/vada/internal/gen/vada/v1/vadav1connect"
 	"github.com/joshsymonds/vada/internal/protocol"
 	"github.com/joshsymonds/vada/internal/tmuxctl"
 	"github.com/joshsymonds/vada/internal/waittest"
@@ -112,11 +112,11 @@ func pqAssertQuiet(t *testing.T, tmux *tmuxctl.Client, pane, file string) {
 }
 
 // pqCall runs Panes.PullQueued for pane in a goroutine, and returns the channel its result arrives on.
-func pqCall(t *testing.T, client orreryv1connect.PanesClient, pane string) <-chan pqResult {
+func pqCall(t *testing.T, client vadav1connect.PanesClient, pane string) <-chan pqResult {
 	t.Helper()
 	ch := make(chan pqResult, 1)
 	go func() {
-		resp, err := client.PullQueued(t.Context(), connect.NewRequest(&orreryv1.PullQueuedRequest{Pane: pane}))
+		resp, err := client.PullQueued(t.Context(), connect.NewRequest(&vadav1.PullQueuedRequest{Pane: pane}))
 		if err != nil {
 			ch <- pqResult{err: err}
 			return
@@ -191,7 +191,7 @@ func TestPanesPullQueuedHoldsTextLock(t *testing.T) {
 	sent := make(chan error, 1)
 	go func() {
 		_, err := client.SendText(t.Context(),
-			connect.NewRequest(&orreryv1.SendTextRequest{Pane: pane, Text: "zq"}))
+			connect.NewRequest(&vadav1.SendTextRequest{Pane: pane, Text: "zq"}))
 		sent <- err
 	}()
 	pqAppend(t, transcript, pqLine(t, "popAll", "alpha", ""))
@@ -275,7 +275,7 @@ func TestPanesPullQueuedRefusesWithoutTouchingPane(t *testing.T) {
 		{"input not empty", busyPane, busyFile, connect.CodeAborted, "input not empty"},
 	}
 	for _, c := range cases {
-		_, err := client.PullQueued(t.Context(), connect.NewRequest(&orreryv1.PullQueuedRequest{Pane: c.pane}))
+		_, err := client.PullQueued(t.Context(), connect.NewRequest(&vadav1.PullQueuedRequest{Pane: c.pane}))
 		var connectErr *connect.Error
 		if !errors.As(err, &connectErr) {
 			t.Fatalf("%s: Panes.PullQueued error = %v, want a *connect.Error", c.name, err)
@@ -320,7 +320,7 @@ func TestPanesPullQueuedErrorParity(t *testing.T) {
 		{"no transcript", untranscribed, connect.CodeNotFound, "no transcript"},
 	}
 	for _, c := range cases {
-		_, err := client.PullQueued(t.Context(), connect.NewRequest(&orreryv1.PullQueuedRequest{Pane: c.pane}))
+		_, err := client.PullQueued(t.Context(), connect.NewRequest(&vadav1.PullQueuedRequest{Pane: c.pane}))
 		var connectErr *connect.Error
 		if !errors.As(err, &connectErr) {
 			t.Fatalf("%s: Panes.PullQueued error = %v, want a *connect.Error", c.name, err)

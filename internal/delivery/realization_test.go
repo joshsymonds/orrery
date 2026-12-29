@@ -9,7 +9,7 @@ import (
 	"github.com/joshsymonds/vada/internal/delivery/capture"
 	"github.com/joshsymonds/vada/internal/delivery/scheduling/fleet"
 	"github.com/joshsymonds/vada/internal/delivery/scheduling/reuse"
-	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
+	v1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
 )
 
 func physicalResult(t *testing.T, f *captureFixture, a *v1.CommandAttempt) (*order, *flight, *receipt) {

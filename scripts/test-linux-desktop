@@ -9,7 +9,7 @@ case ${1-} in
     *) echo "FAIL expected harness, package, tabs, labels, restore, panes, focus, combined or appearance"; exit 1 ;;
 esac
 [[ $# == 1 ]] || { echo "FAIL expected one mode"; exit 1; }
-root=$(mktemp -d /tmp/orrery.XXXXXXXX)
+root=$(mktemp -d /tmp/vada.XXXXXXXX)
 cleanup() {
     if [[ -n ${group-} ]] && kill -0 -- "-$group" 2>/dev/null; then
         kill -TERM -- "-$group"

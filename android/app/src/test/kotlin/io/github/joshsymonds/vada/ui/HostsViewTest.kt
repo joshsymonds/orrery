@@ -9,9 +9,9 @@ import io.github.joshsymonds.vada.api.FakeVadaServer
 import io.github.joshsymonds.vada.api.VadaClient
 import io.github.joshsymonds.vada.api.Reply
 import io.github.joshsymonds.vada.awaitUntil
-import io.github.joshsymonds.orrery.gen.orrery.v1.HostEntry as HostEntryProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.HostStat as HostStatProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.HostStatusResponse
+import io.github.joshsymonds.vada.gen.vada.v1.HostEntry as HostEntryProto
+import io.github.joshsymonds.vada.gen.vada.v1.HostStat as HostStatProto
+import io.github.joshsymonds.vada.gen.vada.v1.HostStatusResponse
 import io.github.joshsymonds.vada.mainThreadComposeRule
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -28,7 +28,7 @@ import kotlin.math.roundToInt
 @Config(sdk = [35], qualifiers = "w400dp-h1200dp")
 class HostsViewTest {
     private companion object {
-        const val HOST_STATUS = "/orrery.v1.Host/Status"
+        const val HOST_STATUS = "/vada.v1.Host/Status"
 
         // Invented hosts. The server lists them controller, spare, remote, which is not their alphabetical order.
         const val CONTROLLER = "example-controller"

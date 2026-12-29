@@ -10,9 +10,9 @@ import (
 
 	"connectrpc.com/connect"
 
-	fleetv1 "github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1"
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
-	"github.com/joshsymonds/vada/internal/gen/orrery/v1/orreryv1connect"
+	fleetv1 "github.com/joshsymonds/vada/internal/gen/vada/fleet/v1"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
+	"github.com/joshsymonds/vada/internal/gen/vada/v1/vadav1connect"
 	"github.com/joshsymonds/vada/internal/protocol"
 	"github.com/joshsymonds/vada/internal/server"
 	"github.com/joshsymonds/vada/internal/store"
@@ -89,9 +89,9 @@ func notNowBringBack(t *testing.T, s *store.Store, kind, host, session, question
 
 // listedPutOff lists the headless sessions through client and returns the put_off of eventEngine, which must be the
 // only session listed.
-func listedPutOff(t *testing.T, client orreryv1connect.SessionsClient) bool {
+func listedPutOff(t *testing.T, client vadav1connect.SessionsClient) bool {
 	t.Helper()
-	got, err := client.ListHeadless(t.Context(), connect.NewRequest(&orreryv1.ListHeadlessRequest{}))
+	got, err := client.ListHeadless(t.Context(), connect.NewRequest(&vadav1.ListHeadlessRequest{}))
 	if err != nil {
 		t.Fatalf("ListHeadless: %v", err)
 	}
@@ -103,9 +103,9 @@ func listedPutOff(t *testing.T, client orreryv1connect.SessionsClient) bool {
 }
 
 // listedPanePutOff lists the panes through client and returns the put_off of the not-now pane, notNowPane.
-func listedPanePutOff(t *testing.T, client orreryv1connect.PanesClient) bool {
+func listedPanePutOff(t *testing.T, client vadav1connect.PanesClient) bool {
 	t.Helper()
-	got, err := client.List(t.Context(), connect.NewRequest(&orreryv1.PanesListRequest{}))
+	got, err := client.List(t.Context(), connect.NewRequest(&vadav1.PanesListRequest{}))
 	if err != nil {
 		t.Fatalf("Panes.List: %v", err)
 	}
@@ -140,13 +140,13 @@ func paneNotNowKey() string {
 
 // waitingRequestState is the state of eventEngine waiting on the open request req-1, with put_off set to putOff on the
 // session and on the request.
-func waitingRequestState(putOff bool) *orreryv1.ConversationState {
+func waitingRequestState(putOff bool) *vadav1.ConversationState {
 	session := engineSession("waiting")
 	session.Question = "Write?"
 	session.PutOff = putOff
-	return &orreryv1.ConversationState{
+	return &vadav1.ConversationState{
 		Session: session,
-		Request: &orreryv1.OpenRequest{
+		Request: &vadav1.OpenRequest{
 			Id: "req-1", Kind: "permission", Question: "Write", Options: []string{"allow", "deny"}, PutOff: putOff,
 		},
 	}
@@ -156,7 +156,7 @@ func waitingRequestState(putOff bool) *orreryv1.ConversationState {
 // put_off until the mark is brought back.
 func TestNotNowHeadlessRowReadsPutOffUntilBringBack(t *testing.T) {
 	t.Parallel()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openEventStore(t, path)
 	seedWaitingRequest(t, s)
 	notNowPut(t, s, store.PutOffHeadless, "", eventEngine, "req-1")
@@ -175,7 +175,7 @@ func TestNotNowHeadlessRowReadsPutOffUntilBringBack(t *testing.T) {
 // ask req-2. The row reads put_off while req-1 is open, and not once req-2, a new question, is open.
 func TestNotNowNewHeadlessRequestIsNotPutOff(t *testing.T) {
 	t.Parallel()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openEventStore(t, path)
 	seedWaitingRequest(t, s)
 	notNowPut(t, s, store.PutOffHeadless, "", eventEngine, "req-1")
@@ -195,14 +195,14 @@ func TestNotNowNewHeadlessRequestIsNotPutOff(t *testing.T) {
 // carries both false.
 func TestNotNowConversationRequestReadsPutOff(t *testing.T) {
 	t.Parallel()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openEventStore(t, path)
 	seedWaitingRequest(t, s)
 	notNowPut(t, s, store.PutOffHeadless, "", eventEngine, "req-1")
 	client := sessionsWatchClient(t, notNowHandler(t, newTmuxClient(t), store.NewReader(path), s))
 
 	stream := openSessionStream(t, client, sessionReq(eventEngine, 0, 0))
-	wantStreamMessage(t, stream.next(t), &orreryv1.SessionsWatchConversationResponse{
+	wantStreamMessage(t, stream.next(t), &vadav1.SessionsWatchConversationResponse{
 		Transcript: eventEngine,
 		Seq:        3,
 		Reset_:     true,
@@ -210,7 +210,7 @@ func TestNotNowConversationRequestReadsPutOff(t *testing.T) {
 	})
 
 	notNowBringBack(t, s, store.PutOffHeadless, "", eventEngine, "req-1")
-	wantStreamMessage(t, stream.nextDelta(t), &orreryv1.SessionsWatchConversationResponse{
+	wantStreamMessage(t, stream.nextDelta(t), &vadav1.SessionsWatchConversationResponse{
 		Transcript: eventEngine,
 		Seq:        3,
 		State:      waitingRequestState(false),
@@ -223,7 +223,7 @@ const notNowPane = "%7"
 // notNowPaneReport returns the report of host that lists pane in state, asking notNowQuestion at changed.
 func notNowPaneReport(host, pane, state string, changed int64) storedReport {
 	return storedReport{host: host, heard: time.Unix(eventAt, 0), heartbeat: &fleetv1.Heartbeat{
-		Panes: []*fleetv1.HostPane{{Pane: &orreryv1.Pane{
+		Panes: []*fleetv1.HostPane{{Pane: &vadav1.Pane{
 			Id: pane, State: state, Question: notNowQuestion,
 			QuestionHash: protocol.QuestionHash(notNowQuestion), Changed: changed,
 		}}},
@@ -234,7 +234,7 @@ func notNowPaneReport(host, pane, state string, changed int64) storedReport {
 // is brought back.
 func TestNotNowPaneRowReadsPutOffUntilBringBack(t *testing.T) {
 	t.Parallel()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openEventStore(t, path)
 	saveReport(t, s, notNowPaneReport(notNowHost, notNowPane, string(protocol.StateWaiting), notNowChanged))
 	notNowPut(t, s, store.PutOffPane, notNowHost, notNowPane, paneNotNowKey())
@@ -253,7 +253,7 @@ func TestNotNowPaneRowReadsPutOffUntilBringBack(t *testing.T) {
 // pane with that id and question reads put_off false, since pane ids repeat across hosts.
 func TestNotNowPaneMarkOnAnotherHostIsNotThisPanes(t *testing.T) {
 	t.Parallel()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openEventStore(t, path)
 	saveReport(t, s, notNowPaneReport(notNowHost, notNowPane, string(protocol.StateWaiting), notNowChanged))
 	notNowPut(t, s, store.PutOffPane, "elsewhere", notNowPane, paneNotNowKey())
@@ -268,7 +268,7 @@ func TestNotNowPaneMarkOnAnotherHostIsNotThisPanes(t *testing.T) {
 // words at a later changed time. The new ask reads put_off false.
 func TestNotNowPaneAskingAgainIsNotPutOff(t *testing.T) {
 	t.Parallel()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openEventStore(t, path)
 	saveReport(t, s, notNowPaneReport(notNowHost, notNowPane, string(protocol.StateWaiting), notNowChanged))
 	notNowPut(t, s, store.PutOffPane, notNowHost, notNowPane, paneNotNowKey())
@@ -287,7 +287,7 @@ func TestNotNowPaneAskingAgainIsNotPutOff(t *testing.T) {
 // and the pane stop waiting, both rows read put_off false, though the marks are still stored.
 func TestNotNowMarkOnClosedQuestionIsInert(t *testing.T) {
 	t.Parallel()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openEventStore(t, path)
 	seedWaitingRequest(t, s)
 	notNowPut(t, s, store.PutOffHeadless, "", eventEngine, "req-1")
@@ -331,11 +331,11 @@ func TestNotNowAgentPaneReadsPutOffFromTheControllersStore(t *testing.T) {
 		protocol.OptionTranscript: writeNewestTranscript(t, routedPrompt("b asks")),
 	})
 	setPaneWaiting(t, b, pane, notNowChanged)
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openEventStore(t, path)
 	saveReport(t, s, notNowPaneReport(routingController, ownPane, string(protocol.StateWaiting), notNowChanged))
 	saveReport(t, s, storedReport{host: routingHost, heard: time.Unix(reportUnix, 0), heartbeat: &fleetv1.Heartbeat{
-		Panes: []*fleetv1.HostPane{{Pane: &orreryv1.Pane{
+		Panes: []*fleetv1.HostPane{{Pane: &vadav1.Pane{
 			Id: pane, State: string(protocol.StateWaiting), Question: notNowQuestion,
 			QuestionHash: protocol.QuestionHash(notNowQuestion), Changed: notNowChanged,
 		}}},
@@ -351,7 +351,7 @@ func TestNotNowAgentPaneReadsPutOffFromTheControllersStore(t *testing.T) {
 		Now:      reportNow,
 	})
 
-	listed, err := client.List(ctx, connect.NewRequest(&orreryv1.PanesListRequest{}))
+	listed, err := client.List(ctx, connect.NewRequest(&vadav1.PanesListRequest{}))
 	if err != nil {
 		t.Fatalf("Panes.List: %v", err)
 	}
@@ -365,7 +365,7 @@ func TestNotNowAgentPaneReadsPutOffFromTheControllersStore(t *testing.T) {
 		t.Fatalf("Panes.List put_off of %s by host = %v, want %v", pane, putOff, want)
 	}
 
-	stream, err := client.WatchConversation(ctx, connect.NewRequest(&orreryv1.WatchConversationRequest{
+	stream, err := client.WatchConversation(ctx, connect.NewRequest(&vadav1.WatchConversationRequest{
 		Pane: pane, Host: routingHost,
 	}))
 	if err != nil {

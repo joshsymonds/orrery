@@ -19,14 +19,14 @@ import {
   waitsLine,
 } from "./dockwords";
 import { useFlash } from "./flash";
-import { type MessageReceipt, ReceiptState } from "./gen/orrery/v1/inbox_pb";
+import { type MessageReceipt, ReceiptState } from "./gen/vada/v1/inbox_pb";
 import type {
   ConversationItem,
   HostEntry,
   PendingEvent,
   QueuedMessage,
   WaitingMessage,
-} from "./gen/orrery/v1/orrery_pb";
+} from "./gen/vada/v1/vada_pb";
 import { heardAgo, hostOffline } from "./hostreach";
 import type { Outbox } from "./outbox";
 import { draftDigest, type SayDraft } from "./pendingsay";

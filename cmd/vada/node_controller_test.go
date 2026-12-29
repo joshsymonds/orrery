@@ -21,10 +21,10 @@ import (
 	"github.com/joshsymonds/vada/internal/deskstream"
 	"github.com/joshsymonds/vada/internal/enginehost"
 	"github.com/joshsymonds/vada/internal/exectest"
-	fleetv1 "github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1"
-	fleetv1connect "github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1/fleetv1connect"
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
-	orreryv1connect "github.com/joshsymonds/vada/internal/gen/orrery/v1/orreryv1connect"
+	fleetv1 "github.com/joshsymonds/vada/internal/gen/vada/fleet/v1"
+	fleetv1connect "github.com/joshsymonds/vada/internal/gen/vada/fleet/v1/fleetv1connect"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
+	vadav1connect "github.com/joshsymonds/vada/internal/gen/vada/v1/vadav1connect"
 	"github.com/joshsymonds/vada/internal/hook"
 	"github.com/joshsymonds/vada/internal/notice"
 	"github.com/joshsymonds/vada/internal/protocol"
@@ -140,7 +140,7 @@ func startControllerNode(t *testing.T, keeper *controllerKeeper, sink *controlle
 	if err != nil {
 		t.Fatalf("parseNode: %v", err)
 	}
-	daemonSocket := filepath.Join(root, "node", "orreryd.sock")
+	daemonSocket := filepath.Join(root, "node", "vadad.sock")
 	cfg.daemonSocket = daemonSocket
 	cfg.server = nodeTestTmux(t)
 	cfg.serveSessions = true
@@ -384,9 +384,9 @@ func TestControllerPanesThroughNodeMarkSeenReachesFleetOnce(t *testing.T) {
 	}
 	panes := httptest.NewServer(host.Handler())
 	t.Cleanup(panes.Close)
-	client := orreryv1connect.NewPanesClient(panes.Client(), panes.URL)
+	client := vadav1connect.NewPanesClient(panes.Client(), panes.URL)
 	readUpTo := int64(controllerSeenAt)
-	if _, err := client.MarkSeen(t.Context(), connect.NewRequest(&orreryv1.MarkSeenRequest{
+	if _, err := client.MarkSeen(t.Context(), connect.NewRequest(&vadav1.MarkSeenRequest{
 		Pane: pane, ReadUpTo: &readUpTo,
 	})); err != nil {
 		t.Fatalf("Panes.MarkSeen: %v", err)

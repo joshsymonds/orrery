@@ -77,7 +77,7 @@ func TestSessionHarnessSelection(t *testing.T) {
 func TestConversationDefault(t *testing.T) {
 	t.Parallel()
 	config := t.TempDir()
-	dir := filepath.Join(config, "orrery")
+	dir := filepath.Join(config, "vada")
 	if err := os.Mkdir(dir, 0700); err != nil {
 		t.Fatal(err)
 	}

@@ -8,8 +8,8 @@ import (
 
 	"google.golang.org/protobuf/proto"
 
-	fleetv1 "github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1"
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
+	fleetv1 "github.com/joshsymonds/vada/internal/gen/vada/fleet/v1"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
 	"github.com/joshsymonds/vada/internal/server"
 	"github.com/joshsymonds/vada/internal/store"
 )
@@ -23,8 +23,8 @@ func percentOf(p float64) *float64 {
 }
 
 // controllerStats returns the stats of the controller's health in these tests, which saveControllerHealth stores.
-func controllerStats() []*orreryv1.HostStat {
-	return []*orreryv1.HostStat{
+func controllerStats() []*vadav1.HostStat {
+	return []*vadav1.HostStat{
 		{Label: "cpu", Value: "12%", Percent: percentOf(12.5), Level: "ok"},
 		{Label: "uptime", Value: "3d", Level: "warn"},
 	}
@@ -32,23 +32,23 @@ func controllerStats() []*orreryv1.HostStat {
 
 // healthStatsB returns the stats host b's newest health carries: a disk stat with a percent, and an uptime stat
 // without one.
-func healthStatsB() []*orreryv1.HostStat {
-	return []*orreryv1.HostStat{
+func healthStatsB() []*vadav1.HostStat {
+	return []*vadav1.HostStat{
 		{Label: "disk", Value: "81%", Percent: percentOf(81), Level: "warn"},
 		{Label: "uptime", Value: "9d", Level: "ok"},
 	}
 }
 
 // healthStatsC returns the stats host c's newest health carries, which differ from host b's and from the runner's.
-func healthStatsC() []*orreryv1.HostStat {
-	return []*orreryv1.HostStat{
+func healthStatsC() []*vadav1.HostStat {
+	return []*vadav1.HostStat{
 		{Label: "swap", Value: "12%", Percent: percentOf(12), Level: "ok"},
 	}
 }
 
 // olderStatsB returns the stats of host b's older health in the tests that store two, which the newer health replaces.
-func olderStatsB() []*orreryv1.HostStat {
-	return []*orreryv1.HostStat{
+func olderStatsB() []*vadav1.HostStat {
+	return []*vadav1.HostStat{
 		{Label: "disk", Value: "20%", Percent: percentOf(20), Level: "ok"},
 	}
 }
@@ -96,14 +96,14 @@ func TestServeHostStatsFromHealth(t *testing.T) {
 
 	t.Run("each host carries its own newest health's stats", func(t *testing.T) {
 		t.Parallel()
-		path := filepath.Join(t.TempDir(), "orrery.db")
+		path := filepath.Join(t.TempDir(), "vada.db")
 		s := openEventStore(t, path)
 		saveControllerHealth(t, s)
 		saveHealthMessage(t, s, statusHostB, time.Unix(reportUnix, 0), &fleetv1.Health{Stats: healthStatsB()})
 		saveHealthMessage(t, s, statusHostC, time.Unix(reportUnix, 0), &fleetv1.Health{Stats: healthStatsC()})
 		handler := healthStatsHandler(t, path, []string{statusHostB, statusHostC})
 
-		requireHostEntries(t, []*orreryv1.HostEntry{
+		requireHostEntries(t, []*vadav1.HostEntry{
 			{
 				Name: routingController, LoadPercent: statusLocalLoad, MemoryPercent: statusLocalMemory,
 				Heard: reportUnix, Reachable: true, Stats: controllerStats(),
@@ -115,7 +115,7 @@ func TestServeHostStatsFromHealth(t *testing.T) {
 
 	t.Run("an older health's stats are not used once a newer one is stored", func(t *testing.T) {
 		t.Parallel()
-		path := filepath.Join(t.TempDir(), "orrery.db")
+		path := filepath.Join(t.TempDir(), "vada.db")
 		s := openEventStore(t, path)
 		saveControllerHealth(t, s)
 		saveHealthMessage(t, s, statusHostB, time.Unix(reportUnix-30, 0), &fleetv1.Health{Stats: olderStatsB()})
@@ -123,7 +123,7 @@ func TestServeHostStatsFromHealth(t *testing.T) {
 		handler := healthStatsHandler(t, path, []string{statusHostB})
 
 		// Heard is the newer health's receipt at reportUnix, not the older one's receipt 30 s before it.
-		requireHostEntries(t, []*orreryv1.HostEntry{
+		requireHostEntries(t, []*vadav1.HostEntry{
 			{
 				Name: routingController, LoadPercent: statusLocalLoad, MemoryPercent: statusLocalMemory,
 				Heard: reportUnix, Reachable: true, Stats: controllerStats(),
@@ -134,13 +134,13 @@ func TestServeHostStatsFromHealth(t *testing.T) {
 
 	t.Run("a host with no health has no stats and says no health received", func(t *testing.T) {
 		t.Parallel()
-		path := filepath.Join(t.TempDir(), "orrery.db")
+		path := filepath.Join(t.TempDir(), "vada.db")
 		s := openEventStore(t, path)
 		saveControllerHealth(t, s)
 		saveHealthMessage(t, s, statusHostB, time.Unix(reportUnix, 0), &fleetv1.Health{Stats: healthStatsB()})
 		handler := healthStatsHandler(t, path, []string{statusHostB, statusHostC})
 
-		requireHostEntries(t, []*orreryv1.HostEntry{
+		requireHostEntries(t, []*vadav1.HostEntry{
 			{
 				Name: routingController, LoadPercent: statusLocalLoad, MemoryPercent: statusLocalMemory,
 				Heard: reportUnix, Reachable: true, Stats: controllerStats(),
@@ -152,14 +152,14 @@ func TestServeHostStatsFromHealth(t *testing.T) {
 
 	t.Run("a host whose newest health has no stats has none and that health's stats_unread", func(t *testing.T) {
 		t.Parallel()
-		path := filepath.Join(t.TempDir(), "orrery.db")
+		path := filepath.Join(t.TempDir(), "vada.db")
 		s := openEventStore(t, path)
 		saveControllerHealth(t, s)
 		saveHealthMessage(t, s, statusHostB, time.Unix(reportUnix-30, 0), &fleetv1.Health{Stats: olderStatsB()})
 		saveHealthMessage(t, s, statusHostB, time.Unix(reportUnix, 0), &fleetv1.Health{StatsUnread: healthStatsUnread})
 		handler := healthStatsHandler(t, path, []string{statusHostB})
 
-		requireHostEntries(t, []*orreryv1.HostEntry{
+		requireHostEntries(t, []*vadav1.HostEntry{
 			{
 				Name: routingController, LoadPercent: statusLocalLoad, MemoryPercent: statusLocalMemory,
 				Heard: reportUnix, Reachable: true, Stats: controllerStats(),
@@ -170,7 +170,7 @@ func TestServeHostStatsFromHealth(t *testing.T) {
 
 	t.Run("an offline host keeps its newest health's stats and stats_unread", func(t *testing.T) {
 		t.Parallel()
-		path := filepath.Join(t.TempDir(), "orrery.db")
+		path := filepath.Join(t.TempDir(), "vada.db")
 		s := openEventStore(t, path)
 		saveControllerHealth(t, s)
 		saveHealthMessage(t, s, statusHostB, time.Unix(reportStaleUnix, 0), &fleetv1.Health{Stats: healthStatsB()})
@@ -178,7 +178,7 @@ func TestServeHostStatsFromHealth(t *testing.T) {
 			&fleetv1.Health{StatsUnread: healthStatsUnread})
 		handler := healthStatsHandler(t, path, []string{statusHostB, statusHostC})
 
-		requireHostEntries(t, []*orreryv1.HostEntry{
+		requireHostEntries(t, []*vadav1.HostEntry{
 			{
 				Name: routingController, LoadPercent: statusLocalLoad, MemoryPercent: statusLocalMemory,
 				Heard: reportUnix, Reachable: true, Stats: controllerStats(),
@@ -190,7 +190,7 @@ func TestServeHostStatsFromHealth(t *testing.T) {
 
 	t.Run("no entry carries a load or memory stat its health did not send", func(t *testing.T) {
 		t.Parallel()
-		path := filepath.Join(t.TempDir(), "orrery.db")
+		path := filepath.Join(t.TempDir(), "vada.db")
 		s := openEventStore(t, path)
 		saveControllerHealth(t, s)
 		saveHealthMessage(t, s, statusHostB, time.Unix(reportUnix, 0), &fleetv1.Health{
@@ -207,7 +207,7 @@ func TestServeHostStatsFromHealth(t *testing.T) {
 				}
 			}
 		}
-		requireHostEntries(t, []*orreryv1.HostEntry{
+		requireHostEntries(t, []*vadav1.HostEntry{
 			{
 				Name: routingController, LoadPercent: statusLocalLoad, MemoryPercent: statusLocalMemory,
 				Heard: reportUnix, Reachable: true, Stats: controllerStats(),
@@ -222,14 +222,14 @@ func TestServeHostStatsFromHealth(t *testing.T) {
 
 	t.Run("the controller's entry carries its own health's stats, not a listed host's", func(t *testing.T) {
 		t.Parallel()
-		path := filepath.Join(t.TempDir(), "orrery.db")
+		path := filepath.Join(t.TempDir(), "vada.db")
 		s := openEventStore(t, path)
 		saveControllerHealth(t, s)
 		// Host c is not listed, and its health holds other stats, which the controller's entry never reads.
 		saveHealthMessage(t, s, statusHostC, time.Unix(reportUnix, 0), &fleetv1.Health{Stats: healthStatsC()})
 		handler := healthStatsHandler(t, path, []string{statusHostB})
 
-		requireHostEntries(t, []*orreryv1.HostEntry{
+		requireHostEntries(t, []*vadav1.HostEntry{
 			{
 				Name: routingController, LoadPercent: statusLocalLoad, MemoryPercent: statusLocalMemory,
 				Heard: reportUnix, Reachable: true, Stats: controllerStats(),

@@ -11,10 +11,10 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"github.com/joshsymonds/vada/internal/clientinbox"
-	enginev1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
-	enginev1connect "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1/enginev1connect"
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
-	orreryv1connect "github.com/joshsymonds/vada/internal/gen/orrery/v1/orreryv1connect"
+	enginev1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
+	enginev1connect "github.com/joshsymonds/vada/internal/gen/vada/engine/v1/enginev1connect"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
+	vadav1connect "github.com/joshsymonds/vada/internal/gen/vada/v1/vadav1connect"
 )
 
 const (
@@ -26,17 +26,17 @@ const (
 )
 
 // wantAlert is the alert ack the Ack tests send and expect.
-func wantAlert() *orreryv1.AlertAck {
-	return &orreryv1.AlertAck{
+func wantAlert() *vadav1.AlertAck {
+	return &vadav1.AlertAck{
 		AlertId: "alert-1",
-		State:   orreryv1.AlertAckState_ALERT_ACK_STATE_SEEN,
+		State:   vadav1.AlertAckState_ALERT_ACK_STATE_SEEN,
 		Time:    100,
 	}
 }
 
 // wantConversation is the conversation ack the Ack tests send and expect.
-func wantConversation() *orreryv1.ConversationAck {
-	return &orreryv1.ConversationAck{Pane: "%3", Host: "host-a", Seq: 12}
+func wantConversation() *vadav1.ConversationAck {
+	return &vadav1.ConversationAck{Pane: "%3", Host: "host-a", Seq: 12}
 }
 
 // partCall is one call a test part received: the part it was set for, the caller it was called with and the value it
@@ -77,35 +77,35 @@ func setParts(h *clientinbox.Handlers, rec *recorder) {
 	h.SetRegister(func(
 		_ context.Context,
 		caller clientinbox.Caller,
-		_ *orreryv1.DevicesRegisterRequest,
-	) (*orreryv1.DevicesRegisterResponse, error) {
+		_ *vadav1.DevicesRegisterRequest,
+	) (*vadav1.DevicesRegisterResponse, error) {
 		rec.note("Register", caller, nil)
-		return &orreryv1.DevicesRegisterResponse{}, nil
+		return &vadav1.DevicesRegisterResponse{}, nil
 	})
 	h.SetTake(func(
 		_ context.Context,
 		caller clientinbox.Caller,
-		_ *orreryv1.InboxTakeRequest,
-		send func(*orreryv1.InboxTakeResponse) error,
+		_ *vadav1.InboxTakeRequest,
+		send func(*vadav1.InboxTakeResponse) error,
 	) error {
 		rec.note("Take", caller, nil)
-		return send(&orreryv1.InboxTakeResponse{Seq: takeSeq})
+		return send(&vadav1.InboxTakeResponse{Seq: takeSeq})
 	})
 	h.SetList(func(
 		_ context.Context,
 		caller clientinbox.Caller,
-		_ *orreryv1.InboxListRequest,
-	) (*orreryv1.InboxListResponse, error) {
+		_ *vadav1.InboxListRequest,
+	) (*vadav1.InboxListResponse, error) {
 		rec.note("List", caller, nil)
-		return &orreryv1.InboxListResponse{}, nil
+		return &vadav1.InboxListResponse{}, nil
 	})
 	h.SetSend(func(
 		_ context.Context,
 		caller clientinbox.Caller,
-		_ *orreryv1.InboxSendRequest,
-	) (*orreryv1.InboxSendResponse, error) {
+		_ *vadav1.InboxSendRequest,
+	) (*vadav1.InboxSendResponse, error) {
 		rec.note("Send", caller, nil)
-		return &orreryv1.InboxSendResponse{}, nil
+		return &vadav1.InboxSendResponse{}, nil
 	})
 	h.SetAckThrough(ackThroughPart(rec))
 	h.SetAckAlerts(ackAlertsPart(rec))
@@ -120,33 +120,33 @@ func ackThroughPart(rec *recorder) clientinbox.AckThrough {
 }
 
 func ackAlertsPart(rec *recorder) clientinbox.AckAlerts {
-	return func(_ context.Context, caller clientinbox.Caller, acks []*orreryv1.AlertAck) error {
+	return func(_ context.Context, caller clientinbox.Caller, acks []*vadav1.AlertAck) error {
 		rec.note("AckAlerts", caller, acks)
 		return nil
 	}
 }
 
 func ackConversationsPart(rec *recorder) clientinbox.AckConversations {
-	return func(_ context.Context, caller clientinbox.Caller, acks []*orreryv1.ConversationAck) error {
+	return func(_ context.Context, caller clientinbox.Caller, acks []*vadav1.ConversationAck) error {
 		rec.note("AckConversations", caller, acks)
 		return nil
 	}
 }
 
 // serveClients mounts the serve side of h on an httptest server, and returns clients of its Devices and Inbox services.
-func serveClients(t *testing.T, h *clientinbox.Handlers) (orreryv1connect.DevicesClient, orreryv1connect.InboxClient) {
+func serveClients(t *testing.T, h *clientinbox.Handlers) (vadav1connect.DevicesClient, vadav1connect.InboxClient) {
 	t.Helper()
 	mux := http.NewServeMux()
-	devicesPath, devices := orreryv1connect.NewDevicesHandler(h.Serve())
+	devicesPath, devices := vadav1connect.NewDevicesHandler(h.Serve())
 	mux.Handle(devicesPath, devices)
-	inboxPath, inbox := orreryv1connect.NewInboxHandler(h.Serve())
+	inboxPath, inbox := vadav1connect.NewInboxHandler(h.Serve())
 	mux.Handle(inboxPath, inbox)
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
-	return orreryv1connect.NewDevicesClient(
+	return vadav1connect.NewDevicesClient(
 			srv.Client(),
 			srv.URL,
-		), orreryv1connect.NewInboxClient(
+		), vadav1connect.NewInboxClient(
 			srv.Client(),
 			srv.URL,
 		)
@@ -185,14 +185,14 @@ func withServeHeaders[T any](req *connect.Request[T]) *connect.Request[T] {
 // drainServeTake calls Take and returns the items the stream sent, and the error that ended it.
 func drainServeTake(
 	ctx context.Context,
-	inbox orreryv1connect.InboxClient,
-	req *connect.Request[orreryv1.InboxTakeRequest],
-) ([]*orreryv1.InboxTakeResponse, error) {
+	inbox vadav1connect.InboxClient,
+	req *connect.Request[vadav1.InboxTakeRequest],
+) ([]*vadav1.InboxTakeResponse, error) {
 	stream, err := inbox.Take(ctx, req)
 	if err != nil {
 		return nil, err
 	}
-	var items []*orreryv1.InboxTakeResponse
+	var items []*vadav1.InboxTakeResponse
 	for stream.Receive() {
 		items = append(items, stream.Msg())
 	}
@@ -247,11 +247,11 @@ func checkAck(t *testing.T, rec *recorder, want clientinbox.Caller) {
 	if through[0].caller != want || through[0].value != int64(ackThroughSeq) {
 		t.Errorf("AckThrough received %+v, want through %d from %+v", through[0], ackThroughSeq, want)
 	}
-	gotAlerts, ok := alerts[0].value.([]*orreryv1.AlertAck)
+	gotAlerts, ok := alerts[0].value.([]*vadav1.AlertAck)
 	if alerts[0].caller != want || !ok || len(gotAlerts) != 1 || !proto.Equal(gotAlerts[0], wantAlert()) {
 		t.Errorf("AckAlerts received %+v, want the alert ack from %+v", alerts[0], want)
 	}
-	gotConversations, ok := conversations[0].value.([]*orreryv1.ConversationAck)
+	gotConversations, ok := conversations[0].value.([]*vadav1.ConversationAck)
 	if conversations[0].caller != want || !ok || len(gotConversations) != 1 ||
 		!proto.Equal(gotConversations[0], wantConversation()) {
 		t.Errorf("AckConversations received %+v, want the conversation ack from %+v", conversations[0], want)
@@ -259,11 +259,11 @@ func checkAck(t *testing.T, rec *recorder, want clientinbox.Caller) {
 }
 
 // ackRequest is an Ack that carries a through, an alert ack and a conversation ack.
-func ackRequest() *orreryv1.InboxAckRequest {
-	return &orreryv1.InboxAckRequest{
+func ackRequest() *vadav1.InboxAckRequest {
+	return &vadav1.InboxAckRequest{
 		Through:       ackThroughSeq,
-		Alerts:        []*orreryv1.AlertAck{wantAlert()},
-		Conversations: []*orreryv1.ConversationAck{wantConversation()},
+		Alerts:        []*vadav1.AlertAck{wantAlert()},
+		Conversations: []*vadav1.ConversationAck{wantConversation()},
 	}
 }
 
@@ -277,15 +277,15 @@ func TestClientInboxHandlerParts(t *testing.T) {
 	t.Run("unset parts answer unimplemented on the serve side", func(t *testing.T) {
 		t.Parallel()
 		devices, inbox := serveClients(t, clientinbox.NewHandlers())
-		_, err := devices.Register(ctx, connect.NewRequest(&orreryv1.DevicesRegisterRequest{Id: testDevice}))
+		_, err := devices.Register(ctx, connect.NewRequest(&vadav1.DevicesRegisterRequest{Id: testDevice}))
 		expectUnimplemented(t, "Devices.Register", err)
-		_, err = drainServeTake(ctx, inbox, connect.NewRequest(&orreryv1.InboxTakeRequest{}))
+		_, err = drainServeTake(ctx, inbox, connect.NewRequest(&vadav1.InboxTakeRequest{}))
 		expectUnimplemented(t, "Inbox.Take", err)
-		_, err = inbox.Send(ctx, connect.NewRequest(&orreryv1.InboxSendRequest{}))
+		_, err = inbox.Send(ctx, connect.NewRequest(&vadav1.InboxSendRequest{}))
 		expectUnimplemented(t, "Inbox.Send", err)
-		_, err = inbox.List(ctx, connect.NewRequest(&orreryv1.InboxListRequest{}))
+		_, err = inbox.List(ctx, connect.NewRequest(&vadav1.InboxListRequest{}))
 		expectUnimplemented(t, "Inbox.List", err)
-		_, err = inbox.Ack(ctx, connect.NewRequest(&orreryv1.InboxAckRequest{Through: ackThroughSeq}))
+		_, err = inbox.Ack(ctx, connect.NewRequest(&vadav1.InboxAckRequest{Through: ackThroughSeq}))
 		expectUnimplemented(t, "Inbox.Ack", err)
 	})
 
@@ -293,23 +293,23 @@ func TestClientInboxHandlerParts(t *testing.T) {
 		t.Parallel()
 		devices, inbox := sessionsClients(t, clientinbox.NewHandlers())
 		_, err := devices.Register(ctx, connect.NewRequest(&enginev1.DevicesRegisterRequest{
-			Login: testLogin, Device: testDevice, Request: &orreryv1.DevicesRegisterRequest{Id: testDevice},
+			Login: testLogin, Device: testDevice, Request: &vadav1.DevicesRegisterRequest{Id: testDevice},
 		}))
 		expectUnimplemented(t, "Devices.Register", err)
 		_, err = drainSessionsTake(ctx, inbox, connect.NewRequest(&enginev1.InboxTakeRequest{
-			Login: testLogin, Device: testDevice, Request: &orreryv1.InboxTakeRequest{},
+			Login: testLogin, Device: testDevice, Request: &vadav1.InboxTakeRequest{},
 		}))
 		expectUnimplemented(t, "Inbox.Take", err)
 		_, err = inbox.Send(ctx, connect.NewRequest(&enginev1.InboxSendRequest{
-			Login: testLogin, Device: testDevice, Request: &orreryv1.InboxSendRequest{},
+			Login: testLogin, Device: testDevice, Request: &vadav1.InboxSendRequest{},
 		}))
 		expectUnimplemented(t, "Inbox.Send", err)
 		_, err = inbox.List(ctx, connect.NewRequest(&enginev1.InboxListRequest{
-			Login: testLogin, Device: testDevice, Request: &orreryv1.InboxListRequest{},
+			Login: testLogin, Device: testDevice, Request: &vadav1.InboxListRequest{},
 		}))
 		expectUnimplemented(t, "Inbox.List", err)
 		_, err = inbox.Ack(ctx, connect.NewRequest(&enginev1.InboxAckRequest{
-			Login: testLogin, Device: testDevice, Request: &orreryv1.InboxAckRequest{Through: ackThroughSeq},
+			Login: testLogin, Device: testDevice, Request: &vadav1.InboxAckRequest{Through: ackThroughSeq},
 		}))
 		expectUnimplemented(t, "Inbox.Ack", err)
 	})
@@ -324,19 +324,19 @@ func TestClientInboxHandlerParts(t *testing.T) {
 
 		_, err := devices.Register(
 			ctx,
-			withServeHeaders(connect.NewRequest(&orreryv1.DevicesRegisterRequest{Id: testDevice})),
+			withServeHeaders(connect.NewRequest(&vadav1.DevicesRegisterRequest{Id: testDevice})),
 		)
 		if err != nil {
 			t.Fatalf("Devices.Register = %v, want nil", err)
 		}
-		items, err := drainServeTake(ctx, inbox, withServeHeaders(connect.NewRequest(&orreryv1.InboxTakeRequest{})))
+		items, err := drainServeTake(ctx, inbox, withServeHeaders(connect.NewRequest(&vadav1.InboxTakeRequest{})))
 		if err != nil || len(items) != 1 || items[0].GetSeq() != takeSeq {
 			t.Fatalf("Inbox.Take = (%v, %v), want the one item with seq %d", items, err, takeSeq)
 		}
-		if _, err := inbox.List(ctx, withServeHeaders(connect.NewRequest(&orreryv1.InboxListRequest{}))); err != nil {
+		if _, err := inbox.List(ctx, withServeHeaders(connect.NewRequest(&vadav1.InboxListRequest{}))); err != nil {
 			t.Fatalf("Inbox.List = %v, want nil", err)
 		}
-		if _, err := inbox.Send(ctx, withServeHeaders(connect.NewRequest(&orreryv1.InboxSendRequest{}))); err != nil {
+		if _, err := inbox.Send(ctx, withServeHeaders(connect.NewRequest(&vadav1.InboxSendRequest{}))); err != nil {
 			t.Fatalf("Inbox.Send = %v, want nil", err)
 		}
 		expectCaller(t, rec, "Register", want)
@@ -354,24 +354,24 @@ func TestClientInboxHandlerParts(t *testing.T) {
 		want := clientinbox.Caller{Login: testLogin, Device: testDevice}
 
 		_, err := devices.Register(ctx, connect.NewRequest(&enginev1.DevicesRegisterRequest{
-			Login: testLogin, Device: testDevice, Request: &orreryv1.DevicesRegisterRequest{Id: testDevice},
+			Login: testLogin, Device: testDevice, Request: &vadav1.DevicesRegisterRequest{Id: testDevice},
 		}))
 		if err != nil {
 			t.Fatalf("Devices.Register = %v, want nil", err)
 		}
 		items, err := drainSessionsTake(ctx, inbox, connect.NewRequest(&enginev1.InboxTakeRequest{
-			Login: testLogin, Device: testDevice, Request: &orreryv1.InboxTakeRequest{},
+			Login: testLogin, Device: testDevice, Request: &vadav1.InboxTakeRequest{},
 		}))
 		if err != nil || len(items) != 1 || items[0].GetResponse().GetSeq() != takeSeq {
 			t.Fatalf("Inbox.Take = (%v, %v), want the one item with seq %d", items, err, takeSeq)
 		}
 		if _, err := inbox.List(ctx, connect.NewRequest(&enginev1.InboxListRequest{
-			Login: testLogin, Device: testDevice, Request: &orreryv1.InboxListRequest{},
+			Login: testLogin, Device: testDevice, Request: &vadav1.InboxListRequest{},
 		})); err != nil {
 			t.Fatalf("Inbox.List = %v, want nil", err)
 		}
 		if _, err := inbox.Send(ctx, connect.NewRequest(&enginev1.InboxSendRequest{
-			Login: testLogin, Device: testDevice, Request: &orreryv1.InboxSendRequest{},
+			Login: testLogin, Device: testDevice, Request: &vadav1.InboxSendRequest{},
 		})); err != nil {
 			t.Fatalf("Inbox.Send = %v, want nil", err)
 		}

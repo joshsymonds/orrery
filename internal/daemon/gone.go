@@ -15,8 +15,8 @@ const goneSeparator = "\x1f"
 // goneFields is the number of fields in goneFormat.
 const goneFields = 4
 
-// goneFormat reads what the gone check needs of a pane: its id, its @orrery_state, its foreground command and its
-// @orrery_command.
+// goneFormat reads what the gone check needs of a pane: its id, its @vada_state, its foreground command and its
+// @vada_command.
 const goneFormat = "#{pane_id}" + goneSeparator + "#{" + protocol.OptionState + "}" + goneSeparator +
 	"#{pane_current_command}" + goneSeparator + "#{" + protocol.OptionCommand + "}"
 
@@ -39,7 +39,7 @@ func parseGonePane(line string) (gonePane, bool) {
 	return gonePane{id: fields[0], state: fields[1], current: fields[2], recorded: fields[3]}, true
 }
 
-// endGoneSessions ends the session of each pane of server that holds an @orrery_state while Claude Code no longer runs
+// endGoneSessions ends the session of each pane of server that holds an @vada_state while Claude Code no longer runs
 // in its foreground (see protocol.ClaudeGone). A Claude that an OOM kill or any SIGKILL ends leaves its session
 // registry entry as it last wrote it, so the registry never unbinds its pane and the pane would read working, or
 // waiting or done, for good. One list-panes reads every pane. A list that fails ends nothing.

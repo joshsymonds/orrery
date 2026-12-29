@@ -44,7 +44,7 @@ export function connectionPanel(service: string, state: Connection) {
       ${ribbon.map(({ stroke, d }) => `<path stroke="${stroke}" d="${d}"/>`).join("")}
     </svg>
     <h1>${title}</h1><p>${text}</p><small>${host}</small>
-    ${state === "opening" ? "" : '<a href="orrery:retry">Reconnect</a>'}
+    ${state === "opening" ? "" : '<a href="vada:retry">Reconnect</a>'}
   </section></div>`;
 }
 

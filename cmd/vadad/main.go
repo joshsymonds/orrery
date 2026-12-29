@@ -42,8 +42,8 @@ import (
 	"github.com/joshsymonds/vada/internal/donejudge"
 	"github.com/joshsymonds/vada/internal/enginehost"
 	"github.com/joshsymonds/vada/internal/fleethost"
-	"github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1/fleetv1connect"
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
+	"github.com/joshsymonds/vada/internal/gen/vada/fleet/v1/fleetv1connect"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
 	"github.com/joshsymonds/vada/internal/holder"
 	"github.com/joshsymonds/vada/internal/hostexec"
 	"github.com/joshsymonds/vada/internal/hostrelay"
@@ -104,7 +104,7 @@ const usageText = `usage: vadad [-L NAME | -S PATH] [--socket PATH] [--claude PA
 flags:
   -L NAME           tmux server by name (tmux -L)
   -S PATH           tmux server by socket path (tmux -S); not together with -L
-  --socket PATH     daemon socket (default ORRERY_SOCKET, then $XDG_RUNTIME_DIR/orrery/orreryd.sock)
+  --socket PATH     daemon socket (default VADA_SOCKET, then $XDG_RUNTIME_DIR/vada/vadad.sock)
   --claude PATH     claude binary the summarizer runs (default claude)
   --summary-model CONTEXT=MODEL
                     summary model for a proxy context; repeat for each context
@@ -251,7 +251,7 @@ type options struct {
 	// node.Tailnet(). Production leaves it nil.
 	relayWhoIs node.WhoIs
 	// intervals is the clock vadad reads its intervals from, which run builds with clock.FromEnv: the wall clock unless
-	// ORRERY_CLOCK names a driven clock. The Keeper's offline deadlines are timed on it (see attachHostKeeper).
+	// VADA_CLOCK names a driven clock. The Keeper's offline deadlines are timed on it (see attachHostKeeper).
 	intervals clock.Clock
 	// environ is a test seam: the base environment the controller's children start from, which baseEnviron resolves.
 	// Production leaves it nil, which is the process's own environment.
@@ -333,7 +333,7 @@ func run(args []string, stdout, stderr io.Writer, getenv func(string) string) in
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	logger := slog.New(slog.NewTextHandler(stderr, nil))
 	defer shutdownPhase(logger, "signals", stop)
-	// The clock is the one value vadad reads its intervals from: the wall clock, unless ORRERY_CLOCK names a driven
+	// The clock is the one value vadad reads its intervals from: the wall clock, unless VADA_CLOCK names a driven
 	// clock. A clock that cannot be opened fails the start, and a driven clock is closed as run returns.
 	clk, err := clock.FromEnv(getenv)
 	if err != nil {
@@ -754,7 +754,7 @@ func buildClientInbox(
 		},
 		Logger: logger,
 	})
-	render := func(ctx context.Context, item clientinbox.Item) (*orreryv1.InboxTakeResponse, error) {
+	render := func(ctx context.Context, item clientinbox.Item) (*vadav1.InboxTakeResponse, error) {
 		return inbox.Item(ctx, item.Kind, item.Item)
 	}
 	renderers[clientinbox.ItemAlert] = render

@@ -17,10 +17,10 @@ import (
 func TestWakeInterruptedRestart49(t *testing.T) {
 	t.Parallel()
 	p := newPeerProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	d := p.conversation(t, "start")
-	wantExit(t, p.orrery(t, "goal", "set", d.Session, "investigate"), 0)
+	wantExit(t, p.vada(t, "goal", "set", d.Session, "investigate"), 0)
 	d.run(
 		t,
 		fields{
@@ -30,8 +30,8 @@ func TestWakeInterruptedRestart49(t *testing.T) {
 		true,
 	)
 	p.yieldWake(t, d, "blocked")
-	wantExit(t, p.orrery(t, "session", "interrupt", d.Session), 0)
-	wantExit(t, p.orrery(t, "session", "say", d.Session, "ordinary work"), 0)
+	wantExit(t, p.vada(t, "session", "interrupt", d.Session), 0)
+	wantExit(t, p.vada(t, "session", "say", d.Session, "ordinary work"), 0)
 	p.yieldWake(t, p.startedConversation(t, d.Session), "started other work")
 	wantExit(t, daemon.stop(t), 0)
 	db, err := store.Open(t.Context(), p.dbPath, storetest.NoSync())
@@ -56,7 +56,7 @@ func TestWakeInterruptedRestart49(t *testing.T) {
 	if err = db.Close(); err != nil {
 		t.Fatal(err)
 	}
-	daemon = p.startOrreryd(t, true)
+	daemon = p.startVadad(t, true)
 	next := p.startedConversation(t, d.Session)
 	event := next.wakeEventText(t, "step_end", "49 steps ended")
 	// Follow the instruction given to the caller, independent of the transport ID.
@@ -120,10 +120,10 @@ func registerReconsider(t *testing.T, d *deliveryPeer, id, child string) time.Ti
 
 func TestWakeGoalReconsider(t *testing.T) {
 	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	d := p.conversation(t, "check later")
-	wantExit(t, p.orrery(t, "goal", "set", d.Session, "inspect"), 0)
+	wantExit(t, p.vada(t, "goal", "set", d.Session, "inspect"), 0)
 	child := p.wakeStep(t, d)
 	const id = "revisit"
 	deadline := registerReconsider(t, d, id, child.Session)

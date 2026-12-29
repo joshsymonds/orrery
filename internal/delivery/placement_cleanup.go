@@ -9,8 +9,8 @@ import (
 	"path/filepath"
 	"strings"
 
-	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
-	wire "github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1"
+	v1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
+	wire "github.com/joshsymonds/vada/internal/gen/vada/fleet/v1"
 	"github.com/joshsymonds/vada/internal/portable"
 )
 
@@ -41,7 +41,7 @@ func (c *Controller) removeRemote(ctx context.Context, host, dir, base, retained
 		return errors.New("unretained role work")
 	}
 	source := portable.Location{Host: h, Dir: dir + "-source"}
-	marker, err := h.ReadRooted(ctx, source.Dir, ".git/orrery-copy")
+	marker, err := h.ReadRooted(ctx, source.Dir, ".git/vada-copy")
 	if err != nil || !strings.HasPrefix(string(marker), base+" ") {
 		return errors.New("unrecognized role source")
 	}
@@ -81,7 +81,7 @@ func (c *Controller) forgetRole(host, dir string) error {
 }
 
 func cleanSource(ctx context.Context, source portable.Location, base string) error {
-	marker, err := source.Host.ReadRooted(ctx, source.Dir, ".git/orrery-copy")
+	marker, err := source.Host.ReadRooted(ctx, source.Dir, ".git/vada-copy")
 	if err != nil || !strings.HasPrefix(string(marker), base+" ") {
 		return errors.New("unrecognized role source")
 	}
@@ -116,7 +116,7 @@ func discardSource(ctx context.Context, source portable.Location, base string) e
 func checkSourceRefs(ctx context.Context, source portable.Location) error {
 	// The transfer installs the original reachable tags, including annotated tag objects.
 	// Any other ref outside the retained namespace could represent local work.
-	tags, err := source.Host.ReadRooted(ctx, source.Dir, ".git/orrery-tags")
+	tags, err := source.Host.ReadRooted(ctx, source.Dir, ".git/vada-tags")
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return fmt.Errorf("read copied tags: %w", err)
 	}
@@ -125,7 +125,7 @@ func checkSourceRefs(ctx context.Context, source portable.Location) error {
 		source,
 		"for-each-ref",
 		"--sort=refname",
-		"--exclude=refs/orrery/retained/*",
+		"--exclude=refs/vada/retained/*",
 		"--format=create %(refname) %(objectname)",
 	)
 	if err != nil {

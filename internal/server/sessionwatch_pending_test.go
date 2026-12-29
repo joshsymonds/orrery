@@ -9,7 +9,7 @@ import (
 	"google.golang.org/protobuf/encoding/prototext"
 	"google.golang.org/protobuf/proto"
 
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
 	"github.com/joshsymonds/vada/internal/store"
 )
 
@@ -44,8 +44,8 @@ func addCardEvents(t *testing.T, s *store.Store) {
 }
 
 // cardStepEnd is the card of cardStep's end, labeled waits.
-func cardStepEnd(waits string) *orreryv1.PendingEvent {
-	return &orreryv1.PendingEvent{
+func cardStepEnd(waits string) *vadav1.PendingEvent {
+	return &vadav1.PendingEvent{
 		Id:     cardStepEvent,
 		Kind:   "step_end",
 		Step:   cardStep,
@@ -58,7 +58,7 @@ func cardStepEnd(waits string) *orreryv1.PendingEvent {
 }
 
 // wantPendingEvents fails the test unless the state of msg lists the pending events want, in order.
-func wantPendingEvents(t *testing.T, msg *orreryv1.SessionsWatchConversationResponse, want ...*orreryv1.PendingEvent) {
+func wantPendingEvents(t *testing.T, msg *vadav1.SessionsWatchConversationResponse, want ...*vadav1.PendingEvent) {
 	t.Helper()
 	got := msg.GetState().GetPending()
 	if len(got) != len(want) {
@@ -75,7 +75,7 @@ func wantPendingEvents(t *testing.T, msg *orreryv1.SessionsWatchConversationResp
 // delta lists the step's end with the card fields, labeled free, and holds no second line of the step's result.
 func TestSessionWatchStepEventCardCarriesStepEnd(t *testing.T) {
 	t.Parallel()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openEventStore(t, path)
 	addCardEvents(t, s)
 	client := sessionsWatchClient(t, sessionsHandler(t, store.NewReader(path), nil, nil, 0))
@@ -91,7 +91,7 @@ func TestSessionWatchStepEventCardCarriesStepEnd(t *testing.T) {
 // pending event then labels speak, and an owner prompt after it, which labels it free again.
 func TestSessionWatchStepEventCardWaitsSpeakAfterOwnerInterrupt(t *testing.T) {
 	t.Parallel()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openEventStore(t, path)
 	addCardEvents(t, s)
 	client := sessionsWatchClient(t, sessionsHandler(t, store.NewReader(path), s, nil, 0))
@@ -111,7 +111,7 @@ func TestSessionWatchStepEventCardWaitsSpeakAfterOwnerInterrupt(t *testing.T) {
 // deliverer does. The mark sends a delta whose pending list is empty.
 func TestSessionWatchStepEventCardDeliveredEventLeavesThePending(t *testing.T) {
 	t.Parallel()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openEventStore(t, path)
 	addCardEvents(t, s)
 	client := sessionsWatchClient(t, sessionsHandler(t, store.NewReader(path), s, nil, 0))

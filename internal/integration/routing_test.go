@@ -40,12 +40,12 @@ type loggedNotice struct {
 	state, routed, reason string
 }
 
-// noticeLogPath is the notice log orreryd writes beside the push store under stateHome.
+// noticeLogPath is the notice log vadad writes beside the push store under stateHome.
 func noticeLogPath(stateHome string) string {
-	return filepath.Join(stateHome, "orrery", "notices.jsonl")
+	return filepath.Join(stateHome, "vada", "notices.jsonl")
 }
 
-// readNoticeLog returns the lines of the notice log at path, decoded. orreryd creates the log when it starts, so a log that
+// readNoticeLog returns the lines of the notice log at path, decoded. vadad creates the log when it starts, so a log that
 // no notice wrote to is empty and holds no lines.
 func readNoticeLog(t *testing.T, path string) []route.Line {
 	t.Helper()
@@ -86,7 +86,7 @@ func assertNoticeLog(t *testing.T, path string, since int64, pane string, want .
 }
 
 // assertNoticeLogHas fails unless the notice log at path holds the line want names, and every other line routes
-// nothing. A raised notice still pending when orreryd stops writes a shutdown line, and a held notice's recheck may
+// nothing. A raised notice still pending when vadad stops writes a shutdown line, and a held notice's recheck may
 // write a changed line, so those lines are allowed; a line that routes a notice anywhere else is not. Each line must
 // name this host and pane, and carry a time from since to now, as assertNoticeLog checks them.
 func assertNoticeLogHas(t *testing.T, path string, since int64, pane string, want loggedNotice) {
@@ -151,7 +151,7 @@ func sendInput(t *testing.T, socket string, input int64) {
 	}
 }
 
-func TestOrrerydRouteAwayPushesAndLogs(t *testing.T) {
+func TestVadadRouteAwayPushesAndLogs(t *testing.T) {
 	t.Parallel()
 	client, name := newServer(t)
 	pane := startPane(t, client, "sleep 300")
@@ -165,7 +165,7 @@ func TestOrrerydRouteAwayPushesAndLogs(t *testing.T) {
 
 	session.requestPermission(t)
 	waitForOption(t, daemon, client, pane, protocol.OptionState, string(protocol.StateWaiting))
-	// The router decides the notice after the entry is applied, so the push is awaited before orreryd stops. Stopping
+	// The router decides the notice after the entry is applied, so the push is awaited before vadad stops. Stopping
 	// earlier would end the undecided notice with a shutdown line.
 	assertPushed(t, endpoint, pane, protocol.StateWaiting)
 	wantExit(t, daemon.stop(t), 0)
@@ -179,7 +179,7 @@ func TestOrrerydRouteAwayPushesAndLogs(t *testing.T) {
 	assertNoticeLogHas(t, noticeLogPath(stateHome), since, pane, loggedNotice{"waiting", route.Inbox, "raised"})
 }
 
-func TestOrrerydRouteSendsNothingForHeldPane(t *testing.T) {
+func TestVadadRouteSendsNothingForHeldPane(t *testing.T) {
 	t.Parallel()
 	client, name := newServer(t)
 	pane := startPane(t, client, "sleep 300")
@@ -206,10 +206,10 @@ func TestOrrerydRouteSendsNothingForHeldPane(t *testing.T) {
 	assertNoticeLog(t, noticeLogPath(stateHome), since, pane)
 }
 
-// TestOrrerydHeldPaneNotifiesAtTheTaskTurnsEnd holds a pane whose turn ended while a subagent runs, then plays the
+// TestVadadHeldPaneNotifiesAtTheTaskTurnsEnd holds a pane whose turn ended while a subagent runs, then plays the
 // subagent's end: its notification starts a turn, which ends the hold, and that turn's end with nothing left running
 // reads the pane done and pushes its one done notification.
-func TestOrrerydHeldPaneNotifiesAtTheTaskTurnsEnd(t *testing.T) {
+func TestVadadHeldPaneNotifiesAtTheTaskTurnsEnd(t *testing.T) {
 	t.Parallel()
 	client, name := newServer(t)
 	pane := startPane(t, client, "sleep 300")
@@ -245,7 +245,7 @@ func TestOrrerydHeldPaneNotifiesAtTheTaskTurnsEnd(t *testing.T) {
 	}
 }
 
-func TestOrrerydRouteHoldsWatchedPane(t *testing.T) {
+func TestVadadRouteHoldsWatchedPane(t *testing.T) {
 	t.Parallel()
 	client, name := newServer(t)
 	pane := startPane(t, client, "sleep 300")
@@ -253,7 +253,7 @@ func TestOrrerydRouteHoldsWatchedPane(t *testing.T) {
 	stateHome := filepath.Join(dir, "state")
 	endpoint := newPushEndpoint(t)
 	registerPush(t, stateHome, endpoint)
-	// orreryd's relay reads the second of the read report as now, so however long the machine takes, the pane stays
+	// vadad's relay reads the second of the read report as now, so however long the machine takes, the pane stays
 	// read and each recheck of the held notice finds it watched.
 	read := time.Now().Unix()
 	daemon, socket := startPushDaemon(t, name, dir, stateHome, endpoint, "--relay-at", strconv.FormatInt(read, 10))
@@ -261,19 +261,19 @@ func TestOrrerydRouteHoldsWatchedPane(t *testing.T) {
 	logPath := noticeLogPath(stateHome)
 	since := read
 
-	// The read report is a connection of its own, sent before the permission prompt's entry is written, so orreryd
+	// The read report is a connection of its own, sent before the permission prompt's entry is written, so vadad
 	// records the read before it decides the waiting notice.
 	writeReadFrame(t, socket, pane, read)
 	session.requestPermission(t)
 	waitForOption(t, daemon, client, pane, protocol.OptionState, string(protocol.StateWaiting))
-	// The held notice logs its watching line from its own decision, so that line is awaited before orreryd stops. The
-	// router has no store until orreryd attaches it, a step after its open line, and a notice decided before then has
+	// The held notice logs its watching line from its own decision, so that line is awaited before vadad stops. The
+	// router has no store until vadad attaches it, a step after its open line, and a notice decided before then has
 	// no row, so stopping then ends it with a shutdown line. The test therefore awaits the held notice's row in the
 	// store, which is written only once the store is attached, and stopping then keeps the held notice for the next
 	// start, with no shutdown line.
 	waitUntil(t, func() bool { return noticeLogHas(logPath, "watching") })
 	daemon.waitForStoreOpen(t)
-	dbPath := filepath.Join(stateHome, "orrery", "orrery.db")
+	dbPath := filepath.Join(stateHome, "vada", "vada.db")
 	waitUntil(t, func() bool { return pendingRowStored(t, dbPath, pane) })
 	wantExit(t, daemon.stop(t), 0)
 
@@ -283,7 +283,7 @@ func TestOrrerydRouteHoldsWatchedPane(t *testing.T) {
 	assertNoticeLogHas(t, logPath, since, pane, loggedNotice{"waiting", route.None, "watching"})
 }
 
-func TestOrrerydRouteAtDeskReachesStreamOnly(t *testing.T) {
+func TestVadadRouteAtDeskReachesStreamOnly(t *testing.T) {
 	t.Parallel()
 	client, name := newServer(t)
 	pane := startPane(t, client, "sleep 300")
@@ -308,7 +308,7 @@ func TestOrrerydRouteAtDeskReachesStreamOnly(t *testing.T) {
 	}
 	since := time.Now().Unix()
 
-	// The input report is applied on its own connection, before the permission prompt's entry is written, so orreryd has
+	// The input report is applied on its own connection, before the permission prompt's entry is written, so vadad has
 	// the input when it decides the notice.
 	sendInput(t, socket, time.Now().Unix())
 	session := startClaudeSession(t, client, dir, pane, project)
@@ -320,7 +320,7 @@ func TestOrrerydRouteAtDeskReachesStreamOnly(t *testing.T) {
 		t.Fatalf("desk line %+v, want a waiting notice from host %q titled %q", line, host, exampleTitle)
 	}
 
-	// The notice is also an alert of the inbox, which pushes the phone once for it. The push is awaited before orreryd
+	// The notice is also an alert of the inbox, which pushes the phone once for it. The push is awaited before vadad
 	// stops, and no other push follows it.
 	assertPushed(t, endpoint, pane, protocol.StateWaiting)
 	wantExit(t, daemon.stop(t), 0)
@@ -330,7 +330,7 @@ func TestOrrerydRouteAtDeskReachesStreamOnly(t *testing.T) {
 	assertNoticeLogHas(t, noticeLogPath(stateHome), since, pane, loggedNotice{"waiting", route.Inbox, "raised"})
 }
 
-func TestOrrerydRouteWithoutSubscriptionReachesDeskOnly(t *testing.T) {
+func TestVadadRouteWithoutSubscriptionReachesDeskOnly(t *testing.T) {
 	t.Parallel()
 	client, name := newServer(t)
 	pane := startPane(t, client, "sleep 300")
@@ -343,7 +343,7 @@ func TestOrrerydRouteWithoutSubscriptionReachesDeskOnly(t *testing.T) {
 
 	session.requestPermission(t)
 	waitForOption(t, daemon, client, pane, protocol.OptionState, string(protocol.StateWaiting))
-	// No push marks the decision, so the notice's own line is awaited before orreryd stops.
+	// No push marks the decision, so the notice's own line is awaited before vadad stops.
 	logPath := noticeLogPath(stateHome)
 	waitUntil(t, func() bool { return noticeLogHas(logPath, "raised") })
 	wantExit(t, daemon.stop(t), 0)
@@ -354,16 +354,16 @@ func TestOrrerydRouteWithoutSubscriptionReachesDeskOnly(t *testing.T) {
 	assertNoticeLogHas(t, logPath, since, pane, loggedNotice{"waiting", route.Inbox, "raised"})
 }
 
-func TestOrrerydRouteNoticeLogOpenFailureExitsOne(t *testing.T) {
+func TestVadadRouteNoticeLogOpenFailureExitsOne(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
 	stateHome := filepath.Join(dir, "state")
-	// A directory where the log file belongs makes the open fail, so orreryd exits before it listens.
+	// A directory where the log file belongs makes the open fail, so vadad exits before it listens.
 	if err := os.MkdirAll(noticeLogPath(stateHome), 0o700); err != nil {
 		t.Fatalf("make directory at the log path: %v", err)
 	}
-	socket := filepath.Join(dir, "orreryd.sock")
-	daemon := startExitingOrreryd(t, scrubbedEnv("XDG_STATE_HOME="+stateHome), "--socket", socket)
+	socket := filepath.Join(dir, "vadad.sock")
+	daemon := startExitingVadad(t, scrubbedEnv("XDG_STATE_HOME="+stateHome), "--socket", socket)
 	out := daemon.exitOutcome(t)
 	wantExit(t, out, 1)
 	if !strings.Contains(out.stderr, "notice log") {
@@ -386,10 +386,10 @@ func dialDesk(t *testing.T, socket string) *bufio.Reader {
 	return r
 }
 
-// TestOrrerydRouteJudgedDoneRoutesByVerdict drives one plain done per case, judged after its judge delay. The verdict
+// TestVadadRouteJudgedDoneRoutesByVerdict drives one plain done per case, judged after its judge delay. The verdict
 // or the failure sets the desk line's quiet key, the push's silent key and the log reason. The judge runs once, through
 // the pane's base URL and summary model.
-func TestOrrerydRouteJudgedDoneRoutesByVerdict(t *testing.T) {
+func TestVadadRouteJudgedDoneRoutesByVerdict(t *testing.T) {
 	t.Parallel()
 	const failedReason = "raised; judge failed: done judge: haiku: result reported is_error"
 	tests := []struct {
@@ -414,7 +414,7 @@ func TestOrrerydRouteJudgedDoneRoutesByVerdict(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			// Each case has its own tmux server, orreryd and directory.
+			// Each case has its own tmux server, vadad and directory.
 			t.Parallel()
 			client, name := newServer(t)
 			pane := startPane(t, client, "sleep 300")
@@ -468,9 +468,9 @@ func TestOrrerydRouteJudgedDoneRoutesByVerdict(t *testing.T) {
 	}
 }
 
-// TestOrrerydRouteWorkAfterDoneIsChanged proves that work which starts before a done's judge delay ends the done as
+// TestVadadRouteWorkAfterDoneIsChanged proves that work which starts before a done's judge delay ends the done as
 // changed, and that no judge runs for it.
-func TestOrrerydRouteWorkAfterDoneIsChanged(t *testing.T) {
+func TestVadadRouteWorkAfterDoneIsChanged(t *testing.T) {
 	t.Parallel()
 	client, name := newServer(t)
 	pane := startPane(t, client, "sleep 300")
@@ -490,7 +490,7 @@ func TestOrrerydRouteWorkAfterDoneIsChanged(t *testing.T) {
 	waitForOption(t, daemon, client, pane, protocol.OptionState, string(protocol.StateDone))
 	session.submitPrompt(t)
 	waitForOption(t, daemon, client, pane, protocol.OptionState, string(protocol.StateWorking))
-	// The work's change reaches orreryd through the controller's node, after the option reads working, so the change is
+	// The work's change reaches vadad through the controller's node, after the option reads working, so the change is
 	// logged before the daemon stops.
 	waitUntil(t, func() bool { return noticeLogHas(noticeLogPath(stateHome), "changed") })
 	wantExit(t, daemon.stop(t), 0)
@@ -504,8 +504,8 @@ func TestOrrerydRouteWorkAfterDoneIsChanged(t *testing.T) {
 	assertNoticeLog(t, noticeLogPath(stateHome), since, pane, loggedNotice{"done", route.None, "changed"})
 }
 
-// TestOrrerydJudgesDoneWithSessions proves the judge runs when orreryd also serves the engine sessions.
-func TestOrrerydJudgesDoneWithSessions(t *testing.T) {
+// TestVadadJudgesDoneWithSessions proves the judge runs when vadad also serves the engine sessions.
+func TestVadadJudgesDoneWithSessions(t *testing.T) {
 	t.Parallel()
 	client, name := newServer(t)
 	pane := startPane(t, client, "sleep 300")

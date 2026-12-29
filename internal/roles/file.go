@@ -103,8 +103,8 @@ type toolsTable struct {
 	Deny  []string `toml:"deny"`
 }
 
-// Path returns the role file's path: $XDG_CONFIG_HOME/orrery/role-definitions.toml when XDG_CONFIG_HOME is set, else
-// $HOME/.config/orrery/role-definitions.toml. It is an error when neither is set.
+// Path returns the role file's path: $XDG_CONFIG_HOME/vada/role-definitions.toml when XDG_CONFIG_HOME is set, else
+// $HOME/.config/vada/role-definitions.toml. It is an error when neither is set.
 func Path(getenv func(string) string) (string, error) {
 	config := getenv("XDG_CONFIG_HOME")
 	if config == "" {
@@ -114,7 +114,7 @@ func Path(getenv func(string) string) (string, error) {
 		}
 		config = filepath.Join(home, ".config")
 	}
-	return filepath.Join(config, "orrery", "role-definitions.toml"), nil
+	return filepath.Join(config, "vada", "role-definitions.toml"), nil
 }
 
 // Read reads the role file that Path returns for getenv. It reads the file on every call and caches nothing.

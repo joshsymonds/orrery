@@ -22,16 +22,16 @@ import (
 )
 
 // Every process a test starts must die with the test binary, however it dies. A test binary that go test's timeout
-// kills, or that anything SIGKILLs, runs no cleanup, so the orreryd, holders and fake claudes its tests started would
+// kills, or that anything SIGKILLs, runs no cleanup, so the vadad, holders and fake claudes its tests started would
 // live on and hold what they held, such as a lock. Two mechanisms end them. Each binary a test starts runs
 // under childproc's Pdeathsig, so the kernel kills it with the test binary. The holders and their children are started
-// by orreryd and outlive it by design, so the reaper ends them: a process the test binary starts before any test, which
+// by vadad and outlive it by design, so the reaper ends them: a process the test binary starts before any test, which
 // waits for its stdin to close, as it does when the test binary dies, and then kills every process that carries the
 // run's mark.
 
 // runMarkEnv names the variable that marks every process of one test binary's run. TestMain sets it in the test
-// binary's environment, which every fixture's environment starts from, and orreryd passes it on to its holders and their
-// children. Its name does not start with ORRERY_, so isolateFromHost and scrubbedEnv keep it.
+// binary's environment, which every fixture's environment starts from, and vadad passes it on to its holders and their
+// children. Its name does not start with VADA_, so isolateFromHost and scrubbedEnv keep it.
 const runMarkEnv = "INTEGRATION_RUN_MARK"
 
 // reaperEnv names the variable that makes the test binary run as the reaper of the run whose mark it holds.
@@ -145,8 +145,8 @@ func processEnded(pid int) bool {
 const reaperHelperEnv = "INTEGRATION_REAPER_HELPER_PIDS"
 
 // TestReaperHelper is not a test. TestKilledTestBinaryEndsItsProcesses runs the test binary with reaperHelperEnv set,
-// and this then starts an orreryd with a session that stalls in a turn under its holder, writes the pids of the
-// orreryd, the holder, the fake claude and its own reaper to the file the variable names, and blocks until it is
+// and this then starts an vadad with a session that stalls in a turn under its holder, writes the pids of the
+// vadad, the holder, the fake claude and its own reaper to the file the variable names, and blocks until it is
 // killed.
 func TestReaperHelper(t *testing.T) {
 	path := os.Getenv(reaperHelperEnv)
@@ -154,7 +154,7 @@ func TestReaperHelper(t *testing.T) {
 		return
 	}
 	f := newEngineFixture(t)
-	daemon := f.startOrreryd(t, true)
+	daemon := f.startVadad(t, true)
 	dir := f.sessionDir(t, "reaper")
 	id := f.start(t, dir, stallPrompt)
 	f.waitForUnfinishedText(t, id)
@@ -171,10 +171,10 @@ func TestReaperHelper(t *testing.T) {
 }
 
 // TestKilledTestBinaryEndsItsProcesses proves that a test binary that dies by SIGKILL, as one go test's timeout ends
-// does, leaves none of the processes its tests started. The helper run of the test binary starts an orreryd whose
+// does, leaves none of the processes its tests started. The helper run of the test binary starts an vadad whose
 // session runs under a holder with a fake claude stalled in its turn, and reports their pids and its reaper's. The
 // helper is SIGKILLed once it has reported them, so it runs no cleanup. Its reaper's stdin then closes; the reaper kills
-// every process of the helper's run and exits. Once the reaper has ended, the orreryd, the holder and the fake claude
+// every process of the helper's run and exits. Once the reaper has ended, the vadad, the holder and the fake claude
 // must all have ended too.
 func TestKilledTestBinaryEndsItsProcesses(t *testing.T) {
 	t.Parallel()
@@ -218,7 +218,7 @@ func TestKilledTestBinaryEndsItsProcesses(t *testing.T) {
 	}
 	reaper := pids[3]
 	waitEnded(t, reaper)
-	for i, name := range []string{"orreryd", "holder", "fake claude"} {
+	for i, name := range []string{"vadad", "holder", "fake claude"} {
 		if !processEnded(pids[i]) {
 			t.Errorf("%s %d outlived the killed test binary and its reaper", name, pids[i])
 			_ = syscall.Kill(pids[i], syscall.SIGKILL)

@@ -18,16 +18,16 @@ import io.github.joshsymonds.vada.api.RecordedRequest
 import io.github.joshsymonds.vada.awaitExactlyOne
 import io.github.joshsymonds.vada.awaitNone
 import io.github.joshsymonds.vada.awaitUntil
-import io.github.joshsymonds.orrery.gen.orrery.v1.Account as AccountProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.AccountsListResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.AccountsRemoveRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.AccountsRemoveResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.AccountsRenameRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.AccountsRenameResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.RouteContext as RouteContextProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.RouteRegistry as RouteRegistryProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.RouteSeat as RouteSeatProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.RoutesGetResponse
+import io.github.joshsymonds.vada.gen.vada.v1.Account as AccountProto
+import io.github.joshsymonds.vada.gen.vada.v1.AccountsListResponse
+import io.github.joshsymonds.vada.gen.vada.v1.AccountsRemoveRequest
+import io.github.joshsymonds.vada.gen.vada.v1.AccountsRemoveResponse
+import io.github.joshsymonds.vada.gen.vada.v1.AccountsRenameRequest
+import io.github.joshsymonds.vada.gen.vada.v1.AccountsRenameResponse
+import io.github.joshsymonds.vada.gen.vada.v1.RouteContext as RouteContextProto
+import io.github.joshsymonds.vada.gen.vada.v1.RouteRegistry as RouteRegistryProto
+import io.github.joshsymonds.vada.gen.vada.v1.RouteSeat as RouteSeatProto
+import io.github.joshsymonds.vada.gen.vada.v1.RoutesGetResponse
 import io.github.joshsymonds.vada.mainThreadComposeRule
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -41,10 +41,10 @@ import org.robolectric.annotation.Config
 @Config(sdk = [35], qualifiers = "w400dp-h1200dp")
 class AccountsDroidActsTest {
     private companion object {
-        const val ACCOUNTS_LIST = "/orrery.v1.Accounts/List"
-        const val ACCOUNTS_RENAME = "/orrery.v1.Accounts/Rename"
-        const val ACCOUNTS_REMOVE = "/orrery.v1.Accounts/Remove"
-        const val ROUTES_GET = "/orrery.v1.Routes/Get"
+        const val ACCOUNTS_LIST = "/vada.v1.Accounts/List"
+        const val ACCOUNTS_RENAME = "/vada.v1.Accounts/Rename"
+        const val ACCOUNTS_REMOVE = "/vada.v1.Accounts/Remove"
+        const val ROUTES_GET = "/vada.v1.Routes/Get"
 
         const val FIRST = "acct-example-1"
         const val SECOND = "acct-example-2"

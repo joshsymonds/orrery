@@ -1,24 +1,24 @@
 package io.github.joshsymonds.vada.api
 
 import com.connectrpc.Code
-import io.github.joshsymonds.orrery.gen.orrery.v1.ConversationContext as ConversationContextProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.ConversationItem as ConversationItemProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.ConversationState as ConversationStateProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.EngineText
-import io.github.joshsymonds.orrery.gen.orrery.v1.HeadlessSession as HeadlessSessionProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.InterruptResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.OpenRequest as OpenRequestProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.PendingEvent
-import io.github.joshsymonds.orrery.gen.orrery.v1.PullQueuedRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.PullQueuedResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.QueuedMessage
-import io.github.joshsymonds.orrery.gen.orrery.v1.SessionsOlderRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.SessionsOlderResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.SessionsWatchConversationRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.SessionsWatchConversationResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.WaitingMessage
-import io.github.joshsymonds.orrery.gen.orrery.v1.WithdrawRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.WithdrawResponse
+import io.github.joshsymonds.vada.gen.vada.v1.ConversationContext as ConversationContextProto
+import io.github.joshsymonds.vada.gen.vada.v1.ConversationItem as ConversationItemProto
+import io.github.joshsymonds.vada.gen.vada.v1.ConversationState as ConversationStateProto
+import io.github.joshsymonds.vada.gen.vada.v1.EngineText
+import io.github.joshsymonds.vada.gen.vada.v1.HeadlessSession as HeadlessSessionProto
+import io.github.joshsymonds.vada.gen.vada.v1.InterruptResponse
+import io.github.joshsymonds.vada.gen.vada.v1.OpenRequest as OpenRequestProto
+import io.github.joshsymonds.vada.gen.vada.v1.PendingEvent
+import io.github.joshsymonds.vada.gen.vada.v1.PullQueuedRequest
+import io.github.joshsymonds.vada.gen.vada.v1.PullQueuedResponse
+import io.github.joshsymonds.vada.gen.vada.v1.QueuedMessage
+import io.github.joshsymonds.vada.gen.vada.v1.SessionsOlderRequest
+import io.github.joshsymonds.vada.gen.vada.v1.SessionsOlderResponse
+import io.github.joshsymonds.vada.gen.vada.v1.SessionsWatchConversationRequest
+import io.github.joshsymonds.vada.gen.vada.v1.SessionsWatchConversationResponse
+import io.github.joshsymonds.vada.gen.vada.v1.WaitingMessage
+import io.github.joshsymonds.vada.gen.vada.v1.WithdrawRequest
+import io.github.joshsymonds.vada.gen.vada.v1.WithdrawResponse
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancelAndJoin
@@ -353,7 +353,7 @@ class VadaClientSessionStreamTest {
             assertEquals("POST", request.method)
             assertEquals(SESSION_WATCH_CONVERSATION, request.rawPath)
             assertEquals("application/connect+proto", request.headers["content-type"])
-            assertEquals("orrery-android", request.headers["x-orrery-client"])
+            assertEquals("vada-android", request.headers["x-vada-client"])
 
             val sent = SessionsWatchConversationRequest.parseFrom(decodeEnvelope(request.body))
             assertEquals(SESSION_ID, sent.id)
@@ -600,10 +600,10 @@ class VadaClientSessionStreamTest {
 
     private companion object {
         const val SESSION_ID = "0123456789abcdef0123456789abcdef"
-        const val SESSION_WATCH_CONVERSATION = "/orrery.v1.Sessions/WatchConversation"
-        const val SESSION_OLDER = "/orrery.v1.Sessions/Older"
-        const val CONTROL_INTERRUPT = "/orrery.v1.Control/Interrupt"
-        const val CONTROL_WITHDRAW = "/orrery.v1.Control/Withdraw"
-        const val PANES_PULL_QUEUED = "/orrery.v1.Panes/PullQueued"
+        const val SESSION_WATCH_CONVERSATION = "/vada.v1.Sessions/WatchConversation"
+        const val SESSION_OLDER = "/vada.v1.Sessions/Older"
+        const val CONTROL_INTERRUPT = "/vada.v1.Control/Interrupt"
+        const val CONTROL_WITHDRAW = "/vada.v1.Control/Withdraw"
+        const val PANES_PULL_QUEUED = "/vada.v1.Panes/PullQueued"
     }
 }

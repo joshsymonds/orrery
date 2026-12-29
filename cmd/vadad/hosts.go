@@ -11,7 +11,7 @@ import (
 	"github.com/joshsymonds/vada/internal/enginehost"
 	"github.com/joshsymonds/vada/internal/fleetctl"
 	"github.com/joshsymonds/vada/internal/fleethost"
-	fleetv1 "github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1"
+	fleetv1 "github.com/joshsymonds/vada/internal/gen/vada/fleet/v1"
 	"github.com/joshsymonds/vada/internal/holder"
 	"github.com/joshsymonds/vada/internal/holderhost"
 	"github.com/joshsymonds/vada/internal/hostexec"
@@ -96,7 +96,7 @@ func attachHostKeeper(
 	ctx context.Context, opts *options, st *store.Store, hub *relay, logger *slog.Logger, getenv func(string) string,
 ) error {
 	// The Keeper's offline deadlines are timers on the clock vadad reads its intervals from, which is the wall clock unless
-	// ORRERY_CLOCK names a driven clock (see opts.intervals).
+	// VADA_CLOCK names a driven clock (see opts.intervals).
 	after := time.After
 	if opts.intervals != nil {
 		after = opts.intervals.After

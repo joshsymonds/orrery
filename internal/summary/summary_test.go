@@ -270,7 +270,7 @@ func newServer(t *testing.T) *tmuxctl.Client {
 	if _, err := rand.Read(suffix[:]); err != nil {
 		t.Fatalf("random server name: %v", err)
 	}
-	name := fmt.Sprintf("orrery-summary-test-%d-%x", os.Getpid(), suffix)
+	name := fmt.Sprintf("vada-summary-test-%d-%x", os.Getpid(), suffix)
 	client, err := tmuxctl.New(tmuxctl.Server{Name: name})
 	if err != nil {
 		t.Fatalf("New(Name=%q): %v", name, err)
@@ -432,7 +432,7 @@ func TestSummarizerEnv(t *testing.T) {
 		if got := onlyCall(t, r.bin).args; got != want {
 			t.Fatalf("argv = %q, want %q", got, want)
 		}
-		assertEnv(t, r.bin, []string{"ORRERY_SUMMARIZER=1", "ANTHROPIC_BASE_URL=" + exampleBaseURL})
+		assertEnv(t, r.bin, []string{"VADA_SUMMARIZER=1", "ANTHROPIC_BASE_URL=" + exampleBaseURL})
 	})
 
 	t.Run("base url empty", func(t *testing.T) {
@@ -447,11 +447,11 @@ func TestSummarizerEnv(t *testing.T) {
 		if got := onlyCall(t, r.bin).args; got != want {
 			t.Fatalf("argv = %q, want %q", got, want)
 		}
-		assertEnv(t, r.bin, []string{"ORRERY_SUMMARIZER=1"})
+		assertEnv(t, r.bin, []string{"VADA_SUMMARIZER=1"})
 	})
 }
 
-// assertEnv checks the one recorded run's ANTHROPIC_BASE_URL and ORRERY_SUMMARIZER lines, ignoring order.
+// assertEnv checks the one recorded run's ANTHROPIC_BASE_URL and VADA_SUMMARIZER lines, ignoring order.
 func assertEnv(t *testing.T, bin string, want []string) {
 	t.Helper()
 	got := onlyCall(t, bin).env
@@ -558,7 +558,7 @@ func TestSummarizerStamp(t *testing.T) {
 		if got := onlyCall(t, r.bin).args; got != want {
 			t.Fatalf("argv = %q, want %q", got, want)
 		}
-		assertEnv(t, r.bin, []string{"ORRERY_SUMMARIZER=1", "ANTHROPIC_BASE_URL=" + named})
+		assertEnv(t, r.bin, []string{"VADA_SUMMARIZER=1", "ANTHROPIC_BASE_URL=" + named})
 	})
 
 	t.Run("request dir reaches the stamp", func(t *testing.T) {
@@ -576,7 +576,7 @@ func TestSummarizerStamp(t *testing.T) {
 		if got := onlyCall(t, r.bin).args; got != want {
 			t.Fatalf("argv = %q, want %q", got, want)
 		}
-		assertEnv(t, r.bin, []string{"ORRERY_SUMMARIZER=1", "ANTHROPIC_BASE_URL=" + named})
+		assertEnv(t, r.bin, []string{"VADA_SUMMARIZER=1", "ANTHROPIC_BASE_URL=" + named})
 	})
 
 	t.Run("no stamp carries base url in settings", func(t *testing.T) {
@@ -593,7 +593,7 @@ func TestSummarizerStamp(t *testing.T) {
 		if got := onlyCall(t, r.bin).args; got != want {
 			t.Fatalf("argv = %q, want %q", got, want)
 		}
-		assertEnv(t, r.bin, []string{"ORRERY_SUMMARIZER=1", "ANTHROPIC_BASE_URL=" + exampleBaseURL})
+		assertEnv(t, r.bin, []string{"VADA_SUMMARIZER=1", "ANTHROPIC_BASE_URL=" + exampleBaseURL})
 	})
 
 	t.Run("unparseable stamp runs nothing", func(t *testing.T) {

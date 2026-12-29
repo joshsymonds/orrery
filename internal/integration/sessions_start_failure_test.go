@@ -6,13 +6,13 @@ import (
 	"testing"
 )
 
-// sessionStartFailureLog is the prefix orreryd's error carries when the session socket cannot be listened on.
+// sessionStartFailureLog is the prefix vadad's error carries when the session socket cannot be listened on.
 const sessionStartFailureLog = "session socket"
 
-// TestOrrerydExitsWhenSessionSocketIsHeld proves that orreryd with --sessions ends with a non-zero exit and the session
+// TestVadadExitsWhenSessionSocketIsHeld proves that vadad with --sessions ends with a non-zero exit and the session
 // socket's error when sessions.sock cannot be listened on. A live listener already holds the path, so the session
-// service fails to start, and orreryd must stop serving hooks rather than run on without its sessions.
-func TestOrrerydExitsWhenSessionSocketIsHeld(t *testing.T) {
+// service fails to start, and vadad must stop serving hooks rather than run on without its sessions.
+func TestVadadExitsWhenSessionSocketIsHeld(t *testing.T) {
 	t.Parallel()
 	f := newEngineFixture(t)
 	held, err := net.Listen("unix", f.sessions)
@@ -25,7 +25,7 @@ func TestOrrerydExitsWhenSessionSocketIsHeld(t *testing.T) {
 		"-L", f.server, "--socket", f.socket, "--claude", f.fakeClaude,
 		"--sessions", "--session-shell", f.shell,
 	}
-	daemon := startExitingOrreryd(t, f.env, args...)
+	daemon := startExitingVadad(t, f.env, args...)
 	// The sessions start, and so the exit, follows the store open, which has no bound; the exit's wait limit starts
 	// at the store-open line.
 	daemon.waitForStoreOpen(t)

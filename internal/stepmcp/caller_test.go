@@ -11,8 +11,8 @@ import (
 
 	"connectrpc.com/connect"
 
-	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
-	"github.com/joshsymonds/vada/internal/gen/orrery/engine/v1/enginev1connect"
+	v1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
+	"github.com/joshsymonds/vada/internal/gen/vada/engine/v1/enginev1connect"
 )
 
 // headerSteps answers StepStatus and records the headers of the request it receives.
@@ -55,20 +55,20 @@ func TestCallerInterceptorStampsStepCallsWithTheirSession(t *testing.T) {
 	}{
 		{
 			name: "Vada session",
-			env:  map[string]string{"ORRERY_SESSION": "demo-session"},
-			want: map[string]string{"Orrery-Session": "demo-session"},
+			env:  map[string]string{"VADA_SESSION": "demo-session"},
+			want: map[string]string{"Vada-Session": "demo-session"},
 		},
 		{
 			name: "Vada session takes precedence over tmux",
 			env: map[string]string{
-				"ORRERY_SESSION": "demo-session", "TMUX": tmuxValue, "TMUX_PANE": "%3",
+				"VADA_SESSION": "demo-session", "TMUX": tmuxValue, "TMUX_PANE": "%3",
 			},
-			want: map[string]string{"Orrery-Session": "demo-session"},
+			want: map[string]string{"Vada-Session": "demo-session"},
 		},
 		{
 			name: "tmux and pane without Vada session",
 			env:  map[string]string{"TMUX": tmuxValue, "TMUX_PANE": "%3"},
-			want: map[string]string{"Orrery-Tmux": tmuxValue, "Orrery-Tmux-Pane": "%3"},
+			want: map[string]string{"Vada-Tmux": tmuxValue, "Vada-Tmux-Pane": "%3"},
 		},
 		{
 			name: "tmux alone",
@@ -108,7 +108,7 @@ func TestCallerInterceptorStampsStepCallsWithTheirSession(t *testing.T) {
 			if header == nil {
 				t.Fatal("StepStatus was not called")
 			}
-			for _, name := range []string{"Orrery-Session", "Orrery-Tmux", "Orrery-Tmux-Pane"} {
+			for _, name := range []string{"Vada-Session", "Vada-Tmux", "Vada-Tmux-Pane"} {
 				values := header.Values(name)
 				want, wanted := tc.want[name]
 				switch {

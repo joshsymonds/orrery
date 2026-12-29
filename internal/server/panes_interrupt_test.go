@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
 	"github.com/joshsymonds/vada/internal/paneregistry"
 	"github.com/joshsymonds/vada/internal/panetranscript"
 	"github.com/joshsymonds/vada/internal/protocol"
@@ -15,7 +15,7 @@ import (
 	"github.com/joshsymonds/vada/internal/tmuxctl"
 )
 
-// interruptTool is the @orrery_tool value of a Bash call that a turn started and no end event has cleared.
+// interruptTool is the @vada_tool value of a Bash call that a turn started and no end event has cleared.
 const interruptTool = `{"id":"synthetic-1","name":"Bash","input":"echo synthetic","start":1794301200}`
 
 // interruptLine returns the user line Claude Code writes when the person interrupts a turn, stamped stamp.
@@ -25,7 +25,7 @@ func interruptLine(stamp string) string {
 }
 
 // listedPane returns the pane with id from the Panes.List answer through handler.
-func listedPane(t *testing.T, handler http.Handler, id string) *orreryv1.Pane {
+func listedPane(t *testing.T, handler http.Handler, id string) *vadav1.Pane {
 	t.Helper()
 	for _, pane := range listPanes(t, handler) {
 		if pane.GetId() == id {

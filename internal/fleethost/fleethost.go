@@ -8,8 +8,8 @@ import (
 	"log/slog"
 	"time"
 
-	fleetv1 "github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1"
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
+	fleetv1 "github.com/joshsymonds/vada/internal/gen/vada/fleet/v1"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
 	"github.com/joshsymonds/vada/internal/holder"
 	"github.com/joshsymonds/vada/internal/holderhost"
 	"github.com/joshsymonds/vada/internal/hostexec"
@@ -122,7 +122,7 @@ type Reports interface {
 	// Roots returns the absolute directories whose folders the host reports.
 	Roots(ctx context.Context) ([]string, error)
 	// ListPanes returns every pane of the host's tmux servers.
-	ListPanes(ctx context.Context) ([]*orreryv1.Pane, error)
+	ListPanes(ctx context.Context) ([]*vadav1.Pane, error)
 	// Load returns the host's load and memory use.
 	Load(ctx context.Context) (node.Load, error)
 }

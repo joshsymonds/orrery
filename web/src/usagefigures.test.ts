@@ -3,7 +3,7 @@ import { test } from "node:test";
 
 import { create, type MessageInitShape } from "@bufbuild/protobuf";
 
-import { type UsageSessionTotal, UsageSessionTotalSchema } from "./gen/orrery/v1/usage_pb";
+import { type UsageSessionTotal, UsageSessionTotalSchema } from "./gen/vada/v1/usage_pb";
 import { dollars, kindsView, modelRows, sessionSum, tokens } from "./usagefigures";
 
 // total builds one session total from the fields a test names: every other field is zero or empty, so a test reads only

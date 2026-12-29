@@ -14,14 +14,14 @@ import (
 // postmaster in a different PID namespace from the next run.
 func TestScratchLifetime(t *testing.T) {
 	parent := t.TempDir()
-	t.Setenv("ORRERY_TEST_PG_TMPDIR", parent)
-	stale := filepath.Join(parent, "orrery-test.abcdefgh")
+	t.Setenv("VADA_TEST_PG_TMPDIR", parent)
+	stale := filepath.Join(parent, "vada-test.abcdefgh")
 	if err := os.Mkdir(stale, 0o700); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(
 		filepath.Join(stale, ".pgtest"),
-		[]byte("orrery-pgtest-v1 orrery-test.abcdefgh\n"),
+		[]byte("vada-pgtest-v1 vada-test.abcdefgh\n"),
 		0o600,
 	); err != nil {
 		t.Fatal(err)
@@ -64,7 +64,7 @@ func TestScratchLifetime(t *testing.T) {
 			t.Errorf("stop: %v: %s", stopErr, output)
 			return
 		}
-		reap := exec.CommandContext(t.Context(), "bash", "-c", scratch+`reap_pg_scratch "$ORRERY_TEST_PG_TMPDIR"`)
+		reap := exec.CommandContext(t.Context(), "bash", "-c", scratch+`reap_pg_scratch "$VADA_TEST_PG_TMPDIR"`)
 		if output, reapErr := reap.CombinedOutput(); reapErr != nil {
 			t.Errorf("reap: %v: %s", reapErr, output)
 		}
@@ -80,7 +80,7 @@ func TestScratchLifetime(t *testing.T) {
 		t.Errorf("direct supervisor left dead scratch: %v", err)
 	}
 	marker, err := os.ReadFile(filepath.Join(root, ".pgtest"))
-	if err != nil || string(marker) != "orrery-pgtest-v1 "+filepath.Base(root)+"\n" {
+	if err != nil || string(marker) != "vada-pgtest-v1 "+filepath.Base(root)+"\n" {
 		t.Errorf("private marker %q: %v", marker, err)
 	}
 	pidFile, err := os.ReadFile(filepath.Join(root, "data", "postmaster.pid"))
@@ -102,7 +102,7 @@ func TestScratchLifetime(t *testing.T) {
 
 func TestScratchEOF(t *testing.T) {
 	parent := t.TempDir()
-	t.Setenv("ORRERY_TEST_PG_TMPDIR", parent)
+	t.Setenv("VADA_TEST_PG_TMPDIR", parent)
 	cmd := supervisorCommand(t.Context())
 	cmd.Stderr = os.Stderr
 	// No input. Wait for the EXIT trap, independently of go test's exit.

@@ -23,9 +23,9 @@ const (
 	// notNowClock is the fixed clock, in unix seconds, that every notice of these tests is recorded at. It is well before
 	// the real date, so the seen time the manager stamps from its own clock is not before it.
 	notNowClock = int64(1_700_000_000)
-	// notNowChanged is the @orrery_changed of the question these tests put off.
+	// notNowChanged is the @vada_changed of the question these tests put off.
 	notNowChanged = notNowClock
-	// notNowLater is the @orrery_changed of a question asked after notNowChanged.
+	// notNowLater is the @vada_changed of a question asked after notNowChanged.
 	notNowLater = notNowClock + 60
 )
 

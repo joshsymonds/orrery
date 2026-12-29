@@ -8,8 +8,8 @@ import (
 // testVada is a synthetic absolute path of the vada binary that a step's MCP server runs.
 const testVada = "/home/user/.local/bin/vada"
 
-// testMCPConfig is a step's --mcp-config document: its only server is orrery, run as `<vada> mcp --step`, with no env.
-const testMCPConfig = `{"mcpServers":{"orrery":{"command":"` + testVada + `","args":["mcp","--step"]}}}`
+// testMCPConfig is a step's --mcp-config document: its only server is vada, run as `<vada> mcp --step`, with no env.
+const testMCPConfig = `{"mcpServers":{"vada":{"command":"` + testVada + `","args":["mcp","--step"]}}}`
 
 func TestCommandStepMCPServerWithoutAgent(t *testing.T) {
 	t.Parallel()

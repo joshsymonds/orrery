@@ -29,19 +29,19 @@ import io.github.joshsymonds.vada.api.UsageReplayEvent
 import io.github.joshsymonds.vada.api.UsageReplayScenario
 import io.github.joshsymonds.vada.api.UsageReplayStep
 import io.github.joshsymonds.vada.api.usageReplay
-import io.github.joshsymonds.orrery.gen.orrery.v1.Account
-import io.github.joshsymonds.orrery.gen.orrery.v1.AccountsListResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.AccountsSetDefaultRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.AccountsSetDefaultResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.HostStatusResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.ListHeadlessResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.PanesListResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.RoutesGetResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.UsageSeatSpend
-import io.github.joshsymonds.orrery.gen.orrery.v1.UsageSessionTotal
-import io.github.joshsymonds.orrery.gen.orrery.v1.UsageSessionTotalsRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.UsageSessionTotalsResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.UsageSpendResponse
+import io.github.joshsymonds.vada.gen.vada.v1.Account
+import io.github.joshsymonds.vada.gen.vada.v1.AccountsListResponse
+import io.github.joshsymonds.vada.gen.vada.v1.AccountsSetDefaultRequest
+import io.github.joshsymonds.vada.gen.vada.v1.AccountsSetDefaultResponse
+import io.github.joshsymonds.vada.gen.vada.v1.HostStatusResponse
+import io.github.joshsymonds.vada.gen.vada.v1.ListHeadlessResponse
+import io.github.joshsymonds.vada.gen.vada.v1.PanesListResponse
+import io.github.joshsymonds.vada.gen.vada.v1.RoutesGetResponse
+import io.github.joshsymonds.vada.gen.vada.v1.UsageSeatSpend
+import io.github.joshsymonds.vada.gen.vada.v1.UsageSessionTotal
+import io.github.joshsymonds.vada.gen.vada.v1.UsageSessionTotalsRequest
+import io.github.joshsymonds.vada.gen.vada.v1.UsageSessionTotalsResponse
+import io.github.joshsymonds.vada.gen.vada.v1.UsageSpendResponse
 import io.github.joshsymonds.vada.ui.HandLifecycleOwner
 import io.github.joshsymonds.vada.ui.LocalUsageReadEnvironment
 import io.github.joshsymonds.vada.ui.PaneListScreen
@@ -144,10 +144,10 @@ class UsageAccountsTest {
         val phone = Phone(scenarios.getValue(key), controls)
         phones += phone
         with(phone.server) {
-            respond("/orrery.v1.Panes/List", PanesListResponse.getDefaultInstance())
-            respond("/orrery.v1.Sessions/ListHeadless", ListHeadlessResponse.getDefaultInstance())
-            respond("/orrery.v1.Host/Status", HostStatusResponse.getDefaultInstance())
-            respond("/orrery.v1.Routes/Get", RoutesGetResponse.getDefaultInstance())
+            respond("/vada.v1.Panes/List", PanesListResponse.getDefaultInstance())
+            respond("/vada.v1.Sessions/ListHeadless", ListHeadlessResponse.getDefaultInstance())
+            respond("/vada.v1.Host/Status", HostStatusResponse.getDefaultInstance())
+            respond("/vada.v1.Routes/Get", RoutesGetResponse.getDefaultInstance())
             respond(SPEND, if (key == "native") UsageSpendResponse.getDefaultInstance() else UsageSpendResponse.newBuilder()
                 .addSeats(UsageSeatSpend.newBuilder().setSeat("S").setBilledCostNanoUsd(2_000_000_000L)
                     .setListCostNanoUsd(8_000_000_000L)).build())
@@ -526,11 +526,11 @@ class UsageAccountsTest {
     }
 
     private companion object {
-        const val ACCOUNTS = "/orrery.v1.Accounts/List"
-        const val SET_DEFAULT = "/orrery.v1.Accounts/SetDefault"
-        const val READINGS = "/orrery.v1.Usage/Readings"
-        const val SPEND = "/orrery.v1.Usage/Spend"
-        const val SESSION = "/orrery.v1.Usage/SessionTotals"
+        const val ACCOUNTS = "/vada.v1.Accounts/List"
+        const val SET_DEFAULT = "/vada.v1.Accounts/SetDefault"
+        const val READINGS = "/vada.v1.Usage/Readings"
+        const val SPEND = "/vada.v1.Usage/Spend"
+        const val SESSION = "/vada.v1.Usage/SessionTotals"
         const val SPEND_LINE = "Billed 7d $2.00 list $8.00"
     }
 }

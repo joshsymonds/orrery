@@ -10,8 +10,8 @@ import (
 	"connectrpc.com/connect"
 
 	"github.com/joshsymonds/vada/internal/cron"
-	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
-	"github.com/joshsymonds/vada/internal/gen/orrery/engine/v1/enginev1connect"
+	v1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
+	"github.com/joshsymonds/vada/internal/gen/vada/engine/v1/enginev1connect"
 )
 
 // cronListArgs is the arguments of cron_list, which takes none. Its input schema is an empty object, and the handler
@@ -97,7 +97,7 @@ func cronCall(ctx context.Context, crons enginev1connect.CronsClient, toolName, 
 	if err != nil {
 		return toolFailure(err), nil
 	}
-	answer := cron.DisplayReason(res.Msg.GetReason())
+	answer := res.Msg.GetReason()
 	return ToolResult{
 		Content: []Content{{Type: textContentType, Text: answer}},
 		IsError: strings.HasPrefix(answer, cron.RefusalPrefix),

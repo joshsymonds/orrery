@@ -8,7 +8,7 @@ import (
 
 	"connectrpc.com/connect"
 
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
 	"github.com/joshsymonds/vada/internal/protocol"
 	"github.com/joshsymonds/vada/internal/server"
 	"github.com/joshsymonds/vada/internal/waittest"
@@ -96,7 +96,7 @@ func TestOfflineSendQueuesSendsAnswerQueuedAndLandInOrder(t *testing.T) {
 		send func() (bool, error)
 	}{
 		{"MarkSeen", "mark_seen", func() (bool, error) {
-			resp, err := panes.MarkSeen(ctx, connect.NewRequest(&orreryv1.MarkSeenRequest{
+			resp, err := panes.MarkSeen(ctx, connect.NewRequest(&vadav1.MarkSeenRequest{
 				Pane: routingPane, ReadUpTo: &readUpTo, Host: routingHost,
 			}))
 			if err != nil {
@@ -105,7 +105,7 @@ func TestOfflineSendQueuesSendsAnswerQueuedAndLandInOrder(t *testing.T) {
 			return resp.Msg.GetQueued(), nil
 		}},
 		{"Rename", "rename", func() (bool, error) {
-			resp, err := panes.Rename(ctx, connect.NewRequest(&orreryv1.PanesRenameRequest{
+			resp, err := panes.Rename(ctx, connect.NewRequest(&vadav1.PanesRenameRequest{
 				Pane: routingPane, Title: landedTitle, Host: routingHost,
 			}))
 			if err != nil {

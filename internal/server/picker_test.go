@@ -18,7 +18,7 @@ import (
 
 	"github.com/joshsymonds/vada/internal/archive"
 	"github.com/joshsymonds/vada/internal/exectest"
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
 	"github.com/joshsymonds/vada/internal/open"
 	"github.com/joshsymonds/vada/internal/protocol"
 	"github.com/joshsymonds/vada/internal/server"
@@ -41,7 +41,7 @@ type pickerRow struct {
 }
 
 // rowOf returns the content of row other than its token.
-func rowOf(row *orreryv1.PickerRow) pickerRow {
+func rowOf(row *vadav1.PickerRow) pickerRow {
 	return pickerRow{
 		Kind:   row.GetKind(),
 		Dir:    row.GetDir(),
@@ -138,9 +138,9 @@ func startPickerPane(t *testing.T, tmux *tmuxctl.Client, name, dir string) strin
 }
 
 // askRows asks text through Picker.Ask on handler and returns the rows of the answer. It fails the test on error.
-func askRows(t *testing.T, handler http.Handler, text string) []*orreryv1.PickerRow {
+func askRows(t *testing.T, handler http.Handler, text string) []*vadav1.PickerRow {
 	t.Helper()
-	answer, err := pickerClient(t, handler).Ask(t.Context(), connect.NewRequest(&orreryv1.AskRequest{Text: text}))
+	answer, err := pickerClient(t, handler).Ask(t.Context(), connect.NewRequest(&vadav1.AskRequest{Text: text}))
 	if err != nil {
 		t.Fatalf("Picker.Ask %q: %v", text, err)
 	}
@@ -150,7 +150,7 @@ func askRows(t *testing.T, handler http.Handler, text string) []*orreryv1.Picker
 // runToken runs token through Picker.Run on handler and returns the pane of the answer and the error.
 func runToken(t *testing.T, handler http.Handler, token string) (string, error) {
 	t.Helper()
-	answer, err := pickerClient(t, handler).Run(t.Context(), connect.NewRequest(&orreryv1.RunRequest{Token: token}))
+	answer, err := pickerClient(t, handler).Run(t.Context(), connect.NewRequest(&vadav1.RunRequest{Token: token}))
 	if err != nil {
 		return "", err
 	}
@@ -174,7 +174,7 @@ func isPickerToken(token string) bool {
 }
 
 // assertRow fails the test unless row's token is 128 random bits as hex and the rest of row equals want.
-func assertRow(t *testing.T, row *orreryv1.PickerRow, want pickerRow) {
+func assertRow(t *testing.T, row *vadav1.PickerRow, want pickerRow) {
 	t.Helper()
 	if !isPickerToken(row.GetToken()) {
 		t.Errorf("token %q is not 128 random bits as hex", row.GetToken())
@@ -257,7 +257,7 @@ func TestPickerAskPickerErrorAnswers502WithReason(t *testing.T) {
 		return open.Config{}, errors.New("example picker failure")
 	})
 
-	_, err := pickerClient(t, handler).Ask(t.Context(), connect.NewRequest(&orreryv1.AskRequest{Text: "example text"}))
+	_, err := pickerClient(t, handler).Ask(t.Context(), connect.NewRequest(&vadav1.AskRequest{Text: "example text"}))
 	assertConnectError(t, err, connect.CodeUnavailable, "example picker failure")
 }
 
@@ -269,7 +269,7 @@ func TestPickerAskFailedClaudeAnswers502WithReason(t *testing.T) {
 	cfg := pickerConfig(tmux, claude, root)
 	handler := pickerHandler(t, tmux, func() (open.Config, error) { return cfg, nil })
 
-	_, err := pickerClient(t, handler).Ask(t.Context(), connect.NewRequest(&orreryv1.AskRequest{Text: "example text"}))
+	_, err := pickerClient(t, handler).Ask(t.Context(), connect.NewRequest(&vadav1.AskRequest{Text: "example text"}))
 	assertConnectError(t, err, connect.CodeUnavailable, "intent: claude run: exit status 1: example claude failure")
 	if !claudeRan(t, runs) {
 		t.Errorf("claude did not run; the failure must come from its run")
@@ -293,7 +293,7 @@ func TestPickerAskBlankOrMalformedTextAnswers400AndRunsNothing(t *testing.T) {
 				return pickerConfig(tmux, claude, t.TempDir()), nil
 			})
 
-			_, err := pickerClient(t, handler).Ask(t.Context(), connect.NewRequest(&orreryv1.AskRequest{Text: text}))
+			_, err := pickerClient(t, handler).Ask(t.Context(), connect.NewRequest(&vadav1.AskRequest{Text: text}))
 			assertConnectError(t, err, connect.CodeInvalidArgument, "bad request")
 			if asks != 0 {
 				t.Errorf("Picker was called %d times, want 0", asks)
@@ -310,7 +310,7 @@ func TestPickerAskWithoutPickerAnswers404(t *testing.T) {
 	tmux := newTmuxClient(t)
 	handler := pickerHandler(t, tmux, nil)
 
-	_, err := pickerClient(t, handler).Ask(t.Context(), connect.NewRequest(&orreryv1.AskRequest{Text: "example text"}))
+	_, err := pickerClient(t, handler).Ask(t.Context(), connect.NewRequest(&vadav1.AskRequest{Text: "example text"}))
 	assertConnectError(t, err, connect.CodeNotFound, "404 page not found")
 }
 
@@ -370,7 +370,7 @@ func paneSession(t *testing.T, tmux *tmuxctl.Client, pane string) string {
 // pickerDirSession is the session startPickerDirSession starts.
 const pickerDirSession = "example-session-a"
 
-// startPickerDirSession starts pickerDirSession in dir with its @orrery_dir set to dir, the mark createSession
+// startPickerDirSession starts pickerDirSession in dir with its @vada_dir set to dir, the mark createSession
 // sets, so the open package finds the session for dir.
 func startPickerDirSession(t *testing.T, tmux *tmuxctl.Client, dir string) {
 	t.Helper()
@@ -601,7 +601,7 @@ func TestPickerRunConcurrentRunsOfOneTokenOpenOneWindow(t *testing.T) {
 		go func() {
 			defer wg.Done()
 			<-start
-			answer, err := client.Run(t.Context(), connect.NewRequest(&orreryv1.RunRequest{Token: token}))
+			answer, err := client.Run(t.Context(), connect.NewRequest(&vadav1.RunRequest{Token: token}))
 			if err != nil {
 				errs[i] = err
 				return
@@ -730,7 +730,7 @@ func TestPickerRunRootRowOfNewWordOpensNoFolder(t *testing.T) {
 	handler := pickerHandler(t, tmux, func() (open.Config, error) { return cfg, nil })
 
 	rows := askRows(t, handler, "new foo")
-	var rootRow *orreryv1.PickerRow
+	var rootRow *vadav1.PickerRow
 	for _, row := range rows {
 		if row.GetKind() == "pane" && row.GetDir() == root {
 			rootRow = row

@@ -7,7 +7,7 @@ import (
 	"testing"
 
 	"github.com/joshsymonds/vada/internal/fleetctl"
-	fleetv1 "github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1"
+	fleetv1 "github.com/joshsymonds/vada/internal/gen/vada/fleet/v1"
 )
 
 // queuedItem is one call of the hook OnQueued sets: the host and the store id of the item the Keeper queued.

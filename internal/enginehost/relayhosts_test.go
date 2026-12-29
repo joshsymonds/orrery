@@ -9,8 +9,8 @@ import (
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/proto"
 
-	fleetv1 "github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1"
-	"github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1/fleetv1connect"
+	fleetv1 "github.com/joshsymonds/vada/internal/gen/vada/fleet/v1"
+	"github.com/joshsymonds/vada/internal/gen/vada/fleet/v1/fleetv1connect"
 	"github.com/joshsymonds/vada/internal/protocol"
 )
 
@@ -63,7 +63,7 @@ func TestRelayRefusesHostsList(t *testing.T) {
 }
 
 // TestRelayServesFleetTakeAndReport checks that Take and Report through the relay handler reach the keeper with the
-// caller's host, the one the relay sets as Orrery-Host.
+// caller's host, the one the relay sets as Vada-Host.
 func TestRelayServesFleetTakeAndReport(t *testing.T) {
 	t.Parallel()
 	keeper := &relayKeeper{fakeKeeper: &fakeKeeper{queuedID: "7"}}

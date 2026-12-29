@@ -11,7 +11,7 @@ import { fixture } from "./desktop/fixture";
 import { newTab } from "./desktop/tabs";
 import { renderWorkspace } from "./desktop/workspace";
 import { createClients, createTransport } from "./client";
-import { HostStatusResponseSchema, SessionsWatchConversationResponseSchema, type HostStatusResponse } from "./gen/orrery/v1/orrery_pb";
+import { HostStatusResponseSchema, SessionsWatchConversationResponseSchema, type HostStatusResponse } from "./gen/vada/v1/vada_pb";
 import type { Row } from "./rows";
 import { assertNone, assertSame, installTestDom, removeTestDom, teardownOnce } from "./testdom";
 import { turn, until } from "./testwait";
@@ -19,9 +19,9 @@ import { turn, until } from "./testwait";
 const now = 1000;
 const apiDir = "/work/api";
 const webDir = "/work/web";
-const askPath = "/orrery.v1.Picker/Ask";
-const proposePath = "/orrery.v1.Picker/Propose";
-const startPath = "/orrery.v1.Control/Start";
+const askPath = "/vada.v1.Picker/Ask";
+const proposePath = "/vada.v1.Picker/Propose";
+const startPath = "/vada.v1.Control/Start";
 
 // The serving host is box. dock answers, and brine, which is listed, does not.
 const status: HostStatusResponse = create(HostStatusResponseSchema, {
@@ -308,7 +308,7 @@ for (const desktop of [false, true]) {
       if (desktop) await untilTurn(t.signal, () => !!container.querySelector(".inbox-head"), "Inbox mounted");
       const tab = container.querySelector("[data-tab]")?.getAttribute("data-tab");
       if (desktop) assert.ok(tab);
-      server.replies.set("/orrery.v1.Host/Status", { hosts: [{name:"dock",reachable:true,folders:[webDir]}] });
+      server.replies.set("/vada.v1.Host/Status", { hosts: [{name:"dock",reachable:true,folders:[webDir]}] });
       server.replies.set(startPath, { id: "sess-new" });
       await nav.control('.inbox-head button[title="Start a session, or find one"]');
       await act(() => {
@@ -330,7 +330,7 @@ for (const desktop of [false, true]) {
       assert.equal(start.body.prompt, "build the web page", "the prompt is sent");
       assert.match(String(start.body.id), /^[0-9a-f]{32}$/, "the start id is 32 lowercase hex digits");
       assert.deepEqual(server.callsTo(proposePath), []);
-      const watches = () => server.callsTo("/orrery.v1.Sessions/WatchConversation").filter(c => c.body.id === "sess-new");
+      const watches = () => server.callsTo("/vada.v1.Sessions/WatchConversation").filter(c => c.body.id === "sess-new");
       await untilTurn(t.signal, () => watches().length > 0, "session streams before the inbox lists it");
       if (!desktop) assert.equal(cursorKey(container), "session:sess-new");
 
@@ -374,7 +374,7 @@ test("Desktop unqualified start displays the default, omits host and waits for a
   withApp(t.signal, async ({container,server}) => {
     await untilTurn(t.signal, () => !!container.querySelector(".inbox-head"), "Inbox mounted");
     server.replies.set(startPath, new Error("response lost"));
-    server.replies.set("/orrery.v1.Host/Status", {hosts:[{name:"dock",reachable:true,folders:[webDir]}]});
+    server.replies.set("/vada.v1.Host/Status", {hosts:[{name:"dock",reachable:true,folders:[webDir]}]});
     let placed!: () => void;
     const ready = new Promise<void>(resolve => { placed = resolve; });
     server.clients.sessions.watchConversation = async function* (req, options) {

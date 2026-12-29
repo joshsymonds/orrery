@@ -12,16 +12,16 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
 import com.connectrpc.Code
-import io.github.joshsymonds.orrery.MainActivity
+import io.github.joshsymonds.vada.MainActivity
 import io.github.joshsymonds.vada.api.FakeVadaServer
-import io.github.joshsymonds.orrery.gen.orrery.v1.Account
-import io.github.joshsymonds.orrery.gen.orrery.v1.AccountsListResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.Pane as PaneProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.PanesListResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.RouteContext
-import io.github.joshsymonds.orrery.gen.orrery.v1.RouteRegistry
-import io.github.joshsymonds.orrery.gen.orrery.v1.RouteSeat
-import io.github.joshsymonds.orrery.gen.orrery.v1.RoutesGetResponse
+import io.github.joshsymonds.vada.gen.vada.v1.Account
+import io.github.joshsymonds.vada.gen.vada.v1.AccountsListResponse
+import io.github.joshsymonds.vada.gen.vada.v1.Pane as PaneProto
+import io.github.joshsymonds.vada.gen.vada.v1.PanesListResponse
+import io.github.joshsymonds.vada.gen.vada.v1.RouteContext
+import io.github.joshsymonds.vada.gen.vada.v1.RouteRegistry
+import io.github.joshsymonds.vada.gen.vada.v1.RouteSeat
+import io.github.joshsymonds.vada.gen.vada.v1.RoutesGetResponse
 import org.junit.After
 import org.junit.Before
 import org.junit.Rule
@@ -32,9 +32,9 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.android.controller.ActivityController
 
-private const val PANES_PATH = "/orrery.v1.Panes/List"
-private const val ACCOUNTS_LIST_PATH = "/orrery.v1.Accounts/List"
-private const val ROUTES_GET_PATH = "/orrery.v1.Routes/Get"
+private const val PANES_PATH = "/vada.v1.Panes/List"
+private const val ACCOUNTS_LIST_PATH = "/vada.v1.Accounts/List"
+private const val ROUTES_GET_PATH = "/vada.v1.Routes/Get"
 private const val PANE_TAG = "convo:pane:example-host:%1"
 private const val OPEN_ACCOUNTS_TAG = "open-accounts"
 
@@ -53,7 +53,7 @@ class AccountsDroidPageTest {
     @Before
     fun pointSettingsAtFakeServer() {
         context = ApplicationProvider.getApplicationContext()
-        context.getSharedPreferences("orrery-settings", Context.MODE_PRIVATE).edit().clear().commit()
+        context.getSharedPreferences("vada-settings", Context.MODE_PRIVATE).edit().clear().commit()
         server = FakeVadaServer()
         ServerSettings(context).saveServerUrl(server.baseUrl)
         server.respond(PANES_PATH, PanesListResponse.newBuilder().addPanes(paneProto("%1", "alpha-build")).build())

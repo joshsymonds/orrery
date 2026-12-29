@@ -11,7 +11,7 @@ import (
 	"strings"
 	"testing"
 
-	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
+	v1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
 )
 
 // MCP requests the round-trip test sends, one per line. The client waits for each reply that has one before it sends
@@ -138,7 +138,7 @@ func requireResult(t *testing.T, reply mcpReply, id int) json.RawMessage {
 // call, each answered before the next is sent. The listing must name exactly the step and cron tools. The command must
 // answer with the test daemon's step, write nothing else to stdout, and exit 0 once stdin closes.
 func TestMCPServesToolsOverDaemon(t *testing.T) {
-	socket := filepath.Join(t.TempDir(), "orreryd.sock")
+	socket := filepath.Join(t.TempDir(), "vadad.sock")
 	serveStepsFake(t, socket, &stepsFake{rows: map[string]*v1.Step{"s1": stepRow(false)}})
 	cmd := startRun(t, "--socket", socket, "mcp")
 
@@ -224,7 +224,7 @@ func TestMCPServesToolsOverDaemon(t *testing.T) {
 // TestMCPRefusesArguments checks that mcp takes no argument but --step: any other argument list after mcp is a usage
 // error, exit 2, with the usage text on stderr and nothing on stdout.
 func TestMCPRefusesArguments(t *testing.T) {
-	socket := filepath.Join(t.TempDir(), "orreryd.sock")
+	socket := filepath.Join(t.TempDir(), "vadad.sock")
 	for _, args := range [][]string{{"extra"}, {"--step", "extra"}, {"--step", "--step"}, {"--steps"}} {
 		t.Run(strings.Join(args, " "), func(t *testing.T) {
 			cmd := startRun(t, append([]string{"--socket", socket, "mcp"}, args...)...)

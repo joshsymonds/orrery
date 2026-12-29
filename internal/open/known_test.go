@@ -36,7 +36,7 @@ func engineOps(dirs ...string) []store.EngineOp {
 // storeWith creates a store file under t.TempDir, applies ops to it, and returns the file's path.
 func storeWith(t *testing.T, ops ...store.EngineOp) string {
 	t.Helper()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	storetest.Seed(t, path)
 	s, err := store.Open(t.Context(), path, storetest.NoSync())
 	if err != nil {
@@ -54,7 +54,7 @@ func storeWith(t *testing.T, ops ...store.EngineOp) string {
 // garbageStore writes an invalid PostgreSQL locator under t.TempDir and returns the file's path.
 func garbageStore(t *testing.T) string {
 	t.Helper()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	writeFile(t, path+".postgres", "not a database\n")
 	return path
 }
@@ -137,7 +137,7 @@ func TestDirsStepWorktreeIsNeverListed(t *testing.T) {
 }
 
 func TestDirsMissingStoreFileAddsNoneWithoutError(t *testing.T) {
-	absent := filepath.Join(t.TempDir(), "absent", "orrery.db")
+	absent := filepath.Join(t.TempDir(), "absent", "vada.db")
 	cfg := Config{Tmux: newClient(t), Store: store.NewReader(absent)}
 
 	if got := historyOf(t, cfg); len(got) != 0 {

@@ -10,11 +10,11 @@ import io.github.joshsymonds.vada.api.Reply
 import io.github.joshsymonds.vada.api.UsageReplayStep
 import io.github.joshsymonds.vada.api.usageReplay
 import io.github.joshsymonds.vada.awaitUntil
-import io.github.joshsymonds.orrery.gen.orrery.v1.AccountsListResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.RoutesGetResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.UsageAccountSnapshot
-import io.github.joshsymonds.orrery.gen.orrery.v1.UsageReadingsResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.UsageSpendResponse
+import io.github.joshsymonds.vada.gen.vada.v1.AccountsListResponse
+import io.github.joshsymonds.vada.gen.vada.v1.RoutesGetResponse
+import io.github.joshsymonds.vada.gen.vada.v1.UsageAccountSnapshot
+import io.github.joshsymonds.vada.gen.vada.v1.UsageReadingsResponse
+import io.github.joshsymonds.vada.gen.vada.v1.UsageSpendResponse
 import io.github.joshsymonds.vada.mainThreadComposeRule
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.coroutineScope
@@ -311,10 +311,10 @@ class UsageQuotaStateTest {
     }
 
     private companion object {
-        const val ACCOUNTS = "/orrery.v1.Accounts/List"
-        const val ROUTES = "/orrery.v1.Routes/Get"
-        const val READINGS = "/orrery.v1.Usage/Readings"
-        const val SPEND = "/orrery.v1.Usage/Spend"
+        const val ACCOUNTS = "/vada.v1.Accounts/List"
+        const val ROUTES = "/vada.v1.Routes/Get"
+        const val READINGS = "/vada.v1.Usage/Readings"
+        const val SPEND = "/vada.v1.Usage/Spend"
     }
 }
 

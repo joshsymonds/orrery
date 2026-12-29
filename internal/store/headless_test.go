@@ -18,7 +18,7 @@ import (
 func headlessStore(t *testing.T) string {
 	t.Helper()
 	ctx := context.Background()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openWriterAt(t, path)
 	t0 := engineNowAt().Unix()
 	at := func(offset int64) time.Time { return time.Unix(t0+offset, 0) }

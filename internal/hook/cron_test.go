@@ -13,8 +13,8 @@ import (
 	"connectrpc.com/connect"
 
 	"github.com/joshsymonds/vada/internal/engine/wire"
-	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
-	"github.com/joshsymonds/vada/internal/gen/orrery/engine/v1/enginev1connect"
+	v1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
+	"github.com/joshsymonds/vada/internal/gen/vada/engine/v1/enginev1connect"
 )
 
 // noWait is the wait the cron tests inject. It has passed by the time Cron starts, so Cron arms no timer, and a client
@@ -77,7 +77,7 @@ func TestCronTakeoverHookPrintsVadaAnswer(t *testing.T) {
 	for _, answer := range []string{
 		"Scheduled job 4 for */5 * * * *.\nCall CronList to see it, or CronDelete to end it.",
 		"Vada scheduled this job as cron-12345678.",
-		"orrery scheduled this job as cron-12345678.",
+		"vada scheduled this job as cron-12345678.",
 	} {
 		var stdout bytes.Buffer
 		client := answering(answer)
@@ -207,7 +207,7 @@ func TestCronHookDisplaysWireRefusal(t *testing.T) {
 	t.Parallel()
 	const detail = " refused this call, so nothing was scheduled or canceled: the prompt is empty."
 	var stdout bytes.Buffer
-	client := answering("orrery" + detail)
+	client := answering("vada" + detail)
 	if err := Cron(t.Context(), strings.NewReader(cronHookInput), &stdout, client, noWait); err != nil {
 		t.Fatal(err)
 	}

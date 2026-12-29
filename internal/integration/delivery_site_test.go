@@ -45,7 +45,7 @@ if sys.argv[1] == "plan":
 
 func (site *fleetSite) runSite(t *testing.T, input fields, refusal string, args ...string) []byte {
 	t.Helper()
-	helper, err := filepath.Abs("../../.orrery/helpers/fleet/orrery-site")
+	helper, err := filepath.Abs("../../.vada/helpers/fleet/vada-site")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -83,7 +83,7 @@ func TestDeliveryFleetOnlineSite(t *testing.T) {
 			site.mkdir(t, "home")
 
 			const controller = "ultraviolet"
-			const pkg, hash = "/nix/store/example-orrery", "sha256-example"
+			const pkg, hash = "/nix/store/example-vada", "sha256-example"
 			revision := fleetRevision("a")
 			args := []string{"plan", ".", "release-7", revision, pkg, hash}
 			out := site.runSite(t, nil, "", slices.Concat(args, members)...)

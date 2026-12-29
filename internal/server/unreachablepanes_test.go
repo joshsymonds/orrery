@@ -7,7 +7,7 @@ import (
 
 	"connectrpc.com/connect"
 
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
 	"github.com/joshsymonds/vada/internal/server"
 	"github.com/joshsymonds/vada/internal/store"
 )
@@ -15,18 +15,18 @@ import (
 func TestUnreachablePanesStaleReport(t *testing.T) {
 	t.Parallel()
 	controller := controllerReport()
-	controller.heartbeat = heartbeatWithPanes(&orreryv1.Pane{Id: "%1"})
+	controller.heartbeat = heartbeatWithPanes(&vadav1.Pane{Id: "%1"})
 	path := seedReports(t, controller, storedReport{
 		host: routingHost, heard: time.Unix(reportStaleUnix, 0), heartbeat: reportedHeartbeat(),
 		load: statusBLoad, memory: statusBMemory,
 	})
-	own := &orreryv1.Pane{Id: "%1", Host: routingController}
+	own := &vadav1.Pane{Id: "%1", Host: routingController}
 	requireUnreachableAnswers(
 		t,
 		path,
-		append([]*orreryv1.Pane{own}, wantPanesOfB(true)...),
+		append([]*vadav1.Pane{own}, wantPanesOfB(true)...),
 		storedControllerEntry(),
-		&orreryv1.HostEntry{
+		&vadav1.HostEntry{
 			Name:          routingHost,
 			LoadPercent:   statusBLoad,
 			MemoryPercent: statusBMemory,
@@ -38,13 +38,13 @@ func TestUnreachablePanesStaleReport(t *testing.T) {
 func TestUnreachablePanesUnreadableStore(t *testing.T) {
 	t.Parallel()
 	requireUnreachableAnswers(t, filepath.Join(t.TempDir(), "missing.db"), nil,
-		&orreryv1.HostEntry{Name: routingController, StatsUnread: "no health received"},
-		&orreryv1.HostEntry{Name: routingHost, StatsUnread: "no health received"},
+		&vadav1.HostEntry{Name: routingController, StatsUnread: "no health received"},
+		&vadav1.HostEntry{Name: routingHost, StatsUnread: "no health received"},
 	)
 }
 
 func requireUnreachableAnswers(
-	t *testing.T, path string, wantPanes []*orreryv1.Pane, wantHosts ...*orreryv1.HostEntry,
+	t *testing.T, path string, wantPanes []*vadav1.Pane, wantHosts ...*vadav1.HostEntry,
 ) {
 	t.Helper()
 	cfg := server.Config{
@@ -64,7 +64,7 @@ func requireUnreachableAnswers(
 	panes := panesClient(t, statusHandler(t, cfg))
 	queued, err := answerAtOnce(t, rig.armed, "Rename of "+routingPane+" on "+routingHost,
 		func() (bool, error) {
-			resp, renameErr := panes.Rename(t.Context(), connect.NewRequest(&orreryv1.PanesRenameRequest{
+			resp, renameErr := panes.Rename(t.Context(), connect.NewRequest(&vadav1.PanesRenameRequest{
 				Pane: routingPane, Title: "unreachable title", Host: routingHost,
 			}))
 			if renameErr != nil {

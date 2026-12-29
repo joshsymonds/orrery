@@ -31,7 +31,7 @@ func newClient(t *testing.T) *tmuxctl.Client {
 	if _, err := rand.Read(suffix[:]); err != nil {
 		t.Fatalf("random server name: %v", err)
 	}
-	name := fmt.Sprintf("orrery-test-%d-%x", os.Getpid(), suffix)
+	name := fmt.Sprintf("vada-test-%d-%x", os.Getpid(), suffix)
 	client, err := tmuxctl.New(tmuxctl.Server{Name: name})
 	if err != nil {
 		t.Fatalf("New(Name=%q): %v", name, err)
@@ -64,7 +64,7 @@ func startSession(t *testing.T, client *tmuxctl.Client, name, dir string) {
 	mustRun(t, client, "-f", noConfig, "new-session", "-d", "-s", name, "-c", dir, testCommand)
 }
 
-// setDir sets @orrery_dir on session name, as the session-scoped option vada open reads.
+// setDir sets @vada_dir on session name, as the session-scoped option vada open reads.
 func setDir(t *testing.T, client *tmuxctl.Client, name, dir string) {
 	t.Helper()
 	mustRun(t, client, "set-option", "-t", name, protocol.OptionDir, dir)
@@ -780,7 +780,7 @@ func TestFreeName(t *testing.T) {
 		{"taken base", []session{{name: "proj"}}, "proj", "proj-2"},
 		{"taken through two", []session{{name: "proj"}, {name: "proj-2"}}, "proj", "proj-3"},
 		{"dot and colon replaced", nil, "a.b:c", "a_b_c"},
-		{"shell session is taken", []session{{name: "_orrery-shell-x"}}, "_orrery-shell-x", "_orrery-shell-x-2"},
+		{"shell session is taken", []session{{name: "_vada-shell-x"}}, "_vada-shell-x", "_vada-shell-x-2"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -860,7 +860,7 @@ func paneValue(t *testing.T, client *tmuxctl.Client, name, format string) string
 	return strings.TrimSpace(mustRun(t, client, "display-message", "-p", "-t", "="+name+":", format))
 }
 
-// dirOption reads @orrery_dir from session name. The exact-match target needs the trailing colon on tmux.
+// dirOption reads @vada_dir from session name. The exact-match target needs the trailing colon on tmux.
 func dirOption(t *testing.T, client *tmuxctl.Client, name string) string {
 	t.Helper()
 	return strings.TrimSpace(mustRun(t, client, "show-options", "-t", "="+name+":", "-v", protocol.OptionDir))
@@ -886,7 +886,7 @@ func TestExecuteDirPlanCreatesSessionWithClaudePane(t *testing.T) {
 		t.Errorf("pane command = %q, want %q", got, claude)
 	}
 	if got := dirOption(t, client, "proj"); got != dir {
-		t.Errorf("@orrery_dir = %q, want %q", got, dir)
+		t.Errorf("@vada_dir = %q, want %q", got, dir)
 	}
 }
 
@@ -919,7 +919,7 @@ func TestExecuteMakeDirCreatesExactlyDir(t *testing.T) {
 		t.Errorf("pane directory = %q, want %q", got, dir)
 	}
 	if got := dirOption(t, client, "fresh"); got != dir {
-		t.Errorf("@orrery_dir = %q, want %q", got, dir)
+		t.Errorf("@vada_dir = %q, want %q", got, dir)
 	}
 }
 
@@ -1026,7 +1026,7 @@ func TestAmbigPaneActionOnSecondDirOpensClaudePaneInIt(t *testing.T) {
 		t.Errorf("pane directory = %q, want %q", got, second)
 	}
 	if got := dirOption(t, client, "proj"); got != second {
-		t.Errorf("@orrery_dir = %q, want %q", got, second)
+		t.Errorf("@vada_dir = %q, want %q", got, second)
 	}
 }
 

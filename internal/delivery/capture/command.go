@@ -16,7 +16,7 @@ import (
 )
 
 // markName names the environment entry that every process of one run inherits.
-const markName = "ORRERY_CAPTURE"
+const markName = "VADA_CAPTURE"
 
 // newMark returns an environment entry no other run has.
 func newMark() string {
@@ -33,7 +33,7 @@ func scheduledMark(id string) string { return markName + "=scheduled-" + id }
 // survives env -i and the loss of the worker and spool. Never reap by a
 // session number saved on disk, which the kernel could have reused.
 func executionFile(id string) string {
-	return fmt.Sprintf("orrery-%x", sha256.Sum256([]byte(id)))
+	return fmt.Sprintf("vada-%x", sha256.Sum256([]byte(id)))
 }
 
 func markFile(name string) (*os.File, error) {

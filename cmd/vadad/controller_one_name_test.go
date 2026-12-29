@@ -7,7 +7,7 @@ import (
 
 	"github.com/joshsymonds/vada/internal/store/pgtest"
 
-	fleetv1 "github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1"
+	fleetv1 "github.com/joshsymonds/vada/internal/gen/vada/fleet/v1"
 	"github.com/joshsymonds/vada/internal/store"
 	"github.com/joshsymonds/vada/internal/storetest"
 )
@@ -83,7 +83,7 @@ func TestControllerOneNameEverywhere(t *testing.T) {
 	if err != nil {
 		t.Fatalf("store path: %v", err)
 	}
-	socket := filepath.Join(root, "orreryd.sock")
+	socket := filepath.Join(root, "vadad.sock")
 	opts, err := parseFlags(hostMigrationSessionArgs(t, socket), getenv)
 	if err != nil {
 		t.Fatalf("parseFlags: %v", err)
@@ -154,7 +154,7 @@ func TestControllerOneNameOldRows(t *testing.T) {
 			[]any{oneNameOtherHost},
 		},
 	)
-	opts, err := parseFlags([]string{"--host", hostMigrationName, "--socket", filepath.Join(root, "orreryd.sock")},
+	opts, err := parseFlags([]string{"--host", hostMigrationName, "--socket", filepath.Join(root, "vadad.sock")},
 		getenv)
 	if err != nil {
 		t.Fatalf("parseFlags: %v", err)

@@ -32,7 +32,7 @@ internal enum class TreeView { INBOX, ARCHIVED }
 /** A row is unseen while its newest reply is after the owner last saw it. */
 internal fun Pane.unread(): Boolean = newestReply > seen
 
-private const val SHELL_SESSION_PREFIX = "_orrery-shell-"
+private const val SHELL_SESSION_PREFIX = "_vada-shell-"
 private const val STATE_WAITING = "waiting"
 private const val NO_DIRECTORY_KEY = "nodir"
 private const val NO_DIRECTORY_NAME = "No directory"

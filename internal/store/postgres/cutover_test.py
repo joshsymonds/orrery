@@ -21,7 +21,7 @@ class CutoverFixture(unittest.TestCase):
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name)
         self.env = {k: v for k, v in os.environ.items() if not k.startswith("PG")}
-        self.env.update(PGHOST=temp.name, PGUSER="orrery_owner", PGDATABASE="orrery", LC_ALL="C")
+        self.env.update(PGHOST=temp.name, PGUSER="vada_owner", PGDATABASE="vada", LC_ALL="C")
         self.source = self.root / "state/pgdata"
         self.locator = self.source.parent / "store.postgres"
         self.directory = self.root / "operation"
@@ -32,14 +32,14 @@ class CutoverFixture(unittest.TestCase):
         else:
             self.source.parent.mkdir()
             self.clone(template.source, self.source)
-        self.locator.write_text(json.dumps(dict(Socket=temp.name, Database="orrery",
-                                                Reader="orrery_reader", Writer="orrery_writer")))
+        self.locator.write_text(json.dumps(dict(Socket=temp.name, Database="vada",
+                                                Reader="vada_reader", Writer="vada_writer")))
         self.target = self.directory / "copy/pgdata"
         self.wrong = self.root / "wrong/pgdata"
         self.addCleanup(self.cleanup_clusters)
         self.start(self.source)
         if template is None:
-            self.sql("DROP TABLE scheduling_records; UPDATE orrery_internal.controller_schema SET digest=repeat('0',64)")
+            self.sql("DROP TABLE scheduling_records; UPDATE vada_internal.controller_schema SET digest=repeat('0',64)")
         self.old = self.recover().source_store()
         self.stop(self.source)
         self.recover().stopped()
@@ -57,7 +57,7 @@ class CutoverFixture(unittest.TestCase):
     def run_pg(self, *args):
         return subprocess.check_output(args, env=self.env, text=True, stderr=subprocess.STDOUT).strip()
 
-    def sql(self, statement, role="orrery_owner"):
+    def sql(self, statement, role="vada_owner"):
         return self.run_pg("psql", "-XAtq", "-v", "ON_ERROR_STOP=1", "-U", role, "-c", statement)
 
     def start(self, data):
@@ -84,8 +84,8 @@ class HandoffTest(CutoverFixture):
         with tempfile.TemporaryDirectory(dir="/tmp") as directory:
             root = Path(directory)
             locator = root / "store.postgres"
-            locator.write_text(json.dumps(dict(Socket=directory, Database="orrery",
-                                               Reader="orrery_reader", Writer="orrery_writer")))
+            locator.write_text(json.dumps(dict(Socket=directory, Database="vada",
+                                               Reader="vada_reader", Writer="vada_writer")))
             (root / "global").mkdir()
             (root / "global/pg_control").touch()
             copy = Copy(root, stopped_control(root), root, "", locator.read_bytes())
@@ -109,7 +109,7 @@ class HandoffTest(CutoverFixture):
         self.start(self.target)
         identity = verify_endpoint(self.locator, self.copy)
         self.assertEqual(identity["system"], self.sql("SELECT system_identifier FROM pg_control_system()"))
-        self.assertEqual(identity["database"], "orrery")
+        self.assertEqual(identity["database"], "vada")
         self.sql("SET session_replication_role=replica; UPDATE pending_notice_ids SET high=17")
         with self.assertRaisesRegex(ValueError, "differs"):
             verify_endpoint(self.locator, self.copy)

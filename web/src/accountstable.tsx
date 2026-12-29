@@ -8,7 +8,7 @@ import { useState } from "preact/hooks";
 
 import { couldNotTell, hashOf, nothingChanged, runWrite } from "./accountswrite";
 import type { createClients } from "./client";
-import type { Account, RouteRegistry } from "./gen/orrery/v1/accounts_pb";
+import type { Account, RouteRegistry } from "./gen/vada/v1/accounts_pb";
 
 export interface AccountsTableProps {
   // accounts are the accounts the page holds, in the order Accounts.List answered them.

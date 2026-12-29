@@ -6,11 +6,11 @@
 # and no real project. `start` builds that world under two fixed roots and
 # `stop` removes both again.
 #
-#   start  Stops any previous fixture, then creates /tmp/orrery-tui-shots with a
-#          private tmux server on /tmp/orrery-tui-shots/tmux.sock holding seven
+#   start  Stops any previous fixture, then creates /tmp/vada-tui-shots with a
+#          private tmux server on /tmp/vada-tui-shots/tmux.sock holding seven
 #          panes, plus the preview file and state directory. It also creates
 #          /tmp/demo with four made-up project directories and a marker file,
-#          /tmp/demo/.orrery-tui-shots-fixture. The panes show /tmp/demo/<project>.
+#          /tmp/demo/.vada-tui-shots-fixture. The panes show /tmp/demo/<project>.
 #   stop   Kills that private server if it is running and removes both roots.
 #
 # Before start or stop kills, removes or creates anything, it checks /tmp/demo.
@@ -43,11 +43,11 @@
 
 set -euo pipefail
 
-ROOT=/tmp/orrery-tui-shots
+ROOT=/tmp/vada-tui-shots
 SOCK="$ROOT/tmux.sock"
 PREVIEW="$ROOT/preview/lighthouse.txt"
 DEMO=/tmp/demo
-MARKER="$DEMO/.orrery-tui-shots-fixture"
+MARKER="$DEMO/.vada-tui-shots-fixture"
 readonly DEMO MARKER
 
 # tmx runs tmux against the private server only. Use it for every tmux command.
@@ -67,18 +67,18 @@ tmx() {
 }
 
 # pane sets the state options on one pane. seen is "unset", or the arithmetic
-# expression that gives @orrery_seen from the changed timestamp.
+# expression that gives @vada_seen from the changed timestamp.
 pane() {
   local target=$1 state=$2 label=$3 summary=$4 age=$5 seen=$6
   local changed=$(( now - age ))
-  tmx set-option -p -t "$target" @orrery_state "$state"
-  tmx set-option -p -t "$target" @orrery_label "$label"
-  tmx set-option -p -t "$target" @orrery_summary "$summary"
-  tmx set-option -p -t "$target" @orrery_changed "$changed"
+  tmx set-option -p -t "$target" @vada_state "$state"
+  tmx set-option -p -t "$target" @vada_label "$label"
+  tmx set-option -p -t "$target" @vada_summary "$summary"
+  tmx set-option -p -t "$target" @vada_changed "$changed"
   case $seen in
     unset) ;;
-    changed) tmx set-option -p -t "$target" @orrery_seen "$changed" ;;
-    changed+*) tmx set-option -p -t "$target" @orrery_seen "$(( changed + ${seen#changed+} ))" ;;
+    changed) tmx set-option -p -t "$target" @vada_seen "$changed" ;;
+    changed+*) tmx set-option -p -t "$target" @vada_seen "$(( changed + ${seen#changed+} ))" ;;
     *) echo "fixture.sh: bad seen value $seen" >&2; exit 1 ;;
   esac
 }

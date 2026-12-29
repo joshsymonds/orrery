@@ -103,7 +103,7 @@ func TestFleetSecretVadad(t *testing.T) {
 		agent := startFleetSecretAgent(t)
 		getenv, root := hostMigrationEnv(t, fleetSecretHostsFile(agent.addr))
 		args := []string{
-			"--socket", filepath.Join(root, "orreryd.sock"), "--host", hostMigrationName,
+			"--socket", filepath.Join(root, "vadad.sock"), "--host", hostMigrationName,
 			"--fleet-secret", fleetSecretFileWith(t, fleetSecretText),
 		}
 		opts, err := parseFlags(args, getenv)
@@ -124,7 +124,7 @@ func TestFleetSecretVadad(t *testing.T) {
 		t.Run("a host listed with "+tc.name+" fails naming the flag", func(t *testing.T) {
 			agent := startFleetSecretAgent(t)
 			getenv, root := hostMigrationEnv(t, fleetSecretHostsFile(agent.addr))
-			args := []string{"--socket", filepath.Join(root, "orreryd.sock"), "--host", hostMigrationName}
+			args := []string{"--socket", filepath.Join(root, "vadad.sock"), "--host", hostMigrationName}
 			if tc.secretFile != "" {
 				args = append(args, "--fleet-secret", tc.secretFile)
 			}

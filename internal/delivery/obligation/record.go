@@ -6,7 +6,7 @@ import (
 	"slices"
 	"strings"
 
-	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
+	v1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
 )
 
 // ErrFrozen refuses a second resolution of an audience without the owner.

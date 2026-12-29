@@ -4,12 +4,12 @@ import (
 	"strings"
 	"testing"
 
-	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
+	v1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
 )
 
 func TestDeliveryInterleavingStopWorker(t *testing.T) {
 	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	e := p.direct(t, "")
 	e.act(
@@ -25,7 +25,7 @@ func TestDeliveryInterleavingStopWorker(t *testing.T) {
 	p.control(t, "halt", "stop", i.Session)
 	p.returned(t, i.Session)
 	wantExit(t, daemon.stop(t), 0)
-	daemon = p.startOrreryd(t, true)
+	daemon = p.startVadad(t, true)
 	s := p.inspect(t, 0).Design
 	t.Log(s.Changes[0].Phase, s.Assignments[0].Revision == rev, s.Invocations[1].Fault, s.Notices, len(s.Invocations))
 	if s.Assignments[0].Revision != rev || len(s.Notices) == 0 || len(s.Invocations) != 3 ||
@@ -36,7 +36,7 @@ func TestDeliveryInterleavingStopWorker(t *testing.T) {
 
 func TestDeliveryInterleavingReroute(t *testing.T) {
 	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	p.repair(t)
 	r := p.next(t, "Reviewer", "candidate")
@@ -62,7 +62,7 @@ func TestDeliveryInterleavingReroute(t *testing.T) {
 
 func TestDeliveryInterleavingUnchangedAgreement(t *testing.T) {
 	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	p.repair(t)
 	p.next(t, "Reviewer", "candidate")
@@ -88,7 +88,7 @@ func TestDeliveryInterleavingUnchangedAgreement(t *testing.T) {
 
 func TestDeliveryInterleavingSpecialist(t *testing.T) {
 	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	p.repair(t)
 	r := p.next(t, "Reviewer", "candidate")
@@ -131,7 +131,7 @@ func TestDeliveryInterleavingSpecialist(t *testing.T) {
 
 func TestDeliveryInterleavingTwoQuestions(t *testing.T) {
 	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	p.agree(t)
 	d := p.next(t, "Director", "agreement")
@@ -182,7 +182,7 @@ func TestDeliveryInterleavingTwoQuestions(t *testing.T) {
 
 func TestDeliveryInterleavingCorrectionWait(t *testing.T) {
 	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	p.agree(t)
 	d := p.next(t, "Director", "agreement")
@@ -241,7 +241,7 @@ func TestDeliveryInterleavingCorrectionWait(t *testing.T) {
 
 func TestDeliveryInterleavingProbe(t *testing.T) {
 	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	e := p.direct(t, "")
 	rev := e.commit(t, "echo './list 1 2' >example")
 	o := e.act(t, "probe-out", "capture", fields{"argv": []string{"sh", "example"}}).Observation
@@ -255,7 +255,7 @@ func TestDeliveryInterleavingProbe(t *testing.T) {
 
 func TestDeliveryInterleavingQueuedStop(t *testing.T) {
 	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	e := p.direct(t, "")
 	e.act(

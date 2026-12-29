@@ -36,7 +36,7 @@ func startStacksOptions(
 	t.Helper()
 	opts, err := parseFlags([]string{
 		"--sessions", "--session-shell", "/bin/sh",
-		"--socket", filepath.Join(t.TempDir(), "orreryd.sock"),
+		"--socket", filepath.Join(t.TempDir(), "vadad.sock"),
 	}, getenv)
 	if err != nil {
 		t.Fatalf("parseFlags: %v", err)

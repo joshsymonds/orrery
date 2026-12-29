@@ -4,14 +4,14 @@ import (
 	"path/filepath"
 	"testing"
 
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
-	"github.com/joshsymonds/vada/internal/gen/orrery/v1/orreryv1connect"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
+	"github.com/joshsymonds/vada/internal/gen/vada/v1/vadav1connect"
 	"github.com/joshsymonds/vada/internal/store"
 )
 
 func TestEngineEventKindsWatchServesTypedMembers(t *testing.T) {
 	t.Parallel()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openEventStore(t, path)
 	addEngine(t, s)
 	applyEngineOps(t, s,
@@ -25,24 +25,24 @@ func TestEngineEventKindsWatchServesTypedMembers(t *testing.T) {
 			OwnerInterrupted: true,
 		},
 	)
-	events := orreryv1connect.NewEventsClient(guardedHTTPClient(), startServer(t, path, nil))
+	events := vadav1connect.NewEventsClient(guardedHTTPClient(), startServer(t, path, nil))
 
 	at := int64(eventAt)
-	want := []*orreryv1.WatchResponse{
-		{Seq: 1, SessionId: eventEngine, At: at, Event: &orreryv1.WatchResponse_EngineAdded{
-			EngineAdded: &orreryv1.EngineAdded{Dir: "/a", State: "idle"},
+	want := []*vadav1.WatchResponse{
+		{Seq: 1, SessionId: eventEngine, At: at, Event: &vadav1.WatchResponse_EngineAdded{
+			EngineAdded: &vadav1.EngineAdded{Dir: "/a", State: "idle"},
 		}},
-		{Seq: 2, SessionId: eventEngine, At: at, Event: &orreryv1.WatchResponse_EngineInterrupt{
-			EngineInterrupt: &orreryv1.EngineInterrupt{Turning: true},
+		{Seq: 2, SessionId: eventEngine, At: at, Event: &vadav1.WatchResponse_EngineInterrupt{
+			EngineInterrupt: &vadav1.EngineInterrupt{Turning: true},
 		}},
-		{Seq: 3, SessionId: eventEngine, At: at, Event: &orreryv1.WatchResponse_EngineTask{
-			EngineTask: &orreryv1.EngineTask{
+		{Seq: 3, SessionId: eventEngine, At: at, Event: &vadav1.WatchResponse_EngineTask{
+			EngineTask: &vadav1.EngineTask{
 				TaskId: "task-1", ToolUseId: "toolu-1", Description: "scan", Type: "agent",
 				SubagentType: "explore", Status: "running", LastTool: "Grep", Summary: "searching",
 			},
 		}},
-		{Seq: 4, SessionId: eventEngine, At: at, Event: &orreryv1.WatchResponse_EngineTurnEnded{
-			EngineTurnEnded: &orreryv1.EngineTurnEnded{
+		{Seq: 4, SessionId: eventEngine, At: at, Event: &vadav1.WatchResponse_EngineTurnEnded{
+			EngineTurnEnded: &vadav1.EngineTurnEnded{
 				Subtype: "success", TerminalReason: "done", Result: "ok", Origin: "user", OwnerInterrupted: true,
 			},
 		}},

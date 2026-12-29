@@ -2,7 +2,7 @@
 // formats its dollars and tokens are written in. Each is a pure function of the totals, which are the rows SessionTotals
 // answers for a session.
 
-import type { UsageSessionTotal } from "./gen/orrery/v1/usage_pb";
+import type { UsageSessionTotal } from "./gen/vada/v1/usage_pb";
 
 // dollars writes a cost in nano US dollars as dollars to two decimals: 3820000000 is $3.82.
 export function dollars(nano: bigint): string {

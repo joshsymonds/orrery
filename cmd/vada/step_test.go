@@ -14,8 +14,8 @@ import (
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/proto"
 
-	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
-	"github.com/joshsymonds/vada/internal/gen/orrery/engine/v1/enginev1connect"
+	v1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
+	"github.com/joshsymonds/vada/internal/gen/vada/engine/v1/enginev1connect"
 )
 
 // stepsFake is an in-process Steps service for the step tests. It answers every request with refuse when that is set, and
@@ -114,7 +114,7 @@ func serveStepsFake(t *testing.T, daemon string, fake *stepsFake) {
 func TestStepResumeSendsResume(t *testing.T) {
 	t.Parallel()
 	fake := &stepsFake{}
-	daemon := filepath.Join(t.TempDir(), "orreryd.sock")
+	daemon := filepath.Join(t.TempDir(), "vadad.sock")
 	serveStepsFake(t, daemon, fake)
 	res := runToolCommand(t, envFrom(nil), daemon, `{"id":"s1"}`, "step_resume")
 	if res.code != exitOK {
@@ -147,7 +147,7 @@ func TestStepResumeRefusedExitsOne(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			fake := &stepsFake{refuse: connect.NewError(tc.refuse, errors.New(tc.reason))}
-			daemon := filepath.Join(t.TempDir(), "orreryd.sock")
+			daemon := filepath.Join(t.TempDir(), "vadad.sock")
 			serveStepsFake(t, daemon, fake)
 			res := runToolCommand(t, envFrom(nil), daemon, `{"id":"s1"}`, "step_resume")
 			if res.code != exitFailure {

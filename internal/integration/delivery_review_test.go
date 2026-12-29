@@ -6,12 +6,12 @@ import (
 	"strings"
 	"testing"
 
-	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
+	v1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
 )
 
 func TestDeliveryJ1MalformedAfterFulfillment(t *testing.T) {
 	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	p.repair(t)
 	p.accept(t)
 	d := p.ship(t)
@@ -38,7 +38,7 @@ func TestDeliveryJ1MalformedAfterFulfillment(t *testing.T) {
 
 func TestDeliveryJ11Replaced(t *testing.T) {
 	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	p.repair(t)
 	p.accept(t)
 	d := p.ship(t)
@@ -63,7 +63,7 @@ func TestDeliveryJ11Replaced(t *testing.T) {
 
 func TestDeliveryJ6AcceptanceOnly(t *testing.T) {
 	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	p.agree(t)
 	d := p.next(t, "Director", "agreement")
 	d.act(
@@ -105,7 +105,7 @@ func TestDeliveryJ6AcceptanceOnly(t *testing.T) {
 
 func TestDeliveryReviewRetrySameCandidate(t *testing.T) {
 	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	p.repair(t)
 	r := p.next(t, "Reviewer", "candidate")

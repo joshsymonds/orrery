@@ -51,7 +51,7 @@ func TestPaneWakeSendsNothingUnlessDoneWithInputBox(t *testing.T) {
 	cases := []struct {
 		name   string
 		screen string
-		state  string // value of @orrery_state; empty means it is never set
+		state  string // value of @vada_state; empty means it is never set
 		copy   bool   // enter copy mode before sending
 	}{
 		{name: "working with input box", screen: sendBoxScreen(), state: working},
@@ -107,7 +107,7 @@ func TestPaneWakeTypesIntoDonePane(t *testing.T) {
 	sendAwaitInput(t, client, pane, file, "first line\nsecond line\r")
 }
 
-// TestPaneWakeTypesIntoHeldPane requires SendIdle to type into a working pane whose @orrery_held is set, since its
+// TestPaneWakeTypesIntoHeldPane requires SendIdle to type into a working pane whose @vada_held is set, since its
 // turn ended while a background agent runs and no turn runs, as it types into a done pane.
 func TestPaneWakeTypesIntoHeldPane(t *testing.T) {
 	t.Parallel()

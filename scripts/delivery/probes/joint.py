@@ -14,14 +14,14 @@ import time
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
-SITE = runpy.run_path(str(ROOT / ".orrery/helpers/fleet/orrery-site"))
+SITE = runpy.run_path(str(ROOT / ".vada/helpers/fleet/vada-site"))
 sys.path.insert(0, str(HERE))
 import coordinated
 HOSTS = ("vermissian", "ultraviolet")
 STATE = Path(SITE["STATE"]) / "joint"
-ETC = Path("/etc/orrery-shipping")
-COMMAND = str(ETC / "orrery-joint")
-PG = "orrery-postgres.service"
+ETC = Path("/etc/vada-shipping")
+COMMAND = str(ETC / "vada-joint")
+PG = "vada-postgres.service"
 
 
 def require(ok, message):
@@ -267,7 +267,7 @@ class Fence:
         self.units = [s["name"] + ".service" for s in SITE["inventory"]()["hosts"][host]["services"]]
         if host == HOSTS[-1]:
             self.units.insert(0, PG)
-        self.paths = [Path.home()/".config/systemd/user"/(u+".d")/"90-orrery-joint.conf" for u in self.units]
+        self.paths = [Path.home()/".config/systemd/user"/(u+".d")/"90-vada-joint.conf" for u in self.units]
         self.condition = f"[Unit]\nConditionPathExists={directory}/never-start\n"
 
     def stop(self, check):
@@ -341,7 +341,7 @@ def attest(verb, op, guard=False):
             pid, active, expected = json.load(stream)
         else:
             raise ValueError("no active dispatch")
-    unit = "orrery-joint-" + name + ".service"
+    unit = "vada-joint-" + name + ".service"
     checking = guard and verb == "check" and active in ("fence", "start")
     ops = read(directory/"operations")
     paired_check = checking and expected in ops[:-1] and op == ops[-1]
@@ -420,7 +420,7 @@ def fleet_step(verb, op, local):
     require(verb in expected or verb == "check", "unknown joint action")
     if verb in ("finish", "return"):
         require(read(local/"phase") in ("started", expected[verb]), "services have not started")
-    fleet = ["sudo", "-n", str(ETC/"orrery-fleet"), "--config", str(ETC/"fleet.json"),
+    fleet = ["sudo", "-n", str(ETC/"vada-fleet"), "--config", str(ETC/"fleet.json"),
              "--host", op["host"], "joint-" + verb]
     if verb != "reserve":
         fleet.append(op["id"])
@@ -438,7 +438,7 @@ def fleet_step(verb, op, local):
 def database(directory):
     sys.path.insert(0, str(ROOT/"internal/store/postgres"))
     from serving import Serving
-    store = Path(SITE["HOME"])/".local/state/orrery/orrery.db"
+    store = Path(SITE["HOME"])/".local/state/vada/vada.db"
     return Serving(directory, Path(str(store)+".postgres"), store.parent/"pgdata")
 
 
@@ -459,7 +459,7 @@ def main(action, *args):
         directory = STATE / key(rollout)
         directory.mkdir(mode=0o700)
         freeze(directory/"operations", ops)
-        unit = "orrery-joint-" + key(rollout)
+        unit = "vada-joint-" + key(rollout)
         subprocess.run(["systemd-run", "--user", "--unit=" + unit, "--property=Restart=on-failure",
                         "--property=RemainAfterExit=yes", COMMAND, "run", key(rollout)], check=True)
         print(unit)

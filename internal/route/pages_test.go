@@ -15,7 +15,7 @@ func TestShutdownKeepingStoredRowWritesNoLine(t *testing.T) {
 	f := newFake()
 	inbox := &fakeInbox{}
 	r := newInboxRouter(t, f, inbox, nil)
-	s := openStore(t, filepath.Join(t.TempDir(), "orrery.db"))
+	s := openStore(t, filepath.Join(t.TempDir(), "vada.db"))
 	r.Attach(ctx, s)
 
 	n := sourced(f.notice(testPane, stateWaiting, false))

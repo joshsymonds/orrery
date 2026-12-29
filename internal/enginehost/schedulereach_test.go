@@ -17,9 +17,9 @@ import (
 	"tailscale.com/client/tailscale/apitype"
 	"tailscale.com/tailcfg"
 
-	fleetv1 "github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1"
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
-	"github.com/joshsymonds/vada/internal/gen/orrery/v1/orreryv1connect"
+	fleetv1 "github.com/joshsymonds/vada/internal/gen/vada/fleet/v1"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
+	"github.com/joshsymonds/vada/internal/gen/vada/v1/vadav1connect"
 	"github.com/joshsymonds/vada/internal/holderhost"
 	"github.com/joshsymonds/vada/internal/hostrelay"
 	"github.com/joshsymonds/vada/internal/hosts"
@@ -37,38 +37,38 @@ func TestScheduleRunElsewhereReachesItsProject(t *testing.T) {
 	t.Parallel()
 	rig := newScheduleRig(t)
 	elsewhere := "/srv/checkout"
-	made := rig.create(alphaSession, &orreryv1.SchedulesCreateRequest{
-		Timing: recurring("0 10 * * *"), Overrides: &orreryv1.ScheduleOverrides{Dir: &elsewhere},
+	made := rig.create(alphaSession, &vadav1.SchedulesCreateRequest{
+		Timing: recurring("0 10 * * *"), Overrides: &vadav1.ScheduleOverrides{Dir: &elsewhere},
 	})
-	there := rig.create("", &orreryv1.SchedulesCreateRequest{
-		Timing: recurring("0 9 * * 1"), Project: &orreryv1.ScheduleProject{Dir: elsewhere},
+	there := rig.create("", &vadav1.SchedulesCreateRequest{
+		Timing: recurring("0 9 * * 1"), Project: &vadav1.ScheduleProject{Dir: elsewhere},
 	})
 	rig.fire("2027-01-04T10:00:00Z")
 	rig.wantStarts(1, "when due")
 	run := rig.starter.starts[0].ID
 	rig.verified[run] = true
-	list, err := as(t.Context(), run, &orreryv1.SchedulesListRequest{}, rig.List)
+	list, err := as(t.Context(), run, &vadav1.SchedulesListRequest{}, rig.List)
 	if err != nil || len(list.GetSchedules()) != 1 || list.GetSchedules()[0].GetId() != made.GetId() ||
 		list.GetProject().GetDir() != alphaDir || list.GetProject().GetHost() != testHostName {
 		t.Fatalf("the run's list = %v, %v", list, err)
 	}
-	_, err = as(t.Context(), run, &orreryv1.SchedulesGetRequest{Id: there.GetId()}, rig.Get)
+	_, err = as(t.Context(), run, &vadav1.SchedulesGetRequest{Id: there.GetId()}, rig.Get)
 	wantScheduleCode(t, "a schedule of the place it runs in", err, connect.CodeNotFound)
 
 	// What the run schedules inherits where the run executes, and stays in the project.
-	next := rig.create(run, &orreryv1.SchedulesCreateRequest{Timing: &orreryv1.ScheduleTiming{After: "1d"}})
+	next := rig.create(run, &vadav1.SchedulesCreateRequest{Timing: &vadav1.ScheduleTiming{After: "1d"}})
 	if next.GetProject().GetDir() != alphaDir || next.GetProject().GetHost() != testHostName ||
 		next.GetEffective().GetDir() != elsewhere || next.GetInherited().GetDir() != elsewhere {
 		t.Fatalf("made by the run = %v", next)
 	}
 	// The page shows the run under the place it runs in, and may schedule from it there.
-	shown := rig.create("", &orreryv1.SchedulesCreateRequest{
-		Creator: run, Project: &orreryv1.ScheduleProject{Dir: elsewhere}, Timing: &orreryv1.ScheduleTiming{After: "1d"},
+	shown := rig.create("", &vadav1.SchedulesCreateRequest{
+		Creator: run, Project: &vadav1.ScheduleProject{Dir: elsewhere}, Timing: &vadav1.ScheduleTiming{After: "1d"},
 	})
 	if shown.GetProject().GetDir() != elsewhere || shown.GetEffective().GetDir() != elsewhere {
 		t.Fatalf("made on the page of the place it runs in = %v", shown)
 	}
-	if _, err = as(t.Context(), run, &orreryv1.SchedulesCancelRequest{Id: made.GetId()}, rig.Cancel); err != nil {
+	if _, err = as(t.Context(), run, &vadav1.SchedulesCancelRequest{Id: made.GetId()}, rig.Cancel); err != nil {
 		t.Fatalf("the run cancels its own schedule: %v", err)
 	}
 	if got := rig.get(made.GetId()).GetSchedule(); got.GetStatus() != schedule.Cancelled {
@@ -98,28 +98,28 @@ func TestScheduleFromAPaneNamesItsModel(t *testing.T) {
 	t.Parallel()
 	rig := newScheduleRig(t)
 	panes := []store.Pane{{ID: "pane", Pane: "%3", Fields: store.Fields{Dir: alphaDir}}}
-	if err := rig.st.SyncServer(t.Context(), testHostName, "-L orrery", panes, time.Unix(1, 0)); err != nil {
+	if err := rig.st.SyncServer(t.Context(), testHostName, "-L vada", panes, time.Unix(1, 0)); err != nil {
 		t.Fatal(err)
 	}
 	header := map[string]string{
-		protocol.HeaderTmux:     "/tmp/tmux-1000/orrery,1,0",
+		protocol.HeaderTmux:     "/tmp/tmux-1000/vada,1,0",
 		protocol.HeaderTmuxPane: "%3",
 		protocol.HeaderHost:     testHostName,
 	}
 	harness, model := "codex", "gpt-5.1"
-	create := func(overrides *orreryv1.ScheduleOverrides) (*orreryv1.SchedulesCreateResponse, error) {
-		return callWith(t.Context(), header, &orreryv1.SchedulesCreateRequest{
+	create := func(overrides *vadav1.ScheduleOverrides) (*vadav1.SchedulesCreateResponse, error) {
+		return callWith(t.Context(), header, &vadav1.SchedulesCreateRequest{
 			Title: "x", Prompt: "x", Timing: recurring("0 9 * * 1"), Overrides: overrides,
 		}, rig.Create)
 	}
-	for _, overrides := range []*orreryv1.ScheduleOverrides{nil, {Model: &model}, {Harness: &harness}} {
+	for _, overrides := range []*vadav1.ScheduleOverrides{nil, {Model: &model}, {Harness: &harness}} {
 		_, err := create(overrides)
 		wantScheduleCode(t, fmt.Sprintf("a create with %v", overrides), err, connect.CodeInvalidArgument)
 		if !strings.Contains(err.Error(), "harness and model") {
 			t.Errorf("refusal = %v, want it to ask for them", err)
 		}
 	}
-	made, err := create(&orreryv1.ScheduleOverrides{Harness: &harness, Model: &model})
+	made, err := create(&vadav1.ScheduleOverrides{Harness: &harness, Model: &model})
 	if err != nil || made.GetSchedule().GetEffective().GetHarness() != harness ||
 		made.GetSchedule().GetEffective().GetModel() != model || made.GetSchedule().GetProject().GetDir() != alphaDir {
 		t.Fatalf("made from the pane = %v, %v", made, err)
@@ -137,7 +137,7 @@ func (relayWhoIs) WhoIs(context.Context, string) (*apitype.WhoIsResponse, error)
 
 // relayed returns a Schedules client whose calls reach the rig through the controller's relay, as calls that the node of
 // otherHost forwards do.
-func (r *scheduleRig) relayed() orreryv1connect.SchedulesClient {
+func (r *scheduleRig) relayed() vadav1connect.SchedulesClient {
 	r.t.Helper()
 	relay, err := hostrelay.Listen(r.t.Context(), hostrelay.Config{
 		Address:  "127.0.0.1:0",
@@ -161,7 +161,7 @@ func (r *scheduleRig) relayed() orreryv1connect.SchedulesClient {
 			r.t.Error(serveErr)
 		}
 	})
-	return orreryv1connect.NewSchedulesClient(client, "http://"+relay.Addr().String())
+	return vadav1connect.NewSchedulesClient(client, "http://"+relay.Addr().String())
 }
 
 const relaySecret = "relay test secret"
@@ -172,12 +172,12 @@ func TestScheduleCallersOnAnotherHost(t *testing.T) {
 	t.Parallel()
 	rig := newScheduleRig(t)
 	panes := []store.Pane{{ID: "pane", Pane: "%3", Fields: store.Fields{Dir: alphaDir}}}
-	if err := rig.st.SyncServer(t.Context(), otherHost, "-L orrery", panes, time.Unix(1, 0)); err != nil {
+	if err := rig.st.SyncServer(t.Context(), otherHost, "-L vada", panes, time.Unix(1, 0)); err != nil {
 		t.Fatal(err)
 	}
 	remote := otherHost
-	made := rig.create(alphaSession, &orreryv1.SchedulesCreateRequest{
-		Timing: recurring("0 10 * * *"), Overrides: &orreryv1.ScheduleOverrides{Host: &remote},
+	made := rig.create(alphaSession, &vadav1.SchedulesCreateRequest{
+		Timing: recurring("0 10 * * *"), Overrides: &vadav1.ScheduleOverrides{Host: &remote},
 	})
 	rig.fire("2027-01-04T10:00:00Z")
 	rig.wantStarts(1, "when due")
@@ -188,13 +188,13 @@ func TestScheduleCallersOnAnotherHost(t *testing.T) {
 
 	pane := map[string]string{
 		protocol.HeaderSecret:   relaySecret,
-		protocol.HeaderTmux:     "/tmp/tmux-1000/orrery,1,0",
+		protocol.HeaderTmux:     "/tmp/tmux-1000/vada,1,0",
 		protocol.HeaderTmuxPane: "%3",
 	}
-	here := &orreryv1.SchedulesListRequest{Project: &orreryv1.ScheduleProject{Dir: alphaDir}}
+	here := &vadav1.SchedulesListRequest{Project: &vadav1.ScheduleProject{Dir: alphaDir}}
 	_, err := callWith(t.Context(), pane, here, client.List)
 	wantScheduleCode(t, "a pane its node does not vouch for", err, connect.CodePermissionDenied)
-	pane["Orrery-Verified-Pane"] = "%3"
+	pane["Vada-Verified-Pane"] = "%3"
 	list, err := callWith(t.Context(), pane, here, client.List)
 	if err != nil || list.GetProject().GetHost() != otherHost || list.GetProject().GetDir() != alphaDir ||
 		len(list.GetSchedules()) != 0 {
@@ -202,13 +202,13 @@ func TestScheduleCallersOnAnotherHost(t *testing.T) {
 	}
 
 	session := map[string]string{
-		protocol.HeaderSecret: relaySecret, protocol.HeaderSession: run, "Orrery-Verified-Session": run,
+		protocol.HeaderSecret: relaySecret, protocol.HeaderSession: run, "Vada-Verified-Session": run,
 	}
-	list, err = callWith(t.Context(), session, &orreryv1.SchedulesListRequest{}, client.List)
+	list, err = callWith(t.Context(), session, &vadav1.SchedulesListRequest{}, client.List)
 	if err != nil || list.GetProject().GetHost() != testHostName || len(list.GetSchedules()) != 1 {
 		t.Fatalf("list from the run = %v, %v, want the project of its schedule", list, err)
 	}
-	cancelled, err := callWith(t.Context(), session, &orreryv1.SchedulesCancelRequest{Id: made.GetId()}, client.Cancel)
+	cancelled, err := callWith(t.Context(), session, &vadav1.SchedulesCancelRequest{Id: made.GetId()}, client.Cancel)
 	if err != nil || cancelled.GetSchedule().GetStatus() != schedule.Cancelled {
 		t.Fatalf("the run cancels its own schedule: %v, %v", cancelled, err)
 	}
@@ -241,18 +241,18 @@ func TestScheduleListReadsRunsOnce(t *testing.T) {
 	rig := newScheduleRig(t)
 	const schedules = 12
 	for i := range schedules {
-		id := rig.create(alphaSession, &orreryv1.SchedulesCreateRequest{
+		id := rig.create(alphaSession, &vadav1.SchedulesCreateRequest{
 			Title: fmt.Sprintf("Look %d", i), Timing: recurring("0 9 * * 1"),
 		}).GetId()
 		for range i % 3 {
-			if _, err := as(t.Context(), "", &orreryv1.SchedulesRunNowRequest{Id: id}, rig.RunNow); err != nil {
+			if _, err := as(t.Context(), "", &vadav1.SchedulesRunNowRequest{Id: id}, rig.RunNow); err != nil {
 				t.Fatal(err)
 			}
 		}
 	}
 	counting := &countingRuns{Store: rig.st}
 	rig.cfg.Store = counting
-	list, err := as(t.Context(), "", &orreryv1.SchedulesListRequest{}, rig.List)
+	list, err := as(t.Context(), "", &vadav1.SchedulesListRequest{}, rig.List)
 	if err != nil || len(list.GetSchedules()) != schedules {
 		t.Fatalf("list = %v, %v", list, err)
 	}
@@ -284,35 +284,35 @@ func TestSchedulePageIsHeldToItsFolders(t *testing.T) {
 	}
 	remote, beta, checkout, none := otherHost, betaDir, "/srv/checkout", ""
 	page := map[string]string{protocol.HeaderPage: "1"}
-	project := func(host, dir string) *orreryv1.ScheduleProject {
-		return &orreryv1.ScheduleProject{Host: host, Dir: dir}
+	project := func(host, dir string) *vadav1.ScheduleProject {
+		return &vadav1.ScheduleProject{Host: host, Dir: dir}
 	}
-	create := func(header map[string]string, msg *orreryv1.SchedulesCreateRequest) (*orreryv1.Schedule, error) {
+	create := func(header map[string]string, msg *vadav1.SchedulesCreateRequest) (*vadav1.Schedule, error) {
 		msg.Title, msg.Prompt, msg.Timing = "Look", "Look.", recurring("0 9 * * *")
 		resp, err := callWith(t.Context(), header, msg, rig.Create)
 		return resp.GetSchedule(), err
 	}
 	for name, tc := range map[string]struct {
-		msg  *orreryv1.SchedulesCreateRequest
+		msg  *vadav1.SchedulesCreateRequest
 		pass bool
 	}{
-		"its own folder":              {&orreryv1.SchedulesCreateRequest{Project: project("", alphaDir)}, true},
-		"a folder outside":            {&orreryv1.SchedulesCreateRequest{Project: project("", betaDir)}, false},
-		"a worktree of one outside":   {&orreryv1.SchedulesCreateRequest{Project: project("", betaDir+".worktrees/x")}, false},
-		"a conversation's own folder": {&orreryv1.SchedulesCreateRequest{Creator: betaSession}, true},
+		"its own folder":              {&vadav1.SchedulesCreateRequest{Project: project("", alphaDir)}, true},
+		"a folder outside":            {&vadav1.SchedulesCreateRequest{Project: project("", betaDir)}, false},
+		"a worktree of one outside":   {&vadav1.SchedulesCreateRequest{Project: project("", betaDir+".worktrees/x")}, false},
+		"a conversation's own folder": {&vadav1.SchedulesCreateRequest{Creator: betaSession}, true},
 		// Its runs use the project's folder, which is not the one it runs in.
-		"the project of a worktree's conversation": {&orreryv1.SchedulesCreateRequest{Creator: worktree}, false},
-		"the project's path on another host": {&orreryv1.SchedulesCreateRequest{
-			Project: project("", alphaDir), Overrides: &orreryv1.ScheduleOverrides{Host: &remote},
+		"the project of a worktree's conversation": {&vadav1.SchedulesCreateRequest{Creator: worktree}, false},
+		"the project's path on another host": {&vadav1.SchedulesCreateRequest{
+			Project: project("", alphaDir), Overrides: &vadav1.ScheduleOverrides{Host: &remote},
 		}, false},
-		"a conversation's folder on another host": {&orreryv1.SchedulesCreateRequest{
-			Creator: alphaSession, Overrides: &orreryv1.ScheduleOverrides{Host: &remote},
+		"a conversation's folder on another host": {&vadav1.SchedulesCreateRequest{
+			Creator: alphaSession, Overrides: &vadav1.ScheduleOverrides{Host: &remote},
 		}, false},
-		"a folder of another host": {&orreryv1.SchedulesCreateRequest{
-			Creator: alphaSession, Overrides: &orreryv1.ScheduleOverrides{Host: &remote, Dir: &checkout},
+		"a folder of another host": {&vadav1.SchedulesCreateRequest{
+			Creator: alphaSession, Overrides: &vadav1.ScheduleOverrides{Host: &remote, Dir: &checkout},
 		}, true},
-		"another folder": {&orreryv1.SchedulesCreateRequest{
-			Creator: alphaSession, Overrides: &orreryv1.ScheduleOverrides{Dir: &beta},
+		"another folder": {&vadav1.SchedulesCreateRequest{
+			Creator: alphaSession, Overrides: &vadav1.ScheduleOverrides{Dir: &beta},
 		}, false},
 	} {
 		if made, err := create(page, tc.msg); tc.pass != (err == nil) ||
@@ -321,24 +321,24 @@ func TestSchedulePageIsHeldToItsFolders(t *testing.T) {
 		}
 	}
 
-	kept, err := create(page, &orreryv1.SchedulesCreateRequest{
-		Project: project("", alphaDir), Overrides: &orreryv1.ScheduleOverrides{Host: &remote, Dir: &checkout},
+	kept, err := create(page, &vadav1.SchedulesCreateRequest{
+		Project: project("", alphaDir), Overrides: &vadav1.ScheduleOverrides{Host: &remote, Dir: &checkout},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	update := func(header map[string]string, overrides *orreryv1.ScheduleOverrides) error {
-		_, updateErr := callWith(t.Context(), header, &orreryv1.SchedulesUpdateRequest{
+	update := func(header map[string]string, overrides *vadav1.ScheduleOverrides) error {
+		_, updateErr := callWith(t.Context(), header, &vadav1.SchedulesUpdateRequest{
 			Id: kept.GetId(), Overrides: overrides,
 		}, rig.Update)
 		return updateErr
 	}
-	wantScheduleCode(t, "dropping the directory for the page", update(page, &orreryv1.ScheduleOverrides{Dir: &none}),
+	wantScheduleCode(t, "dropping the directory for the page", update(page, &vadav1.ScheduleOverrides{Dir: &none}),
 		connect.CodeInvalidArgument)
 	if got := rig.get(kept.GetId()).GetSchedule(); got.GetVersion() != kept.GetVersion() {
 		t.Fatalf("a refused edit stored %v", got)
 	}
-	if err = update(nil, &orreryv1.ScheduleOverrides{Dir: &none}); err != nil {
+	if err = update(nil, &vadav1.ScheduleOverrides{Dir: &none}); err != nil {
 		t.Fatalf("the owner's own shell: %v", err)
 	}
 }
@@ -350,31 +350,31 @@ func TestScheduleEditKeepsTheBoundOfItsPlace(t *testing.T) {
 	page := map[string]string{protocol.HeaderPage: "1"}
 	model, harness, here, away := "opus", "codex", testHostName, otherHost
 	for name, tc := range map[string]struct {
-		msg       *orreryv1.SchedulesCreateRequest
+		msg       *vadav1.SchedulesCreateRequest
 		editor    map[string]string
-		overrides *orreryv1.ScheduleOverrides
+		overrides *vadav1.ScheduleOverrides
 		away      bool
 		starts    int
 	}{
 		"the page changes the model": {
-			&orreryv1.SchedulesCreateRequest{Creator: betaSession}, page,
-			&orreryv1.ScheduleOverrides{Model: &model}, false, 1,
+			&vadav1.SchedulesCreateRequest{Creator: betaSession}, page,
+			&vadav1.ScheduleOverrides{Model: &model}, false, 1,
 		},
 		"the page changes the harness": {
-			&orreryv1.SchedulesCreateRequest{Creator: betaSession}, page,
-			&orreryv1.ScheduleOverrides{Harness: &harness}, false, 1,
+			&vadav1.SchedulesCreateRequest{Creator: betaSession}, page,
+			&vadav1.ScheduleOverrides{Harness: &harness}, false, 1,
 		},
 		"the page names the host it runs on": {
-			&orreryv1.SchedulesCreateRequest{Creator: betaSession}, page,
-			&orreryv1.ScheduleOverrides{Host: &here}, false, 1,
+			&vadav1.SchedulesCreateRequest{Creator: betaSession}, page,
+			&vadav1.ScheduleOverrides{Host: &here}, false, 1,
 		},
 		"the page changes the model while the host is away": {
-			&orreryv1.SchedulesCreateRequest{Creator: betaSession}, page,
-			&orreryv1.ScheduleOverrides{Model: &model}, true, 1,
+			&vadav1.SchedulesCreateRequest{Creator: betaSession}, page,
+			&vadav1.ScheduleOverrides{Model: &model}, true, 1,
 		},
 		"a tool changes the model of what the page placed": {
-			&orreryv1.SchedulesCreateRequest{Project: &orreryv1.ScheduleProject{Host: away, Dir: "/etc"}}, nil,
-			&orreryv1.ScheduleOverrides{Model: &model}, true, 0,
+			&vadav1.SchedulesCreateRequest{Project: &vadav1.ScheduleProject{Host: away, Dir: "/etc"}}, nil,
+			&vadav1.ScheduleOverrides{Model: &model}, true, 0,
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -383,13 +383,13 @@ func TestScheduleEditKeepsTheBoundOfItsPlace(t *testing.T) {
 			rig.outside[testHostName+":"+betaDir] = true
 			rig.outside[otherHost+":/etc"] = true
 			rig.starter.away[testHostName], rig.starter.away[otherHost] = tc.away, tc.away
-			tc.msg.Title, tc.msg.Prompt, tc.msg.Timing = "Look", "Look.", &orreryv1.ScheduleTiming{After: "1h"}
+			tc.msg.Title, tc.msg.Prompt, tc.msg.Timing = "Look", "Look.", &vadav1.ScheduleTiming{After: "1h"}
 			made, err := callWith(t.Context(), page, tc.msg, rig.Create)
 			if err != nil {
 				t.Fatalf("create: %v", err)
 			}
 			id := made.GetSchedule().GetId()
-			if _, err = callWith(t.Context(), tc.editor, &orreryv1.SchedulesUpdateRequest{
+			if _, err = callWith(t.Context(), tc.editor, &vadav1.SchedulesUpdateRequest{
 				Id: id, Overrides: tc.overrides,
 			}, rig.Update); err != nil {
 				t.Fatalf("edit: %v", err)
@@ -422,9 +422,9 @@ func TestSchedulePageSavesForAnAwayHost(t *testing.T) {
 	page := map[string]string{protocol.HeaderPage: "1"}
 	create := func(dir string) string {
 		t.Helper()
-		made, err := callWith(t.Context(), page, &orreryv1.SchedulesCreateRequest{
-			Project: &orreryv1.ScheduleProject{Host: otherHost, Dir: dir}, Title: dir, Prompt: "Look.",
-			Timing: &orreryv1.ScheduleTiming{After: "1h"},
+		made, err := callWith(t.Context(), page, &vadav1.SchedulesCreateRequest{
+			Project: &vadav1.ScheduleProject{Host: otherHost, Dir: dir}, Title: dir, Prompt: "Look.",
+			Timing: &vadav1.ScheduleTiming{After: "1h"},
 		}, rig.Create)
 		if err != nil {
 			t.Fatalf("create on a host that is away: %v", err)
@@ -666,10 +666,10 @@ func TestScheduleCheckoutReach(t *testing.T) {
 	// An existing schedule saved before registration was visible has the raw
 	// checkout as its stored project. Overrides change only the run location.
 	page := map[string]string{protocol.HeaderPage: "1"}
-	req := &orreryv1.SchedulesCreateRequest{
-		Id: chosenID, Project: &orreryv1.ScheduleProject{Host: testHostName, Dir: linked},
+	req := &vadav1.SchedulesCreateRequest{
+		Id: chosenID, Project: &vadav1.ScheduleProject{Host: testHostName, Dir: linked},
 		Title: "Before verification", Prompt: cachePrompt, Timing: recurring("0 10 * * *"),
-		Overrides: &orreryv1.ScheduleOverrides{Dir: &other},
+		Overrides: &vadav1.ScheduleOverrides{Dir: &other},
 	}
 	if _, err := callWith(ctx, page, req, rig.Create); err != nil {
 		t.Fatal(err)
@@ -697,7 +697,7 @@ func TestScheduleCheckoutReach(t *testing.T) {
 	}
 	checkSaved := func(session string, reachable bool) {
 		t.Helper()
-		got, err := as(ctx, session, &orreryv1.SchedulesGetRequest{Id: chosenID}, rig.Get)
+		got, err := as(ctx, session, &vadav1.SchedulesGetRequest{Id: chosenID}, rig.Get)
 		if !reachable {
 			wantScheduleCode(t, session+" reading saved checkout", err, connect.CodeNotFound)
 			return
@@ -711,8 +711,8 @@ func TestScheduleCheckoutReach(t *testing.T) {
 	checkSaved("demo", false)
 	checkSaved("copied", false)
 	delete(checkouts, "copied")
-	for _, project := range []*orreryv1.ScheduleProject{{Host: testHostName, Dir: other}, {Host: otherHost, Dir: linked}} {
-		_, err := callWith(ctx, page, &orreryv1.SchedulesCreateRequest{Id: chosenID, Project: project}, rig.Create)
+	for _, project := range []*vadav1.ScheduleProject{{Host: testHostName, Dir: other}, {Host: otherHost, Dir: linked}} {
+		_, err := callWith(ctx, page, &vadav1.SchedulesCreateRequest{Id: chosenID, Project: project}, rig.Create)
 		wantScheduleCode(t, "unrelated ID collision", err, connect.CodeInvalidArgument)
 	}
 	rig.fire("2027-01-04T10:00:00Z")
@@ -723,8 +723,8 @@ func TestScheduleCheckoutReach(t *testing.T) {
 	}
 	rig.verified[run.ID] = true
 	for _, dir := range []string{linked, other} {
-		req := &orreryv1.SchedulesCreateRequest{
-			Project: &orreryv1.ScheduleProject{Host: testHostName, Dir: dir},
+		req := &vadav1.SchedulesCreateRequest{
+			Project: &vadav1.ScheduleProject{Host: testHostName, Dir: dir},
 			Title:   "Read", Prompt: cachePrompt, Timing: recurring("0 10 * * *"),
 		}
 		made, err := callWith(ctx, page, req, rig.Create)
@@ -736,7 +736,7 @@ func TestScheduleCheckoutReach(t *testing.T) {
 			t.Errorf("selected %s, read back %v", dir, row)
 		}
 		for id := range checkouts {
-			_, err = as(ctx, id, &orreryv1.SchedulesGetRequest{Id: row.Id}, rig.Get)
+			_, err = as(ctx, id, &vadav1.SchedulesGetRequest{Id: row.Id}, rig.Get)
 			if (dir == other) == (id == "demo") {
 				if err != nil {
 					t.Errorf("%s cannot reach %s: %v", id, dir, err)
@@ -748,7 +748,7 @@ func TestScheduleCheckoutReach(t *testing.T) {
 		if dir == linked {
 			for _, session := range []string{"topic", "main", run.ID} {
 				skip := int64(1)
-				list, listErr := as(ctx, session, &orreryv1.SchedulesListRequest{IndexOffset: &skip}, rig.List)
+				list, listErr := as(ctx, session, &vadav1.SchedulesListRequest{IndexOffset: &skip}, rig.List)
 				if listErr != nil || list.GetIndexTotal() != 2 || len(list.GetSchedules()) != 1 {
 					t.Errorf("%s paged index over both checkouts: %v, %v", session, list, listErr)
 				}
@@ -762,10 +762,10 @@ func TestScheduleCheckoutReach(t *testing.T) {
 			if e != nil || retry.GetSchedule().GetEffective().GetDir() != linked {
 				t.Errorf("replay after unlink: %v, %v", retry, e)
 			}
-			_, e = as(ctx, "topic", &orreryv1.SchedulesGetRequest{Id: row.Id}, rig.Get)
+			_, e = as(ctx, "topic", &vadav1.SchedulesGetRequest{Id: row.Id}, rig.Get)
 			wantScheduleCode(t, "unlinked checkout", e, connect.CodeNotFound)
 		}
 	}
-	_, err = as(ctx, "demo", &orreryv1.SchedulesListRequest{Project: &orreryv1.ScheduleProject{Dir: repo}}, rig.List)
+	_, err = as(ctx, "demo", &vadav1.SchedulesListRequest{Project: &vadav1.ScheduleProject{Dir: repo}}, rig.List)
 	wantScheduleCode(t, "demo listing main", err, connect.CodePermissionDenied)
 }

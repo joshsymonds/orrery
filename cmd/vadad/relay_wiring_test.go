@@ -105,7 +105,7 @@ func relayHTTP(t *testing.T, addr string) *http.Client {
 func TestRelayAuthVadadServesListedAgent(t *testing.T) {
 	getenv, root := hostMigrationEnv(t, relayHostsFile)
 	relayAddr := relayFreeAddr(t)
-	args := append(hostMigrationSessionArgs(t, filepath.Join(root, "orreryd.sock")),
+	args := append(hostMigrationSessionArgs(t, filepath.Join(root, "vadad.sock")),
 		"--relay-listen", relayAddr, "--fleet-secret", relaySecretFile(t))
 	opts, err := parseFlags(args, getenv)
 	if err != nil {
@@ -124,7 +124,7 @@ func TestRelayAuthVadadServesListedAgent(t *testing.T) {
 func TestRelayAuthVadadNoHostsFileOpensNothing(t *testing.T) {
 	getenv, root := hostMigrationEnv(t, "")
 	relayAddr := relayFreeAddr(t)
-	socket := filepath.Join(root, "orreryd.sock")
+	socket := filepath.Join(root, "vadad.sock")
 	args := append(hostMigrationSessionArgs(t, socket), "--relay-listen", relayAddr)
 	opts, err := parseFlags(args, getenv)
 	if err != nil {

@@ -52,7 +52,7 @@ cat >"$fakes/go" <<'EOF'
 #!/usr/bin/env bash
 if [ "$1" = test ]; then
     # Only the race workload uses the run scratch and socket directories.
-    if [[ " $* " == *" -race "* && ( "$TMPDIR" != /var/tmp || "$TMUX_TMPDIR" != "$TMPDIR"/orrery-tmux.* ) ]]; then
+    if [[ " $* " == *" -race "* && ( "$TMPDIR" != /var/tmp || "$TMUX_TMPDIR" != "$TMPDIR"/vada-tmux.* ) ]]; then
         echo "unexpected test scratch directory or socket location" >&2
         exit 1
     fi
@@ -62,10 +62,10 @@ if [ "$1" = test ]; then
     fi
     if [[ -n "$trace_tests" ]]; then echo "go test $*"; fi
     if [[ -n "$fail_scan" && "$*" == *TestHostSeam* ]]; then exit 1; fi
-    if [[ -n "${ORRERY_TEST_CPU_FILE:-}" ]]; then
+    if [[ -n "${VADA_TEST_CPU_FILE:-}" ]]; then
         # Each package argument stands for one test binary, which the budget record charges 2 CPU seconds.
         for arg in "$@"; do
-            if [[ $arg == ./* ]]; then printf '%s 2.000\n' "${arg#./}" >>"$ORRERY_TEST_CPU_FILE"; fi
+            if [[ $arg == ./* ]]; then printf '%s 2.000\n' "${arg#./}" >>"$VADA_TEST_CPU_FILE"; fi
         done
     fi
     printf 'ok  \texample.com/scratch/gotest\t0.02s\n'
@@ -370,15 +370,15 @@ else
 fi
 
 # An interface correction affects its generated consumers. Keep all contract checks.
-mkdir -p proto/orrery/fixture internal/gen/fixture internal/store/queries
-echo 'syntax = "proto3";' >proto/orrery/fixture/api.proto
+mkdir -p proto/vada/fixture internal/gen/fixture internal/store/queries
+echo 'syntax = "proto3";' >proto/vada/fixture/api.proto
 echo 'package fixture' >internal/gen/fixture/api.pb.go
 echo 'package store' >internal/store/store.go
 echo 'SELECT 1;' >internal/store/queries/example.sql
 echo 'SELECT 2;' >internal/store/queries.sql
 printf 'package base\nimport _ "example.com/scratch/internal/gen/fixture"\n' >internal/base/api.go
 run_check "$base_head"
-rm proto/orrery/fixture/api.proto internal/gen/fixture/api.pb.go internal/store/{store.go,queries.sql,queries/example.sql} internal/base/api.go
+rm proto/vada/fixture/api.proto internal/gen/fixture/api.pb.go internal/store/{store.go,queries.sql,queries/example.sql} internal/base/api.go
 if [[ $rc == 0 ]] && contains_line "$out" "check-changed: Go packages: ./internal/base ./internal/gen/fixture ./internal/mid ./internal/store ./internal/top" \
     && contains "$out" 'just proto-lint proto-breaking gen-diff' && contains "$out" 'just sqlc-diff' && contains "$out" 'just postgres-test'; then
     pass "schema changes follow generated importers while retaining protocol and SQL checks"
@@ -440,9 +440,9 @@ fi
 
 # A program that this project's rollouts run is tested by journeys that no import leads to. They take minutes, so
 # preflight leaves them out.
-for case in "scripts/delivery/probes/orrery-probe ^TestProbe" ".orrery/helpers/source/orrery-source ^TestDeliverySource" \
-    ".orrery/helpers/source/orrery-release ^TestRelease" "scripts/delivery/probes/orrery-probe ^TestRollout" \
-    ".orrery/helpers/fleet/orrery-rollout ^TestRollout" ".orrery/helpers/fleet/fleet.json ^TestDeliveryFleet" "scripts/delivery/fleet/testdata/sim.sh ^TestDeliveryFleet"; do
+for case in "scripts/delivery/probes/vada-probe ^TestProbe" ".vada/helpers/source/vada-source ^TestDeliverySource" \
+    ".vada/helpers/source/vada-release ^TestRelease" "scripts/delivery/probes/vada-probe ^TestRollout" \
+    ".vada/helpers/fleet/vada-rollout ^TestRollout" ".vada/helpers/fleet/fleet.json ^TestDeliveryFleet" "scripts/delivery/fleet/testdata/sim.sh ^TestDeliveryFleet"; do
     read -r f pattern <<<"$case"
     mkdir -p "$repo/$(dirname "$f")"
     printf '#!/usr/bin/env python3\n' >"$repo/$f"

@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
+	v1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
 )
 
 const privateNotes = "artifact:notes"
@@ -16,7 +16,7 @@ const privateNotes = "artifact:notes"
 func TestShippingJointDelivery(t *testing.T) {
 	p := newDeliveryProject(t)
 	p.policy(t, fields{})
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	first := p.jointSource(t, "list", "notes", repairList, "service:east", "service:west")
 	second := p.jointSource(t, "notes", "list", writeNotes, privateNotes, "service:west", "service:east")
@@ -69,8 +69,8 @@ func TestShippingJointDelivery(t *testing.T) {
 	}
 	p.jointControl(t, "notes", "resume", "shipping", fields{"withdraw": "pause", "text": "Go ahead"})
 	ship.act(t, "fleet", "capture", write)
-	killOrreryd(t, daemon)
-	daemon = p.startOrreryd(t, true)
+	killVadad(t, daemon)
+	daemon = p.startVadad(t, true)
 	ship.act(t, "fleet", "capture", write)
 	if p.lines(t, "home/installed") != 1 {
 		t.Fatal("fleet effect repeated")
@@ -112,8 +112,8 @@ func TestShippingJointDelivery(t *testing.T) {
 	ship.finish(t, "released", "Both services and the private copy verified")
 	finish(p.role(t, "notes", "Director", "released"))
 	p.queue(t, func(v *v1.ShippingView) bool { return len(v.Batches) == 1 && v.Batches[0].Batch.State == "released" })
-	killOrreryd(t, daemon)
-	daemon = p.startOrreryd(t, true)
+	killVadad(t, daemon)
+	daemon = p.startVadad(t, true)
 	one, two := p.design(t, "list").Releases, p.design(t, "notes").Releases
 	view = p.shipping(t)
 	if len(view.Batches) != 1 || view.Batches[0].Batch.State != "released" || len(view.Batches[0].Receipts) != 3 ||

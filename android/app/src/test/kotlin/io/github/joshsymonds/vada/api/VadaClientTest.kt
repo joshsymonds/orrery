@@ -1,41 +1,41 @@
 package io.github.joshsymonds.vada.api
 
 import com.connectrpc.Code
-import io.github.joshsymonds.orrery.gen.orrery.v1.AnswerRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.InboxSendResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.InterruptRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.InterruptResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.MarkSeenResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.RegisterResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.UnregisterResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.ClientMessage
-import io.github.joshsymonds.orrery.gen.orrery.v1.ConversationContext as ConversationContextProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.ConversationItem as ConversationItemProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.ConversationRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.ConversationResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.HostStat as HostStatProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.HostStatusResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.InboxSendRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.MarkSeenRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.MessageReceipt as MessageReceiptProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.Pane as PaneProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.PanesListResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.ProposeRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.ProposeResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.ReceiptState as ReceiptStateProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.RegisterRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.SayRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.SeenRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.SeenResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.SendKeysRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.SendTextRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.StartProposal as StartProposalProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.StartRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.StartResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.StopRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.StopResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.UnregisterRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.WaitingMessage
+import io.github.joshsymonds.vada.gen.vada.v1.AnswerRequest
+import io.github.joshsymonds.vada.gen.vada.v1.InboxSendResponse
+import io.github.joshsymonds.vada.gen.vada.v1.InterruptRequest
+import io.github.joshsymonds.vada.gen.vada.v1.InterruptResponse
+import io.github.joshsymonds.vada.gen.vada.v1.MarkSeenResponse
+import io.github.joshsymonds.vada.gen.vada.v1.RegisterResponse
+import io.github.joshsymonds.vada.gen.vada.v1.UnregisterResponse
+import io.github.joshsymonds.vada.gen.vada.v1.ClientMessage
+import io.github.joshsymonds.vada.gen.vada.v1.ConversationContext as ConversationContextProto
+import io.github.joshsymonds.vada.gen.vada.v1.ConversationItem as ConversationItemProto
+import io.github.joshsymonds.vada.gen.vada.v1.ConversationRequest
+import io.github.joshsymonds.vada.gen.vada.v1.ConversationResponse
+import io.github.joshsymonds.vada.gen.vada.v1.HostStat as HostStatProto
+import io.github.joshsymonds.vada.gen.vada.v1.HostStatusResponse
+import io.github.joshsymonds.vada.gen.vada.v1.InboxSendRequest
+import io.github.joshsymonds.vada.gen.vada.v1.MarkSeenRequest
+import io.github.joshsymonds.vada.gen.vada.v1.MessageReceipt as MessageReceiptProto
+import io.github.joshsymonds.vada.gen.vada.v1.Pane as PaneProto
+import io.github.joshsymonds.vada.gen.vada.v1.PanesListResponse
+import io.github.joshsymonds.vada.gen.vada.v1.ProposeRequest
+import io.github.joshsymonds.vada.gen.vada.v1.ProposeResponse
+import io.github.joshsymonds.vada.gen.vada.v1.ReceiptState as ReceiptStateProto
+import io.github.joshsymonds.vada.gen.vada.v1.RegisterRequest
+import io.github.joshsymonds.vada.gen.vada.v1.SayRequest
+import io.github.joshsymonds.vada.gen.vada.v1.SeenRequest
+import io.github.joshsymonds.vada.gen.vada.v1.SeenResponse
+import io.github.joshsymonds.vada.gen.vada.v1.SendKeysRequest
+import io.github.joshsymonds.vada.gen.vada.v1.SendTextRequest
+import io.github.joshsymonds.vada.gen.vada.v1.StartProposal as StartProposalProto
+import io.github.joshsymonds.vada.gen.vada.v1.StartRequest
+import io.github.joshsymonds.vada.gen.vada.v1.StartResponse
+import io.github.joshsymonds.vada.gen.vada.v1.StopRequest
+import io.github.joshsymonds.vada.gen.vada.v1.StopResponse
+import io.github.joshsymonds.vada.gen.vada.v1.UnregisterRequest
+import io.github.joshsymonds.vada.gen.vada.v1.WaitingMessage
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -77,8 +77,8 @@ class VadaClientTest {
             assertEquals("bytes", data?.decodeToString())
             val request = server.requests.single()
             assertEquals("GET", request.method)
-            assertEquals(device.id, request.headers["x-orrery-device"])
-            assertEquals("orrery-android", request.headers["x-orrery-client"])
+            assertEquals(device.id, request.headers["x-vada-device"])
+            assertEquals("vada-android", request.headers["x-vada-client"])
         }
     }
 
@@ -157,7 +157,7 @@ class VadaClientTest {
         assertEquals("POST", request.method)
         assertEquals(procedure, request.rawPath)
         assertEquals("application/proto", request.headers["content-type"])
-        assertEquals("orrery-android", request.headers["x-orrery-client"])
+        assertEquals("vada-android", request.headers["x-vada-client"])
     }
 
     /** The receipt the server answers a send of message [id] with: sent. */
@@ -1217,19 +1217,19 @@ class VadaClientTest {
     }
 
     private companion object {
-        const val PANES_LIST = "/orrery.v1.Panes/List"
-        const val CONVERSATION = "/orrery.v1.Panes/Conversation"
-        const val INBOX_SEND = "/orrery.v1.Inbox/Send"
-        const val MARK_SEEN = "/orrery.v1.Panes/MarkSeen"
-        const val HOST_STATUS = "/orrery.v1.Host/Status"
-        const val PUSH_REGISTER = "/orrery.v1.Push/Register"
-        const val PUSH_UNREGISTER = "/orrery.v1.Push/Unregister"
-        const val PICKER_PROPOSE = "/orrery.v1.Picker/Propose"
-        const val CONTROL_START = "/orrery.v1.Control/Start"
+        const val PANES_LIST = "/vada.v1.Panes/List"
+        const val CONVERSATION = "/vada.v1.Panes/Conversation"
+        const val INBOX_SEND = "/vada.v1.Inbox/Send"
+        const val MARK_SEEN = "/vada.v1.Panes/MarkSeen"
+        const val HOST_STATUS = "/vada.v1.Host/Status"
+        const val PUSH_REGISTER = "/vada.v1.Push/Register"
+        const val PUSH_UNREGISTER = "/vada.v1.Push/Unregister"
+        const val PICKER_PROPOSE = "/vada.v1.Picker/Propose"
+        const val CONTROL_START = "/vada.v1.Control/Start"
         const val SESSION_ID = "0123456789abcdef0123456789abcdef"
         const val ANSWERED_ID = "fedcba9876543210fedcba9876543210"
-        const val CONTROL_INTERRUPT = "/orrery.v1.Control/Interrupt"
-        const val CONTROL_STOP = "/orrery.v1.Control/Stop"
-        const val CONTROL_SEEN = "/orrery.v1.Control/Seen"
+        const val CONTROL_INTERRUPT = "/vada.v1.Control/Interrupt"
+        const val CONTROL_STOP = "/vada.v1.Control/Stop"
+        const val CONTROL_SEEN = "/vada.v1.Control/Seen"
     }
 }

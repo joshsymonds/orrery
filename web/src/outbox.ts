@@ -10,12 +10,12 @@ import {
   type InboxTakeResponse,
   type MessageReceipt,
   ReceiptState,
-} from "./gen/orrery/v1/inbox_pb";
+} from "./gen/vada/v1/inbox_pb";
 import { pendingSays, type SayDraft } from "./pendingsay";
 import type { SeenClock } from "./seen";
 
 // The local storage key the last device_seq the device took is kept under, beside its device id.
-export const seqStorageKey = "orrery.device.seq";
+export const seqStorageKey = "vada.device.seq";
 
 // The bodies a client message carries: the oneof's cases that are set.
 export type OutboxBody = Exclude<ClientMessage["body"], { case: undefined }>;

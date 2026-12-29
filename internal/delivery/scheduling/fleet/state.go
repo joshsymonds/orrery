@@ -205,7 +205,7 @@ func (r *Reservation) charge() Resources {
 	return r.Held.most(Resources{Memory: r.Peak.Memory, Storage: r.Peak.Storage})
 }
 
-// open is what Orrery may use on a host: its capacity less the protected share, or less the unmanaged use if higher.
+// open is what Vada may use on a host: its capacity less the protected share, or less the unmanaged use if higher.
 func (m *member) open() Resources { return m.Host.Capacity.minus(m.Host.Protected.most(m.Unmanaged)) }
 
 // free is what a host has left beside its reservations.

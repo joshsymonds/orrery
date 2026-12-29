@@ -1,16 +1,16 @@
 package io.github.joshsymonds.vada.api
 
-import io.github.joshsymonds.orrery.gen.orrery.v1.HeadlessSession as HeadlessSessionProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.HostEntry as HostEntryProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.HostStatusResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.ListHeadlessResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.Pane as PaneProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.PanesListResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.ProposeRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.ProposeResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.StartProposal as StartProposalProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.StartRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.StartResponse
+import io.github.joshsymonds.vada.gen.vada.v1.HeadlessSession as HeadlessSessionProto
+import io.github.joshsymonds.vada.gen.vada.v1.HostEntry as HostEntryProto
+import io.github.joshsymonds.vada.gen.vada.v1.HostStatusResponse
+import io.github.joshsymonds.vada.gen.vada.v1.ListHeadlessResponse
+import io.github.joshsymonds.vada.gen.vada.v1.Pane as PaneProto
+import io.github.joshsymonds.vada.gen.vada.v1.PanesListResponse
+import io.github.joshsymonds.vada.gen.vada.v1.ProposeRequest
+import io.github.joshsymonds.vada.gen.vada.v1.ProposeResponse
+import io.github.joshsymonds.vada.gen.vada.v1.StartProposal as StartProposalProto
+import io.github.joshsymonds.vada.gen.vada.v1.StartRequest
+import io.github.joshsymonds.vada.gen.vada.v1.StartResponse
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -138,10 +138,10 @@ class VadaClientHostsTest {
 
     private companion object {
         const val SESSION_ID = "0123456789abcdef0123456789abcdef"
-        const val PANES_LIST = "/orrery.v1.Panes/List"
-        const val LIST_HEADLESS = "/orrery.v1.Sessions/ListHeadless"
-        const val HOST_STATUS = "/orrery.v1.Host/Status"
-        const val PROPOSE = "/orrery.v1.Picker/Propose"
-        const val START = "/orrery.v1.Control/Start"
+        const val PANES_LIST = "/vada.v1.Panes/List"
+        const val LIST_HEADLESS = "/vada.v1.Sessions/ListHeadless"
+        const val HOST_STATUS = "/vada.v1.Host/Status"
+        const val PROPOSE = "/vada.v1.Picker/Propose"
+        const val START = "/vada.v1.Control/Start"
     }
 }

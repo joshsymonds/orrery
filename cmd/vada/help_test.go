@@ -31,7 +31,7 @@ func TestHelpFlagPrintsUsageAndExitsZero(t *testing.T) {
 	for _, args := range cases {
 		t.Run(strings.Join(args, " "), func(t *testing.T) {
 			t.Parallel()
-			daemon := filepath.Join(t.TempDir(), "orreryd.sock")
+			daemon := filepath.Join(t.TempDir(), "vadad.sock")
 			var stdout, stderr bytes.Buffer
 			code := run(append([]string{"--socket", daemon}, args...), nil, &stdout, &stderr, envFrom(nil))
 			if code != exitOK {
@@ -66,7 +66,7 @@ func TestEventsUsageError(t *testing.T) {
 // retries wait on a fake clock, so the failure comes at once.
 func TestHelpFlagAsTextIsLeftToTheCommand(t *testing.T) {
 	t.Parallel()
-	daemon := filepath.Join(t.TempDir(), "orreryd.sock")
+	daemon := filepath.Join(t.TempDir(), "vadad.sock")
 	var stdout, stderr bytes.Buffer
 	code := runWithClock(
 		[]string{"--socket", daemon, "session", "say", "some-session", "--help"},
@@ -96,7 +96,7 @@ func TestUsageTextListsTheToolCommand(t *testing.T) {
 // answers its own help flag with the tools it lists, and exits 0 without reading stdin or dialing the daemon.
 func TestHelpFlagAtToolIsLeftToTheToolCommand(t *testing.T) {
 	t.Parallel()
-	daemon := filepath.Join(t.TempDir(), "orreryd.sock")
+	daemon := filepath.Join(t.TempDir(), "vadad.sock")
 	var stdout, stderr bytes.Buffer
 	code := run([]string{"--socket", daemon, "tool", "--help"}, nil, &stdout, &stderr, envFrom(nil))
 	if code != exitOK {
@@ -114,7 +114,7 @@ func TestHelpFlagAtToolIsLeftToTheToolCommand(t *testing.T) {
 // error naming the flag, rather than reading a file of that name, and dials nothing.
 func TestRoutesImportRefusesAFlagAsItsFile(t *testing.T) {
 	t.Parallel()
-	daemon := filepath.Join(t.TempDir(), "orreryd.sock")
+	daemon := filepath.Join(t.TempDir(), "vadad.sock")
 	code, stdout, stderr := runRoutesCLI(t, daemon, "import", "--bogus")
 	if code != exitUsage {
 		t.Fatalf("exit code = %d, want %d; stderr %q", code, exitUsage, stderr)

@@ -42,22 +42,22 @@ func TestFrozenNames(t *testing.T) {
 		{"StateWorking", string(protocol.StateWorking), "working"},
 		{"StateWaiting", string(protocol.StateWaiting), "waiting"},
 		{"StateDone", string(protocol.StateDone), "done"},
-		{"OptionState", protocol.OptionState, "@orrery_state"},
-		{"OptionChanged", protocol.OptionChanged, "@orrery_changed"},
-		{"OptionSeen", protocol.OptionSeen, "@orrery_seen"},
-		{"OptionQuestion", protocol.OptionQuestion, "@orrery_question"},
-		{"OptionSummary", protocol.OptionSummary, "@orrery_summary"},
-		{"OptionLabel", protocol.OptionLabel, "@orrery_label"},
-		{"OptionContext", protocol.OptionContext, "@orrery_context"},
-		{"OptionDir", protocol.OptionDir, "@orrery_dir"},
-		{"OptionClaudeSession", protocol.OptionClaudeSession, "@orrery_claude_session"},
-		{"OptionTranscript", protocol.OptionTranscript, "@orrery_transcript"},
-		{"OptionTool", protocol.OptionTool, "@orrery_tool"},
-		{"OptionHeld", protocol.OptionHeld, "@orrery_held"},
+		{"OptionState", protocol.OptionState, "@vada_state"},
+		{"OptionChanged", protocol.OptionChanged, "@vada_changed"},
+		{"OptionSeen", protocol.OptionSeen, "@vada_seen"},
+		{"OptionQuestion", protocol.OptionQuestion, "@vada_question"},
+		{"OptionSummary", protocol.OptionSummary, "@vada_summary"},
+		{"OptionLabel", protocol.OptionLabel, "@vada_label"},
+		{"OptionContext", protocol.OptionContext, "@vada_context"},
+		{"OptionDir", protocol.OptionDir, "@vada_dir"},
+		{"OptionClaudeSession", protocol.OptionClaudeSession, "@vada_claude_session"},
+		{"OptionTranscript", protocol.OptionTranscript, "@vada_transcript"},
+		{"OptionTool", protocol.OptionTool, "@vada_tool"},
+		{"OptionHeld", protocol.OptionHeld, "@vada_held"},
 		{"SessionsAsk", protocol.SessionsAsk, "sessions"},
-		{"ShellSessionPrefix", protocol.ShellSessionPrefix, "_orrery-shell-"},
-		{"EnvSocket", protocol.EnvSocket, "ORRERY_SOCKET"},
-		{"EnvSummarizer", protocol.EnvSummarizer, "ORRERY_SUMMARIZER"},
+		{"ShellSessionPrefix", protocol.ShellSessionPrefix, "_vada-shell-"},
+		{"EnvSocket", protocol.EnvSocket, "VADA_SOCKET"},
+		{"EnvSummarizer", protocol.EnvSummarizer, "VADA_SUMMARIZER"},
 		{"SummarizerValue", protocol.SummarizerValue, "1"},
 		{"DefaultSummaryModel", protocol.DefaultSummaryModel, "claude-haiku-5-5"},
 	}
@@ -546,18 +546,18 @@ func TestSocketPath(t *testing.T) {
 		{
 			name: "flag wins over env and XDG",
 			flag: "/flag.sock",
-			env:  map[string]string{"ORRERY_SOCKET": "/env.sock", "XDG_RUNTIME_DIR": "/run/user/1000"},
+			env:  map[string]string{"VADA_SOCKET": "/env.sock", "XDG_RUNTIME_DIR": "/run/user/1000"},
 			want: "/flag.sock",
 		},
 		{
 			name: "env wins over XDG",
-			env:  map[string]string{"ORRERY_SOCKET": "/env.sock", "XDG_RUNTIME_DIR": "/run/user/1000"},
+			env:  map[string]string{"VADA_SOCKET": "/env.sock", "XDG_RUNTIME_DIR": "/run/user/1000"},
 			want: "/env.sock",
 		},
 		{
 			name: "XDG runtime dir fallback",
 			env:  map[string]string{"XDG_RUNTIME_DIR": "/run/user/1000"},
-			want: "/run/user/1000/orrery/orreryd.sock",
+			want: "/run/user/1000/vada/vadad.sock",
 		},
 	}
 	for _, tc := range cases {
@@ -584,7 +584,7 @@ func TestSessionSocketPath(t *testing.T) {
 		daemonSocket string
 		want         string
 	}{
-		{"default daemon socket", "/run/user/1000/orrery/orreryd.sock", "/run/user/1000/orrery/sessions.sock"},
+		{"default daemon socket", "/run/user/1000/vada/vadad.sock", "/run/user/1000/vada/sessions.sock"},
 		{"custom daemon socket", "/tmp/x/test.sock", "/tmp/x/sessions.sock"},
 	}
 	for _, tc := range cases {
@@ -607,7 +607,7 @@ func TestIsSummarizer(t *testing.T) {
 		{" 1", false},
 	}
 	for _, tc := range cases {
-		got := protocol.IsSummarizer(env(map[string]string{"ORRERY_SUMMARIZER": tc.value}))
+		got := protocol.IsSummarizer(env(map[string]string{"VADA_SUMMARIZER": tc.value}))
 		if got != tc.want {
 			t.Errorf("IsSummarizer(%q) = %t, want %t", tc.value, got, tc.want)
 		}

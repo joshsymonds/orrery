@@ -16,10 +16,10 @@ import io.github.joshsymonds.vada.api.VadaClient
 import io.github.joshsymonds.vada.api.Pane
 import io.github.joshsymonds.vada.api.SessionRequest
 import io.github.joshsymonds.vada.awaitUntil
-import io.github.joshsymonds.orrery.gen.orrery.v1.BringBackRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.BringBackResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.NotNowRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.NotNowResponse
+import io.github.joshsymonds.vada.gen.vada.v1.BringBackRequest
+import io.github.joshsymonds.vada.gen.vada.v1.BringBackResponse
+import io.github.joshsymonds.vada.gen.vada.v1.NotNowRequest
+import io.github.joshsymonds.vada.gen.vada.v1.NotNowResponse
 import io.github.joshsymonds.vada.mainThreadComposeRule
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -38,8 +38,8 @@ class AskNotNowTest {
         const val NOW = 1_700_000_000L
         const val PANE_ID = "%3"
         const val SESSION_ID = "00000000000000000000000000000005"
-        const val NOT_NOW = "/orrery.v1.Control/NotNow"
-        const val BRING_BACK = "/orrery.v1.Control/BringBack"
+        const val NOT_NOW = "/vada.v1.Control/NotNow"
+        const val BRING_BACK = "/vada.v1.Control/BringBack"
         const val BASH_QUESTION = """{"tool":"Bash","input":{"command":"echo synthetic"}}"""
     }
 

@@ -13,7 +13,7 @@ import { App } from "../app";
 import type { createClients } from "../client";
 import { liveEpoch } from "../fixtures/clock";
 import { createFixtureTransport, type FixtureTransport } from "../fixtures/transport";
-import type { HostStatusResponse } from "../gen/orrery/v1/orrery_pb";
+import type { HostStatusResponse } from "../gen/vada/v1/vada_pb";
 import { type InboxReader, watchInbox } from "../inboxtake";
 import { loadRows } from "../load";
 import type { Row } from "../rows";

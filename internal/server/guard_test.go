@@ -5,32 +5,32 @@ import (
 	"net/url"
 	"testing"
 
-	"github.com/joshsymonds/vada/internal/gen/orrery/v1/orreryv1connect"
+	"github.com/joshsymonds/vada/internal/gen/vada/v1/vadav1connect"
 )
 
 // phoneProcedures lists the Connect procedures of the phone services: Sessions (including the WatchConversation
 // stream), Panes (including the WatchConversation stream), Host, Presence, Push, Picker and Tabs.
 func phoneProcedures() []string {
 	return []string{
-		orreryv1connect.SessionsListHeadlessProcedure,
-		orreryv1connect.SessionsWatchConversationProcedure,
-		orreryv1connect.SessionsOlderProcedure,
-		orreryv1connect.PanesListProcedure,
-		orreryv1connect.PanesScreenProcedure,
-		orreryv1connect.PanesConversationProcedure,
-		orreryv1connect.PanesSendTextProcedure,
-		orreryv1connect.PanesSendKeysProcedure,
-		orreryv1connect.PanesMarkSeenProcedure,
-		orreryv1connect.PanesPullQueuedProcedure,
-		orreryv1connect.PanesWatchConversationProcedure,
-		orreryv1connect.PanesOlderProcedure,
-		orreryv1connect.HostStatusProcedure,
-		orreryv1connect.PresenceReportProcedure,
-		orreryv1connect.PushRegisterProcedure,
-		orreryv1connect.PushUnregisterProcedure,
-		orreryv1connect.PickerAskProcedure,
-		orreryv1connect.PickerRunProcedure,
-		orreryv1connect.TabsSyncProcedure,
+		vadav1connect.SessionsListHeadlessProcedure,
+		vadav1connect.SessionsWatchConversationProcedure,
+		vadav1connect.SessionsOlderProcedure,
+		vadav1connect.PanesListProcedure,
+		vadav1connect.PanesScreenProcedure,
+		vadav1connect.PanesConversationProcedure,
+		vadav1connect.PanesSendTextProcedure,
+		vadav1connect.PanesSendKeysProcedure,
+		vadav1connect.PanesMarkSeenProcedure,
+		vadav1connect.PanesPullQueuedProcedure,
+		vadav1connect.PanesWatchConversationProcedure,
+		vadav1connect.PanesOlderProcedure,
+		vadav1connect.HostStatusProcedure,
+		vadav1connect.PresenceReportProcedure,
+		vadav1connect.PushRegisterProcedure,
+		vadav1connect.PushUnregisterProcedure,
+		vadav1connect.PickerAskProcedure,
+		vadav1connect.PickerRunProcedure,
+		vadav1connect.TabsSyncProcedure,
 	}
 }
 

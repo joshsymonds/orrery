@@ -6,13 +6,13 @@ import (
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/proto"
 
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
 )
 
 // addSyntheticAccount adds an invented account through h's Accounts client.
 func addSyntheticAccount(t *testing.T, h accountsHarness, name, token string) {
 	t.Helper()
-	_, err := h.Accounts.Add(t.Context(), connect.NewRequest(&orreryv1.AccountsAddRequest{
+	_, err := h.Accounts.Add(t.Context(), connect.NewRequest(&vadav1.AccountsAddRequest{
 		Name: name, Provider: "anthropic", Plan: "synthetic-plan", Token: token,
 	}))
 	if err != nil {
@@ -22,10 +22,10 @@ func addSyntheticAccount(t *testing.T, h accountsHarness, name, token string) {
 
 // validRouteRegistry returns a registry the gateway admits. Its seats and contexts are in id order, as the store reads
 // them back.
-func validRouteRegistry() *orreryv1.RouteRegistry {
-	return &orreryv1.RouteRegistry{
+func validRouteRegistry() *vadav1.RouteRegistry {
+	return &vadav1.RouteRegistry{
 		DefaultContext: "main",
-		Seats: []*orreryv1.RouteSeat{
+		Seats: []*vadav1.RouteSeat{
 			{Id: "direct", AuthMode: "forward", Upstream: "https://api.anthropic.com"},
 			{
 				Id:            "gateway",
@@ -36,7 +36,7 @@ func validRouteRegistry() *orreryv1.RouteRegistry {
 				Model:         "example-model",
 			},
 		},
-		Contexts: []*orreryv1.RouteContext{
+		Contexts: []*vadav1.RouteContext{
 			{
 				Id:          "main",
 				DefaultSeat: "direct",
@@ -63,9 +63,9 @@ func refusedWith(t *testing.T, err error, want connect.Code) {
 }
 
 // routesOf returns the route registry h's Routes client answers with, and fails t unless it answers.
-func routesOf(t *testing.T, h accountsHarness) *orreryv1.RoutesGetResponse {
+func routesOf(t *testing.T, h accountsHarness) *vadav1.RoutesGetResponse {
 	t.Helper()
-	got, err := h.Routes.Get(t.Context(), connect.NewRequest(&orreryv1.RoutesGetRequest{}))
+	got, err := h.Routes.Get(t.Context(), connect.NewRequest(&vadav1.RoutesGetRequest{}))
 	if err != nil {
 		t.Fatalf("Get: %v", err)
 	}
@@ -76,8 +76,8 @@ func routesOf(t *testing.T, h accountsHarness) *orreryv1.RoutesGetResponse {
 func assertStoreUnchanged(
 	t *testing.T,
 	h accountsHarness,
-	wantRoutes *orreryv1.RoutesGetResponse,
-	wantAccounts *orreryv1.AccountsListResponse,
+	wantRoutes *vadav1.RoutesGetResponse,
+	wantAccounts *vadav1.AccountsListResponse,
 ) {
 	t.Helper()
 	if gotRoutes := routesOf(t, h); !proto.Equal(gotRoutes, wantRoutes) {
@@ -95,7 +95,7 @@ func TestRoutesRefuseLeavesStoreUnchanged(t *testing.T) {
 	addSyntheticAccount(t, h, "Synthetic beta", "sk-ant-oat01-beta")
 
 	valid := validRouteRegistry()
-	if _, err := h.Routes.Replace(t.Context(), connect.NewRequest(&orreryv1.RoutesReplaceRequest{
+	if _, err := h.Routes.Replace(t.Context(), connect.NewRequest(&vadav1.RoutesReplaceRequest{
 		Registry: valid,
 	})); err != nil {
 		t.Fatalf("Replace valid registry: %v", err)
@@ -111,11 +111,11 @@ func TestRoutesRefuseLeavesStoreUnchanged(t *testing.T) {
 
 	refusals := []struct {
 		name  string
-		build func() *orreryv1.RouteRegistry
+		build func() *vadav1.RouteRegistry
 	}{
 		{
 			name: "binding to a missing seat",
-			build: func() *orreryv1.RouteRegistry {
+			build: func() *vadav1.RouteRegistry {
 				reg := validRouteRegistry()
 				reg.Contexts[0].Models["example-main"] = "missing-seat"
 				return reg
@@ -123,7 +123,7 @@ func TestRoutesRefuseLeavesStoreUnchanged(t *testing.T) {
 		},
 		{
 			name: "bad id",
-			build: func() *orreryv1.RouteRegistry {
+			build: func() *vadav1.RouteRegistry {
 				reg := validRouteRegistry()
 				reg.Contexts[1].Id = "Bad_ID"
 				return reg
@@ -131,7 +131,7 @@ func TestRoutesRefuseLeavesStoreUnchanged(t *testing.T) {
 		},
 		{
 			name: "seat field its auth mode forbids",
-			build: func() *orreryv1.RouteRegistry {
+			build: func() *vadav1.RouteRegistry {
 				reg := validRouteRegistry()
 				reg.Seats[0].AwsProfile = "example-profile"
 				return reg
@@ -139,7 +139,7 @@ func TestRoutesRefuseLeavesStoreUnchanged(t *testing.T) {
 		},
 		{
 			name: "forward seat upstream not the Anthropic upstream",
-			build: func() *orreryv1.RouteRegistry {
+			build: func() *vadav1.RouteRegistry {
 				reg := validRouteRegistry()
 				reg.Seats[0].Upstream = "https://gateway.example.test"
 				return reg
@@ -149,7 +149,7 @@ func TestRoutesRefuseLeavesStoreUnchanged(t *testing.T) {
 	for _, tc := range refusals {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			_, err := h.Routes.Replace(t.Context(), connect.NewRequest(&orreryv1.RoutesReplaceRequest{
+			_, err := h.Routes.Replace(t.Context(), connect.NewRequest(&vadav1.RoutesReplaceRequest{
 				Registry: tc.build(),
 			}))
 			refusedWith(t, err, connect.CodeInvalidArgument)

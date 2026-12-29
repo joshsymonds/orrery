@@ -8,7 +8,7 @@ import (
 
 	"connectrpc.com/connect"
 
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
 	"github.com/joshsymonds/vada/internal/store"
 )
 
@@ -26,7 +26,7 @@ var _ ConversationAckStore = (*store.Store)(nil)
 // pane:<host>/<pane> when pane and host do. An ack that names both a session and a pane, or neither, or that has an
 // empty transcript, refuses the whole call with invalid_argument, and the part writes nothing.
 func NewAckConversations(st ConversationAckStore, now func() time.Time) AckConversations {
-	return func(ctx context.Context, caller Caller, acks []*orreryv1.ConversationAck) error {
+	return func(ctx context.Context, caller Caller, acks []*vadav1.ConversationAck) error {
 		named := make([]store.ConversationAck, 0, len(acks))
 		for i, ack := range acks {
 			conversation, err := conversationOf(ack)
@@ -48,7 +48,7 @@ func NewAckConversations(st ConversationAckStore, now func() time.Time) AckConve
 
 // conversationOf returns the key of the conversation ack names, and an error when it names both a session and a pane,
 // neither of them whole, or it has no transcript.
-func conversationOf(ack *orreryv1.ConversationAck) (string, error) {
+func conversationOf(ack *vadav1.ConversationAck) (string, error) {
 	session, pane, host := ack.GetSession(), ack.GetPane(), ack.GetHost()
 	var conversation string
 	switch {

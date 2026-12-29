@@ -4,12 +4,12 @@ import (
 	"maps"
 	"slices"
 
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
 )
 
 // FromProto converts a route registry from its protobuf form. Seats and contexts keep their order, and maps and slices
 // are copied. A nil message gives the zero Registry.
-func FromProto(reg *orreryv1.RouteRegistry) Registry {
+func FromProto(reg *vadav1.RouteRegistry) Registry {
 	if reg == nil {
 		return Registry{}
 	}
@@ -22,8 +22,8 @@ func FromProto(reg *orreryv1.RouteRegistry) Registry {
 
 // ToProto converts a route registry to its protobuf form. Seats and contexts keep their order, and maps and slices are
 // copied.
-func ToProto(reg Registry) *orreryv1.RouteRegistry {
-	return &orreryv1.RouteRegistry{
+func ToProto(reg Registry) *vadav1.RouteRegistry {
+	return &vadav1.RouteRegistry{
 		DefaultContext: reg.DefaultContext,
 		Seats:          mapSlice(reg.Seats, seatToProto),
 		Contexts:       mapSlice(reg.Contexts, contextToProto),
@@ -42,7 +42,7 @@ func mapSlice[From, To any](in []From, convert func(From) To) []To {
 	return out
 }
 
-func seatFromProto(seat *orreryv1.RouteSeat) Seat {
+func seatFromProto(seat *vadav1.RouteSeat) Seat {
 	return Seat{
 		ID:                     seat.GetId(),
 		AuthMode:               AuthMode(seat.GetAuthMode()),
@@ -63,8 +63,8 @@ func seatFromProto(seat *orreryv1.RouteSeat) Seat {
 	}
 }
 
-func seatToProto(seat Seat) *orreryv1.RouteSeat {
-	return &orreryv1.RouteSeat{
+func seatToProto(seat Seat) *vadav1.RouteSeat {
+	return &vadav1.RouteSeat{
 		Id:                     seat.ID,
 		AuthMode:               string(seat.AuthMode),
 		Upstream:               seat.Upstream,
@@ -84,7 +84,7 @@ func seatToProto(seat Seat) *orreryv1.RouteSeat {
 	}
 }
 
-func contextFromProto(ctx *orreryv1.RouteContext) Context {
+func contextFromProto(ctx *vadav1.RouteContext) Context {
 	return Context{
 		ID:          ctx.GetId(),
 		DefaultSeat: ctx.GetDefaultSeat(),
@@ -93,8 +93,8 @@ func contextFromProto(ctx *orreryv1.RouteContext) Context {
 	}
 }
 
-func contextToProto(ctx Context) *orreryv1.RouteContext {
-	return &orreryv1.RouteContext{
+func contextToProto(ctx Context) *vadav1.RouteContext {
+	return &vadav1.RouteContext{
 		Id:          ctx.ID,
 		DefaultSeat: ctx.DefaultSeat,
 		Models:      maps.Clone(ctx.Models),
@@ -103,7 +103,7 @@ func contextToProto(ctx Context) *orreryv1.RouteContext {
 }
 
 // subagentsFromProto maps a nil message to nil, so a context that keeps no subagent routing stays nil.
-func subagentsFromProto(sub *orreryv1.RouteSubagents) *Subagents {
+func subagentsFromProto(sub *vadav1.RouteSubagents) *Subagents {
 	if sub == nil {
 		return nil
 	}
@@ -115,11 +115,11 @@ func subagentsFromProto(sub *orreryv1.RouteSubagents) *Subagents {
 }
 
 // subagentsToProto maps a nil Subagents to a nil message, so a context that keeps no subagent routing stays unset.
-func subagentsToProto(sub *Subagents) *orreryv1.RouteSubagents {
+func subagentsToProto(sub *Subagents) *vadav1.RouteSubagents {
 	if sub == nil {
 		return nil
 	}
-	return &orreryv1.RouteSubagents{
+	return &vadav1.RouteSubagents{
 		DefaultSeat: sub.DefaultSeat,
 		AgentTypes:  maps.Clone(sub.AgentTypes),
 		Models:      maps.Clone(sub.Models),

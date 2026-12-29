@@ -10,8 +10,8 @@ import (
 
 	"github.com/joshsymonds/vada/internal/delivery/workspace"
 	"github.com/joshsymonds/vada/internal/fleettest"
-	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
-	wire "github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1"
+	v1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
+	wire "github.com/joshsymonds/vada/internal/gen/vada/fleet/v1"
 	"github.com/joshsymonds/vada/internal/hostexec"
 	"github.com/joshsymonds/vada/internal/store"
 )
@@ -55,7 +55,7 @@ func TestProjectBeforeSnapshot(t *testing.T) {
 			t.Error("expected missing resources before capture", host, err, n.packed)
 		}
 	}
-	if refs := y.git("for-each-ref", "refs/orrery/retained"); refs != "" {
+	if refs := y.git("for-each-ref", "refs/vada/retained"); refs != "" {
 		t.Error("retained a rejected command", refs)
 	}
 	if dirs, _ := os.ReadDir(filepath.Join(y.root, "commands")); len(dirs) != 0 {

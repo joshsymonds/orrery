@@ -90,7 +90,7 @@ own checks and keeps the source verdicts.
 A project names the command that does this in its [policy](shipping.md#the-policy-file):
 
 ```json
-{"integrator": {"command": [".orrery/helpers/release", "--bindings", "/etc/release.json"], "timeoutSeconds": 120}}
+{"integrator": {"command": [".vada/helpers/release", "--bindings", "/etc/release.json"], "timeoutSeconds": 120}}
 ```
 
 | Arguments added | Last line of the output |

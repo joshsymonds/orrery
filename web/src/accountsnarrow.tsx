@@ -12,7 +12,7 @@ import { AccountAdd } from "./accountadd";
 import { type Note, removeAccount, renameAccount } from "./accountstable";
 import { hashOf } from "./accountswrite";
 import type { createClients } from "./client";
-import type { Account, RouteRegistry } from "./gen/orrery/v1/accounts_pb";
+import type { Account, RouteRegistry } from "./gen/vada/v1/accounts_pb";
 import { Icon } from "./glyphs";
 import { Sheet } from "./sheet";
 

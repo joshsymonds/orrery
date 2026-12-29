@@ -26,7 +26,7 @@ const (
 	failoverDirSolo    = "/example/solo"
 	failoverSessionW1  = "example-session-work-1"
 	failoverSessionSol = "example-session-solo"
-	failoverPinHeader  = "X-Orrery-Account"
+	failoverPinHeader  = "X-Vada-Account"
 )
 
 // failoverTokens returns each invented account mapped to the token the gateway holds for it.

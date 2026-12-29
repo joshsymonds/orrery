@@ -1,11 +1,11 @@
 package io.github.joshsymonds.vada.api
 
-import io.github.joshsymonds.orrery.gen.orrery.v1.ConversationItem as Item
-import io.github.joshsymonds.orrery.gen.orrery.v1.ConversationState as State
-import io.github.joshsymonds.orrery.gen.orrery.v1.HeadlessSession
-import io.github.joshsymonds.orrery.gen.orrery.v1.ListHeadlessResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.SessionsWatchConversationRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.SessionsWatchConversationResponse
+import io.github.joshsymonds.vada.gen.vada.v1.ConversationItem as Item
+import io.github.joshsymonds.vada.gen.vada.v1.ConversationState as State
+import io.github.joshsymonds.vada.gen.vada.v1.HeadlessSession
+import io.github.joshsymonds.vada.gen.vada.v1.ListHeadlessResponse
+import io.github.joshsymonds.vada.gen.vada.v1.SessionsWatchConversationRequest
+import io.github.joshsymonds.vada.gen.vada.v1.SessionsWatchConversationResponse
 import io.github.joshsymonds.vada.ui.applyDelta
 import io.github.joshsymonds.vada.ui.shownItems
 import io.github.joshsymonds.vada.ui.unread
@@ -27,7 +27,7 @@ import org.junit.Assume.assumeNotNull
 import org.junit.Test
 
 private fun journeyEnv(key: String): String? =
-    System.getenv("VADA_TEST_$key") ?: System.getenv("ORRERY_TEST_$key")
+    System.getenv("VADA_TEST_$key") ?: System.getenv("VADA_TEST_$key")
 
 /** Android half of the disposable two-client journey. See android/role-journey.md. */
 class RoleJourneyTest {
@@ -175,9 +175,9 @@ class RoleJourneyTest {
                 fun row(id: String, repository: String, status: String) = HeadlessSession.newBuilder()
                     .setId(id).setRepositoryId(repository).setRoleStatus(status).setServiceRole("shipper").build()
                 val sessions = listOf(row("a", "left", if (lifted) "In review" else "Held"), row("b", "right", "Idle"))
-                server.respond("/orrery.v1.Sessions/ListHeadless", ListHeadlessResponse.newBuilder()
+                server.respond("/vada.v1.Sessions/ListHeadless", ListHeadlessResponse.newBuilder()
                     .addAllSessions(sessions).build())
-                server.route("/orrery.v1.Sessions/WatchConversation") { request ->
+                server.route("/vada.v1.Sessions/WatchConversation") { request ->
                     val id = SessionsWatchConversationRequest.parseFrom(request.body.drop(5).toByteArray()).id
                     val session = sessions.single { it.id == id }
                     val response = SessionsWatchConversationResponse.newBuilder().setReset(true)
@@ -206,8 +206,8 @@ class RoleJourneyTest {
             for (snapshot in listOf(before, after)) snapshot.getJSONObject("threads").remove("right")
             assertThrows(AssertionError::class.java) { verify(before, after) }
             for (request in server.requests) {
-                assertEquals("android", request.headers["x-orrery-device"])
-                assertEquals("orrery-android", request.headers["x-orrery-client"])
+                assertEquals("android", request.headers["x-vada-device"])
+                assertEquals("vada-android", request.headers["x-vada-client"])
                 assertEquals("owner@example.invalid", request.headers["tailscale-user-login"])
             }
         }

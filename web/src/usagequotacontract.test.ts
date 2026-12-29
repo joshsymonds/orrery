@@ -3,7 +3,7 @@ import { test } from "node:test";
 
 import { fromJson } from "@bufbuild/protobuf";
 
-import { UsageReadingsResponseSchema } from "./gen/orrery/v1/usage_pb";
+import { UsageReadingsResponseSchema } from "./gen/vada/v1/usage_pb";
 import type { InboxRail } from "./inboxrail";
 import type { UsageBand } from "./usageband";
 import { noUsage, type UsageData } from "./usagedata";

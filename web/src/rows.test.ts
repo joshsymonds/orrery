@@ -10,7 +10,7 @@ import {
   type HeadlessSession,
   type Pane,
   type Session,
-} from "./gen/orrery/v1/orrery_pb";
+} from "./gen/vada/v1/vada_pb";
 import { rowsFrom, waitsOnYou, type Row } from "./rows";
 
 function makePane(init: MessageInitShape<typeof PaneSchema>): Pane {
@@ -190,8 +190,8 @@ test("a pane row carries Pane.unreachable, and no session or headless row is mar
 test("a row carries serve's ended and endedAt from its session, and a pane's unbound, with false and zero when a pane has no owner", () => {
   const rows = rowsFrom(
     [
-      makePane({ id: "%20", orreryId: "sess-owned", unbound: true }),
-      makePane({ id: "%21", orreryId: "sess-missing" }),
+      makePane({ id: "%20", vadaId: "sess-owned", unbound: true }),
+      makePane({ id: "%21", vadaId: "sess-missing" }),
     ],
     [makeSession({ id: "sess-owned", pane: "", ended: true, endedAt: 1781000500n })],
     [makeHeadless({ id: "head-2", ended: true, endedAt: 1781000700n })],
@@ -211,8 +211,8 @@ test("a row carries serve's ended and endedAt from its session, and a pane's unb
 test("a pane inherits its linked session's start time or zero with no owner, and sessions and headless sessions keep their own", () => {
   const rows = rowsFrom(
     [
-      makePane({ id: "%22", orreryId: "sess-owned" }),
-      makePane({ id: "%23", orreryId: "sess-missing" }),
+      makePane({ id: "%22", vadaId: "sess-owned" }),
+      makePane({ id: "%23", vadaId: "sess-missing" }),
       makePane({ id: "%24" }),
     ],
     [makeSession({ id: "sess-owned", pane: "", started: 1781000300n })],
@@ -268,7 +268,7 @@ test("TitleParts: a headless row's line is its stored title and its project its 
 
 test("ArchiveView: rowsFrom marks archived session and headless rows with their archive kinds, and a pane with no session ID has no archive kind", () => {
   const rows = rowsFrom(
-    [makePane({ id: "%3", orreryId: "" })],
+    [makePane({ id: "%3", vadaId: "" })],
     [makeSession({ id: "sess-archived", pane: "", archived: true }), makeSession({ id: "sess-live", pane: "" })],
     [makeHeadless({ id: "head-archived", dir: "/work/app", archived: true }), makeHeadless({ id: "head-live" })],
   );
@@ -288,9 +288,9 @@ test("ArchiveView: rowsFrom marks archived session and headless rows with their 
 test("ArchivePaneRow: a pane with a session ID archives as the session that id names, and reads archived from that session, or not when the session is missing", () => {
   const rows = rowsFrom(
     [
-      makePane({ id: "%1", orreryId: "sess-archived" }),
-      makePane({ id: "%2", orreryId: "sess-live" }),
-      makePane({ id: "%4", orreryId: "sess-missing" }),
+      makePane({ id: "%1", vadaId: "sess-archived" }),
+      makePane({ id: "%2", vadaId: "sess-live" }),
+      makePane({ id: "%4", vadaId: "sess-missing" }),
     ],
     [
       makeSession({ id: "sess-archived", pane: "%1", archived: true }),
@@ -309,7 +309,7 @@ test("ArchivePaneRow: a pane with a session ID archives as the session that id n
 });
 
 test("panes in shell sessions are dropped", () => {
-  const rows = rowsFrom([makePane({ id: "%9", session: "_orrery-shell-1" })], []);
+  const rows = rowsFrom([makePane({ id: "%9", session: "_vada-shell-1" })], []);
   assert.deepEqual(rows, []);
 });
 

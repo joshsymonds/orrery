@@ -14,8 +14,8 @@ const hasStepWork = `-- name: HasStepWork :one
 SELECT CAST((EXISTS (
     SELECT 1 FROM events
     WHERE session_id = $1 AND kind = 'engine_block'
-      AND ((orrery_internal.project_json(payload) #>> '{kind}') = 'tool_call'
-           OR ((orrery_internal.project_json(payload) #>> '{role}') = 'assistant' AND COALESCE((orrery_internal.project_json(payload) #>> '{apiError}'), '') = ''))
+      AND ((vada_internal.project_json(payload) #>> '{kind}') = 'tool_call'
+           OR ((vada_internal.project_json(payload) #>> '{role}') = 'assistant' AND COALESCE((vada_internal.project_json(payload) #>> '{apiError}'), '') = ''))
 ))::integer AS BIGINT)
 `
 

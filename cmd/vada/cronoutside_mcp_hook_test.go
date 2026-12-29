@@ -7,7 +7,7 @@ import (
 )
 
 // TestCronOutsideMCPHookCreateStillStored runs `vada hook cron` on a CronCreate call and checks that the job is
-// stored under ORRERY_SESSION, and that the deny reason names the Vada MCP tool cron_delete and `vada tool
+// stored under VADA_SESSION, and that the deny reason names the Vada MCP tool cron_delete and `vada tool
 // cron_delete` with the job's id, and does not name CronDelete.
 func TestCronOutsideMCPHookCreateStillStored(t *testing.T) {
 	t.Parallel()

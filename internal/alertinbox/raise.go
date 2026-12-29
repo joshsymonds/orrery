@@ -6,7 +6,7 @@ import (
 	"fmt"
 
 	"github.com/joshsymonds/vada/internal/clientinbox"
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
 	"github.com/joshsymonds/vada/internal/notice"
 	"github.com/joshsymonds/vada/internal/push"
 	"github.com/joshsymonds/vada/internal/store"
@@ -58,24 +58,24 @@ func (in *Inbox) raised(ctx context.Context, alert Alert, row store.AlertRow, se
 func (in *Inbox) List(
 	ctx context.Context,
 	caller clientinbox.Caller,
-	_ *orreryv1.InboxListRequest,
-) (*orreryv1.InboxListResponse, error) {
+	_ *vadav1.InboxListRequest,
+) (*vadav1.InboxListResponse, error) {
 	open, err := in.cfg.Store.OpenAlerts(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("alertinbox: list open alerts: %w", err)
 	}
-	alerts := make([]*orreryv1.Alert, 0, len(open))
+	alerts := make([]*vadav1.Alert, 0, len(open))
 	for _, row := range open {
 		if row.User != "" && row.User != caller.Login {
 			continue
 		}
-		var a *orreryv1.Alert
+		var a *vadav1.Alert
 		if a, err = in.alertOf(ctx, row); err != nil {
 			return nil, err
 		}
 		alerts = append(alerts, a)
 	}
-	return &orreryv1.InboxListResponse{Alerts: alerts}, nil
+	return &vadav1.InboxListResponse{Alerts: alerts}, nil
 }
 
 // Item returns the response a Take sends for item of kind: an alert, or an alert cleared. Its seq is left 0. Any other
@@ -84,7 +84,7 @@ func (in *Inbox) Item(
 	ctx context.Context,
 	kind clientinbox.ItemKind,
 	item string,
-) (*orreryv1.InboxTakeResponse, error) {
+) (*vadav1.InboxTakeResponse, error) {
 	switch kind {
 	case clientinbox.ItemAlert:
 		row, err := in.cfg.Store.Alert(ctx, item)
@@ -95,7 +95,7 @@ func (in *Inbox) Item(
 		if err != nil {
 			return nil, err
 		}
-		return &orreryv1.InboxTakeResponse{Item: &orreryv1.InboxTakeResponse_Alert{Alert: a}}, nil
+		return &vadav1.InboxTakeResponse{Item: &vadav1.InboxTakeResponse_Alert{Alert: a}}, nil
 	case clientinbox.ItemCleared:
 		row, err := in.cfg.Store.Alert(ctx, item)
 		if err != nil {
@@ -105,8 +105,8 @@ func (in *Inbox) Item(
 		if err != nil {
 			return nil, err
 		}
-		cleared := &orreryv1.AlertCleared{Id: row.ID, Reason: row.ClearedReason, Seen: a.GetSeen()}
-		return &orreryv1.InboxTakeResponse{Item: &orreryv1.InboxTakeResponse_Cleared{Cleared: cleared}}, nil
+		cleared := &vadav1.AlertCleared{Id: row.ID, Reason: row.ClearedReason, Seen: a.GetSeen()}
+		return &vadav1.InboxTakeResponse{Item: &vadav1.InboxTakeResponse_Cleared{Cleared: cleared}}, nil
 	default:
 		return nil, fmt.Errorf("alertinbox: item of kind %q is not an alert or a cleared alert", kind)
 	}
@@ -151,14 +151,14 @@ func (in *Inbox) queueAlert(ctx context.Context, id string) error {
 }
 
 // devices returns the devices of each login the client inbox knows.
-func (in *Inbox) devices(ctx context.Context) ([]*orreryv1.Device, error) {
+func (in *Inbox) devices(ctx context.Context) ([]*vadav1.Device, error) {
 	users, err := in.cfg.Users.Users(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("alertinbox: list users: %w", err)
 	}
-	var all []*orreryv1.Device
+	var all []*vadav1.Device
 	for _, user := range users {
-		var devices []*orreryv1.Device
+		var devices []*vadav1.Device
 		if devices, err = in.cfg.Registry.Devices(ctx, user); err != nil {
 			return nil, fmt.Errorf("alertinbox: list devices of a user: %w", err)
 		}
@@ -274,12 +274,12 @@ func (in *Inbox) pushHost(key store.NoticeHistoryKey) string {
 }
 
 // alertOf returns row as an Alert message, with the earliest seen time of its acks, or 0 when none is set.
-func (in *Inbox) alertOf(ctx context.Context, row store.AlertRow) (*orreryv1.Alert, error) {
+func (in *Inbox) alertOf(ctx context.Context, row store.AlertRow) (*vadav1.Alert, error) {
 	acks, err := in.cfg.Store.AlertAcks(ctx, row.ID)
 	if err != nil {
 		return nil, fmt.Errorf("alertinbox: list acks of alert %s: %w", row.ID, err)
 	}
-	return &orreryv1.Alert{
+	return &vadav1.Alert{
 		Id: row.ID, Key: keyString(row.Key), State: row.State, Title: row.Title, Body: row.Body,
 		Time: row.Time, Quiet: row.Quiet, Seen: earliestSeen(acks),
 	}, nil

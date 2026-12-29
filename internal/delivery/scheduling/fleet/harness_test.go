@@ -66,15 +66,15 @@ func size(cpus, memory, gpus int64) fleet.Resources {
 }
 
 func hostA() fleet.Host {
-	return fleet.Host{ID: "a", Platform: "linux/amd64", Capacity: size(8, 16, 1), Projects: []string{"orrery"}}
+	return fleet.Host{ID: "a", Platform: "linux/amd64", Capacity: size(8, 16, 1), Projects: []string{"vada"}}
 }
 
 func hostB() fleet.Host {
-	return fleet.Host{ID: "b", Platform: "linux/amd64", Capacity: size(4, 8, 0), Projects: []string{"orrery"}}
+	return fleet.Host{ID: "b", Platform: "linux/amd64", Capacity: size(4, 8, 0), Projects: []string{"vada"}}
 }
 
 func job(id string, need fleet.Resources, change ...func(*fleet.Request)) fleet.Request {
-	r := fleet.Request{ID: id, Design: "design", Project: "orrery", Platform: "linux/amd64", Need: need,
+	r := fleet.Request{ID: id, Design: "design", Project: "vada", Platform: "linux/amd64", Need: need,
 		Expected: 10 * time.Minute, Limit: 20 * time.Minute}
 	for _, fn := range change {
 		fn(&r)

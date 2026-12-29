@@ -17,19 +17,19 @@ import (
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/encoding/protojson"
 
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
-	"github.com/joshsymonds/vada/internal/gen/orrery/v1/orreryv1connect"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
+	"github.com/joshsymonds/vada/internal/gen/vada/v1/vadav1connect"
 	"github.com/joshsymonds/vada/internal/rpcretry"
 )
 
 // watchStep is one scripted Watch call. It sends a message for each seq it is given, then returns its end error.
-type watchStep func(stream *connect.ServerStream[orreryv1.WatchResponse]) error
+type watchStep func(stream *connect.ServerStream[vadav1.WatchResponse]) error
 
 // sendThen returns a step that sends a message for each of seqs, then returns end, which ends the stream.
 func sendThen(end error, seqs ...int64) watchStep {
-	return func(stream *connect.ServerStream[orreryv1.WatchResponse]) error {
+	return func(stream *connect.ServerStream[vadav1.WatchResponse]) error {
 		for _, seq := range seqs {
-			if err := stream.Send(&orreryv1.WatchResponse{Seq: seq}); err != nil {
+			if err := stream.Send(&vadav1.WatchResponse{Seq: seq}); err != nil {
 				return err
 			}
 		}
@@ -45,7 +45,7 @@ func unavailableError() error {
 // scriptedEvents answers the Watch calls in order from steps. A call past the steps ends with Unavailable and sends
 // nothing. It records the after cursor of each call it answers.
 type scriptedEvents struct {
-	orreryv1connect.UnimplementedEventsHandler
+	vadav1connect.UnimplementedEventsHandler
 
 	steps []watchStep
 
@@ -56,8 +56,8 @@ type scriptedEvents struct {
 // Watch answers the next scripted call.
 func (s *scriptedEvents) Watch(
 	_ context.Context,
-	req *connect.Request[orreryv1.WatchRequest],
-	stream *connect.ServerStream[orreryv1.WatchResponse],
+	req *connect.Request[vadav1.WatchRequest],
+	stream *connect.ServerStream[vadav1.WatchResponse],
 ) error {
 	s.mu.Lock()
 	call := len(s.afters)
@@ -78,7 +78,7 @@ func (s *scriptedEvents) Afters() []int64 {
 
 // listedSessions answers List with seq as the newest seq of the log.
 type listedSessions struct {
-	orreryv1connect.UnimplementedSessionsHandler
+	vadav1connect.UnimplementedSessionsHandler
 
 	seq int64
 }
@@ -86,9 +86,9 @@ type listedSessions struct {
 // List returns the newest seq this fake was built with.
 func (l listedSessions) List(
 	context.Context,
-	*connect.Request[orreryv1.ListRequest],
-) (*connect.Response[orreryv1.ListResponse], error) {
-	return connect.NewResponse(&orreryv1.ListResponse{Seq: l.seq}), nil
+	*connect.Request[vadav1.ListRequest],
+) (*connect.Response[vadav1.ListResponse], error) {
+	return connect.NewResponse(&vadav1.ListResponse{Seq: l.seq}), nil
 }
 
 // cutFirstEvents answers the first n requests of next by closing their connection before any response, so each of those
@@ -115,9 +115,9 @@ func cutFirstEvents(t *testing.T, n int32, next http.Handler) http.Handler {
 func serveResume(t *testing.T, newest int64, events *scriptedEvents, cuts int32) string {
 	t.Helper()
 	mux := http.NewServeMux()
-	sessionsPath, sessions := orreryv1connect.NewSessionsHandler(listedSessions{seq: newest})
+	sessionsPath, sessions := vadav1connect.NewSessionsHandler(listedSessions{seq: newest})
 	mux.Handle(sessionsPath, sessions)
-	eventsPath, eventsHandler := orreryv1connect.NewEventsHandler(events)
+	eventsPath, eventsHandler := vadav1connect.NewEventsHandler(events)
 	mux.Handle(eventsPath, cutFirstEvents(t, cuts, eventsHandler))
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
@@ -140,7 +140,7 @@ func resumeSeqs(t *testing.T, out *bytes.Buffer) []int64 {
 	}
 	var seqs []int64
 	for line := range strings.SplitSeq(text, "\n") {
-		var msg orreryv1.WatchResponse
+		var msg vadav1.WatchResponse
 		if err := protojson.Unmarshal([]byte(line), &msg); err != nil {
 			t.Fatalf("decode line %q: %v", line, err)
 		}
@@ -241,9 +241,9 @@ func TestEventsRetriesWatchThatFailsToOpen(t *testing.T) {
 	events := &scriptedEvents{steps: []watchStep{sendThen(nil, 5)}}
 	var serving atomic.Bool
 	mux := http.NewServeMux()
-	sessionsPath, sessions := orreryv1connect.NewSessionsHandler(listedSessions{seq: 5})
+	sessionsPath, sessions := vadav1connect.NewSessionsHandler(listedSessions{seq: 5})
 	mux.Handle(sessionsPath, sessions)
-	eventsPath, eventsHandler := orreryv1connect.NewEventsHandler(events)
+	eventsPath, eventsHandler := vadav1connect.NewEventsHandler(events)
 	mux.Handle(eventsPath, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if serving.Load() {
 			eventsHandler.ServeHTTP(w, r)
@@ -324,13 +324,13 @@ func TestEventsRetryWindowRunsFromLastMessage(t *testing.T) {
 	}
 }
 
-func refreshOnly(stream *connect.ServerStream[orreryv1.WatchResponse]) error {
+func refreshOnly(stream *connect.ServerStream[vadav1.WatchResponse]) error {
 	for _, id := range []string{"other", "s1"} {
 		if err := stream.Send(
-			&orreryv1.WatchResponse{
+			&vadav1.WatchResponse{
 				Seq:       4,
 				SessionId: id,
-				Event:     &orreryv1.WatchResponse_EngineChanged{EngineChanged: &orreryv1.EngineChanged{}},
+				Event:     &vadav1.WatchResponse_EngineChanged{EngineChanged: &vadav1.EngineChanged{}},
 			},
 		); err != nil {
 			return err
@@ -359,7 +359,7 @@ func TestSessionURLRefreshDoesNotRenewRetry(t *testing.T) {
 	err := watch.run(
 		t.Context(),
 		&steppedClock{step: rpcretry.Window},
-		orreryv1connect.NewEventsClient(http.DefaultClient, url),
+		vadav1connect.NewEventsClient(http.DefaultClient, url),
 	)
 	if !rpcretry.Unavailable(err) || out.Len() != 0 || !slices.Equal(events.Afters(), []int64{3, 3}) ||
 		watch.messages != 0 ||
@@ -370,20 +370,20 @@ func TestSessionURLRefreshDoesNotRenewRetry(t *testing.T) {
 
 func TestRefreshKeepsSessionEvents(t *testing.T) {
 	t.Parallel()
-	stored := &orreryv1.WatchResponse{
+	stored := &vadav1.WatchResponse{
 		Seq:       1,
 		SessionId: "s1",
 		At:        123,
-		Event:     &orreryv1.WatchResponse_EngineChanged{EngineChanged: &orreryv1.EngineChanged{}},
+		Event:     &vadav1.WatchResponse_EngineChanged{EngineChanged: &vadav1.EngineChanged{}},
 	}
-	live := &orreryv1.WatchResponse{
+	live := &vadav1.WatchResponse{
 		Seq:       1,
 		SessionId: "s1",
-		Event:     &orreryv1.WatchResponse_EngineText{EngineText: &orreryv1.EngineText{Text: "streaming"}},
+		Event:     &vadav1.WatchResponse_EngineText{EngineText: &vadav1.EngineText{Text: "streaming"}},
 	}
 	stopped := resumeState(2, "s1", "stopped")
-	events := &scriptedEvents{steps: []watchStep{func(stream *connect.ServerStream[orreryv1.WatchResponse]) error {
-		for _, msg := range []*orreryv1.WatchResponse{stored, live, stopped} {
+	events := &scriptedEvents{steps: []watchStep{func(stream *connect.ServerStream[vadav1.WatchResponse]) error {
+		for _, msg := range []*vadav1.WatchResponse{stored, live, stopped} {
 			if err := stream.Send(msg); err != nil {
 				return err
 			}

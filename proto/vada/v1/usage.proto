@@ -1,0 +1,424 @@
+syntax = "proto3";
+
+package vada.v1;
+
+// Usage answers from the LLM ledger Vada keeps, one record per request: the readings of the usage limits, the
+// totals of one session's requests, the spend of each seat and of each account, and the use of each account and
+// directory over a span of time.
+service Usage {
+  // AccountSpend returns what each account spent over the 1, 7 and 31 days before to, one entry for each account a
+  // request ran on in the 31 days. A request that ran on no account is one entry with the account ''.
+  rpc AccountSpend(UsageAccountSpendRequest) returns (UsageAccountSpendResponse);
+
+  // AccountUse returns, for each account a request ran on over the half-open span [from, to), the directories its
+  // requests ran in, with the number of sessions in each.
+  rpc AccountUse(UsageAccountUseRequest) returns (UsageAccountUseResponse);
+
+  // DirectoryTotals returns, for each directory a finalized request in the half-open span [from, to) carries, the
+  // requests' count, tokens and costs. A request whose directory is '' is one entry with the directory ''.
+  rpc DirectoryTotals(UsageDirectoryTotalsRequest) returns (UsageDirectoryTotalsResponse);
+
+  // ModelTotals returns, for each model, session kind and step role of the finalized requests that started in the
+  // half-open span [from, to), the requests' count, tokens and costs.
+  rpc ModelTotals(UsageModelTotalsRequest) returns (UsageModelTotalsResponse);
+
+  // Readings returns the usage limit readings, one for each account and claim.
+  rpc Readings(UsageReadingsRequest) returns (UsageReadingsResponse);
+
+  // SessionTotals returns the requests and tokens one session made, totalled for each model and agent type.
+  rpc SessionTotals(UsageSessionTotalsRequest) returns (UsageSessionTotalsResponse);
+
+  // Spend returns what each seat spent over the half-open span [from, to), one entry for each seat.
+  rpc Spend(UsageSpendRequest) returns (UsageSpendResponse);
+}
+
+// UsageReadingsRequest asks for every usage limit reading.
+message UsageReadingsRequest {}
+
+// UsageReading is one reading of a usage limit for an account and claim.
+message UsageReading {
+  // The account the limit belongs to.
+  string account = 1;
+
+  // The claim the limit is for.
+  string claim = 2;
+
+  // The share of the limit in use, when the reading gives one.
+  optional double utilization = 3;
+
+  // When the limit resets, in unix seconds; unset when the reading gives no reset.
+  optional int64 reset = 4;
+
+  // The status the reading reports.
+  string status = 5;
+
+  // When the reading was observed, in unix seconds.
+  int64 observed = 6;
+
+  // Whether Vada dropped the reading.
+  bool dropped = 7;
+}
+
+// UsageReadingsResponse carries every usage limit reading.
+message UsageReadingsResponse {
+  // The readings.
+  repeated UsageReading readings = 1;
+
+  // Absent on legacy servers. Never add these samples to readings or to request totals.
+  UsageAccountSnapshot account_snapshot = 2;
+}
+
+// UsageAccountSnapshot describes quota, even before traffic. See docs/usage.md section 3.3 for merge and clock rules.
+message UsageAccountSnapshot {
+  // Identity is provider-scoped. The two key spaces are disjoint, even for identical opaque strings.
+  message Identity {
+    string provider = 1;
+    oneof key {
+      // Stable, verified quota account; never a display name, host or credential.
+      string account_key = 2;
+      // Unresolved: only this reporting source is known, not its login or routing target.
+      string source_key = 3;
+    }
+  }
+
+  // Source describes provenance, not identity evidence.
+  message Source {
+    string key = 1;
+    string kind = 2;
+    optional string host = 3;
+    optional string seat = 4;
+  }
+
+  // Window is one observation, not an increment. All timestamps are Unix seconds.
+  message Window {
+    // Stable provider claim or slot, independent of duration and array order.
+    string claim = 1;
+    // Opaque identity of this period within the claim, when known.
+    optional string period_key = 2;
+    // Reported only; neither slot implies a duration.
+    optional int64 duration_seconds = 3;
+    // Fraction used [0,1]. Zero is a reading, absence is not.
+    optional double utilization = 4;
+    // Original observation time, absent for a never-observed window.
+    optional int64 observed_at = 5;
+    // Expired at or after this instant. Absent means reset unknown.
+    optional int64 reset_at = 6;
+    optional string status = 7;
+    // Explicit limit evidence; absent means unknown, not false.
+    optional bool limited = 8;
+    // Stale at or after this instant, if the producer knows a freshness boundary.
+    optional int64 stale_at = 9;
+    // When a later status retains an earlier utilization, its original timestamp.
+    optional int64 utilization_observed_at = 10;
+  }
+
+  // Row groups all known sources of one verified account, or a single unresolved source.
+  message Row {
+    Identity identity = 1;
+    string label = 2;
+    repeated Source sources = 3;
+    // Verified links only. Absence means unknown; none of these fields authorizes an action.
+    optional string stored_account_id = 4;
+    optional bool current = 5;
+    optional bool is_default = 6;
+    repeated Window windows = 7;
+    // This row failed to refresh; retained observations still have their original clocks.
+    bool unavailable = 8;
+  }
+
+  // Removal withdraws a whole row, one claim, or just the named period of that claim.
+  message Removal {
+    Identity identity = 1;
+    optional string claim = 2;
+    optional string period_key = 3;
+  }
+
+  // Positive, increasing across the serving controller's snapshots, including withdrawals.
+  uint64 revision = 1;
+  // Only true authorizes deletion by omission, including an empty inventory.
+  bool complete = 2;
+  repeated Row rows = 3;
+  repeated Removal removals = 4;
+}
+
+// UsageSessionTotalsRequest names the session whose requests are totalled.
+message UsageSessionTotalsRequest {
+  // The Vada session id.
+  string session = 1;
+}
+
+// UsageSessionTotal is the requests and tokens one session made for one model and agent type.
+message UsageSessionTotal {
+  // The model the requests were sent to.
+  string model = 1;
+
+  // The agent type that made the requests.
+  string agent_type = 2;
+
+  // The number of requests.
+  int64 requests = 3;
+
+  // The input tokens the requests used.
+  int64 input_tokens = 4;
+
+  // The output tokens the requests produced.
+  int64 output_tokens = 5;
+
+  // The tokens the requests read from the prompt cache.
+  int64 cache_read_tokens = 6;
+
+  // The tokens the requests wrote to the prompt cache.
+  int64 cache_write_tokens = 7;
+
+  // The cost billed for the requests, in nano US dollars.
+  int64 billed_cost_nano_usd = 8;
+
+  // The cost of the requests at list price, in nano US dollars.
+  int64 list_cost_nano_usd = 9;
+
+  // The list cost of the input tokens, in nano US dollars; unset when that cost is unknown.
+  optional int64 list_input_nano_usd = 10;
+
+  // The list cost of the output tokens, in nano US dollars; unset when that cost is unknown.
+  optional int64 list_output_nano_usd = 11;
+
+  // The list cost of the tokens read from the prompt cache, in nano US dollars; unset when that cost is unknown.
+  optional int64 list_cache_read_nano_usd = 12;
+
+  // The list cost of the tokens written to the prompt cache, in nano US dollars; unset when that cost is unknown.
+  optional int64 list_cache_write_nano_usd = 13;
+
+  // The account the requests ran on: the id of a stored account, or the caller's own account id when the requests ran
+  // on none.
+  string account = 14;
+}
+
+// UsageSessionTotalsResponse carries the totals of one session.
+message UsageSessionTotalsResponse {
+  // The totals, one for each model and agent type the session made requests with.
+  repeated UsageSessionTotal totals = 1;
+}
+
+// UsageSpendRequest names the span whose spend is totalled.
+message UsageSpendRequest {
+  // The span's start, in unix seconds, inclusive.
+  int64 from = 1;
+
+  // The span's end, in unix seconds, exclusive.
+  int64 to = 2;
+}
+
+// UsageSeatSpend is what one seat spent over the requested span.
+message UsageSeatSpend {
+  // The seat the spend belongs to.
+  string seat = 1;
+
+  // The cost billed for the seat's requests, in nano US dollars.
+  int64 billed_cost_nano_usd = 2;
+
+  // The cost of the seat's requests at list price, in nano US dollars.
+  int64 list_cost_nano_usd = 3;
+
+  // The number of the seat's requests whose cost is unknown.
+  int64 unknown_cost_requests = 4;
+}
+
+// UsageSpendResponse carries the spend of each seat over the requested span.
+message UsageSpendResponse {
+  // The spend, one entry for each seat.
+  repeated UsageSeatSpend seats = 1;
+}
+
+// UsageAccountSpendRequest names the end of the windows whose spend is totalled.
+message UsageAccountSpendRequest {
+  // The end of the windows, in unix seconds, exclusive. Each window ends here and reaches 1, 7 or 31 days back.
+  int64 to = 1;
+}
+
+// UsageAccountSpend is what one account spent over the 1, 7 and 31 days before the request's end.
+message UsageAccountSpend {
+  // The account the spend belongs to; empty for the requests that ran on none.
+  string account = 1;
+
+  // The cost billed for the account's requests over the last day, in nano US dollars.
+  int64 billed_1d_nano_usd = 2;
+
+  // The cost billed for the account's requests over the last 7 days, in nano US dollars.
+  int64 billed_7d_nano_usd = 3;
+
+  // The cost billed for the account's requests over the last 31 days, in nano US dollars.
+  int64 billed_31d_nano_usd = 4;
+
+  // The number of the account's requests in the last 31 days whose cost is unknown.
+  int64 unknown_cost_requests_31d = 5;
+}
+
+// UsageAccountSpendResponse carries the spend of each account over the windows.
+message UsageAccountSpendResponse {
+  // The spend, one entry for each account a request ran on in the last 31 days, and one for the requests that ran on
+  // none.
+  repeated UsageAccountSpend accounts = 1;
+}
+
+// UsageAccountUseRequest names the span whose use is totalled.
+message UsageAccountUseRequest {
+  // The span's start, in unix seconds, inclusive.
+  int64 from = 1;
+
+  // The span's end, in unix seconds, exclusive.
+  int64 to = 2;
+}
+
+// UsageAccountUse is what one account's requests did over the span: the directories they ran in.
+message UsageAccountUse {
+  reserved 3;
+  reserved "epics";
+
+  // The account the requests ran on; empty for the requests that ran on none.
+  string account = 1;
+
+  // The directories the requests ran in, one entry for each.
+  repeated UsageAccountDirectory directories = 2;
+}
+
+// UsageAccountDirectory is one directory an account's requests ran in, and how many sessions of it made them.
+message UsageAccountDirectory {
+  // The directory the requests ran in; empty when the requests carry none.
+  string directory = 1;
+
+  // The number of sessions in the directory whose requests ran on the account.
+  int64 sessions = 2;
+}
+
+// UsageAccountUseResponse carries the use of each account over the span.
+message UsageAccountUseResponse {
+  // The use, one entry for each account a request ran on in the span.
+  repeated UsageAccountUse accounts = 1;
+}
+
+// UsageDirectoryTotalsRequest names the span whose directory totals are read.
+message UsageDirectoryTotalsRequest {
+  // The span's start, in unix seconds, inclusive.
+  int64 from = 1;
+
+  // The span's end, in unix seconds, exclusive.
+  int64 to = 2;
+}
+
+// UsageDirectoryTotal is the requests and tokens a directory made over the span, with their costs.
+message UsageDirectoryTotal {
+  // The directory the requests carry; empty for the requests that carry none.
+  string directory = 1;
+
+  // The number of requests.
+  int64 requests = 2;
+
+  // The input tokens the requests used.
+  int64 input_tokens = 3;
+
+  // The output tokens the requests produced.
+  int64 output_tokens = 4;
+
+  // The tokens the requests read from the prompt cache.
+  int64 cache_read_tokens = 5;
+
+  // The tokens the requests wrote to the prompt cache.
+  int64 cache_write_tokens = 6;
+
+  // The cost billed for the requests, in nano US dollars.
+  int64 billed_cost_nano_usd = 7;
+
+  // The number of the requests whose billed or list cost is unknown.
+  int64 unknown_cost_requests = 8;
+}
+
+// UsageDirectoryTotalsResponse carries the totals of each directory over the span.
+message UsageDirectoryTotalsResponse {
+  // The totals, one entry for each directory a finalized request in the span carries.
+  repeated UsageDirectoryTotal directories = 1;
+}
+
+// UsageModelTotalsRequest names the span whose model totals are read.
+message UsageModelTotalsRequest {
+  // The span's start, in unix seconds, inclusive.
+  int64 from = 1;
+
+  // The span's end, in unix seconds, exclusive.
+  int64 to = 2;
+}
+
+// UsageModelTotal is what the requests to one model from one kind of session, and for a step one role, did over the
+// span. The billed and list costs sum the requests whose cost is known; unbilled_requests and unpriced_requests count
+// the rest, so a cost is complete only when its count is 0.
+message UsageModelTotal {
+  // The model that answered the requests; empty when no answer named one.
+  string model = 1;
+
+  // The kind of Vada session that made the requests: step, engine or pane; empty when the requests carry a Claude
+  // session no Vada session carries, or carry none.
+  string session_kind = 2;
+
+  // For a step session, the agent the step ran as; empty for every other kind.
+  string role = 3;
+
+  // The number of requests.
+  int64 requests = 4;
+
+  // The input tokens the requests used.
+  int64 input_tokens = 5;
+
+  // The output tokens the requests produced.
+  int64 output_tokens = 6;
+
+  // The tokens the requests read from the prompt cache.
+  int64 cache_read_tokens = 7;
+
+  // The tokens the requests wrote to the prompt cache.
+  int64 cache_write_tokens = 8;
+
+  // The cost billed for the requests whose billed cost is known, in nano US dollars.
+  int64 billed_cost_nano_usd = 9;
+
+  // The cost at list price of the requests whose list cost is known, in nano US dollars.
+  int64 list_cost_nano_usd = 10;
+
+  // The list cost of those requests' input tokens, in nano US dollars.
+  int64 list_input_nano_usd = 11;
+
+  // The list cost of those requests' output tokens, in nano US dollars.
+  int64 list_output_nano_usd = 12;
+
+  // The list cost of the tokens those requests read from the prompt cache, in nano US dollars.
+  int64 list_cache_read_nano_usd = 13;
+
+  // The list cost of the tokens those requests wrote to the prompt cache, in nano US dollars.
+  int64 list_cache_write_nano_usd = 14;
+
+  // The number of the requests whose list cost is unknown.
+  int64 unpriced_requests = 15;
+
+  // The number of the requests whose billed cost is unknown.
+  int64 unbilled_requests = 16;
+
+  // Reported reasoning tokens, already included in output_tokens.
+  int64 reasoning_tokens = 17;
+
+  // Accounting rows with an explicit reasoning count, including zero.
+  int64 reasoning_reports = 18;
+
+  // Rows reporting both input and output counts.
+  int64 complete_usage = 19;
+
+  // Rows reporting some usage without a complete input and output pair.
+  int64 partial_usage = 20;
+
+  // Rows known to have no usable counts. Older rows have no classification.
+  int64 missing_usage = 21;
+}
+
+// UsageModelTotalsResponse carries the totals of each model, session kind and role over the span.
+message UsageModelTotalsResponse {
+  // The totals, one entry for each model, session kind and role of the finalized requests in the span, in model,
+  // session kind then role order.
+  repeated UsageModelTotal totals = 1;
+}

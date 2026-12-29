@@ -9,7 +9,7 @@ import (
 // the base, so that it neither repeats the work nor compares against the wrong start.
 func TestDeliveryJ4RetryBase(t *testing.T) {
 	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	e := p.direct(t, "")
 	e.act(t, "work", "delegate", fields{
 		"id": "patch", "title": "Example", "brief": "Write the example", "owned": []string{"example"},
@@ -44,7 +44,7 @@ func TestDeliveryJ4RetryBase(t *testing.T) {
 
 func TestDeliveryDelegateInterface(t *testing.T) {
 	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	e := p.direct(t, "")
 	rev := e.commit(t, "echo '# interface' >>list")
@@ -61,7 +61,7 @@ func TestDeliveryDelegateInterface(t *testing.T) {
 
 func TestDeliveryReadyGuidance(t *testing.T) {
 	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	e := p.direct(t, "")
 	e.commit(t, "sed -i 's/:-null/-/' list")

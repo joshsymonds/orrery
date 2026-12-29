@@ -6,10 +6,10 @@ import type { Conversation } from "./conversation";
 import { turn, until } from "./testwait";
 import { follow, type Followed, noTrouble, type Schedule, type Trouble } from "./follow";
 
-const panesPath = "/orrery.v1.Panes/WatchConversation";
-const sessionsPath = "/orrery.v1.Sessions/WatchConversation";
-const panesOlderPath = "/orrery.v1.Panes/Older";
-const sessionsOlderPath = "/orrery.v1.Sessions/Older";
+const panesPath = "/vada.v1.Panes/WatchConversation";
+const sessionsPath = "/vada.v1.Sessions/WatchConversation";
+const panesOlderPath = "/vada.v1.Panes/Older";
+const sessionsOlderPath = "/vada.v1.Sessions/Older";
 const retryMs = 40;
 
 interface Served {

@@ -9,7 +9,7 @@ import (
 // never the acceptance that can start publication.
 func TestDeliveryJ6Specialist(t *testing.T) {
 	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	revision := p.repair(t)
 	r := p.next(t, "Reviewer", "candidate")
 	id := r.act(t, "focus", "consult", "Investigate negative numbers").Id
@@ -36,7 +36,7 @@ func TestDeliveryJ6Specialist(t *testing.T) {
 
 func TestDeliveryJ3ArtifactReference(t *testing.T) {
 	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	e := p.direct(t, "")
 	e.act(
 		t,

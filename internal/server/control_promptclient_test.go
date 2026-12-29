@@ -7,9 +7,9 @@ import (
 
 	"connectrpc.com/connect"
 
-	enginev1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
-	"github.com/joshsymonds/vada/internal/gen/orrery/v1/orreryv1connect"
+	enginev1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
+	"github.com/joshsymonds/vada/internal/gen/vada/v1/vadav1connect"
 	"github.com/joshsymonds/vada/internal/server"
 )
 
@@ -27,7 +27,7 @@ func (p promptClientTransport) RoundTrip(req *http.Request) (*http.Response, err
 	return p.base.RoundTrip(clone)
 }
 
-// TestPromptClientControlForwardsHeaderToStartAndSay checks that Start and Say forward the X-Orrery-Client header's
+// TestPromptClientControlForwardsHeaderToStartAndSay checks that Start and Say forward the X-Vada-Client header's
 // value to the engine as the client of the request.
 func TestPromptClientControlForwardsHeaderToStartAndSay(t *testing.T) {
 	t.Parallel()
@@ -37,16 +37,16 @@ func TestPromptClientControlForwardsHeaderToStartAndSay(t *testing.T) {
 	handler := newHomedControlHandler(t, home, newFakeDaemon(t, fake), 0)
 	srv := httptest.NewServer(handler)
 	t.Cleanup(srv.Close)
-	httpClient := &http.Client{Transport: promptClientTransport{base: http.DefaultTransport, client: "orrery-android"}}
-	control := orreryv1connect.NewControlClient(httpClient, srv.URL)
+	httpClient := &http.Client{Transport: promptClientTransport{base: http.DefaultTransport, client: "vada-android"}}
+	control := vadav1connect.NewControlClient(httpClient, srv.URL)
 
-	_, err := control.Start(t.Context(), connect.NewRequest(&orreryv1.StartRequest{
+	_, err := control.Start(t.Context(), connect.NewRequest(&vadav1.StartRequest{
 		Dir: dir, Prompt: "synthetic prompt", Id: synthSessionID,
 	}))
 	if err != nil {
 		t.Fatalf("Start: %v", err)
 	}
-	_, err = control.Say(t.Context(), connect.NewRequest(&orreryv1.SayRequest{
+	_, err = control.Say(t.Context(), connect.NewRequest(&vadav1.SayRequest{
 		Id: synthSessionID, Text: "synthetic text", PromptId: "synthetic-prompt",
 	}))
 	if err != nil {
@@ -61,14 +61,14 @@ func TestPromptClientControlForwardsHeaderToStartAndSay(t *testing.T) {
 	if !ok {
 		t.Fatalf("first forwarded request is %T, want a StartRequest", calls[0])
 	}
-	if got := start.GetClient(); got != "orrery-android" {
-		t.Fatalf("Start forwarded client %q, want the header's orrery-android", got)
+	if got := start.GetClient(); got != "vada-android" {
+		t.Fatalf("Start forwarded client %q, want the header's vada-android", got)
 	}
 	say, ok := calls[1].(*enginev1.SayRequest)
 	if !ok {
 		t.Fatalf("second forwarded request is %T, want a SayRequest", calls[1])
 	}
-	if got := say.GetClient(); got != "orrery-android" {
-		t.Fatalf("Say forwarded client %q, want the header's orrery-android", got)
+	if got := say.GetClient(); got != "vada-android" {
+		t.Fatalf("Say forwarded client %q, want the header's vada-android", got)
 	}
 }

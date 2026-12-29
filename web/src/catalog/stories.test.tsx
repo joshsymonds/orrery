@@ -261,7 +261,7 @@ test("StoryRenders: storyProblem reports a page wrapper that holds no element bu
     root.innerHTML = '<div data-page-story=""></div>';
     assert.equal(storyDrew(root), false, "an empty wrapper counts as drawn");
     assert.notEqual(storyProblem(root, []), null, "an empty wrapper is not reported");
-    root.innerHTML = '<div data-page-story=""><p data-story-failure="">not served by the fixture: orrery.v1.Picker/Ask</p></div>';
+    root.innerHTML = '<div data-page-story=""><p data-story-failure="">not served by the fixture: vada.v1.Picker/Ask</p></div>';
     assert.equal(storyDrew(root), false, "a wrapper holding only a failure counts as drawn");
     assert.notEqual(storyProblem(root, []), null, "a wrapper holding only a failure is not reported");
   } finally {
@@ -285,7 +285,7 @@ test("StoryRenders: a page story whose fixture is called for a procedure it does
   );
   return mountStory(t, story, (root, errors) => {
     const problem = storyProblem(root, errors);
-    assert.ok(problem?.includes("orrery.v1.Picker/Ask"), `the problem does not name Picker.Ask: ${problem}`);
+    assert.ok(problem?.includes("vada.v1.Picker/Ask"), `the problem does not name Picker.Ask: ${problem}`);
   });
 });
 

@@ -45,10 +45,10 @@ var sessionPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)
 // HOME is set.
 func HoldersDir(getenv func(string) string) (string, error) {
 	if stateHome := getenv("XDG_STATE_HOME"); stateHome != "" {
-		return filepath.Join(stateHome, "orrery", holdersName), nil
+		return filepath.Join(stateHome, "vada", holdersName), nil
 	}
 	if home := getenv("HOME"); home != "" {
-		return filepath.Join(home, ".local", "state", "orrery", holdersName), nil
+		return filepath.Join(home, ".local", "state", "vada", holdersName), nil
 	}
 	return "", fmt.Errorf("holders dir: no store path: set XDG_STATE_HOME or HOME")
 }

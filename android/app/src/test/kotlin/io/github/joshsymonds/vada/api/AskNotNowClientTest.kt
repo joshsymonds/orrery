@@ -1,10 +1,10 @@
 package io.github.joshsymonds.vada.api
 
 import com.connectrpc.Code
-import io.github.joshsymonds.orrery.gen.orrery.v1.BringBackRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.BringBackResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.NotNowRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.NotNowResponse
+import io.github.joshsymonds.vada.gen.vada.v1.BringBackRequest
+import io.github.joshsymonds.vada.gen.vada.v1.BringBackResponse
+import io.github.joshsymonds.vada.gen.vada.v1.NotNowRequest
+import io.github.joshsymonds.vada.gen.vada.v1.NotNowResponse
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -153,12 +153,12 @@ class AskNotNowClientTest {
         assertEquals("POST", request.method)
         assertEquals(procedure, request.rawPath)
         assertEquals("application/proto", request.headers["content-type"])
-        assertEquals("orrery-android", request.headers["x-orrery-client"])
+        assertEquals("vada-android", request.headers["x-vada-client"])
     }
 
     private companion object {
         const val SESSION_ID = "0123456789abcdef0123456789abcdef"
-        const val CONTROL_NOT_NOW = "/orrery.v1.Control/NotNow"
-        const val CONTROL_BRING_BACK = "/orrery.v1.Control/BringBack"
+        const val CONTROL_NOT_NOW = "/vada.v1.Control/NotNow"
+        const val CONTROL_BRING_BACK = "/vada.v1.Control/BringBack"
     }
 }

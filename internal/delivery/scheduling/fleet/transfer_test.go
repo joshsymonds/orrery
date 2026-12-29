@@ -14,7 +14,7 @@ func TestTransferOrdersPolicyEdits(t *testing.T) {
 	y.join(hostA())
 	y.enqueue(job("send", size(1, 1, 0)))
 	r := admitted(t, y.round(), "send")
-	send := func() error { return y.BeginTransfer(ctx, r.Ticket, "a", "orrery") }
+	send := func() error { return y.BeginTransfer(ctx, r.Ticket, "a", "vada") }
 	wantErr(t, "before grant", send(), fleet.ErrFenced)
 	_, err := y.Launch(ctx, r.Ticket, r.Boot)
 	y.must(err)
@@ -22,7 +22,7 @@ func TestTransferOrdersPolicyEdits(t *testing.T) {
 	owner := fleet.New(y.storage, y.policy, y.clock.now)
 	y.must(owner.ApplyPolicy(ctx, y.changeProject("a", "prefer", "other")))
 	y.must(owner.ApplyPolicy(ctx, y.changeProject("a", "exclude", "other")))
-	exclude := y.changeProject("a", "exclude", "orrery")
+	exclude := y.changeProject("a", "exclude", "vada")
 	wantErr(t, "during send", owner.ApplyPolicy(ctx, exclude), fleet.ErrTransferring)
 	wantErr(t, "only", owner.ApplyPolicy(ctx, y.changeProject("a", "only", "third")), fleet.ErrBusy)
 	reserve := y.policyChange("a", "reserve", epoch().Add(time.Hour))

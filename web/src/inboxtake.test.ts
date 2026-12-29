@@ -7,8 +7,8 @@ import { ackDelayMs, ackedStorageKey, retryDelayMs, watchInbox } from "./inboxta
 import { turn, until } from "./testwait";
 
 const origin = "https://vada.test";
-const takePath = "/orrery.v1.Inbox/Take";
-const ackPath = "/orrery.v1.Inbox/Ack";
+const takePath = "/vada.v1.Inbox/Take";
+const ackPath = "/vada.v1.Inbox/Ack";
 
 // memoryStorage is the page's local storage as a test holds it, holding the items given.
 function memoryStorage(items: Map<string, string> = new Map()): DeviceStorage {

@@ -35,8 +35,8 @@ type Orphan struct {
 
 // Reaper stops the tmux servers that tests started and that outlived their test binaries: a binary killed, timed out
 // or ended by a panic runs no cleanup, and a tmux server runs on as a daemon. A server is an orphan only when its
-// command name is a tmux server's, its -L name is a test server's (orrery-<word>(-<word>)*-<pid>-<hex>, such as
-// orrery-test-<pid>-<hex> or orrery-test-send-<pid>-<hex>), and that pid is no longer in the process table. A live
+// command name is a tmux server's, its -L name is a test server's (vada-<word>(-<word>)*-<pid>-<hex>, such as
+// vada-test-<pid>-<hex> or vada-test-send-<pid>-<hex>), and that pid is no longer in the process table. A live
 // owner's server never matches, so no other tmux is touched.
 type Reaper struct {
 	// ProcRoot is the process table, /proc in production.
@@ -166,10 +166,10 @@ func serverName(argv []string) (string, bool) {
 }
 
 // testOwner returns the pid of the test binary that named a test server name, when name is one:
-// orrery-<word>(-<word>)*-<pid>-<hex>, each word lowercase letters, the pid decimal and the hex lowercase.
+// vada-<word>(-<word>)*-<pid>-<hex>, each word lowercase letters, the pid decimal and the hex lowercase.
 func testOwner(name string) (int, bool) {
 	fields := strings.Split(name, "-")
-	if len(fields) < 4 || fields[0] != "orrery" {
+	if len(fields) < 4 || fields[0] != "vada" {
 		return 0, false
 	}
 	pidText, hex := fields[len(fields)-2], fields[len(fields)-1]

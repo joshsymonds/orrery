@@ -23,8 +23,8 @@ import (
 	"github.com/joshsymonds/vada/internal/exectest"
 	"github.com/joshsymonds/vada/internal/fleetctl"
 	"github.com/joshsymonds/vada/internal/fleethost"
-	fleetv1 "github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1"
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
+	fleetv1 "github.com/joshsymonds/vada/internal/gen/vada/fleet/v1"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
 	"github.com/joshsymonds/vada/internal/holder"
 	"github.com/joshsymonds/vada/internal/holderhost"
 	"github.com/joshsymonds/vada/internal/holdertest"
@@ -169,7 +169,7 @@ func startNodeAgentController(t *testing.T) *nodeAgentFleet {
 	t.Helper()
 	// The log's cleanup is registered first, so it runs after the store's and the relay's.
 	logger := newNodeAgentLog(t).logger()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	storetest.Seed(t, path)
 	st, err := store.Open(t.Context(), path, storetest.NoSync())
 	if err != nil {
@@ -191,7 +191,7 @@ func startNodeAgentController(t *testing.T) *nodeAgentFleet {
 		reports: make(chan *fleetv1.ReportRequest, 64),
 	}
 	whois := &relayWhoIs{
-		relay: nodeAnswer(&tailcfg.Node{ComputedName: "orreryd-box"}),
+		relay: nodeAnswer(&tailcfg.Node{ComputedName: "vadad-box"}),
 		peer:  nodeAnswer(&tailcfg.Node{Name: "b.tail1234.ts.net.", ComputedName: "b"}),
 	}
 	handler := enginehost.NewHandler(enginehost.ServeConfig{Fleet: &enginehost.Fleet{Keeper: keeper}})
@@ -336,7 +336,7 @@ func startNodeAgentOn(
 		t.Fatalf("parseNode: %v", err)
 	}
 	cfg.server = server
-	cfg.daemonSocket = filepath.Join(shortStateDir(t), "orreryd.sock")
+	cfg.daemonSocket = filepath.Join(shortStateDir(t), "vadad.sock")
 	cfg.serveSessions = true
 	clock := &nodeReportClock{timers: make(chan nodeTimer, 4), waits: make(chan time.Duration, 8)}
 	cfg.seams = nodeSeams{stateDir: stateDir, claude: claude, clock: clock, build: nodeAgentBuild}
@@ -417,7 +417,7 @@ func nodeAgentTmux(t *testing.T) (tmuxctl.Server, string) {
 	if _, err := rand.Read(suffix[:]); err != nil {
 		t.Fatalf("random server name: %v", err)
 	}
-	server := tmuxctl.Server{Name: fmt.Sprintf("orrery-node-agent-%d-%x", os.Getpid(), suffix)}
+	server := tmuxctl.Server{Name: fmt.Sprintf("vada-node-agent-%d-%x", os.Getpid(), suffix)}
 	t.Cleanup(func() {
 		if err := tmuxtest.Stop(t, server); err != nil {
 			t.Errorf("stop tmux: %v", err)
@@ -448,7 +448,7 @@ func nodeTestTmux(t *testing.T) tmuxctl.Server {
 	if _, err := rand.Read(suffix[:]); err != nil {
 		t.Fatalf("random server name: %v", err)
 	}
-	server := tmuxctl.Server{Name: fmt.Sprintf("orrery-%s-%d-%x", t.Name(), os.Getpid(), suffix)}
+	server := tmuxctl.Server{Name: fmt.Sprintf("vada-%s-%d-%x", t.Name(), os.Getpid(), suffix)}
 	t.Cleanup(func() {
 		if err := tmuxtest.Stop(t, server); err != nil {
 			t.Errorf("stop tmux: %v", err)
@@ -465,7 +465,7 @@ func nodeTestTmux(t *testing.T) tmuxctl.Server {
 	return server
 }
 
-// TestNodeAgentServeCodexSocket verifies that the host's --socket takes precedence over inherited ORRERY_SOCKET.
+// TestNodeAgentServeCodexSocket verifies that the host's --socket takes precedence over inherited VADA_SOCKET.
 func TestNodeAgentServeCodexSocket(t *testing.T) {
 	const fake = `#!/bin/sh
 exec python3 -I -c '
@@ -475,10 +475,10 @@ def report(method, value):
     print(json.dumps({"method": method, "params": {"value": value}}), flush=True)
 
 for arg in sys.argv[1:]:
-    if arg.startswith("mcp_servers.orrery.args="):
+    if arg.startswith("mcp_servers.vada.args="):
         report("test/mcpArgs", arg)
         break
-report("test/socket", os.environ.get("ORRERY_SOCKET"))
+report("test/socket", os.environ.get("VADA_SOCKET"))
 sys.stdin.readline()
 ' "$@"
 `
@@ -489,7 +489,7 @@ sys.stdin.readline()
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("CODEX_HOME", t.TempDir())
 	t.Setenv("SHELL", nodeAgentLookPath(t, "sh"))
-	t.Setenv("ORRERY_SOCKET", "/run/stale.sock")
+	t.Setenv("VADA_SOCKET", "/run/stale.sock")
 	cfg := nodeConfig{daemonSocket: filepath.Join(root, "node.sock")}
 	agent, _, err := newNodeAgent(t.Context(), cfg, root, newNodeAgentLog(t).logger(), os.Getenv, localSockets{})
 	if err != nil {
@@ -535,12 +535,12 @@ sys.stdin.readline()
 		}
 		return note.Params.Value
 	}
-	want := `mcp_servers.orrery.args=["--socket","` + cfg.daemonSocket + `","mcp","--step"]`
+	want := `mcp_servers.vada.args=["--socket","` + cfg.daemonSocket + `","mcp","--step"]`
 	if got := observed("test/mcpArgs"); got != want {
 		t.Fatalf("MCP args = %q; want %q", got, want)
 	}
 	if got := observed("test/socket"); got != cfg.daemonSocket {
-		t.Fatalf("ORRERY_SOCKET for CLI tools = %q; want %q", got, cfg.daemonSocket)
+		t.Fatalf("VADA_SOCKET for CLI tools = %q; want %q", got, cfg.daemonSocket)
 	}
 }
 
@@ -593,7 +593,7 @@ func TestNodeAgentServeListsAndWatchesPanes(t *testing.T) {
 	if err != nil {
 		t.Fatalf("list panes: %v", err)
 	}
-	if !slices.ContainsFunc(listed, func(p *orreryv1.Pane) bool { return p.GetId() == pane }) {
+	if !slices.ContainsFunc(listed, func(p *vadav1.Pane) bool { return p.GetId() == pane }) {
 		t.Fatalf("listed panes %v, want pane %s among them", listed, pane)
 	}
 }
@@ -693,7 +693,7 @@ func TestNodeAgentServeNeedsItsFlagsAndSecretFile(t *testing.T) {
 }
 
 // TestNodeV2OpsHostDirs gives the agent the config directory and Claude's directory its file ops may name. The config
-// directory is $XDG_CONFIG_HOME/orrery when XDG_CONFIG_HOME is set, and $HOME/.config/orrery otherwise. Claude's directory
+// directory is $XDG_CONFIG_HOME/vada when XDG_CONFIG_HOME is set, and $HOME/.config/vada otherwise. Claude's directory
 // is $HOME/.claude, and it is empty without a HOME. With neither HOME nor XDG_CONFIG_HOME there is no config directory,
 // which is an error.
 func TestNodeV2OpsHostDirs(t *testing.T) {
@@ -708,17 +708,17 @@ func TestNodeV2OpsHostDirs(t *testing.T) {
 		{
 			name:   "xdg config home",
 			env:    map[string]string{"HOME": home, "XDG_CONFIG_HOME": "/cfg"},
-			config: "/cfg/orrery", claude: home + "/.claude",
+			config: "/cfg/vada", claude: home + "/.claude",
 		},
 		{
 			name:   "home only",
 			env:    map[string]string{"HOME": home},
-			config: home + "/.config/orrery", claude: home + "/.claude",
+			config: home + "/.config/vada", claude: home + "/.claude",
 		},
 		{
 			name:   "no home",
 			env:    map[string]string{"XDG_CONFIG_HOME": "/cfg"},
-			config: "/cfg/orrery",
+			config: "/cfg/vada",
 		},
 		{name: "neither", env: map[string]string{}, wantErr: true},
 	}

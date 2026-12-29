@@ -19,7 +19,7 @@ const (
 func TestPaneSendsByHostReadsOneHost(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openWriterAt(t, path)
 	const at = 1_700_000_000
 	for _, send := range []struct{ host, text string }{
@@ -44,7 +44,7 @@ func TestPaneSendsByHostReadsOneHost(t *testing.T) {
 func TestPaneSendsByHostRefusesEmptyHost(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openWriterAt(t, path)
 
 	at := time.Unix(1_700_000_000, 0)

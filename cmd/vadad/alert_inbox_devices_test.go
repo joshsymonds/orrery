@@ -13,8 +13,8 @@ import (
 	"github.com/joshsymonds/vada/internal/alertinbox/alertinboxtest"
 	"github.com/joshsymonds/vada/internal/clientinbox"
 	"github.com/joshsymonds/vada/internal/clientinbox/clientinboxtest"
-	enginev1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
+	enginev1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
 	"github.com/joshsymonds/vada/internal/notice"
 	"github.com/joshsymonds/vada/internal/push"
 )
@@ -30,7 +30,7 @@ const devicesAlertID = "synthetic-alert-devices"
 func TestAlertInboxReachesRegisteredDevice(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	st := openPaneStore(t, filepath.Join(t.TempDir(), "orrery.db"))
+	st := openPaneStore(t, filepath.Join(t.TempDir(), "vada.db"))
 	clock := clientinboxtest.NewClock(inboxStart())
 	renderers := make(clientinbox.Renderers)
 	clients := newClientInbox(st, clock, renderers)
@@ -44,7 +44,7 @@ func TestAlertInboxReachesRegisteredDevice(t *testing.T) {
 		},
 		Logger: slog.New(slog.DiscardHandler),
 	})
-	renderAlert := func(ctx context.Context, item clientinbox.Item) (*orreryv1.InboxTakeResponse, error) {
+	renderAlert := func(ctx context.Context, item clientinbox.Item) (*vadav1.InboxTakeResponse, error) {
 		return inbox.Item(ctx, item.Kind, item.Item)
 	}
 	renderers[clientinbox.ItemAlert] = renderAlert
@@ -80,7 +80,7 @@ func TestAlertInboxReachesRegisteredDevice(t *testing.T) {
 	takeCtx, endTake := context.WithCancel(ctx)
 	defer endTake()
 	take, err := items.Take(takeCtx, connect.NewRequest(&enginev1.InboxTakeRequest{
-		Login: inboxUser, Device: inboxDeviceA, Request: &orreryv1.InboxTakeRequest{},
+		Login: inboxUser, Device: inboxDeviceA, Request: &vadav1.InboxTakeRequest{},
 	}))
 	if err != nil {
 		t.Fatalf("Take for %s: %v", inboxDeviceA, err)
@@ -94,7 +94,7 @@ func TestAlertInboxReachesRegisteredDevice(t *testing.T) {
 	}
 
 	listed, err := items.List(ctx, connect.NewRequest(&enginev1.InboxListRequest{
-		Login: inboxUser, Device: inboxDeviceA, Request: &orreryv1.InboxListRequest{},
+		Login: inboxUser, Device: inboxDeviceA, Request: &vadav1.InboxListRequest{},
 	}))
 	if err != nil {
 		t.Fatalf("List for %s: %v", inboxDeviceA, err)
@@ -105,18 +105,18 @@ func TestAlertInboxReachesRegisteredDevice(t *testing.T) {
 
 	// ack sends device's ack of the alert in state. A device gets the cleared item of an alert only once it has acked
 	// the alert, delivered or seen, so the first device acks the alert it took before the second device clears it.
-	ack := func(device string, state orreryv1.AlertAckState) {
+	ack := func(device string, state vadav1.AlertAckState) {
 		t.Helper()
 		if _, err := items.Ack(ctx, connect.NewRequest(&enginev1.InboxAckRequest{
-			Login: inboxUser, Device: device, Request: &orreryv1.InboxAckRequest{
-				Alerts: []*orreryv1.AlertAck{{AlertId: devicesAlertID, State: state}},
+			Login: inboxUser, Device: device, Request: &vadav1.InboxAckRequest{
+				Alerts: []*vadav1.AlertAck{{AlertId: devicesAlertID, State: state}},
 			},
 		})); err != nil {
 			t.Fatalf("%v ack of %s from %s: %v", state, devicesAlertID, device, err)
 		}
 	}
-	ack(inboxDeviceA, orreryv1.AlertAckState_ALERT_ACK_STATE_DELIVERED)
-	ack(inboxDeviceB, orreryv1.AlertAckState_ALERT_ACK_STATE_SEEN)
+	ack(inboxDeviceA, vadav1.AlertAckState_ALERT_ACK_STATE_DELIVERED)
+	ack(inboxDeviceB, vadav1.AlertAckState_ALERT_ACK_STATE_SEEN)
 
 	if !take.Receive() {
 		t.Fatalf("Take of %s sent no cleared item: %v", inboxDeviceA, take.Err())
@@ -126,7 +126,7 @@ func TestAlertInboxReachesRegisteredDevice(t *testing.T) {
 	}
 
 	listed, err = items.List(ctx, connect.NewRequest(&enginev1.InboxListRequest{
-		Login: inboxUser, Device: inboxDeviceA, Request: &orreryv1.InboxListRequest{},
+		Login: inboxUser, Device: inboxDeviceA, Request: &vadav1.InboxListRequest{},
 	}))
 	if err != nil {
 		t.Fatalf("List for %s after the clear: %v", inboxDeviceA, err)

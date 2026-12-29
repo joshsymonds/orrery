@@ -4,7 +4,7 @@ The controller reads a private JSON file at `<store path>.postgres`.
 For example, the location for a systemd user service can be written as
 
 ```json
-{"Socket":"/run/user/1000/orrery-postgres","Database":"orrery","Reader":"orrery_reader","Writer":"orrery_writer"}
+{"Socket":"/run/user/1000/vada-postgres","Database":"vada","Reader":"vada_reader","Writer":"vada_writer"}
 ```
 
 Use the actual user runtime directory. Keep the file private. Both roles
@@ -87,5 +87,5 @@ cutover too. The table starts empty, which means no enrolled hosts.
 
 The first cutover adds `deliveries`, `delivery_history` and `delivery_outputs` to the schema of v0.87.27, whose digest is
 `785c6c6cdb29269df91ccc2e5a614e7a7320233ca4f039b61a32499ef0bc1bee`. Read a
-controller's digest from `orrery_internal.controller_schema` before planning one.
+controller's digest from `vada_internal.controller_schema` before planning one.
 `TestCutoverKeepsConversationsAndSteps` rehearses it on a disposable cluster.

@@ -16,8 +16,8 @@ import (
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
-	"github.com/joshsymonds/vada/internal/gen/orrery/v1/orreryv1connect"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
+	"github.com/joshsymonds/vada/internal/gen/vada/v1/vadav1connect"
 	"github.com/joshsymonds/vada/internal/rpcretry"
 )
 
@@ -34,11 +34,11 @@ type resumeWatch struct {
 // the scripted calls in order and records the cursor of each one. Once the script runs out it fails to open with
 // Unavailable, as a serve that is down does. It stamps each message it sends with the time on clock.
 type resumeEvents struct {
-	orreryv1connect.UnimplementedSessionsHandler
-	orreryv1connect.UnimplementedEventsHandler
+	vadav1connect.UnimplementedSessionsHandler
+	vadav1connect.UnimplementedEventsHandler
 
 	listSeq int64
-	log     []*orreryv1.WatchResponse
+	log     []*vadav1.WatchResponse
 	calls   []resumeWatch
 	clock   *retryClock
 
@@ -50,16 +50,16 @@ type resumeEvents struct {
 // List answers the newest seq.
 func (f *resumeEvents) List(
 	context.Context,
-	*connect.Request[orreryv1.ListRequest],
-) (*connect.Response[orreryv1.ListResponse], error) {
-	return connect.NewResponse(&orreryv1.ListResponse{Seq: f.listSeq}), nil
+	*connect.Request[vadav1.ListRequest],
+) (*connect.Response[vadav1.ListResponse], error) {
+	return connect.NewResponse(&vadav1.ListResponse{Seq: f.listSeq}), nil
 }
 
 // Watch records the cursor it was opened from and runs the next scripted call.
 func (f *resumeEvents) Watch(
 	_ context.Context,
-	req *connect.Request[orreryv1.WatchRequest],
-	stream *connect.ServerStream[orreryv1.WatchResponse],
+	req *connect.Request[vadav1.WatchRequest],
+	stream *connect.ServerStream[vadav1.WatchResponse],
 ) error {
 	after := req.Msg.GetAfter()
 	f.mu.Lock()
@@ -105,9 +105,9 @@ func (f *resumeEvents) sentAt() time.Time {
 func resumeServe(t *testing.T, fake *resumeEvents) string {
 	t.Helper()
 	mux := http.NewServeMux()
-	sessionsPath, sessionsHandler := orreryv1connect.NewSessionsHandler(fake)
+	sessionsPath, sessionsHandler := vadav1connect.NewSessionsHandler(fake)
 	mux.Handle(sessionsPath, sessionsHandler)
-	eventsPath, eventsHandler := orreryv1connect.NewEventsHandler(fake)
+	eventsPath, eventsHandler := vadav1connect.NewEventsHandler(fake)
 	mux.Handle(eventsPath, eventsHandler)
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
@@ -125,29 +125,29 @@ func resumeWatchRun(t *testing.T, clock *retryClock, url string) (string, error)
 }
 
 // resumeAdded returns an engine_added event for session id in the running state, stored at seq.
-func resumeAdded(seq int64, id string) *orreryv1.WatchResponse {
-	return &orreryv1.WatchResponse{
+func resumeAdded(seq int64, id string) *vadav1.WatchResponse {
+	return &vadav1.WatchResponse{
 		Seq:       seq,
 		SessionId: id,
-		Event: &orreryv1.WatchResponse_EngineAdded{
-			EngineAdded: &orreryv1.EngineAdded{Dir: "/work", State: "running"},
+		Event: &vadav1.WatchResponse_EngineAdded{
+			EngineAdded: &vadav1.EngineAdded{Dir: "/work", State: "running"},
 		},
 	}
 }
 
 // resumeState returns an engine_changed event for session id that sets its state to state, stored at seq.
-func resumeState(seq int64, id, state string) *orreryv1.WatchResponse {
-	return &orreryv1.WatchResponse{
+func resumeState(seq int64, id, state string) *vadav1.WatchResponse {
+	return &vadav1.WatchResponse{
 		Seq:       seq,
 		SessionId: id,
-		Event: &orreryv1.WatchResponse_EngineChanged{
-			EngineChanged: &orreryv1.EngineChanged{State: new(state)},
+		Event: &vadav1.WatchResponse_EngineChanged{
+			EngineChanged: &vadav1.EngineChanged{State: new(state)},
 		},
 	}
 }
 
 // checkResumeLines checks that out holds one compact protojson line for each message in want, in order.
-func checkResumeLines(t *testing.T, out string, want ...*orreryv1.WatchResponse) {
+func checkResumeLines(t *testing.T, out string, want ...*vadav1.WatchResponse) {
 	t.Helper()
 	var lines []string
 	if out != "" {
@@ -157,7 +157,7 @@ func checkResumeLines(t *testing.T, out string, want ...*orreryv1.WatchResponse)
 		t.Fatalf("watch wrote %d lines, want %d: %q", len(lines), len(want), out)
 	}
 	for i, line := range lines {
-		var got orreryv1.WatchResponse
+		var got vadav1.WatchResponse
 		if err := protojson.Unmarshal([]byte(line), &got); err != nil {
 			t.Fatalf("line %d %q does not decode: %v", i, line, err)
 		}
@@ -177,7 +177,7 @@ func TestSessionURLWatchResumesAfterUnavailableEnd(t *testing.T) {
 	clock := newRetryClock()
 	fake := &resumeEvents{
 		listSeq: 2,
-		log: []*orreryv1.WatchResponse{
+		log: []*vadav1.WatchResponse{
 			added,
 			resumeAdded(2, "s2"),
 			running,
@@ -207,7 +207,7 @@ func TestSessionURLWatchEndingWithOtherCodeFails(t *testing.T) {
 	clock := newRetryClock()
 	fake := &resumeEvents{
 		listSeq: 0,
-		log:     []*orreryv1.WatchResponse{added},
+		log:     []*vadav1.WatchResponse{added},
 		calls: []resumeWatch{
 			{through: 1, endErr: connect.NewError(connect.CodeInternal, errors.New("store closed"))},
 		},
@@ -232,7 +232,7 @@ func TestSessionURLWatchReopensWhenOpenIsUnavailable(t *testing.T) {
 	clock := newRetryClock()
 	fake := &resumeEvents{
 		listSeq: 2,
-		log:     []*orreryv1.WatchResponse{added, stopped},
+		log:     []*vadav1.WatchResponse{added, stopped},
 		calls: []resumeWatch{
 			{openErr: connect.NewError(connect.CodeUnavailable, errors.New("serve restarted"))},
 			{through: 2},
@@ -257,7 +257,7 @@ func TestSessionURLWatchGivesUpWindowAfterLastMessage(t *testing.T) {
 	clock := newRetryClock()
 	fake := &resumeEvents{
 		listSeq: 2,
-		log: []*orreryv1.WatchResponse{
+		log: []*vadav1.WatchResponse{
 			resumeAdded(1, "s1"),
 			resumeAdded(2, "s2"),
 			resumeState(3, "s1", "running"),
@@ -297,7 +297,7 @@ func TestSessionURLWatchKeepsSessionStateAcrossReopen(t *testing.T) {
 	clock := newRetryClock()
 	fake := &resumeEvents{
 		listSeq: 3,
-		log:     []*orreryv1.WatchResponse{added, stopped, resumeAdded(3, "s2")},
+		log:     []*vadav1.WatchResponse{added, stopped, resumeAdded(3, "s2")},
 		calls: []resumeWatch{
 			{through: 2, endErr: connect.NewError(connect.CodeUnavailable, errors.New("serve restarted"))},
 			{through: 3},

@@ -12,7 +12,7 @@ import (
 	"github.com/joshsymonds/vada/internal/roles"
 )
 
-// Write writes the role file of configHome, <configHome>/orrery/role-definitions.toml, with one table per role in rs,
+// Write writes the role file of configHome, <configHome>/vada/role-definitions.toml, with one table per role in rs,
 // keyed by the role's name, and returns its path. Each table holds the role's harness, always, and its model, effort
 // and prompt only when set. Its tools table holds allow and deny only when Allow or Deny is non-nil, so a non-nil empty
 // Allow writes allow = []. Description is not written: the role file never holds it. Write fails the test when a role
@@ -33,7 +33,7 @@ func Write(tb testing.TB, configHome string, rs ...roles.Role) string {
 	if err := toml.NewEncoder(&text).Encode(file); err != nil {
 		tb.Fatalf("rolestest.Write: encode role file: %v", err)
 	}
-	dir := filepath.Join(configHome, "orrery")
+	dir := filepath.Join(configHome, "vada")
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		tb.Fatalf("rolestest.Write: create %s: %v", dir, err)
 	}

@@ -13,8 +13,8 @@ import (
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/proto"
 
-	fleetv1 "github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1"
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
+	fleetv1 "github.com/joshsymonds/vada/internal/gen/vada/fleet/v1"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
 	"github.com/joshsymonds/vada/internal/server"
 	"github.com/joshsymonds/vada/internal/store"
 	"github.com/joshsymonds/vada/internal/storetest"
@@ -87,7 +87,7 @@ func saveReport(t *testing.T, s *store.Store, report storedReport) {
 // for each set of reports, so a test that stores reports another test stored too does not write them again.
 func seedReports(t *testing.T, reports ...storedReport) string {
 	t.Helper()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	storetest.SeedFilled(t, path, reportsKey(t, reports), reportFill(t, reports))
 	return path
 }
@@ -161,9 +161,9 @@ func statusHandler(t *testing.T, cfg server.Config) http.Handler {
 }
 
 // statusEntries calls Host.Status through handler and returns the entries of its answer.
-func statusEntries(t *testing.T, handler http.Handler) []*orreryv1.HostEntry {
+func statusEntries(t *testing.T, handler http.Handler) []*vadav1.HostEntry {
 	t.Helper()
-	res, err := hostClient(t, handler).Status(t.Context(), connect.NewRequest(&orreryv1.HostStatusRequest{}))
+	res, err := hostClient(t, handler).Status(t.Context(), connect.NewRequest(&vadav1.HostStatusRequest{}))
 	if err != nil {
 		t.Fatalf("Host.Status: %v", err)
 	}
@@ -171,7 +171,7 @@ func statusEntries(t *testing.T, handler http.Handler) []*orreryv1.HostEntry {
 }
 
 // requireHostEntries requires got to hold the entries of want, in order, and reports each entry that differs.
-func requireHostEntries(t *testing.T, want, got []*orreryv1.HostEntry) {
+func requireHostEntries(t *testing.T, want, got []*vadav1.HostEntry) {
 	t.Helper()
 	if len(got) != len(want) {
 		t.Fatalf("hosts = %v, want %v", got, want)
@@ -201,7 +201,7 @@ func TestHostsStatusFoldersAreOptInAndHostScoped(t *testing.T) {
 			t.Fatalf("ordinary status included folders for %q", entry.GetName())
 		}
 	}
-	req := connect.NewRequest(&orreryv1.HostStatusRequest{IncludeFolders: true})
+	req := connect.NewRequest(&vadav1.HostStatusRequest{IncludeFolders: true})
 	resp, err := hostClient(t, handler).Status(t.Context(), req)
 	if err != nil {
 		t.Fatal(err)
@@ -236,7 +236,7 @@ func TestHostsStatusListsEveryHost(t *testing.T) {
 		Now:      reportNow,
 	})
 
-	requireHostEntries(t, []*orreryv1.HostEntry{
+	requireHostEntries(t, []*vadav1.HostEntry{
 		{Name: routingController, LoadPercent: statusLocalLoad, MemoryPercent: statusLocalMemory, Heard: reportUnix,
 			Reachable: true},
 		{Name: statusHostB, LoadPercent: statusBLoad, MemoryPercent: statusBMemory, Heard: reportUnix, Reachable: true},
@@ -263,7 +263,7 @@ func TestHostsStatusUnreachableHost(t *testing.T) {
 		Now:      reportNow,
 	})
 
-	requireHostEntries(t, []*orreryv1.HostEntry{
+	requireHostEntries(t, []*vadav1.HostEntry{
 		{Name: routingController, LoadPercent: statusLocalLoad, MemoryPercent: statusLocalMemory, Heard: reportUnix,
 			Reachable: true},
 		{Name: statusHostB, LoadPercent: statusBLoad, MemoryPercent: statusBMemory, Heard: reportUnix, Reachable: true},
@@ -274,9 +274,9 @@ func TestHostsStatusUnreachableHost(t *testing.T) {
 // A controller heartbeat makes its panes reachable even before the first health message arrives.
 func TestHostsStatusControllerWithoutHealth(t *testing.T) {
 	t.Parallel()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	saveReport(t, openEventStore(t, path), storedReport{
-		host: routingController, heard: reportNow(), heartbeat: heartbeatWithPanes(&orreryv1.Pane{Id: "%1"}),
+		host: routingController, heard: reportNow(), heartbeat: heartbeatWithPanes(&vadav1.Pane{Id: "%1"}),
 	})
 	handler := statusHandler(t, server.Config{
 		HostName: routingController,
@@ -285,8 +285,8 @@ func TestHostsStatusControllerWithoutHealth(t *testing.T) {
 		Now:      reportNow,
 	})
 
-	requirePanes(t, []*orreryv1.Pane{{Id: "%1", Host: routingController}}, listPanes(t, handler))
-	requireHostEntries(t, []*orreryv1.HostEntry{
+	requirePanes(t, []*vadav1.Pane{{Id: "%1", Host: routingController}}, listPanes(t, handler))
+	requireHostEntries(t, []*vadav1.HostEntry{
 		{Name: routingController, StatsUnread: "no health received"},
 	}, statusEntries(t, handler))
 }

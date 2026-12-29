@@ -314,7 +314,7 @@ export interface StripProps extends DesktopSession {
   textSize?: { value: number; change: (size: number) => void };
   labels?: (props: {view: ViewContext; title: string}) => ComponentChildren;
 }
-const dragType = "application/x-orrery-tab";
+const dragType = "application/x-vada-tab";
 export function DesktopTabs({ app, tabRows = app.rows, window: w, controls, windows, views, navigation, bridge, textSize, labels = renderLabelControls }: StripProps) {
   const groups = tabGroups(w);
   const ownsKeys = views.some(view => view.owner);
@@ -401,7 +401,7 @@ export function DesktopTabs({ app, tabRows = app.rows, window: w, controls, wind
   }, [w.selected, w.pins.join()]);
   useLayoutEffect(() => {
     if (typeof BroadcastChannel === "undefined") return;
-    const bus = new BroadcastChannel("orrery-tabs-" + bridge.scope.profile);
+    const bus = new BroadcastChannel("vada-tabs-" + bridge.scope.profile);
     channel.current = bus;
     bus.onmessage = ({ data }) => {
       if (drag.current && data?.token === drag.current.token && typeof data.destination === "string") {

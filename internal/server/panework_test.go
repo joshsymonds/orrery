@@ -11,8 +11,8 @@ import (
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/proto"
 
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
-	"github.com/joshsymonds/vada/internal/gen/orrery/v1/orreryv1connect"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
+	"github.com/joshsymonds/vada/internal/gen/vada/v1/vadav1connect"
 	"github.com/joshsymonds/vada/internal/protocol"
 	"github.com/joshsymonds/vada/internal/server"
 	"github.com/joshsymonds/vada/internal/tmuxctl"
@@ -48,12 +48,12 @@ func startPaneWorkSide(t *testing.T, tmux *tmuxctl.Client) paneWorkSide {
 // transcript, so the pull takes the queued line. A pull that answers before the key was sent was refused, and its error is
 // returned as it came.
 func pullWhenInput(
-	t *testing.T, panes orreryv1connect.PanesClient, host, pane string, side paneWorkSide,
+	t *testing.T, panes vadav1connect.PanesClient, host, pane string, side paneWorkSide,
 ) (proto.Message, error) {
 	t.Helper()
 	pulled := make(chan pqResult, 1)
 	go func() {
-		resp, err := panes.PullQueued(t.Context(), connect.NewRequest(&orreryv1.PullQueuedRequest{
+		resp, err := panes.PullQueued(t.Context(), connect.NewRequest(&vadav1.PullQueuedRequest{
 			Pane: pane, Host: host,
 		}))
 		if err != nil {
@@ -72,7 +72,7 @@ func pullWhenInput(
 	if got.err != nil {
 		return nil, got.err
 	}
-	return &orreryv1.PullQueuedResponse{Text: got.text}, nil
+	return &vadav1.PullQueuedResponse{Text: got.text}, nil
 }
 
 // inputOf returns what the pane whose input file is file has recorded so far, or "" when it has recorded nothing.
@@ -90,7 +90,7 @@ func inputOf(t *testing.T, file string) string {
 type paneWorkCall struct {
 	name string
 	kind string
-	call func(t *testing.T, panes orreryv1connect.PanesClient, host, pane string, side paneWorkSide) (proto.Message, error)
+	call func(t *testing.T, panes vadav1connect.PanesClient, host, pane string, side paneWorkSide) (proto.Message, error)
 }
 
 // paneWorkCalls returns the six Panes calls that act on a pane of a host and that serve still forwards, each with the
@@ -98,20 +98,20 @@ type paneWorkCall struct {
 func paneWorkCalls() []paneWorkCall {
 	return []paneWorkCall{
 		{"Screen", "screen", func(
-			t *testing.T, panes orreryv1connect.PanesClient, host, pane string, _ paneWorkSide,
+			t *testing.T, panes vadav1connect.PanesClient, host, pane string, _ paneWorkSide,
 		) (proto.Message, error) {
 			t.Helper()
-			resp, err := panes.Screen(t.Context(), connect.NewRequest(&orreryv1.ScreenRequest{Pane: pane, Host: host}))
+			resp, err := panes.Screen(t.Context(), connect.NewRequest(&vadav1.ScreenRequest{Pane: pane, Host: host}))
 			if err != nil {
 				return nil, err
 			}
 			return resp.Msg, nil
 		}},
 		{"Conversation", "conversation", func(
-			t *testing.T, panes orreryv1connect.PanesClient, host, pane string, _ paneWorkSide,
+			t *testing.T, panes vadav1connect.PanesClient, host, pane string, _ paneWorkSide,
 		) (proto.Message, error) {
 			t.Helper()
-			resp, err := panes.Conversation(t.Context(), connect.NewRequest(&orreryv1.ConversationRequest{
+			resp, err := panes.Conversation(t.Context(), connect.NewRequest(&vadav1.ConversationRequest{
 				Pane: pane, Host: host,
 			}))
 			if err != nil {
@@ -120,11 +120,11 @@ func paneWorkCalls() []paneWorkCall {
 			return resp.Msg, nil
 		}},
 		{"MarkSeen", "mark_seen", func(
-			t *testing.T, panes orreryv1connect.PanesClient, host, pane string, _ paneWorkSide,
+			t *testing.T, panes vadav1connect.PanesClient, host, pane string, _ paneWorkSide,
 		) (proto.Message, error) {
 			t.Helper()
 			readUpTo := int64(routedSeen)
-			resp, err := panes.MarkSeen(t.Context(), connect.NewRequest(&orreryv1.MarkSeenRequest{
+			resp, err := panes.MarkSeen(t.Context(), connect.NewRequest(&vadav1.MarkSeenRequest{
 				Pane: pane, ReadUpTo: &readUpTo, Host: host,
 			}))
 			if err != nil {
@@ -133,10 +133,10 @@ func paneWorkCalls() []paneWorkCall {
 			return resp.Msg, nil
 		}},
 		{"Rename", "rename", func(
-			t *testing.T, panes orreryv1connect.PanesClient, host, pane string, _ paneWorkSide,
+			t *testing.T, panes vadav1connect.PanesClient, host, pane string, _ paneWorkSide,
 		) (proto.Message, error) {
 			t.Helper()
-			resp, err := panes.Rename(t.Context(), connect.NewRequest(&orreryv1.PanesRenameRequest{
+			resp, err := panes.Rename(t.Context(), connect.NewRequest(&vadav1.PanesRenameRequest{
 				Pane: pane, Title: "renamed pane", Host: host,
 			}))
 			if err != nil {
@@ -146,10 +146,10 @@ func paneWorkCalls() []paneWorkCall {
 		}},
 		{"PullQueued", "pull_queued", pullWhenInput},
 		{"Older", "older", func(
-			t *testing.T, panes orreryv1connect.PanesClient, host, pane string, side paneWorkSide,
+			t *testing.T, panes vadav1connect.PanesClient, host, pane string, side paneWorkSide,
 		) (proto.Message, error) {
 			t.Helper()
-			resp, err := panes.Older(t.Context(), connect.NewRequest(&orreryv1.OlderRequest{
+			resp, err := panes.Older(t.Context(), connect.NewRequest(&vadav1.OlderRequest{
 				Pane: pane, Transcript: filepath.Base(side.transcript),
 				Before: int64(len(routedPrompt("older prompt")) + 1), Host: host,
 			}))
@@ -190,7 +190,7 @@ func requireSameAnswer(
 // pairedPaneWork starts the two sides of a pane work test: routingPane on a controller's own tmux server, and the same
 // pane on routingHost's server, whose host loop runs. It returns the controller's Panes client, which names the
 // controller's host for a local call and routingHost for a remote one, the rig, and both sides.
-func pairedPaneWork(t *testing.T) (orreryv1connect.PanesClient, *paneWorkRig, paneWorkSide, paneWorkSide) {
+func pairedPaneWork(t *testing.T) (vadav1connect.PanesClient, *paneWorkRig, paneWorkSide, paneWorkSide) {
 	t.Helper()
 	a := newTmuxServer(t)
 	b := newTmuxServer(t)

@@ -15,9 +15,9 @@ import (
 
 	"github.com/joshsymonds/vada/internal/accountroute"
 	"github.com/joshsymonds/vada/internal/enginehost"
-	enginev1connect "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1/enginev1connect"
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
-	"github.com/joshsymonds/vada/internal/gen/orrery/v1/orreryv1connect"
+	enginev1connect "github.com/joshsymonds/vada/internal/gen/vada/engine/v1/enginev1connect"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
+	"github.com/joshsymonds/vada/internal/gen/vada/v1/vadav1connect"
 	"github.com/joshsymonds/vada/internal/ledger"
 	"github.com/joshsymonds/vada/internal/llmroutes"
 	"github.com/joshsymonds/vada/internal/notice"
@@ -92,7 +92,7 @@ type limitTestSetup struct {
 	ctx      context.Context
 	path     string
 	ledger   *ledger.Ledger
-	accounts orreryv1connect.AccountsClient
+	accounts vadav1connect.AccountsClient
 }
 
 // newLimitTestSetup returns a limitTestSetup over a store with the accounts below, a ledger beside it, and an engine
@@ -102,7 +102,7 @@ type limitTestSetup struct {
 func newLimitTestSetup(t *testing.T) limitTestSetup {
 	t.Helper()
 	ctx := t.Context()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	storetest.Seed(t, path)
 	st, err := store.Open(ctx, path, storetest.NoSync())
 	if err != nil {
@@ -180,7 +180,7 @@ func newLimitTestSetup(t *testing.T) limitTestSetup {
 		ctx:      ctx,
 		path:     path,
 		ledger:   led,
-		accounts: orreryv1connect.NewAccountsClient(srv.Client(), srv.URL),
+		accounts: vadav1connect.NewAccountsClient(srv.Client(), srv.URL),
 	}
 }
 
@@ -253,13 +253,13 @@ func TestLimitQuestionListsOpenQuestionWithChoicesThroughServe(t *testing.T) {
 
 	s := newLimitTestSetup(t)
 	s.limitWork1()
-	listed, err := s.accounts.LimitQuestions(s.ctx, connect.NewRequest(&orreryv1.AccountsLimitQuestionsRequest{}))
+	listed, err := s.accounts.LimitQuestions(s.ctx, connect.NewRequest(&vadav1.AccountsLimitQuestionsRequest{}))
 	if err != nil {
 		t.Fatalf("LimitQuestions: %v", err)
 	}
-	want := &orreryv1.LimitQuestion{
+	want := &vadav1.LimitQuestion{
 		Account: "work-1", Claim: "5h", Reset_: limitTestReset,
-		Choices: []*orreryv1.LimitChoice{
+		Choices: []*vadav1.LimitChoice{
 			{Id: "billed", Account: "billed", Billed: true},
 			{Id: "other", Account: "other"},
 			{Wait: true},
@@ -278,13 +278,13 @@ func TestLimitQuestionAnswerStoredAndWithdrawnThroughServe(t *testing.T) {
 
 	s := newLimitTestSetup(t)
 	s.limitWork1()
-	if _, err := s.accounts.AnswerLimit(s.ctx, connect.NewRequest(&orreryv1.AccountsAnswerLimitRequest{
+	if _, err := s.accounts.AnswerLimit(s.ctx, connect.NewRequest(&vadav1.AccountsAnswerLimitRequest{
 		Account: "work-1", Reset_: limitTestReset, Choice: "other",
 	})); err != nil {
 		t.Fatalf("AnswerLimit: %v", err)
 	}
 
-	listed, err := s.accounts.LimitQuestions(s.ctx, connect.NewRequest(&orreryv1.AccountsLimitQuestionsRequest{}))
+	listed, err := s.accounts.LimitQuestions(s.ctx, connect.NewRequest(&vadav1.AccountsLimitQuestionsRequest{}))
 	if err != nil {
 		t.Fatalf("LimitQuestions: %v", err)
 	}
@@ -308,13 +308,13 @@ func TestLimitQuestionWaitStoredAndClosedThroughServe(t *testing.T) {
 
 	s := newLimitTestSetup(t)
 	s.limitWork1()
-	if _, err := s.accounts.AnswerLimit(s.ctx, connect.NewRequest(&orreryv1.AccountsAnswerLimitRequest{
+	if _, err := s.accounts.AnswerLimit(s.ctx, connect.NewRequest(&vadav1.AccountsAnswerLimitRequest{
 		Account: "work-1", Reset_: limitTestReset,
 	})); err != nil {
 		t.Fatalf("AnswerLimit to wait: %v", err)
 	}
 
-	listed, err := s.accounts.LimitQuestions(s.ctx, connect.NewRequest(&orreryv1.AccountsLimitQuestionsRequest{}))
+	listed, err := s.accounts.LimitQuestions(s.ctx, connect.NewRequest(&vadav1.AccountsLimitQuestionsRequest{}))
 	if err != nil {
 		t.Fatalf("LimitQuestions: %v", err)
 	}
@@ -337,7 +337,7 @@ func TestLimitQuestionAnswerRefusedWhenWithdrawnThroughServe(t *testing.T) {
 
 	s := newLimitTestSetup(t)
 	s.limitWork1()
-	_, err := s.accounts.AnswerLimit(s.ctx, connect.NewRequest(&orreryv1.AccountsAnswerLimitRequest{
+	_, err := s.accounts.AnswerLimit(s.ctx, connect.NewRequest(&vadav1.AccountsAnswerLimitRequest{
 		Account: "work-1", Reset_: limitTestReset + 60, Choice: "other",
 	}))
 

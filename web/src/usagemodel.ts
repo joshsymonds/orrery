@@ -1,8 +1,8 @@
 // The usage model: what the inbox band, the popover, the rail and Use draw, computed from the usage data and a clock.
 // It does no I/O. Every time it takes or returns is unix seconds, as a number; a clock is passed in as now.
 
-import type { Account, RouteRegistry } from "./gen/orrery/v1/accounts_pb";
-import type { UsageReading, UsageSeatSpend } from "./gen/orrery/v1/usage_pb";
+import type { Account, RouteRegistry } from "./gen/vada/v1/accounts_pb";
+import type { UsageReading, UsageSeatSpend } from "./gen/vada/v1/usage_pb";
 import { windowClaims, type UsageData } from "./usagedata";
 
 // staleAfter is how old, in seconds, the oldest reading an account draws may be before the account is stale.

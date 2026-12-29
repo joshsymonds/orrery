@@ -1,7 +1,7 @@
 # Communication contracts
 
 [Delivery specification](../delivery.md) · Target behavior. These examples define the meaning of a handoff. They do
-not register tools, assign wire numbers or change the existing [step protocol](../../proto/orrery/engine/v1/step.proto).
+not register tools, assign wire numbers or change the existing [step protocol](../../proto/vada/engine/v1/step.proto).
 The [current MCP tools](../engine-protocol.md#14-step-tools) still use caller-supplied step schemas and done values.
 In particular, the [ad hoc provider default](../provider-sessions.md) uses `status` and `result` today.
 

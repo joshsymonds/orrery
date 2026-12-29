@@ -19,7 +19,7 @@ import (
 )
 
 // promptBytesFamily is the histogram of the bytes of each prompt vadad sends, by role and section.
-const promptBytesFamily = "orrery_prompt_bytes"
+const promptBytesFamily = "vada_prompt_bytes"
 
 // promptBytesSeries is one series of promptBytesFamily in a scrape: its role and section labels, where a label the
 // series does not carry reads as "", and its sample count and sum.

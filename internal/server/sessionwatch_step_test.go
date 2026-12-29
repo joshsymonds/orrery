@@ -10,8 +10,8 @@ import (
 
 	"connectrpc.com/connect"
 
-	enginev1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
+	enginev1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
 	"github.com/joshsymonds/vada/internal/server"
 	"github.com/joshsymonds/vada/internal/store"
 )
@@ -106,22 +106,22 @@ func wantWatchError(t *testing.T, err error, code connect.Code, message string) 
 // sends: a reset with the reply, and the whole state of the step session.
 func TestSessionWatchStreamsStepFirstDelta(t *testing.T) {
 	t.Parallel()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openEventStore(t, path)
 	addStepSession(t, s, stepSessionName)
 	steps := &stepStatusFake{}
 	client := sessionsWatchClient(t, watchHandler(t, store.NewReader(path), nil, steps))
 
 	stream := openSessionStream(t, client, sessionReq(stepSessionName, 0, 0))
-	wantStreamMessage(t, stream.next(t), &orreryv1.SessionsWatchConversationResponse{
+	wantStreamMessage(t, stream.next(t), &vadav1.SessionsWatchConversationResponse{
 		Transcript: stepSessionName,
 		Seq:        3,
 		Reset_:     true,
 		Oldest:     2,
-		Items:      []*orreryv1.ConversationItem{olderPromptItem(), reply(1)},
-		State: &orreryv1.ConversationState{
+		Items:      []*vadav1.ConversationItem{olderPromptItem(), reply(1)},
+		State: &vadav1.ConversationState{
 			Origin: "fix the bug",
-			Session: &orreryv1.HeadlessSession{
+			Session: &vadav1.HeadlessSession{
 				Id: stepSessionName, Dir: "/a", Label: "a · fix the bug", State: "idle", Changed: eventAt,
 			},
 		},
@@ -143,7 +143,7 @@ func TestSessionWatchUnknownStepAnswersNotFound(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			path := filepath.Join(t.TempDir(), "orrery.db")
+			path := filepath.Join(t.TempDir(), "vada.db")
 			s := openEventStore(t, path)
 			addStepSession(t, s, stepSessionName)
 			addStepSession(t, s, stepStatusAbsent)
@@ -159,7 +159,7 @@ func TestSessionWatchUnknownStepAnswersNotFound(t *testing.T) {
 // stream ends with unavailable and the step service message, and sends no delta.
 func TestSessionWatchStepStatusFailureAnswersUnavailable(t *testing.T) {
 	t.Parallel()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openEventStore(t, path)
 	addStepSession(t, s, stepSessionName)
 	steps := &stepStatusFake{statusErr: errors.New("synthetic status failure")}
@@ -173,7 +173,7 @@ func TestSessionWatchStepStatusFailureAnswersUnavailable(t *testing.T) {
 // wake after the first, so StepStatus would be asked again on every wake if the stream asked it each time.
 func TestSessionWatchAsksStepStatusOncePerStream(t *testing.T) {
 	t.Parallel()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openEventStore(t, path)
 	addStepSession(t, s, stepSessionName)
 	steps := &stepStatusFake{}
@@ -184,10 +184,10 @@ func TestSessionWatchAsksStepStatusOncePerStream(t *testing.T) {
 	applyEngineOps(t, s, store.EngineBlock{
 		ID: stepSessionName, Kind: "text", Role: "assistant", MessageID: "msg-2", Text: "reply 2",
 	})
-	wantStreamMessage(t, stream.nextDelta(t), &orreryv1.SessionsWatchConversationResponse{
+	wantStreamMessage(t, stream.nextDelta(t), &vadav1.SessionsWatchConversationResponse{
 		Transcript: stepSessionName,
 		Seq:        4,
-		Items:      []*orreryv1.ConversationItem{reply(2)},
+		Items:      []*vadav1.ConversationItem{reply(2)},
 	})
 	if got := steps.calls(); got != 1 {
 		t.Fatalf("StepStatus calls: got %d, want 1", got)
@@ -198,7 +198,7 @@ func TestSessionWatchAsksStepStatusOncePerStream(t *testing.T) {
 // delta is the engine delta, and StepStatus is never asked.
 func TestSessionWatchEngineSessionNeverAsksStepStatus(t *testing.T) {
 	t.Parallel()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openEventStore(t, path)
 	addEngine(t, s)
 	seedSessionReplies(t, s, 1)
@@ -206,13 +206,13 @@ func TestSessionWatchEngineSessionNeverAsksStepStatus(t *testing.T) {
 	client := sessionsWatchClient(t, watchHandler(t, store.NewReader(path), nil, steps))
 
 	stream := openSessionStream(t, client, sessionReq(eventEngine, 0, 0))
-	wantStreamMessage(t, stream.next(t), &orreryv1.SessionsWatchConversationResponse{
+	wantStreamMessage(t, stream.next(t), &vadav1.SessionsWatchConversationResponse{
 		Transcript: eventEngine,
 		Seq:        3,
 		Reset_:     true,
 		Oldest:     2,
-		Items:      []*orreryv1.ConversationItem{olderPromptItem(), reply(1)},
-		State: &orreryv1.ConversationState{
+		Items:      []*vadav1.ConversationItem{olderPromptItem(), reply(1)},
+		State: &vadav1.ConversationState{
 			Origin:  "fix the bug",
 			Session: promptedEngineSession("idle"),
 		},

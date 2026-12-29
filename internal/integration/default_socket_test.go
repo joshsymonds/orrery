@@ -17,7 +17,7 @@ import (
 	"github.com/joshsymonds/vada/internal/tmuxctl"
 )
 
-// defaultSocketEnv returns the environment for tmux and orreryd run without -L or -S. It is the test's environment
+// defaultSocketEnv returns the environment for tmux and vadad run without -L or -S. It is the test's environment
 // without TMUX, TMUX_PANE and TMUX_TMPDIR, then TMUX_TMPDIR set to tmuxTmp and extra. Without the removal, the
 // process would reach a developer's live tmux server through its own TMUX or TMUX_TMPDIR.
 func defaultSocketEnv(tmuxTmp string, extra ...string) []string {
@@ -86,10 +86,10 @@ func newDefaultFixture(t *testing.T) *defaultFixture {
 	f := &defaultFixture{
 		tmuxTmp:      tmuxTmp,
 		dir:          dir,
-		daemonSocket: filepath.Join(dir, "orreryd.sock"),
+		daemonSocket: filepath.Join(dir, "vadad.sock"),
 		project:      filepath.Join(dir, exampleProjectName),
 		stateHome:    stateHome,
-		dbPath:       filepath.Join(stateHome, "orrery", "orrery.db"),
+		dbPath:       filepath.Join(stateHome, "vada", "vada.db"),
 	}
 	storetest.Seed(t, f.dbPath)
 	env := defaultSocketEnv(tmuxTmp)
@@ -109,24 +109,24 @@ func newDefaultFixture(t *testing.T) *defaultFixture {
 	return f
 }
 
-// startDaemon starts orreryd with no -L or -S, on the default socket, waits for its socket to listen, and returns it.
+// startDaemon starts vadad with no -L or -S, on the default socket, waits for its socket to listen, and returns it.
 // HOME is dir, so the daemon's session registry is the test's own and not the developer's.
-func (f *defaultFixture) startDaemon(t *testing.T) *orreryProcess {
+func (f *defaultFixture) startDaemon(t *testing.T) *vadaProcess {
 	t.Helper()
 	claude := filepath.Join(f.dir, "fake-claude.sh")
 	writeFile(t, claude, fakeClaudeScript, 0o700)
 	env := defaultSocketEnv(f.tmuxTmp, "XDG_STATE_HOME="+f.stateHome, "HOME="+f.dir)
-	daemon := startBinary(t, "orreryd", env, append(sessionFlags(t),
+	daemon := startBinary(t, "vadad", env, append(sessionFlags(t),
 		"--socket", f.daemonSocket, "--claude", claude, "--summary-model", exampleContextName+"="+exampleModel)...)
 	daemon.waitForListener(t, f.daemonSocket)
 	return daemon
 }
 
 // waitForStartupRow waits for daemon to log that its store is open, then polls until the fixture's pane has an
-// @orrery_id and the store row that ID names is on the default socket. It returns the store, the ID and the row. The
+// @vada_id and the store row that ID names is on the default socket. It returns the store, the ID and the row. The
 // store is opened once the ID exists: the daemon opens it before the tidy that mints the ID. It has no deadline of its
 // own.
-func (f *defaultFixture) waitForStartupRow(t *testing.T, daemon *orreryProcess) (*sql.DB, string, sqlcgen.Session) {
+func (f *defaultFixture) waitForStartupRow(t *testing.T, daemon *vadaProcess) (*sql.DB, string, sqlcgen.Session) {
 	t.Helper()
 	daemon.waitForStoreOpen(t)
 	ctx := t.Context()

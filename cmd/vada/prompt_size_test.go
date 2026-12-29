@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
+	v1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
 )
 
 // TestPromptSizeStepStatusPrintsRoleBytesAndSections checks that `vada tool step_status` prints a step's role, the
@@ -20,7 +20,7 @@ func TestPromptSizeStepStatusPrintsRoleBytesAndSections(t *testing.T) {
 		{Name: "invented-plan", Bytes: 3000},
 		{Name: "invented-rules", Bytes: 900},
 	}
-	daemon := filepath.Join(t.TempDir(), "orreryd.sock")
+	daemon := filepath.Join(t.TempDir(), "vadad.sock")
 	serveStepsFake(t, daemon, &stepsFake{rows: map[string]*v1.Step{"s1": row}})
 	var stdout, stderr bytes.Buffer
 	code := runWithClock([]string{"--socket", daemon, "tool", "step_status"}, toolStdin(t, `{"id":"s1"}`),

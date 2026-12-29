@@ -2,7 +2,7 @@
 // history the fixtures serve, and each head is noticeHead's for a notice with no listed row, at the fixtures' instant.
 
 import type { Stories } from "./catalog/story";
-import type { ListedNotice } from "./gen/orrery/v1/notice_pb";
+import type { ListedNotice } from "./gen/vada/v1/notice_pb";
 import { liveEpoch } from "./fixtures/clock";
 import { noticeHistory } from "./fixtures/notices";
 import { NoticeCentre as Centre } from "./noticecentre";

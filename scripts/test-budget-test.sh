@@ -217,7 +217,7 @@ test)
     n=$(( $(cat "$state/tests" 2>/dev/null || echo 0) + 1 ))
     echo "$n" >"$state/tests"
     echo "$*" >>"$state/args"
-    cat "$state/cpu$n" >>"$ORRERY_TEST_CPU_FILE"
+    cat "$state/cpu$n" >>"$VADA_TEST_CPU_FILE"
     exit "$(cat "$state/exit$n" 2>/dev/null || echo 0)"
     ;;
 *) echo "stub go: unexpected $*" >&2; exit 2 ;;

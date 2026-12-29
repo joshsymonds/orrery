@@ -83,7 +83,7 @@ func newSourceRemotes(t *testing.T) *sourceProject {
 	t.Helper()
 	p := &sourceProject{dir: t.TempDir()}
 	p.source, p.config = filepath.Join(p.dir, "source.git"), filepath.Join(p.dir, "config.git")
-	p.work, p.helper = filepath.Join(p.dir, "work"), filepath.Join(p.dir, "bin", "orrery-source")
+	p.work, p.helper = filepath.Join(p.dir, "work"), filepath.Join(p.dir, "bin", "vada-source")
 	home, bin := filepath.Join(p.dir, "home"), filepath.Join(p.dir, "bin")
 	for _, dir := range []string{home, bin} {
 		if err := os.Mkdir(dir, 0o700); err != nil {
@@ -111,7 +111,7 @@ esac
 exec "`+git+`" "$@"
 `, 0o755)
 	// The approved copy of the helper stands outside every checkout.
-	helper, err := os.ReadFile(filepath.Join("..", "..", ".orrery", "helpers", "source", "orrery-source"))
+	helper, err := os.ReadFile(filepath.Join("..", "..", ".vada", "helpers", "source", "vada-source"))
 	if err != nil {
 		t.Fatalf("read the helper: %v", err)
 	}
@@ -159,21 +159,21 @@ func (p *sourceProject) seed(t *testing.T) {
 	t.Helper()
 	p.command(t, p.dir, "git", "init", "-q", "--bare", p.source)
 	p.command(t, p.dir, "git", "init", "-q", "--bare", p.config)
-	p.command(t, p.work, "git", "tag", "-s", "v0.1.0", "-m", "Orrery v0.1.0")
+	p.command(t, p.work, "git", "tag", "-s", "v0.1.0", "-m", "Vada v0.1.0")
 	p.command(t, p.work, "git", "push", "-q", p.source, "main", "v0.1.0")
 	config := filepath.Join(p.dir, "config")
 	p.command(t, p.dir, "git", "init", "-q", config)
 	p.write(t, filepath.Join(config, "flake.nix"), `{
   inputs.other.url = "git+file://`+p.source+`?ref=refs/tags/v0.1.0";
   # Pinned to a signed release tag.
-  inputs.orrery.url = "git+file://`+p.source+`?ref=refs/tags/v0.1.0";
-  outputs = { orrery, ... }: { installed = orrery.rev; };
+  inputs.vada.url = "git+file://`+p.source+`?ref=refs/tags/v0.1.0";
+  outputs = { vada, ... }: { installed = vada.rev; };
 }
 `, 0o644)
 	p.command(t, config, "git", "add", ".")
 	p.nix(t, "flake", "lock", config)
 	p.command(t, config, "git", "add", ".")
-	p.command(t, config, "git", "commit", "-q", "-S", "-m", "Pin Orrery v0.1.0")
+	p.command(t, config, "git", "commit", "-q", "-S", "-m", "Pin Vada v0.1.0")
 	p.command(t, config, "git", "push", "-q", p.config, "main")
 	for _, remote := range []string{p.source, p.config} {
 		p.write(t, filepath.Join(remote, "hooks", "post-receive"),
@@ -186,7 +186,7 @@ func (p *sourceProject) bind(t *testing.T, signers ...string) {
 	data, err := json.Marshal(fields{
 		"store": filepath.Join(p.dir, "store"), "signers": signers,
 		"source": fields{"remote": p.source, "branch": "main"},
-		"config": fields{"remote": p.config, "branch": "main", "input": "orrery"},
+		"config": fields{"remote": p.config, "branch": "main", "input": "vada"},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -318,7 +318,7 @@ func (p *sourceProject) published(t *testing.T) (sourceReply, sourceReply) {
 }
 
 // switched performs an ordinary system switch from the current configuration
-// head and returns the Orrery revision it installs.
+// head and returns the Vada revision it installs.
 func (p *sourceProject) switched(t *testing.T) string {
 	t.Helper()
 	dir := filepath.Join(t.TempDir(), "config")
@@ -455,8 +455,8 @@ func TestDeliverySourceAuthority(t *testing.T) {
 	t.Parallel()
 	p := newSourceProject(t)
 	// The Candidate replaces the helper. The approved copy never runs it.
-	p.command(t, p.work, "mkdir", "-p", ".orrery/helpers/source")
-	candidate := p.commit(t, p.work, ".orrery/helpers/source/orrery-source",
+	p.command(t, p.work, "mkdir", "-p", ".vada/helpers/source")
+	candidate := p.commit(t, p.work, ".vada/helpers/source/vada-source",
 		"#!/bin/sh\ntouch "+p.dir+"/ran\n", "-S")
 	plan := p.run(t, 0, "source", p.release(sourcePlanID, candidate))
 
@@ -660,7 +660,7 @@ func TestDeliverySourceReversal(t *testing.T) {
 		t.Fatalf("after the reversal a switch installs %s, want %s", got, previous)
 	}
 	log := p.command(t, p.dir, "git", "--git-dir", p.config, "log", "--format=%s", "main")
-	want := "Unpin Orrery v0.2.0\nChange host.nix\nPin Orrery v0.2.0\nPin Orrery v0.1.0"
+	want := "Unpin Vada v0.2.0\nChange host.nix\nPin Vada v0.2.0\nPin Vada v0.1.0"
 	if log != want {
 		t.Fatalf("configuration history\n%s\nwant\n%s", log, want)
 	}
@@ -672,7 +672,7 @@ func TestDeliverySourceReversal(t *testing.T) {
 	}
 }
 
-// Orrery's releases are signed with OpenPGP, whose verification output differs.
+// Vada's releases are signed with OpenPGP, whose verification output differs.
 func TestDeliverySourceOpenPGP(t *testing.T) {
 	t.Parallel()
 	p := newSourceProject(t)

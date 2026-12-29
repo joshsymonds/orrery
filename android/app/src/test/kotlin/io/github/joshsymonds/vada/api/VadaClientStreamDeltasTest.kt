@@ -3,8 +3,8 @@ package io.github.joshsymonds.vada.api
 import com.connectrpc.Code
 import com.connectrpc.ConnectException
 import com.connectrpc.ServerOnlyStreamInterface
-import io.github.joshsymonds.orrery.gen.orrery.v1.WatchConversationRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.WatchConversationResponse
+import io.github.joshsymonds.vada.gen.vada.v1.WatchConversationRequest
+import io.github.joshsymonds.vada.gen.vada.v1.WatchConversationResponse
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.channels.Channel

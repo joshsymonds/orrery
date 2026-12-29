@@ -6,7 +6,7 @@ import type { Compositor, InstalledWindow } from "./api";
 
 const root = process.env.HOME!;
 const niri = process.env.NIRI_BIN!;
-export const app = "io.github.joshsymonds.Orrery";
+export const app = "io.github.joshsymonds.Vada";
 export async function until<T>(read: () => T | undefined): Promise<T> {
   for (;;) {
     const value = read();

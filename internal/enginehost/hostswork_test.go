@@ -12,9 +12,9 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"github.com/joshsymonds/vada/internal/fleetctl"
-	fleetv1 "github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1"
-	"github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1/fleetv1connect"
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
+	fleetv1 "github.com/joshsymonds/vada/internal/gen/vada/fleet/v1"
+	"github.com/joshsymonds/vada/internal/gen/vada/fleet/v1/fleetv1connect"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
 	"github.com/joshsymonds/vada/internal/protocol"
 )
 
@@ -28,24 +28,24 @@ type fakePaneWork struct {
 	sendQueued  bool
 	sendResult  *fleetv1.Result
 	sendErr     error
-	watchDeltas []*orreryv1.WatchConversationResponse
+	watchDeltas []*vadav1.WatchConversationResponse
 	watchErr    error
 
 	mu          sync.Mutex
 	lastHost    string
 	lastWork    *fleetv1.Work
-	lastRequest *orreryv1.WatchConversationRequest
+	lastRequest *vadav1.WatchConversationRequest
 }
 
 // record keeps host and the Work or request of a call.
-func (w *fakePaneWork) record(host string, work *fleetv1.Work, request *orreryv1.WatchConversationRequest) {
+func (w *fakePaneWork) record(host string, work *fleetv1.Work, request *vadav1.WatchConversationRequest) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	w.lastHost, w.lastWork, w.lastRequest = host, work, request
 }
 
 // last returns the host and the Work of the last Call or Send, and the request of the last Watch.
-func (w *fakePaneWork) last() (string, *fleetv1.Work, *orreryv1.WatchConversationRequest) {
+func (w *fakePaneWork) last() (string, *fleetv1.Work, *vadav1.WatchConversationRequest) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	return w.lastHost, w.lastWork, w.lastRequest
@@ -71,8 +71,8 @@ func (w *fakePaneWork) Send(
 func (w *fakePaneWork) Watch(
 	_ context.Context,
 	host string,
-	req *orreryv1.WatchConversationRequest,
-	send func(*orreryv1.WatchConversationResponse) error,
+	req *vadav1.WatchConversationRequest,
+	send func(*vadav1.WatchConversationResponse) error,
 ) error {
 	w.record(host, nil, req)
 	for _, delta := range w.watchDeltas {
@@ -106,7 +106,7 @@ func paneWorkHosts(t *testing.T, fleet *Fleet) fleetv1connect.HostsClient {
 
 // hostsPaneScreen returns the Work of a screen of a pane, without an id.
 func hostsPaneScreen() *fleetv1.Work {
-	return &fleetv1.Work{Kind: &fleetv1.Work_Screen{Screen: &orreryv1.ScreenRequest{Pane: "%1"}}}
+	return &fleetv1.Work{Kind: &fleetv1.Work_Screen{Screen: &vadav1.ScreenRequest{Pane: "%1"}}}
 }
 
 // TestPaneWorkHostsCallAnswers checks that the Hosts Call runs the request's Work on the host the request names, and
@@ -116,7 +116,7 @@ func TestPaneWorkHostsCallAnswers(t *testing.T) {
 	result := &fleetv1.Result{
 		Id:     "7",
 		Ok:     true,
-		Answer: &fleetv1.Result_Screen{Screen: &orreryv1.ScreenResponse{Screen: []byte("hi")}},
+		Answer: &fleetv1.Result_Screen{Screen: &vadav1.ScreenResponse{Screen: []byte("hi")}},
 	}
 	pane := &fakePaneWork{callResult: result}
 	hosts := paneWorkHosts(t, &Fleet{Work: pane})
@@ -192,12 +192,12 @@ func TestPaneWorkHostsWatchFailedEndsWithItsCode(t *testing.T) {
 	t.Parallel()
 	failed := &fleetv1.Result{ResultCode: fleetv1.ResultCode_RESULT_CODE_INTERNAL, Detail: "internal server error"}
 	pane := &fakePaneWork{
-		watchDeltas: []*orreryv1.WatchConversationResponse{{Seq: 1}},
+		watchDeltas: []*vadav1.WatchConversationResponse{{Seq: 1}},
 		watchErr:    &fleetctl.WatchFailedError{Host: "b", Result: failed},
 	}
 	hosts := paneWorkHosts(t, &Fleet{Work: pane})
 
-	request := &orreryv1.WatchConversationRequest{Pane: "%1"}
+	request := &vadav1.WatchConversationRequest{Pane: "%1"}
 	stream, err := hosts.Watch(t.Context(), connect.NewRequest(&fleetv1.HostsWatchRequest{Host: "b", Request: request}))
 	if err != nil {
 		t.Fatalf("Watch: %v", err)
@@ -220,11 +220,11 @@ func TestPaneWorkHostsWatchFailedEndsWithItsCode(t *testing.T) {
 // each delta the host gives, in order, until the watch ends cleanly.
 func TestPaneWorkHostsWatchStreams(t *testing.T) {
 	t.Parallel()
-	deltas := []*orreryv1.WatchConversationResponse{{Seq: 1}, {Seq: 2}}
+	deltas := []*vadav1.WatchConversationResponse{{Seq: 1}, {Seq: 2}}
 	pane := &fakePaneWork{watchDeltas: deltas}
 	hosts := paneWorkHosts(t, &Fleet{Work: pane})
 
-	request := &orreryv1.WatchConversationRequest{Pane: "%1"}
+	request := &vadav1.WatchConversationRequest{Pane: "%1"}
 	stream, err := hosts.Watch(t.Context(), connect.NewRequest(&fleetv1.HostsWatchRequest{Host: "b", Request: request}))
 	if err != nil {
 		t.Fatalf("Watch: %v", err)
@@ -261,7 +261,7 @@ func TestPaneWorkHostsWatchFails(t *testing.T) {
 	hosts := paneWorkHosts(t, &Fleet{Work: pane})
 
 	stream, err := hosts.Watch(t.Context(), connect.NewRequest(&fleetv1.HostsWatchRequest{
-		Host: "b", Request: &orreryv1.WatchConversationRequest{Pane: "%1"},
+		Host: "b", Request: &vadav1.WatchConversationRequest{Pane: "%1"},
 	}))
 	if err != nil {
 		t.Fatalf("Watch: %v", err)
@@ -287,7 +287,7 @@ func TestPaneWorkHostsWithoutWork(t *testing.T) {
 	_, err = hosts.Send(t.Context(), connect.NewRequest(&fleetv1.HostsSendRequest{Host: "b", Work: hostsPaneScreen()}))
 	wantConnectError(t, err, connect.CodeUnavailable, "fleet keeper unavailable")
 	stream, err := hosts.Watch(t.Context(), connect.NewRequest(&fleetv1.HostsWatchRequest{
-		Host: "b", Request: &orreryv1.WatchConversationRequest{Pane: "%1"},
+		Host: "b", Request: &vadav1.WatchConversationRequest{Pane: "%1"},
 	}))
 	if err != nil {
 		t.Fatalf("Watch: %v", err)
@@ -309,7 +309,7 @@ func TestPaneWorkHostsReportNoWatchNotFound(t *testing.T) {
 	t.Parallel()
 	fleet := fleetClient(t, &Fleet{Keeper: &watchlessKeeper{}})
 	req := connect.NewRequest(&fleetv1.ReportRequest{Body: &fleetv1.ReportRequest_PaneDelta{
-		PaneDelta: &fleetv1.PaneDelta{Watch: "7", Delta: &orreryv1.WatchConversationResponse{Seq: 1}},
+		PaneDelta: &fleetv1.PaneDelta{Watch: "7", Delta: &vadav1.WatchConversationResponse{Seq: 1}},
 	}})
 	req.Header().Set(protocol.HeaderHost, "b")
 	_, err := fleet.Report(t.Context(), req)

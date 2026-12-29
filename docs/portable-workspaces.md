@@ -40,7 +40,7 @@ Other refs, HEAD, the index and files stay in place. A normal `Copy` retry still
 ## Retain work
 
 Pass a full commit ID to `Retain` and an existing target repository. After checking
-that the history is present, it creates `refs/orrery/retained/<commit-id>`. The operation
+that the history is present, it creates `refs/vada/retained/<commit-id>`. The operation
 leaves HEAD, tags, the index and working files alone. Repeating it repairs a missing ref.
 An occupied ref naming a different commit fails the update.
 
@@ -63,7 +63,7 @@ disk space for intermediate packs and the checkout. Git verifies each received p
 Cancellation propagates through host calls and Git process groups. After a disconnect
 or cancellation, retry with the same inputs. A retry starts any unfinished transfer
 again. A crash or cancellation can leave private scratch directories called
-`orrery-<random>` in Git metadata or `.orrery-<random>` beside the destination.
+`vada-<random>` in Git metadata or `.vada-<random>` beside the destination.
 Cleanup is best effort because a disconnected node can wait indefinitely. Only remove
 a scratch directory once its transfer is known to have stopped.
 

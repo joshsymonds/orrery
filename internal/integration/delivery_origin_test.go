@@ -6,12 +6,12 @@ import (
 	"strings"
 	"testing"
 
-	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
+	v1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
 )
 
 func (p *deliveryProject) originDirector(t *testing.T, words, audience string) *deliveryPeer {
 	t.Helper()
-	stepReadoptWrite(t, filepath.Join(p.root, "config", "orrery", "role-definitions.toml"),
+	stepReadoptWrite(t, filepath.Join(p.root, "config", "vada", "role-definitions.toml"),
 		"[astra-high]\nharness = \"claude\"\n")
 	d := p.conversation(t, words)
 	a := p.proposal("list", "START", words)
@@ -31,7 +31,7 @@ func (p *deliveryProject) originDirector(t *testing.T, words, audience string) *
 
 func TestOriginDirectorEvidence(t *testing.T) {
 	p := boundedProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	d := p.originDirector(t, "Fix list. Stop at acceptance.", "")
 	d.act(t, "commission", "commission", fields{
@@ -79,7 +79,7 @@ func TestOriginDirectorEvidence(t *testing.T) {
 
 func TestOriginDirectorAudience(t *testing.T) {
 	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	const start = "Start and publish list on both hosts."
 	d := p.originDirector(t, start, "both hosts")
@@ -94,7 +94,7 @@ func TestOriginDirectorAudience(t *testing.T) {
 	change["ownerInstruction"] = start
 	d.refused(t, "used", "audience", change, "already recorded")
 	const words = "I sold the laptop. Exclude it."
-	wantExit(t, p.orrery(t, "session", "say", d.Session, words), 0)
+	wantExit(t, p.vada(t, "session", "say", d.Session, words), 0)
 	if text := d.run(t, fields{"notice": true}, true); !strings.Contains(text, words) {
 		t.Fatal(text)
 	}

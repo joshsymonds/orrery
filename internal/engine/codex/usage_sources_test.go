@@ -178,7 +178,7 @@ func TestUsageSourcesCodexAccount(t *testing.T) {
 			t.Fatal("mixed reply surfaced as a notice")
 		}
 		for _, frame := range []string{
-			`{"id":"orrery:account:1","result":{"userId":"private-id"`,
+			`{"id":"vada:account:1","result":{"userId":"private-id"`,
 			`{"method":"account/rateLimits/updated","params":{"rateLimits":"private-plan"}}`,
 			`{"method":"thread/tokenUsage/updated","params":{"tokenUsage":"private-data"}}`,
 		} {

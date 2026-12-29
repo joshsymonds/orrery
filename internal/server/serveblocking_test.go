@@ -8,8 +8,8 @@ import (
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/proto"
 
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
-	"github.com/joshsymonds/vada/internal/gen/orrery/v1/orreryv1connect"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
+	"github.com/joshsymonds/vada/internal/gen/vada/v1/vadav1connect"
 	"github.com/joshsymonds/vada/internal/store"
 )
 
@@ -41,8 +41,8 @@ func (c callFixture) storeCall() *store.BlockingCall {
 }
 
 // wireCall returns the call as a stream or Sessions.Blocking carries it.
-func (c callFixture) wireCall() *orreryv1.BlockingCall {
-	return &orreryv1.BlockingCall{
+func (c callFixture) wireCall() *vadav1.BlockingCall {
+	return &vadav1.BlockingCall{
 		ToolUseId: c.toolUseID, Tool: c.tool, Label: c.label, Start: c.start, Seconds: c.seconds, End: c.end,
 	}
 }
@@ -79,8 +79,8 @@ func turnEnd(id string, blocked int64, longest *store.BlockingCall, long, interr
 
 // blockingState is the state of eventEngine in state, carrying blocking as its open call. A working session carries
 // eventAt as its turn_since, as the write that set it working stamped it.
-func blockingState(state string, blocking *orreryv1.BlockingCall) *orreryv1.ConversationState {
-	st := &orreryv1.ConversationState{Session: engineSession(state), Blocking: blocking}
+func blockingState(state string, blocking *vadav1.BlockingCall) *vadav1.ConversationState {
+	st := &vadav1.ConversationState{Session: engineSession(state), Blocking: blocking}
 	if state == "working" {
 		st.TurnSince = eventAt
 	}
@@ -91,14 +91,14 @@ func blockingState(state string, blocking *orreryv1.BlockingCall) *orreryv1.Conv
 // first delta is a reset that carries the open call.
 func workingWithCall(t *testing.T) (*store.Store, *sessionStream) {
 	t.Helper()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openEventStore(t, path)
 	addEngine(t, s)
 	applyEngineOps(t, s, store.EngineSet{ID: eventEngine, Changes: store.EngineChanges{State: optional("working")}})
 	applyEngineOps(t, s, blockingCallOp())
 	client := sessionsWatchClient(t, sessionsHandler(t, store.NewReader(path), s, nil, 0))
 	stream := openSessionStream(t, client, sessionReq(eventEngine, 0, 0))
-	wantStreamMessage(t, stream.next(t), &orreryv1.SessionsWatchConversationResponse{
+	wantStreamMessage(t, stream.next(t), &vadav1.SessionsWatchConversationResponse{
 		Transcript: eventEngine,
 		Seq:        3,
 		Reset_:     true,
@@ -110,12 +110,12 @@ func workingWithCall(t *testing.T) (*store.Store, *sessionStream) {
 // wantBlocking fails the test unless Sessions.Blocking answers id with want.
 func wantBlocking(
 	t *testing.T,
-	client orreryv1connect.SessionsClient,
+	client vadav1connect.SessionsClient,
 	id string,
-	want *orreryv1.SessionsBlockingResponse,
+	want *vadav1.SessionsBlockingResponse,
 ) {
 	t.Helper()
-	resp, err := client.Blocking(t.Context(), connect.NewRequest(&orreryv1.SessionsBlockingRequest{Id: id}))
+	resp, err := client.Blocking(t.Context(), connect.NewRequest(&vadav1.SessionsBlockingRequest{Id: id}))
 	if err != nil {
 		t.Fatalf("Blocking %s: %v", id, err)
 	}
@@ -127,7 +127,7 @@ func wantBlocking(
 // writeBlockingTurns writes three turns of session id at eventAt+100, +200 and +300, oldest first: a long turn that
 // blocked 42 seconds, a turn whose longest call of 7 seconds was not long, and a long turn that blocked 300 seconds. It
 // returns the response Sessions.Blocking answers for them, whose total is 349 blocked seconds.
-func writeBlockingTurns(t *testing.T, s *store.Store, id string) *orreryv1.SessionsBlockingResponse {
+func writeBlockingTurns(t *testing.T, s *store.Store, id string) *vadav1.SessionsBlockingResponse {
 	t.Helper()
 	first := callFixture{"toolu-1", "Bash", "go test ./...", eventAt + 40, 42, "succeeded"}
 	second := callFixture{"toolu-2", "Read", "a.go", eventAt + 190, 7, "succeeded"}
@@ -135,8 +135,8 @@ func writeBlockingTurns(t *testing.T, s *store.Store, id string) *orreryv1.Sessi
 	applyEngineOpsAt(t, s, eventAt+100, turnEnd(id, 42, first.storeCall(), true, false))
 	applyEngineOpsAt(t, s, eventAt+200, turnEnd(id, 7, second.storeCall(), false, false))
 	applyEngineOpsAt(t, s, eventAt+300, turnEnd(id, 300, third.storeCall(), true, false))
-	return &orreryv1.SessionsBlockingResponse{
-		Turns: []*orreryv1.BlockingTurn{
+	return &vadav1.SessionsBlockingResponse{
+		Turns: []*vadav1.BlockingTurn{
 			{Ended: eventAt + 100, BlockedSeconds: 42, Longest: first.wireCall(), Long: true},
 			{Ended: eventAt + 200, BlockedSeconds: 7, Longest: second.wireCall(), Long: false},
 			{Ended: eventAt + 300, BlockedSeconds: 300, Longest: third.wireCall(), Long: true},
@@ -149,28 +149,28 @@ func writeBlockingTurns(t *testing.T, s *store.Store, id string) *orreryv1.Sessi
 // Watch sends the call as an engine_call_long, and the turn end with its blocked seconds, longest call and long flag.
 func TestServeBlockingEventsWatchSendsBlockingEvents(t *testing.T) {
 	t.Parallel()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openEventStore(t, path)
 	addEngine(t, s)
 	applyEngineOps(t, s, blockingCallOp())
 	applyEngineOps(t, s, turnEnd(eventEngine, 300, endedLongCall().storeCall(), true, false))
-	events := orreryv1connect.NewEventsClient(guardedHTTPClient(), startServer(t, path, nil))
+	events := vadav1connect.NewEventsClient(guardedHTTPClient(), startServer(t, path, nil))
 
 	at := int64(eventAt)
 	w := openWatch(t, events, 0)
-	wantMessage(t, w.next(t), &orreryv1.WatchResponse{
+	wantMessage(t, w.next(t), &vadav1.WatchResponse{
 		Seq: 1, SessionId: eventEngine, At: at,
-		Event: &orreryv1.WatchResponse_EngineAdded{EngineAdded: &orreryv1.EngineAdded{Dir: "/a", State: "idle"}},
+		Event: &vadav1.WatchResponse_EngineAdded{EngineAdded: &vadav1.EngineAdded{Dir: "/a", State: "idle"}},
 	})
-	wantMessage(t, w.next(t), &orreryv1.WatchResponse{
+	wantMessage(t, w.next(t), &vadav1.WatchResponse{
 		Seq: 2, SessionId: eventEngine, At: at,
-		Event: &orreryv1.WatchResponse_EngineCallLong{EngineCallLong: &orreryv1.EngineCallLong{
+		Event: &vadav1.WatchResponse_EngineCallLong{EngineCallLong: &vadav1.EngineCallLong{
 			ToolUseId: blockingToolUseID, Tool: blockingTool, Label: blockingLabel, Start: blockingStart,
 		}},
 	})
-	wantMessage(t, w.next(t), &orreryv1.WatchResponse{
+	wantMessage(t, w.next(t), &vadav1.WatchResponse{
 		Seq: 3, SessionId: eventEngine, At: at,
-		Event: &orreryv1.WatchResponse_EngineTurnEnded{EngineTurnEnded: &orreryv1.EngineTurnEnded{
+		Event: &vadav1.WatchResponse_EngineTurnEnded{EngineTurnEnded: &vadav1.EngineTurnEnded{
 			Subtype: "success", TerminalReason: "done", Result: "ok", Origin: "user",
 			BlockedSeconds: 300, Longest: endedLongCall().wireCall(), Long: true,
 		}},
@@ -181,13 +181,13 @@ func TestServeBlockingEventsWatchSendsBlockingEvents(t *testing.T) {
 // call. The next delta carries the call as the state's blocking call.
 func TestServeBlockingStateGainsCallAtEngineCallLong(t *testing.T) {
 	t.Parallel()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openEventStore(t, path)
 	addEngine(t, s)
 	applyEngineOps(t, s, store.EngineSet{ID: eventEngine, Changes: store.EngineChanges{State: optional("working")}})
 	client := sessionsWatchClient(t, sessionsHandler(t, store.NewReader(path), s, nil, 0))
 	stream := openSessionStream(t, client, sessionReq(eventEngine, 0, 0))
-	wantStreamMessage(t, stream.next(t), &orreryv1.SessionsWatchConversationResponse{
+	wantStreamMessage(t, stream.next(t), &vadav1.SessionsWatchConversationResponse{
 		Transcript: eventEngine,
 		Seq:        2,
 		Reset_:     true,
@@ -195,7 +195,7 @@ func TestServeBlockingStateGainsCallAtEngineCallLong(t *testing.T) {
 	})
 
 	applyEngineOps(t, s, blockingCallOp())
-	wantStreamMessage(t, stream.nextDelta(t), &orreryv1.SessionsWatchConversationResponse{
+	wantStreamMessage(t, stream.nextDelta(t), &vadav1.SessionsWatchConversationResponse{
 		Transcript: eventEngine,
 		Seq:        3,
 		State:      blockingState("working", openLongCall().wireCall()),
@@ -212,10 +212,10 @@ func TestServeBlockingStateClearsAtToolResult(t *testing.T) {
 		ID: eventEngine, Kind: "tool_result", Role: "user", MessageID: "msg-2", ToolUseID: blockingToolUseID,
 		Name: blockingTool, Content: "done",
 	})
-	wantStreamMessage(t, stream.nextDelta(t), &orreryv1.SessionsWatchConversationResponse{
+	wantStreamMessage(t, stream.nextDelta(t), &vadav1.SessionsWatchConversationResponse{
 		Transcript: eventEngine,
 		Seq:        4,
-		Items:      []*orreryv1.ConversationItem{{Kind: "result", Time: eventAt, Id: blockingToolUseID, Text: "done"}},
+		Items:      []*vadav1.ConversationItem{{Kind: "result", Time: eventAt, Id: blockingToolUseID, Text: "done"}},
 		State:      blockingState("working", nil),
 	})
 }
@@ -227,7 +227,7 @@ func TestServeBlockingStateClearsAtTurnEnd(t *testing.T) {
 	s, stream := workingWithCall(t)
 
 	applyEngineOps(t, s, turnEnd(eventEngine, 0, nil, false, false))
-	wantStreamMessage(t, stream.nextDelta(t), &orreryv1.SessionsWatchConversationResponse{
+	wantStreamMessage(t, stream.nextDelta(t), &vadav1.SessionsWatchConversationResponse{
 		Transcript: eventEngine,
 		Seq:        4,
 		State:      blockingState("working", nil),
@@ -244,7 +244,7 @@ func TestServeBlockingStateClearsAtExit(t *testing.T) {
 			s, stream := workingWithCall(t)
 
 			applyEngineOps(t, s, store.EngineSet{ID: eventEngine, Changes: store.EngineChanges{State: optional(state)}})
-			wantStreamMessage(t, stream.nextDelta(t), &orreryv1.SessionsWatchConversationResponse{
+			wantStreamMessage(t, stream.nextDelta(t), &vadav1.SessionsWatchConversationResponse{
 				Transcript: eventEngine,
 				Seq:        4,
 				State:      blockingState(state, nil),
@@ -257,7 +257,7 @@ func TestServeBlockingStateClearsAtExit(t *testing.T) {
 // stream's first delta carries one item, the blocked item of the long turn, stamped with its time.
 func TestServeBlockingBlockedItemOnlyForLongTurns(t *testing.T) {
 	t.Parallel()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openEventStore(t, path)
 	addEngine(t, s)
 	short := callFixture{"toolu-short", "Read", "a.go", eventAt - 10, 7, "succeeded"}
@@ -267,16 +267,16 @@ func TestServeBlockingBlockedItemOnlyForLongTurns(t *testing.T) {
 	client := sessionsWatchClient(t, sessionsHandler(t, store.NewReader(path), nil, nil, 0))
 
 	stream := openSessionStream(t, client, sessionReq(eventEngine, 0, 0))
-	wantStreamMessage(t, stream.next(t), &orreryv1.SessionsWatchConversationResponse{
+	wantStreamMessage(t, stream.next(t), &vadav1.SessionsWatchConversationResponse{
 		Transcript: eventEngine,
 		Seq:        4,
 		Reset_:     true,
 		Oldest:     3,
-		Items: []*orreryv1.ConversationItem{{
+		Items: []*vadav1.ConversationItem{{
 			Kind: "blocked", Time: eventAt, Tool: blockingTool, Input: blockingLabel, Id: blockingToolUseID,
 			Seconds: 300, BlockedSeconds: 300,
 		}},
-		State: &orreryv1.ConversationState{Session: engineSession("idle")},
+		State: &vadav1.ConversationState{Session: engineSession("idle")},
 	})
 }
 
@@ -284,24 +284,24 @@ func TestServeBlockingBlockedItemOnlyForLongTurns(t *testing.T) {
 // delta carries its blocked item, then its interrupted item.
 func TestServeBlockingInterruptedLongTurnShowsBoth(t *testing.T) {
 	t.Parallel()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openEventStore(t, path)
 	addEngine(t, s)
 	applyEngineOps(t, s, turnEnd(eventEngine, 300, endedLongCall().storeCall(), true, true))
 	client := sessionsWatchClient(t, sessionsHandler(t, store.NewReader(path), nil, nil, 0))
 
 	stream := openSessionStream(t, client, sessionReq(eventEngine, 0, 0))
-	wantStreamMessage(t, stream.next(t), &orreryv1.SessionsWatchConversationResponse{
+	wantStreamMessage(t, stream.next(t), &vadav1.SessionsWatchConversationResponse{
 		Transcript: eventEngine,
 		Seq:        2,
 		Reset_:     true,
 		Oldest:     2,
-		Items: []*orreryv1.ConversationItem{
+		Items: []*vadav1.ConversationItem{
 			{Kind: "blocked", Time: eventAt, Tool: blockingTool, Input: blockingLabel, Id: blockingToolUseID,
 				Seconds: 300, BlockedSeconds: 300},
 			{Kind: "interrupted", Time: eventAt},
 		},
-		State: &orreryv1.ConversationState{Session: engineSession("idle")},
+		State: &vadav1.ConversationState{Session: engineSession("idle")},
 	})
 }
 
@@ -309,19 +309,19 @@ func TestServeBlockingInterruptedLongTurnShowsBoth(t *testing.T) {
 // item and no more items.
 func TestServeBlockingOlderServesBlockedItem(t *testing.T) {
 	t.Parallel()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openEventStore(t, path)
 	addEngine(t, s)
 	applyEngineOps(t, s, turnEnd(eventEngine, 300, endedLongCall().storeCall(), true, false))
 	client := sessionsWatchClient(t, sessionsHandler(t, store.NewReader(path), nil, nil, 0))
 
-	resp, err := client.Older(t.Context(), connect.NewRequest(&orreryv1.SessionsOlderRequest{
+	resp, err := client.Older(t.Context(), connect.NewRequest(&vadav1.SessionsOlderRequest{
 		Id: eventEngine, Before: 1000,
 	}))
 	if err != nil {
 		t.Fatalf("Older: %v", err)
 	}
-	want := []*orreryv1.ConversationItem{{
+	want := []*vadav1.ConversationItem{{
 		Kind: "blocked", Time: eventAt, Tool: blockingTool, Input: blockingLabel, Id: blockingToolUseID,
 		Seconds: 300, BlockedSeconds: 300,
 	}}
@@ -334,7 +334,7 @@ func TestServeBlockingOlderServesBlockedItem(t *testing.T) {
 // answers them oldest first, with the total of their blocked seconds.
 func TestServeBlockingSessionsBlockingConversationTurnsOldestFirst(t *testing.T) {
 	t.Parallel()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openEventStore(t, path)
 	addEngine(t, s)
 	want := writeBlockingTurns(t, s, eventEngine)
@@ -347,7 +347,7 @@ func TestServeBlockingSessionsBlockingConversationTurnsOldestFirst(t *testing.T)
 // answers the same way a conversation's turns are answered.
 func TestServeBlockingSessionsBlockingStepTurnsOldestFirst(t *testing.T) {
 	t.Parallel()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openEventStore(t, path)
 	applyEngineOps(t, s, store.EngineAdd{ID: stepSessionName, Dir: "/a", State: "idle", Kind: store.KindStep})
 	want := writeBlockingTurns(t, s, stepSessionName)
@@ -360,11 +360,11 @@ func TestServeBlockingSessionsBlockingStepTurnsOldestFirst(t *testing.T) {
 // not_found.
 func TestServeBlockingSessionsBlockingUnknownIDNotFound(t *testing.T) {
 	t.Parallel()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	openEventStore(t, path)
 	client := sessionsWatchClient(t, sessionsHandler(t, store.NewReader(path), nil, nil, 0))
 
-	_, err := client.Blocking(t.Context(), connect.NewRequest(&orreryv1.SessionsBlockingRequest{Id: "no-such-session"}))
+	_, err := client.Blocking(t.Context(), connect.NewRequest(&vadav1.SessionsBlockingRequest{Id: "no-such-session"}))
 	wantCode(t, err, connect.CodeNotFound)
 }
 
@@ -372,14 +372,14 @@ func TestServeBlockingSessionsBlockingUnknownIDNotFound(t *testing.T) {
 // which carries none of the blocking keys. Sessions.Blocking answers it with no blocked seconds and no longest call.
 func TestServeBlockingSessionsBlockingPreChangeTurnsHaveNoBlocking(t *testing.T) {
 	t.Parallel()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openEventStore(t, path)
 	addEngine(t, s)
 	insertRawEvent(t, path, store.EventEngineTurnEnded,
 		`{"subtype":"success","isError":false,"terminalReason":"done","result":"ok","origin":"user"}`)
 	client := sessionsWatchClient(t, sessionsHandler(t, store.NewReader(path), nil, nil, 0))
 
-	wantBlocking(t, client, eventEngine, &orreryv1.SessionsBlockingResponse{
-		Turns: []*orreryv1.BlockingTurn{{Ended: eventAt}},
+	wantBlocking(t, client, eventEngine, &vadav1.SessionsBlockingResponse{
+		Turns: []*vadav1.BlockingTurn{{Ended: eventAt}},
 	})
 }

@@ -6,12 +6,12 @@ import (
 
 	"connectrpc.com/connect"
 
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
 	"github.com/joshsymonds/vada/internal/protocol"
 )
 
 // TestPanesRefuseAPaneWhoseClaudeIsGone sends text, keys and a pull to a live pane with a queued message whose
-// @orrery_command records claude while its foreground is the test's cat, as a pane reads once its Claude was killed.
+// @vada_command records claude while its foreground is the test's cat, as a pane reads once its Claude was killed.
 // Each is refused with aborted and the reason, and no key reaches the pane.
 func TestPanesRefuseAPaneWhoseClaudeIsGone(t *testing.T) {
 	t.Parallel()
@@ -35,12 +35,12 @@ func TestPanesRefuseAPaneWhoseClaudeIsGone(t *testing.T) {
 				connectErr.Code(), connectErr.Message())
 		}
 	}
-	_, err := client.SendText(t.Context(), connect.NewRequest(&orreryv1.SendTextRequest{Pane: pane, Text: synthText}))
+	_, err := client.SendText(t.Context(), connect.NewRequest(&vadav1.SendTextRequest{Pane: pane, Text: synthText}))
 	refused("Panes.SendText", err)
 	_, err = client.SendKeys(t.Context(),
-		connect.NewRequest(&orreryv1.SendKeysRequest{Pane: pane, Keys: []string{"Escape"}}))
+		connect.NewRequest(&vadav1.SendKeysRequest{Pane: pane, Keys: []string{"Escape"}}))
 	refused("Panes.SendKeys", err)
-	_, err = client.PullQueued(t.Context(), connect.NewRequest(&orreryv1.PullQueuedRequest{Pane: pane}))
+	_, err = client.PullQueued(t.Context(), connect.NewRequest(&vadav1.PullQueuedRequest{Pane: pane}))
 	refused("Panes.PullQueued", err)
 	pqAssertQuiet(t, tmux, pane, file)
 }

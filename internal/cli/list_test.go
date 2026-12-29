@@ -30,8 +30,8 @@ const (
 	listExampleTool    = `{"id":"toolu_example","name":"Bash","input":"go test ./...","start":1700000400}`
 	// listExecFIFOEnv names the FIFO that a pane's exec helper opens for writing, and listExecProgramEnv names the
 	// program the helper execs.
-	listExecFIFOEnv    = "ORRERY_LIST_EXEC_FIFO"
-	listExecProgramEnv = "ORRERY_LIST_EXEC_PROGRAM"
+	listExecFIFOEnv    = "VADA_LIST_EXEC_FIFO"
+	listExecProgramEnv = "VADA_LIST_EXEC_PROGRAM"
 )
 
 // listActivityPattern matches a printed activity value, which is the session's own last-activity time.
@@ -44,7 +44,7 @@ func listNewServer(t *testing.T) *tmuxctl.Client {
 	if _, err := rand.Read(suffix[:]); err != nil {
 		t.Fatalf("random server name: %v", err)
 	}
-	name := fmt.Sprintf("orrery-list-%d-%x", os.Getpid(), suffix)
+	name := fmt.Sprintf("vada-list-%d-%x", os.Getpid(), suffix)
 	client, err := tmuxctl.New(tmuxctl.Server{Name: name})
 	if err != nil {
 		t.Fatalf("New(Name=%q): %v", name, err)
@@ -278,7 +278,7 @@ func TestListReturnsOtherTmuxErrors(t *testing.T) {
 	if err := os.WriteFile(parent, nil, 0o600); err != nil {
 		t.Fatalf("WriteFile: %v", err)
 	}
-	client, err := tmuxctl.New(tmuxctl.Server{Socket: filepath.Join(parent, "orrery.sock")})
+	client, err := tmuxctl.New(tmuxctl.Server{Socket: filepath.Join(parent, "vada.sock")})
 	if err != nil {
 		t.Fatalf("New(Socket): %v", err)
 	}

@@ -182,7 +182,7 @@ func Start(ctx context.Context, cfg Config) (*Session, error) {
 // the summarizer marker and any stale session marker.
 func dropsEnv(name string) bool {
 	switch name {
-	case "TMUX", "TMUX_PANE", "ORRERY_SUMMARIZER", protocol.EnvSession:
+	case "TMUX", "TMUX_PANE", "VADA_SUMMARIZER", protocol.EnvSession:
 		return true
 	}
 	return false

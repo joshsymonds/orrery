@@ -12,7 +12,7 @@ import (
 func TestStepQueryPlans(t *testing.T) {
 	t.Parallel()
 	texts := sqlcQueryTexts(t)
-	s := openWriterAt(t, filepath.Join(t.TempDir(), "orrery.db"))
+	s := openWriterAt(t, filepath.Join(t.TempDir(), "vada.db"))
 	partial := partialIndexesOf(t, s.db.DB, "steps")
 	names := map[string]bool{"steps": true}
 	for _, name := range []string{"ListOpenSteps", "ListOpenStepListings", "ListPendingCallerSteps"} {

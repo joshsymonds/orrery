@@ -5,8 +5,8 @@ import androidx.test.core.app.ApplicationProvider
 import com.connectrpc.Code
 import io.github.joshsymonds.vada.ServerSettings
 import io.github.joshsymonds.vada.api.FakeVadaServer
-import io.github.joshsymonds.orrery.gen.orrery.v1.RegisterRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.RegisterResponse
+import io.github.joshsymonds.vada.gen.vada.v1.RegisterRequest
+import io.github.joshsymonds.vada.gen.vada.v1.RegisterResponse
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -20,7 +20,7 @@ import org.robolectric.annotation.Config
 @Config(sdk = [35])
 class PushRegistrationTest {
     private val server = FakeVadaServer()
-    private val path = "/orrery.v1.Push/Register"
+    private val path = "/vada.v1.Push/Register"
     private val endpointUrl = "https://push.example.com/up/synthetic"
     private val publicKey = "synthetic-public-key"
     private val authSecret = "synthetic-auth-secret"
@@ -31,8 +31,8 @@ class PushRegistrationTest {
     @Before
     fun setUp() {
         context = ApplicationProvider.getApplicationContext()
-        context.getSharedPreferences("orrery-settings", Context.MODE_PRIVATE).edit().clear().commit()
-        context.getSharedPreferences("orrery-push", Context.MODE_PRIVATE).edit().clear().commit()
+        context.getSharedPreferences("vada-settings", Context.MODE_PRIVATE).edit().clear().commit()
+        context.getSharedPreferences("vada-push", Context.MODE_PRIVATE).edit().clear().commit()
         settings = ServerSettings(context)
         preferences = PushPreferences(context)
         settings.saveServerUrl(server.baseUrl)

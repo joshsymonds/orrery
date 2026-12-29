@@ -19,7 +19,7 @@ import (
 	"golang.org/x/sys/unix"
 	"google.golang.org/protobuf/encoding/protojson"
 
-	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
+	v1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
 )
 
 // shipping reads the release queue of the project's repository as the owner.
@@ -124,10 +124,10 @@ func (p *deliveryProject) policy(t *testing.T, policy fields) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = os.MkdirAll(filepath.Join(p.repo, ".orrery"), 0o700); err != nil {
+	if err = os.MkdirAll(filepath.Join(p.repo, ".vada"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	stepReadoptWrite(t, filepath.Join(p.repo, ".orrery", "shipping.json"), string(data))
+	stepReadoptWrite(t, filepath.Join(p.repo, ".vada", "shipping.json"), string(data))
 	p.git(t, "add", ".")
 	p.git(t, "commit", "-qm", "Shipping policy")
 	p.base = p.git(t, "rev-parse", "HEAD")
@@ -270,7 +270,7 @@ func batches(n int) func(*v1.ShippingView) bool {
 func TestShippingSingleton(t *testing.T) {
 	p := newDeliveryProject(t)
 	p.policy(t, fields{"waitSeconds": 600, "stages": []fields{stage("local", local(p.target))}})
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	commit := p.repair(t)
 	p.accept(t)
@@ -305,7 +305,7 @@ func TestShippingSingleton(t *testing.T) {
 func TestShippingPair(t *testing.T) {
 	p := newDeliveryProject(t)
 	p.policy(t, p.together())
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	list, notes := p.started(t, "list", "list"), p.started(t, "notes", ".")
 	companion(t, list)
@@ -361,7 +361,7 @@ func TestShippingPair(t *testing.T) {
 func TestShippingSharedReceipt(t *testing.T) {
 	p := newDeliveryProject(t)
 	p.policy(t, p.together())
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	list, notes := p.started(t, "list", "list"), p.started(t, "notes", ".")
 	companion(t, list)
@@ -374,8 +374,8 @@ func TestShippingSharedReceipt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	killOrreryd(t, daemon)
-	daemon = p.startOrreryd(t, true)
+	killVadad(t, daemon)
+	daemon = p.startVadad(t, true)
 	shipper.finish(t, "released", "Installed once")
 	directors := p.directors(t, "released", "list", "notes")
 	records := make([]*v1.Design, 0, 2)
@@ -427,7 +427,7 @@ func TestShippingStalledCompanion(t *testing.T) {
 		{"start": "08:00", "end": "09:05", "zone": "UTC"}, {"start": "14:00", "end": "15:00", "zone": "UTC"},
 	}
 	p.policy(t, policy)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	list := p.started(t, "list", "list")
 	p.started(t, "notes", ".")
@@ -442,7 +442,7 @@ func TestShippingStalledCompanion(t *testing.T) {
 	if err := driver.Advance(4 * time.Minute); err != nil {
 		t.Fatal(err)
 	}
-	daemon = p.startOrreryd(t, true)
+	daemon = p.startVadad(t, true)
 	p.control(t, "longer", "shipping", fields{"text": "Wait an hour for companions", "waitSeconds": 3600})
 	if again := p.shipping(t).Targets[0]; again.Wake != deadline || again.Action != "waiting" {
 		t.Fatalf("the deadline moved: %v", again)
@@ -490,7 +490,7 @@ func TestShippingStalledCompanion(t *testing.T) {
 func TestShippingSeparateHolds(t *testing.T) {
 	p := newDeliveryProject(t)
 	p.policy(t, p.together())
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	list := p.started(t, "list", "list")
 	p.started(t, "notes", ".")
@@ -545,7 +545,7 @@ func TestShippingSeparateHolds(t *testing.T) {
 func TestShippingUndefinedPublisher(t *testing.T) {
 	p := newDeliveryProject(t)
 	p.policy(t, fields{"stages": []fields{stage("elsewhere", local(p.target+"-other"))}})
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	p.accepted(t, p.started(t, "list", "list"), repairList)
 	view := p.queue(t, func(view *v1.ShippingView) bool { return len(view.Targets[0].Ready) == 1 })
@@ -561,7 +561,7 @@ func TestShippingUndefinedPublisher(t *testing.T) {
 // project there does not let its waiting work go around the queue.
 func TestShippingMissingPolicy(t *testing.T) {
 	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	list, notes := p.started(t, "list", "list"), p.started(t, "notes", ".")
 	other := p.started(t, "other", ".")
@@ -647,7 +647,7 @@ func TestShippingMovedBase(t *testing.T) {
 	p.policy(t, fields{
 		"base": "refs/heads/main", "stages": []fields{stage("local", local(p.target), local(other))},
 	})
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	first := p.accepted(t, p.started(t, "list", "list"), repairList)
 	shipper := p.role(t, "list", "Shipper", "accepted")
@@ -752,7 +752,7 @@ func TestShippingCanaryRollback(t *testing.T) {
 			"expect": "ready",
 		},
 	))
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	p.accepted(t, p.started(t, "list", "list"), repairList)
 	shipper := p.role(t, "list", "Shipper", "accepted")
@@ -764,9 +764,9 @@ func TestShippingCanaryRollback(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	killOrreryd(t, daemon)
+	killVadad(t, daemon)
 	asked.Close()
-	daemon = p.startOrreryd(t, true)
+	daemon = p.startVadad(t, true)
 	answer(t, reached(t, gate), "broken")
 	stopped := p.queue(t, func(view *v1.ShippingView) bool {
 		return len(view.Batches) == 1 && strings.Contains(view.Batches[0].Waiting, "stopped")
@@ -814,7 +814,7 @@ func TestShippingCanaryUnverified(t *testing.T) {
 	p.policy(t, fields{"base": "refs/heads/main", "stages": []fields{
 		stage("canary", old, unread), stage("everyone", local(stale+"-rest"), local(silent+"-rest")),
 	}})
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	for _, one := range []struct{ design, target, want string }{
 		{"list", stale, "is running"}, {"notes", silent, "did not report"},
@@ -851,7 +851,7 @@ func TestShippingUnhealthyRelease(t *testing.T) {
 		"stages": []fields{stage("all", first, second)},
 		"hosted": []fields{{"id": "ci", "command": "read line <" + hosted + "; test \"$line\" = passed"}},
 	})
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	p.accepted(t, p.started(t, "list", "list"), repairList)
 	shipper := p.role(t, "list", "Shipper", "accepted")
@@ -924,7 +924,7 @@ func TestShippingTrustedPackage(t *testing.T) {
 		t.Fatal(err)
 	}
 	all := p.packaged(t, fields{"configuration": "release", "trusted": trusted, "output": "dist/list"})
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	e := p.packagedDesign(t)
 	e.commit(t, repairList)
@@ -944,7 +944,7 @@ func TestShippingSharedBuild(t *testing.T) {
 		"configuration": "release", "output": "dist/list",
 		"build": "echo build >>" + builds + "; mkdir -p dist; cp list dist/list",
 	})
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	p.accepted(t, p.packagedDesign(t), repairList)
 	p.shipsEverywhere(t, all, "", 1)
@@ -990,7 +990,7 @@ func TestShippingHostedFailure(t *testing.T) {
 			{"id": "ci", "command": "read line <" + hosted + "; echo \"CI $line\"; test \"$line\" = passed"},
 		},
 	})
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	revision := p.accepted(t, p.started(t, "list", "list"), repairList)
 	shipper := p.role(t, "list", "Shipper", "accepted")
@@ -1025,7 +1025,7 @@ func TestShippingLocalFailure(t *testing.T) {
 	p.policy(t, fields{
 		"stages": []fields{stage("local", local(p.target))}, "hosted": []fields{{"id": "ci", "command": "true"}},
 	})
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	e := p.started(t, "list", "list")
 	e.commit(t, "sed -i 's/:-null/:-nothing/' list")
@@ -1049,7 +1049,7 @@ func TestShippingAbsentField(t *testing.T) {
 		"id": "reader", "command": "sh reader", "assertion": "The reader accepts a list without a value",
 	}}
 	p.policy(t, policy)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	list, notes := p.started(t, "list", "list"), p.started(t, "notes", ".")
 	companion(t, list)
@@ -1088,7 +1088,7 @@ func TestShippingSetAside(t *testing.T) {
 	p.policy(t, fields{
 		"base": p.git(t, "symbolic-ref", "HEAD"), "stages": []fields{stage("local", local(p.target))},
 	})
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	list, notes := p.started(t, "list", "list"), p.started(t, "notes", ".")
 	control := func(op string, action fields) (int, string) {

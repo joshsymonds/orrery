@@ -6,8 +6,8 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/joshsymonds/vada/internal/gen/orrery/engine/v1/enginev1connect"
-	"github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1/fleetv1connect"
+	"github.com/joshsymonds/vada/internal/gen/vada/engine/v1/enginev1connect"
+	"github.com/joshsymonds/vada/internal/gen/vada/fleet/v1/fleetv1connect"
 )
 
 // TestDrainingRelayServesOnlyHostsOwnCallsOnceDraining checks that the relay serves every call until it drains, and

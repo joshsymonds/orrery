@@ -115,7 +115,7 @@ func TestWriteVisibility(t *testing.T) {
 			t.Fatal(err)
 		}
 		var token string
-		if err := tx.QueryRowContext(ctx, "INSERT INTO orrery_internal.commit_tokens DEFAULT VALUES RETURNING token::text").
+		if err := tx.QueryRowContext(ctx, "INSERT INTO vada_internal.commit_tokens DEFAULT VALUES RETURNING token::text").
 			Scan(&token); err != nil {
 			_ = tx.Rollback()
 			t.Fatal(err)
@@ -196,7 +196,7 @@ func independentReceipt(t *testing.T, cfg Config, background *sql.DB) {
 	prompt := Writer{Pool: background, Scope: Prompt}
 	receipt := Writer{Pool: client, Scope: Receipt}
 	_, err = prompt.Write(ctx, nil, func(tx *sql.Tx) error {
-		if _, err := tx.ExecContext(ctx, "SELECT orrery_internal.next_cursor('prompt_states')"); err != nil {
+		if _, err := tx.ExecContext(ctx, "SELECT vada_internal.next_cursor('prompt_states')"); err != nil {
 			return err
 		}
 		_, err := receipt.Write(ctx, nil, func(admission *sql.Tx) error {
@@ -243,7 +243,7 @@ func TestCommitReceiptsAcrossCrash(t *testing.T) {
 		}
 	}
 	var n int
-	if err = pool.QueryRowContext(ctx, "SELECT count(*), min(token) FROM orrery_internal.commit_tokens").
+	if err = pool.QueryRowContext(ctx, "SELECT count(*), min(token) FROM vada_internal.commit_tokens").
 		Scan(&n, &kept); err != nil ||
 		n != 1 {
 		t.Fatalf("expected one latest receipt, got %d: %v", n, err)
@@ -253,7 +253,7 @@ func TestCommitReceiptsAcrossCrash(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer tx.Rollback()
-	if err = tx.QueryRowContext(ctx, "INSERT INTO orrery_internal.commit_tokens DEFAULT VALUES RETURNING token").
+	if err = tx.QueryRowContext(ctx, "INSERT INTO vada_internal.commit_tokens DEFAULT VALUES RETURNING token").
 		Scan(&aborted); err != nil {
 		t.Fatal(err)
 	}

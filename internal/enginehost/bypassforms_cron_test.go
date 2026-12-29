@@ -12,7 +12,7 @@ import (
 // name.
 func requireBypassFormsGone(t *testing.T, text string, tools ...string) {
 	t.Helper()
-	removed := []string{"orrery cron list", "orrery cron delete", "vada cron list", "vada cron delete"}
+	removed := []string{"vada cron list", "vada cron delete", "vada cron list", "vada cron delete"}
 	for _, form := range removed {
 		if strings.Contains(text, form) {
 			t.Errorf("text %q names the removed form %q", text, form)

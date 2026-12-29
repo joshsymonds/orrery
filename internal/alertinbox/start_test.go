@@ -9,7 +9,7 @@ import (
 	"github.com/joshsymonds/vada/internal/alertinbox"
 	"github.com/joshsymonds/vada/internal/clientinbox"
 	"github.com/joshsymonds/vada/internal/clientinbox/clientinboxtest"
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
 	"github.com/joshsymonds/vada/internal/notice"
 )
 
@@ -36,7 +36,7 @@ func TestStartOnCancelledContextShowsOpenAlerts(t *testing.T) {
 		t.Fatalf("Start on a cancelled context: %v", err)
 	}
 	listed, err := restarted.List(
-		h.ctx, clientinbox.Caller{Login: testOwner, Device: webDevice}, &orreryv1.InboxListRequest{},
+		h.ctx, clientinbox.Caller{Login: testOwner, Device: webDevice}, &vadav1.InboxListRequest{},
 	)
 	if err != nil {
 		t.Fatalf("List after Start: %v", err)

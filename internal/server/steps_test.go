@@ -9,9 +9,9 @@ import (
 
 	"connectrpc.com/connect"
 
-	enginev1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
-	orreryv1connect "github.com/joshsymonds/vada/internal/gen/orrery/v1/orreryv1connect"
+	enginev1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
+	vadav1connect "github.com/joshsymonds/vada/internal/gen/vada/v1/vadav1connect"
 )
 
 // stepsKnown and stepsOther are the ids of the steps the fake finds.
@@ -96,20 +96,20 @@ func (f *stepsFake) StopStep(
 
 // stepsClient serves newStepsHandler(steps, 0, a fake clock) on an httptest server and returns a generated Steps client
 // for it.
-func stepsClient(t *testing.T, steps StepClient) orreryv1connect.StepsClient {
+func stepsClient(t *testing.T, steps StepClient) vadav1connect.StepsClient {
 	t.Helper()
 	path, handler := newStepsHandler(steps, 0, newRetryClock())
 	mux := http.NewServeMux()
 	mux.Handle(path, handler)
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
-	return orreryv1connect.NewStepsClient(srv.Client(), srv.URL)
+	return vadav1connect.NewStepsClient(srv.Client(), srv.URL)
 }
 
 // stepsOp is one Steps call under test: its name, the op name the fake records for it, and a call on a step id.
 type stepsOp struct {
 	name string
-	call func(ctx context.Context, c orreryv1connect.StepsClient, id string) error
+	call func(ctx context.Context, c vadav1connect.StepsClient, id string) error
 	op   string
 }
 
@@ -119,24 +119,24 @@ func stepsOps() []stepsOp {
 		{
 			name: "Hold",
 			op:   "hold",
-			call: func(ctx context.Context, c orreryv1connect.StepsClient, id string) error {
-				_, err := c.Hold(ctx, connect.NewRequest(&orreryv1.StepsHoldRequest{Id: id}))
+			call: func(ctx context.Context, c vadav1connect.StepsClient, id string) error {
+				_, err := c.Hold(ctx, connect.NewRequest(&vadav1.StepsHoldRequest{Id: id}))
 				return err
 			},
 		},
 		{
 			name: "Nudge",
 			op:   "nudge",
-			call: func(ctx context.Context, c orreryv1connect.StepsClient, id string) error {
-				_, err := c.Nudge(ctx, connect.NewRequest(&orreryv1.StepsNudgeRequest{Id: id, Text: stepsNudgeText}))
+			call: func(ctx context.Context, c vadav1connect.StepsClient, id string) error {
+				_, err := c.Nudge(ctx, connect.NewRequest(&vadav1.StepsNudgeRequest{Id: id, Text: stepsNudgeText}))
 				return err
 			},
 		},
 		{
 			name: "Stop",
 			op:   "stop",
-			call: func(ctx context.Context, c orreryv1connect.StepsClient, id string) error {
-				_, err := c.Stop(ctx, connect.NewRequest(&orreryv1.StepsStopRequest{Id: id}))
+			call: func(ctx context.Context, c vadav1connect.StepsClient, id string) error {
+				_, err := c.Stop(ctx, connect.NewRequest(&vadav1.StepsStopRequest{Id: id}))
 				return err
 			},
 		},
@@ -287,7 +287,7 @@ func TestStepsResultReturnsResultsWhole(t *testing.T) {
 		{"structured", stepsKnown, stepsKnownResult},
 		{"text", stepsOther, stepsOtherResult},
 	} {
-		resp, err := client.Result(t.Context(), connect.NewRequest(&orreryv1.StepsResultRequest{Id: tc.id}))
+		resp, err := client.Result(t.Context(), connect.NewRequest(&vadav1.StepsResultRequest{Id: tc.id}))
 		if err != nil {
 			t.Fatalf("%s: Result: %v", tc.name, err)
 		}
@@ -300,13 +300,13 @@ func TestStepsResultReturnsResultsWhole(t *testing.T) {
 func TestStepsResultUnknownIDAnswersNotFound(t *testing.T) {
 	t.Parallel()
 	client := stepsClient(t, &stepsFake{})
-	_, err := client.Result(t.Context(), connect.NewRequest(&orreryv1.StepsResultRequest{Id: "step-unknown"}))
+	_, err := client.Result(t.Context(), connect.NewRequest(&vadav1.StepsResultRequest{Id: "step-unknown"}))
 	requireConnectError(t, err, connect.CodeNotFound, "step not found")
 }
 
 func TestStepsResultNilClientAnswersUnavailable(t *testing.T) {
 	t.Parallel()
 	client := stepsClient(t, nil)
-	_, err := client.Result(t.Context(), connect.NewRequest(&orreryv1.StepsResultRequest{Id: stepsKnown}))
+	_, err := client.Result(t.Context(), connect.NewRequest(&vadav1.StepsResultRequest{Id: stepsKnown}))
 	requireConnectError(t, err, connect.CodeUnavailable, "step service unavailable")
 }

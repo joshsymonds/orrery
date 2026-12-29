@@ -1,43 +1,43 @@
 -- PostgreSQL 18 controller schema.
 -- Run inside one transaction on an empty UTF-8 database with C collation.
-CREATE SCHEMA orrery_internal;
+CREATE SCHEMA vada_internal;
 -- Written only by fresh provisioning.
-CREATE TABLE orrery_internal.controller_schema (
+CREATE TABLE vada_internal.controller_schema (
     singleton BOOLEAN PRIMARY KEY DEFAULT TRUE CHECK (singleton),
     version BIGINT NOT NULL,
     digest TEXT NOT NULL
 );
 
 -- Resolves a lost commit reply even when a crash reuses a transaction ID.
-CREATE TABLE orrery_internal.commit_tokens (
+CREATE TABLE vada_internal.commit_tokens (
     token TEXT PRIMARY KEY DEFAULT gen_random_uuid()::text
 );
 
-CREATE TABLE orrery_internal.stream_heads (
+CREATE TABLE vada_internal.stream_heads (
     stream TEXT PRIMARY KEY,
     high BIGINT NOT NULL CHECK (high >= 0)
 );
 
 -- Multi-stream writes reserve every counter in the same order, regardless
 -- of their later statement order. Single-stream inserts lock on allocation.
-CREATE FUNCTION orrery_internal.lock_streams(streams TEXT[]) RETURNS void
+CREATE FUNCTION vada_internal.lock_streams(streams TEXT[]) RETURNS void
 LANGUAGE plpgsql AS $$
 DECLARE
     key TEXT;
 BEGIN
     FOR key IN SELECT DISTINCT unnest(streams) ORDER BY 1 LOOP
-        INSERT INTO orrery_internal.stream_heads (stream, high)
+        INSERT INTO vada_internal.stream_heads (stream, high)
         VALUES (key, 0) ON CONFLICT DO NOTHING;
-        PERFORM 1 FROM orrery_internal.stream_heads WHERE stream = key FOR UPDATE;
+        PERFORM 1 FROM vada_internal.stream_heads WHERE stream = key FOR UPDATE;
     END LOOP;
 END
 $$;
 
 -- Taking the row lock at the first insert holds the cursor until commit.
 -- An aborted insert cannot leave an invisible earlier cursor behind.
-CREATE FUNCTION orrery_internal.next_cursor(stream_name TEXT) RETURNS BIGINT
+CREATE FUNCTION vada_internal.next_cursor(stream_name TEXT) RETURNS BIGINT
 LANGUAGE sql VOLATILE AS $$
-    INSERT INTO orrery_internal.stream_heads AS heads (stream, high)
+    INSERT INTO vada_internal.stream_heads AS heads (stream, high)
     VALUES (stream_name, 1)
     ON CONFLICT (stream) DO UPDATE SET high = heads.high + 1
     RETURNING high
@@ -46,7 +46,7 @@ $$;
 -- Stored JSON stays byte-for-byte intact. PostgreSQL cannot return a
 -- zero byte in a text projection. Substitute U+FFFD only in the decoded
 -- projection, preserving a literal "\u0000" preceded by an escaped slash.
-CREATE FUNCTION orrery_internal.project_json(payload TEXT) RETURNS JSON
+CREATE FUNCTION vada_internal.project_json(payload TEXT) RETURNS JSON
 LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE AS $$
     SELECT CASE WHEN strpos(payload, '\u0000') = 0 THEN payload
         ELSE regexp_replace(payload, '(?<!\\)((?:\\\\)*)\\u0000', '\1' || chr(65533), 'g')
@@ -98,7 +98,7 @@ CREATE TABLE session_placement_reasons (
     session_id TEXT PRIMARY KEY,
     reason TEXT NOT NULL
 );
-CREATE FUNCTION orrery_internal.delete_placement_reason() RETURNS trigger LANGUAGE plpgsql
+CREATE FUNCTION vada_internal.delete_placement_reason() RETURNS trigger LANGUAGE plpgsql
 SET search_path = pg_catalog, public, pg_temp AS $$
 BEGIN
     DELETE FROM session_placement_reasons WHERE session_id = OLD.id;
@@ -107,7 +107,7 @@ END
 $$;
 CREATE TRIGGER delete_placement_reason AFTER DELETE ON sessions
     FOR EACH ROW WHEN (OLD.kind IN ('engine', 'step'))
-    EXECUTE FUNCTION orrery_internal.delete_placement_reason();
+    EXECUTE FUNCTION vada_internal.delete_placement_reason();
 
 CREATE VIEW placed_sessions AS
 SELECT sessions.*, CAST(COALESCE(r.reason, '') AS TEXT) AS placement_reason
@@ -115,7 +115,7 @@ FROM sessions LEFT JOIN session_placement_reasons r ON r.session_id = sessions.i
 WHERE sessions.kind IN ('engine', 'step', 'service');
 
 CREATE TABLE events (
-    seq BIGINT PRIMARY KEY DEFAULT orrery_internal.next_cursor('events'),
+    seq BIGINT PRIMARY KEY DEFAULT vada_internal.next_cursor('events'),
     session_id TEXT NOT NULL,
     kind TEXT NOT NULL,
     at BIGINT NOT NULL,
@@ -162,7 +162,7 @@ CREATE TABLE engine_rate_limits (
     at BIGINT NOT NULL
 );
 CREATE INDEX events_turn_end ON events (session_id, at)
-WHERE kind = 'session_changed' AND (orrery_internal.project_json(payload) #>> '{fields,state}') = 'done';
+WHERE kind = 'session_changed' AND (vada_internal.project_json(payload) #>> '{fields,state}') = 'done';
 CREATE TABLE archived_rows (
     kind TEXT NOT NULL,
     id TEXT NOT NULL,
@@ -184,7 +184,7 @@ CREATE TABLE caller_events (
     PRIMARY KEY (event, session)
 );
 CREATE TABLE cron_jobs (
-    source_ordinal BIGINT NOT NULL UNIQUE DEFAULT orrery_internal.next_cursor('cron_jobs'),
+    source_ordinal BIGINT NOT NULL UNIQUE DEFAULT vada_internal.next_cursor('cron_jobs'),
     job_id TEXT PRIMARY KEY,
     session TEXT NOT NULL,
     tool_use_id TEXT NOT NULL,
@@ -197,14 +197,14 @@ CREATE TABLE cron_jobs (
 CREATE UNIQUE INDEX cron_jobs_tool_use ON cron_jobs (session, tool_use_id);
 CREATE INDEX cron_jobs_session ON cron_jobs (session);
 CREATE TABLE prompt_states (
-    seq BIGINT PRIMARY KEY DEFAULT orrery_internal.next_cursor('prompt_states'),
+    seq BIGINT PRIMARY KEY DEFAULT vada_internal.next_cursor('prompt_states'),
     session_id TEXT NOT NULL,
     write_id TEXT NOT NULL,
     state TEXT NOT NULL CHECK (state IN ('queued', 'started', 'completed', 'canceled', 'discarded'))
 );
 CREATE INDEX prompt_states_write ON prompt_states (session_id, write_id, seq);
 CREATE TABLE notice_history (
-    id BIGINT PRIMARY KEY DEFAULT orrery_internal.next_cursor('notice_history'),
+    id BIGINT PRIMARY KEY DEFAULT vada_internal.next_cursor('notice_history'),
     pane TEXT NOT NULL DEFAULT '',
     session TEXT NOT NULL DEFAULT '',
     alert TEXT NOT NULL DEFAULT '',
@@ -225,7 +225,7 @@ CREATE TABLE notice_history (
 );
 CREATE INDEX notice_history_time ON notice_history (time);
 CREATE TABLE pane_sends (
-    id BIGINT PRIMARY KEY DEFAULT orrery_internal.next_cursor('pane_sends'),
+    id BIGINT PRIMARY KEY DEFAULT vada_internal.next_cursor('pane_sends'),
     pane TEXT NOT NULL,
     text TEXT NOT NULL,
     client TEXT NOT NULL,
@@ -319,7 +319,7 @@ CREATE TABLE host_reports (
     heartbeat BYTEA NOT NULL
 );
 CREATE TABLE host_health (
-    id BIGINT PRIMARY KEY DEFAULT orrery_internal.next_cursor('host_health'),
+    id BIGINT PRIMARY KEY DEFAULT vada_internal.next_cursor('host_health'),
     host TEXT NOT NULL,
     host_time BIGINT NOT NULL,
     received BIGINT NOT NULL,
@@ -328,7 +328,7 @@ CREATE TABLE host_health (
 CREATE INDEX host_health_host ON host_health (host, id);
 CREATE INDEX host_health_received ON host_health (received);
 CREATE TABLE host_inbox (
-    id BIGINT PRIMARY KEY DEFAULT orrery_internal.next_cursor('host_inbox'),
+    id BIGINT PRIMARY KEY DEFAULT vada_internal.next_cursor('host_inbox'),
     host TEXT NOT NULL,
     kind BIGINT NOT NULL,
     work BYTEA NOT NULL,
@@ -355,7 +355,7 @@ CREATE TABLE devices (
     last_seen BIGINT NOT NULL
 );
 CREATE TABLE device_inbox (
-    id BIGINT PRIMARY KEY DEFAULT orrery_internal.next_cursor('device_inbox'),
+    id BIGINT PRIMARY KEY DEFAULT vada_internal.next_cursor('device_inbox'),
     device TEXT NOT NULL,
     kind TEXT NOT NULL,
     item TEXT NOT NULL,
@@ -364,7 +364,7 @@ CREATE TABLE device_inbox (
 );
 CREATE INDEX device_inbox_device_id ON device_inbox (device, id) WHERE settled IS NULL;
 CREATE TABLE client_messages (
-    source_ordinal BIGINT NOT NULL UNIQUE DEFAULT orrery_internal.next_cursor('client_messages'),
+    source_ordinal BIGINT NOT NULL UNIQUE DEFAULT vada_internal.next_cursor('client_messages'),
     id TEXT PRIMARY KEY,
     device TEXT NOT NULL,
     device_seq BIGINT NOT NULL,
@@ -503,8 +503,8 @@ SELECT
     steps.loop_stage_from,
     steps.caller,
     CASE WHEN steps.result IS JSON OBJECT THEN
-        CASE WHEN json_typeof(orrery_internal.project_json(steps.result) -> 'summary') = 'string'
-             THEN orrery_internal.project_json(steps.result) ->> 'summary' ELSE '' END
+        CASE WHEN json_typeof(vada_internal.project_json(steps.result) -> 'summary') = 'string'
+             THEN vada_internal.project_json(steps.result) ->> 'summary' ELSE '' END
         ELSE '' END AS summary,
     steps.host
 FROM steps;
@@ -552,7 +552,7 @@ CREATE INDEX deliveries_open ON deliveries (id) WHERE NOT closed;
 INSERT INTO "pending_notice_ids" ("id", "high") VALUES (1,0);
 INSERT INTO "usage_account_revision" ("id", "revision") VALUES (1,1);
 
-CREATE FUNCTION orrery_internal.usage_llm_accounts_insert() RETURNS trigger LANGUAGE plpgsql
+CREATE FUNCTION vada_internal.usage_llm_accounts_insert() RETURNS trigger LANGUAGE plpgsql
 SET search_path = pg_catalog, public, pg_temp AS $$
 BEGIN
     UPDATE usage_account_revision SET revision = revision + 1 WHERE id = 1;
@@ -560,9 +560,9 @@ BEGIN
 END
 $$;
 CREATE TRIGGER usage_llm_accounts_insert AFTER INSERT ON llm_accounts
-    FOR EACH ROW EXECUTE FUNCTION orrery_internal.usage_llm_accounts_insert();
+    FOR EACH ROW EXECUTE FUNCTION vada_internal.usage_llm_accounts_insert();
 
-CREATE FUNCTION orrery_internal.usage_llm_accounts_update() RETURNS trigger LANGUAGE plpgsql
+CREATE FUNCTION vada_internal.usage_llm_accounts_update() RETURNS trigger LANGUAGE plpgsql
 SET search_path = pg_catalog, public, pg_temp AS $$
 BEGIN
     IF OLD.id IS DISTINCT FROM NEW.id OR OLD.name IS DISTINCT FROM NEW.name OR OLD.provider IS DISTINCT FROM NEW.provider
@@ -573,9 +573,9 @@ BEGIN
 END
 $$;
 CREATE TRIGGER usage_llm_accounts_update AFTER UPDATE ON llm_accounts
-    FOR EACH ROW EXECUTE FUNCTION orrery_internal.usage_llm_accounts_update();
+    FOR EACH ROW EXECUTE FUNCTION vada_internal.usage_llm_accounts_update();
 
-CREATE FUNCTION orrery_internal.usage_llm_accounts_delete() RETURNS trigger LANGUAGE plpgsql
+CREATE FUNCTION vada_internal.usage_llm_accounts_delete() RETURNS trigger LANGUAGE plpgsql
 SET search_path = pg_catalog, public, pg_temp AS $$
 BEGIN
     UPDATE usage_account_revision SET revision = revision + 1 WHERE id = 1;
@@ -583,9 +583,9 @@ BEGIN
 END
 $$;
 CREATE TRIGGER usage_llm_accounts_delete AFTER DELETE ON llm_accounts
-    FOR EACH ROW EXECUTE FUNCTION orrery_internal.usage_llm_accounts_delete();
+    FOR EACH ROW EXECUTE FUNCTION vada_internal.usage_llm_accounts_delete();
 
-CREATE FUNCTION orrery_internal.usage_account_default_insert() RETURNS trigger LANGUAGE plpgsql
+CREATE FUNCTION vada_internal.usage_account_default_insert() RETURNS trigger LANGUAGE plpgsql
 SET search_path = pg_catalog, public, pg_temp AS $$
 BEGIN
     IF NEW.account != '' THEN
@@ -595,9 +595,9 @@ BEGIN
 END
 $$;
 CREATE TRIGGER usage_account_default_insert AFTER INSERT ON account_default
-    FOR EACH ROW EXECUTE FUNCTION orrery_internal.usage_account_default_insert();
+    FOR EACH ROW EXECUTE FUNCTION vada_internal.usage_account_default_insert();
 
-CREATE FUNCTION orrery_internal.usage_account_default_update() RETURNS trigger LANGUAGE plpgsql
+CREATE FUNCTION vada_internal.usage_account_default_update() RETURNS trigger LANGUAGE plpgsql
 SET search_path = pg_catalog, public, pg_temp AS $$
 BEGIN
     IF OLD.account != NEW.account THEN
@@ -607,9 +607,9 @@ BEGIN
 END
 $$;
 CREATE TRIGGER usage_account_default_update AFTER UPDATE ON account_default
-    FOR EACH ROW EXECUTE FUNCTION orrery_internal.usage_account_default_update();
+    FOR EACH ROW EXECUTE FUNCTION vada_internal.usage_account_default_update();
 
-CREATE FUNCTION orrery_internal.usage_account_default_delete() RETURNS trigger LANGUAGE plpgsql
+CREATE FUNCTION vada_internal.usage_account_default_delete() RETURNS trigger LANGUAGE plpgsql
 SET search_path = pg_catalog, public, pg_temp AS $$
 BEGIN
     IF OLD.account != '' THEN
@@ -619,7 +619,7 @@ BEGIN
 END
 $$;
 CREATE TRIGGER usage_account_default_delete AFTER DELETE ON account_default
-    FOR EACH ROW EXECUTE FUNCTION orrery_internal.usage_account_default_delete();
+    FOR EACH ROW EXECUTE FUNCTION vada_internal.usage_account_default_delete();
 
 CREATE TABLE goals (
     session_id TEXT PRIMARY KEY,
@@ -645,15 +645,15 @@ CREATE INDEX project_schedules_project ON project_schedules (project_host, proje
 CREATE INDEX project_schedules_due ON project_schedules (due, id) WHERE due > 0;
 -- Schedule data is UTF-8 encoded JSON. Index its status once on write so a
 -- page read does not open every historical prompt to find the paused rows.
-CREATE FUNCTION orrery_internal.schedule_ended(data BYTEA) RETURNS BOOLEAN
+CREATE FUNCTION vada_internal.schedule_ended(data BYTEA) RETURNS BOOLEAN
 LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE AS $$
-    SELECT COALESCE((orrery_internal.project_json(convert_from(data, 'UTF8')) ->> 'status')
+    SELECT COALESCE((vada_internal.project_json(convert_from(data, 'UTF8')) ->> 'status')
         IN ('completed', 'cancelled'), false)
 $$;
 CREATE INDEX project_schedules_by_status ON project_schedules
-    (orrery_internal.schedule_ended(data), created DESC, id);
+    (vada_internal.schedule_ended(data), created DESC, id);
 CREATE INDEX project_schedules_project_status ON project_schedules
-    (project_host, project_dir, orrery_internal.schedule_ended(data), created DESC, id);
+    (project_host, project_dir, vada_internal.schedule_ended(data), created DESC, id);
 CREATE TABLE project_schedule_runs (
     schedule_id TEXT NOT NULL,
     number BIGINT NOT NULL,

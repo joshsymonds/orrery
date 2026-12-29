@@ -8,7 +8,7 @@ import (
 
 	"github.com/joshsymonds/vada/internal/clientinbox"
 	"github.com/joshsymonds/vada/internal/clientinbox/clientinboxtest"
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
 )
 
 // TestClientInboxInterfaces checks the fakes and the empty implementations against the Registry and Queue interfaces,
@@ -104,7 +104,7 @@ func TestClientInboxInterfaces(t *testing.T) {
 	t.Run("a fake registry tells its listener of a stream's end and of a foreground change", func(t *testing.T) {
 		t.Parallel()
 		registry := clientinboxtest.NewRegistry()
-		registry.SetDevice(&orreryv1.Device{Id: "dev-1", User: "owner@example.com"})
+		registry.SetDevice(&vadav1.Device{Id: "dev-1", User: "owner@example.com"})
 		var events []clientinbox.RegistryEvent
 		stop := registry.Listen(func(e clientinbox.RegistryEvent) { events = append(events, e) })
 		defer stop()

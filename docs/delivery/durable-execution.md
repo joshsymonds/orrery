@@ -17,7 +17,7 @@ echo '{"designId":"list","part":"environment"}' | vada delivery inspect
 echo '{"designId":"list","generation":1,"operationId":"plain","environment":{"activate":"host"}}' | vada delivery control
 ```
 
-For a plain source you can also set `git config --local orrery.environment host` before commissioning.
+For a plain source you can also set `git config --local vada.environment host` before commissioning.
 Run the following kind of control from the selected project context to register exported values.
 Use only test-scoped values appropriate for everyone who can run project code.
 

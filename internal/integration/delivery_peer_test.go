@@ -14,7 +14,7 @@ import (
 
 	"google.golang.org/protobuf/encoding/protojson"
 
-	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
+	v1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
 	"github.com/joshsymonds/vada/internal/waittest"
 )
 
@@ -88,7 +88,7 @@ func (p *deliveryProject) script(t *testing.T) {
 			python,
 			script,
 			sock,
-			filepath.Join(os.Getenv(binDirEnv), "orrery"),
+			filepath.Join(os.Getenv(binDirEnv), "vada"),
 		),
 		0o700,
 	); err != nil {
@@ -98,7 +98,7 @@ func (p *deliveryProject) script(t *testing.T) {
 	p.env = append(p.env, "XDG_CONFIG_HOME="+config, "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null")
 	stepReadoptWrite(
 		t,
-		filepath.Join(config, "orrery", "role-definitions.toml"),
+		filepath.Join(config, "vada", "role-definitions.toml"),
 		"[example-peer]\nharness = \"claude\"\n",
 	)
 }

@@ -6,7 +6,7 @@ import (
 
 	"connectrpc.com/connect"
 
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
 	"github.com/joshsymonds/vada/internal/store"
 )
 
@@ -17,7 +17,7 @@ const subAgentParent = "toolu_agent"
 // subAgentParent, the sub-agent's lines, the Agent's result, and a reply after it. The sub-agent's lines are an Edit call
 // toolu_inner and its result, which adds 3 lines and removes 1, and a text block and a thinking block that make no item.
 // It returns the items the conversation shows, oldest first.
-func writeSubAgentLines(t *testing.T, s *store.Store) []*orreryv1.ConversationItem {
+func writeSubAgentLines(t *testing.T, s *store.Store) []*vadav1.ConversationItem {
 	t.Helper()
 	applyEngineOps(t, s,
 		store.EnginePrompt{ID: eventEngine, Text: "survey the build"},
@@ -48,7 +48,7 @@ func writeSubAgentLines(t *testing.T, s *store.Store) []*orreryv1.ConversationIt
 		},
 		store.EngineBlock{ID: eventEngine, Kind: "text", Role: "assistant", MessageID: "msg-5", Text: "Done."},
 	)
-	return []*orreryv1.ConversationItem{
+	return []*vadav1.ConversationItem{
 		{Kind: "prompt", Time: eventAt, Text: "survey the build"},
 		{Kind: "reply", Time: eventAt, Text: "Delegating."},
 		{Kind: "tool", Time: eventAt, Tool: "Agent", Input: "survey the build", Id: subAgentParent},
@@ -67,7 +67,7 @@ func writeSubAgentLines(t *testing.T, s *store.Store) []*orreryv1.ConversationIt
 // text and thinking, and holds the conversation's own items with an empty parent.
 func TestSubAgentLinesStreamServesInnerToolLinesWithTheirParent(t *testing.T) {
 	t.Parallel()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openEventStore(t, path)
 	addEngine(t, s)
 	want := writeSubAgentLines(t, s)
@@ -84,13 +84,13 @@ func TestSubAgentLinesStreamServesInnerToolLinesWithTheirParent(t *testing.T) {
 // the sub-agent's text and thinking, and the conversation's own items with an empty parent.
 func TestSubAgentLinesOlderServesInnerToolLinesWithTheirParent(t *testing.T) {
 	t.Parallel()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openEventStore(t, path)
 	addEngine(t, s)
 	want := writeSubAgentLines(t, s)
 	client := sessionsWatchClient(t, sessionsHandler(t, store.NewReader(path), nil, nil, 0))
 
-	resp, err := client.Older(t.Context(), connect.NewRequest(&orreryv1.SessionsOlderRequest{
+	resp, err := client.Older(t.Context(), connect.NewRequest(&vadav1.SessionsOlderRequest{
 		Id: eventEngine, Before: 1000,
 	}))
 	if err != nil {

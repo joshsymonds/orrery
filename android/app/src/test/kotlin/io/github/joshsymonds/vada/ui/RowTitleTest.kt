@@ -13,19 +13,19 @@ import io.github.joshsymonds.vada.api.Pane
 import io.github.joshsymonds.vada.api.Reply
 import io.github.joshsymonds.vada.api.StreamEnd
 import io.github.joshsymonds.vada.awaitUntil
-import io.github.joshsymonds.orrery.gen.orrery.v1.ConversationResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.ConversationState
-import io.github.joshsymonds.orrery.gen.orrery.v1.ArchiveResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.UnarchiveResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.HeadlessSession
-import io.github.joshsymonds.orrery.gen.orrery.v1.HostStatusResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.ListHeadlessResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.MarkSeenResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.OpenRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.Pane as PaneProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.SeenResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.SessionsWatchConversationResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.WatchConversationResponse
+import io.github.joshsymonds.vada.gen.vada.v1.ConversationResponse
+import io.github.joshsymonds.vada.gen.vada.v1.ConversationState
+import io.github.joshsymonds.vada.gen.vada.v1.ArchiveResponse
+import io.github.joshsymonds.vada.gen.vada.v1.UnarchiveResponse
+import io.github.joshsymonds.vada.gen.vada.v1.HeadlessSession
+import io.github.joshsymonds.vada.gen.vada.v1.HostStatusResponse
+import io.github.joshsymonds.vada.gen.vada.v1.ListHeadlessResponse
+import io.github.joshsymonds.vada.gen.vada.v1.MarkSeenResponse
+import io.github.joshsymonds.vada.gen.vada.v1.OpenRequest
+import io.github.joshsymonds.vada.gen.vada.v1.Pane as PaneProto
+import io.github.joshsymonds.vada.gen.vada.v1.SeenResponse
+import io.github.joshsymonds.vada.gen.vada.v1.SessionsWatchConversationResponse
+import io.github.joshsymonds.vada.gen.vada.v1.WatchConversationResponse
 import io.github.joshsymonds.vada.mainThreadComposeRule
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -57,15 +57,15 @@ class RowTitleTest {
         const val SEQ = 1L
         const val TWO_DAYS_SECONDS = 2L * 24 * 60 * 60
         const val BASH_QUESTION = """{"tool":"Bash","input":{"command":"echo synthetic"}}"""
-        const val PANE_WATCH = "/orrery.v1.Panes/WatchConversation"
-        const val PANE_CONVERSATION = "/orrery.v1.Panes/Conversation"
-        const val SESSION_WATCH = "/orrery.v1.Sessions/WatchConversation"
-        const val HOST_STATUS = "/orrery.v1.Host/Status"
-        const val LIST_HEADLESS = "/orrery.v1.Sessions/ListHeadless"
-        const val MARK_SEEN = "/orrery.v1.Panes/MarkSeen"
-        const val CONTROL_SEEN = "/orrery.v1.Control/Seen"
-        const val CONTROL_ARCHIVE = "/orrery.v1.Control/Archive"
-        const val CONTROL_UNARCHIVE = "/orrery.v1.Control/Unarchive"
+        const val PANE_WATCH = "/vada.v1.Panes/WatchConversation"
+        const val PANE_CONVERSATION = "/vada.v1.Panes/Conversation"
+        const val SESSION_WATCH = "/vada.v1.Sessions/WatchConversation"
+        const val HOST_STATUS = "/vada.v1.Host/Status"
+        const val LIST_HEADLESS = "/vada.v1.Sessions/ListHeadless"
+        const val MARK_SEEN = "/vada.v1.Panes/MarkSeen"
+        const val CONTROL_SEEN = "/vada.v1.Control/Seen"
+        const val CONTROL_ARCHIVE = "/vada.v1.Control/Archive"
+        const val CONTROL_UNARCHIVE = "/vada.v1.Control/Unarchive"
     }
 
     @get:Rule
@@ -133,7 +133,7 @@ class RowTitleTest {
         .setQuestion(question)
         .setQuestionHash(if (question.isEmpty()) "" else "abc123")
         .setNewestReply(NOW - 60)
-        .setOrreryId(TMUX_SESSION)
+        .setVadaId(TMUX_SESSION)
         .build()
 
     /** A pane's watch delta: its state, which carries the pane, at the transcript and seq the stream is at. */

@@ -16,12 +16,12 @@ import (
 )
 
 func TestUsageSourcesHolderPrivacy(t *testing.T) {
-	const init = `{"id":"codex:initialize","method":"initialize","params":{"clientInfo":{"name":"orrery","version":"1.0.0+quota.1"}}}` + "\n"
+	const init = `{"id":"codex:initialize","method":"initialize","params":{"clientInfo":{"name":"vada","version":"1.0.0+quota.1"}}}` + "\n"
 	const boot = "{\"id\":\"codex:initialize\",\"result\":{}}\n{\"id\":\"codex:thread\",\"result\":{}}\n"
 	const ordinary = "  { \"method\": \"item/agentMessage/delta\", \"params\": {\"delta\":\"hello\"} }\r\n"
 	const quota = `{"method":"account/rateLimits/updated","params":{"rateLimits":{"primary":{"usedPercent":25},"planType":"private-plan"}}}` + "\n"
 	const changed = `{"method":"account/updated","params":{"workspaceName":"private-name"}}` + "\n"
-	const prefix = `{"id":"orrery:account:1",`
+	const prefix = `{"id":"vada:account:1",`
 	const result = `"result":{"account":{"type":"chatgpt","email":"private-marker","workspaceName":"private-name"},"userId":"private-id"`
 	const routing = `,"workspaceRouting":{"chatgptAccountId":"private-scope"}}}`
 	for _, tc := range []struct {
@@ -58,7 +58,7 @@ printf 'private-diagnostic' >&2`
 				ordinary+quota+changed+quota,
 			)
 			if !strings.HasPrefix(stream, boot+ordinary) || strings.Contains(stream, "private-") ||
-				strings.Contains(stream, "orrery:account:") {
+				strings.Contains(stream, "vada:account:") {
 				t.Fatal("raw private material or damaged adjacent frames in spool")
 			}
 			frames := strings.Split(strings.TrimPrefix(stream, boot+ordinary), "\n")
@@ -67,7 +67,7 @@ printf 'private-diagnostic' >&2`
 			}
 			for i, frame := range frames[:2] {
 				var got struct {
-					Key    session.QuotaKey `json:"orreryQuota"`
+					Key    session.QuotaKey `json:"vadaQuota"`
 					Method string           `json:"method"`
 				}
 				if err := json.Unmarshal([]byte(frame), &got); err != nil {

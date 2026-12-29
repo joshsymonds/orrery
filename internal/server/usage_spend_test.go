@@ -11,8 +11,8 @@ import (
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/proto"
 
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
-	"github.com/joshsymonds/vada/internal/gen/orrery/v1/orreryv1connect"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
+	"github.com/joshsymonds/vada/internal/gen/vada/v1/vadav1connect"
 	"github.com/joshsymonds/vada/internal/ledger"
 	"github.com/joshsymonds/vada/internal/server"
 )
@@ -117,12 +117,12 @@ func newSpendHandler(t *testing.T, reader *ledger.Reader) http.Handler {
 
 // usageSpendClient serves handler on an httptest server and returns a generated Usage client whose requests carry
 // allowedLogin and the client header.
-func usageSpendClient(t *testing.T, handler http.Handler) orreryv1connect.UsageClient {
+func usageSpendClient(t *testing.T, handler http.Handler) vadav1connect.UsageClient {
 	t.Helper()
 	srv := httptest.NewServer(handler)
 	t.Cleanup(srv.Close)
 	httpClient := &http.Client{Transport: headerTransport{base: http.DefaultTransport, login: allowedLogin}}
-	return orreryv1connect.NewUsageClient(httpClient, srv.URL)
+	return vadav1connect.NewUsageClient(httpClient, srv.URL)
 }
 
 // fullScanOfRequests reports whether a query plan row is a full scan of the requests table, with or without an index
@@ -145,11 +145,11 @@ func TestUsageSpend(t *testing.T) {
 	usage := usageSpendClient(t, newSpendHandler(t, ledger.NewReader(path)))
 
 	t.Run("seats over the half-open window", func(t *testing.T) {
-		got, err := usage.Spend(ctx, connect.NewRequest(&orreryv1.UsageSpendRequest{From: spendFrom, To: spendTo}))
+		got, err := usage.Spend(ctx, connect.NewRequest(&vadav1.UsageSpendRequest{From: spendFrom, To: spendTo}))
 		if err != nil {
 			t.Fatalf("Spend: %v", err)
 		}
-		want := map[string]*orreryv1.UsageSeatSpend{
+		want := map[string]*vadav1.UsageSeatSpend{
 			spendSeatA: {Seat: spendSeatA, BilledCostNanoUsd: 340, ListCostNanoUsd: 510, UnknownCostRequests: 1},
 			spendSeatB: {Seat: spendSeatB, BilledCostNanoUsd: 300, ListCostNanoUsd: 300, UnknownCostRequests: 1},
 		}
@@ -219,7 +219,7 @@ func TestUsageSpend(t *testing.T) {
 	})
 
 	t.Run("window ending before it starts", func(t *testing.T) {
-		_, err := usage.Spend(ctx, connect.NewRequest(&orreryv1.UsageSpendRequest{From: spendTo, To: spendFrom}))
+		_, err := usage.Spend(ctx, connect.NewRequest(&vadav1.UsageSpendRequest{From: spendTo, To: spendFrom}))
 		if code := connect.CodeOf(err); code != connect.CodeInvalidArgument {
 			t.Errorf("Spend with to < from: code %v, want %v (err %v)", code, connect.CodeInvalidArgument, err)
 		}
@@ -227,7 +227,7 @@ func TestUsageSpend(t *testing.T) {
 
 	t.Run("no ledger", func(t *testing.T) {
 		unavailable := usageSpendClient(t, newSpendHandler(t, nil))
-		_, err := unavailable.Spend(ctx, connect.NewRequest(&orreryv1.UsageSpendRequest{From: spendFrom, To: spendTo}))
+		_, err := unavailable.Spend(ctx, connect.NewRequest(&vadav1.UsageSpendRequest{From: spendFrom, To: spendTo}))
 		if code := connect.CodeOf(err); code != connect.CodeUnavailable {
 			t.Errorf("Spend with no ledger: code %v, want %v (err %v)", code, connect.CodeUnavailable, err)
 		}

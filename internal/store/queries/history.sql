@@ -1,7 +1,7 @@
 -- name: ServiceEventsAfter :many
 SELECT e.seq, e.kind, e.at, e.payload,
     CASE WHEN e.kind = 'engine_block' THEN COALESCE((
-        SELECT orrery_internal.project_json(p.payload) ->> 'promptId' FROM events p
+        SELECT vada_internal.project_json(p.payload) ->> 'promptId' FROM events p
         WHERE p.session_id = e.session_id AND p.kind = 'engine_prompt' AND p.seq < e.seq
         ORDER BY p.seq DESC LIMIT 1
     ), '') ELSE '' END::text AS reply_to
@@ -12,7 +12,7 @@ ORDER BY e.seq LIMIT sqlc.arg('limit')::bigint;
 -- name: ServiceEventsBefore :many
 SELECT e.seq, e.kind, e.at, e.payload,
     CASE WHEN e.kind = 'engine_block' THEN COALESCE((
-        SELECT orrery_internal.project_json(p.payload) ->> 'promptId' FROM events p
+        SELECT vada_internal.project_json(p.payload) ->> 'promptId' FROM events p
         WHERE p.session_id = e.session_id AND p.kind = 'engine_prompt' AND p.seq < e.seq
         ORDER BY p.seq DESC LIMIT 1
     ), '') ELSE '' END::text AS reply_to

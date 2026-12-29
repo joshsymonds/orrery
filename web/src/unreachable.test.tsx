@@ -15,7 +15,7 @@ import {
   HostStatusResponseSchema,
   type Pane,
   PaneSchema,
-} from "./gen/orrery/v1/orrery_pb";
+} from "./gen/vada/v1/vada_pb";
 import { type HostSight, sightOf } from "./hostreach";
 import { InboxRow, type RowMore } from "./inboxrow";
 import { type Row, rowsFrom } from "./rows";

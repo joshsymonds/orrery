@@ -142,7 +142,7 @@ func (l *Local) Launch(ctx context.Context, spec Spec) (*session.Attached, error
 		StateDir:           l.cfg.StateDir,
 		Environ: append(
 			l.cfg.Environ[:len(l.cfg.Environ):len(l.cfg.Environ)],
-			"ORRERY_LANGUAGE_ROOT="+spec.Dir,
+			"VADA_LANGUAGE_ROOT="+spec.Dir,
 			fmt.Sprintf("%s=%d", protocol.EnvGeneration, spec.Generation),
 		),
 	})
@@ -196,7 +196,7 @@ type stepMCPDocument struct {
 
 // stepMCPConfig returns the --mcp-config JSON of a step: its only server is Vada's step MCP server, run as
 // `<binary> mcp --step` with binary the absolute path holder.Binary("") resolves on this host. The server takes no env,
-// since claude starts it with its own environment, which carries ORRERY_SESSION. It fails when the client cannot be
+// since claude starts it with its own environment, which carries VADA_SESSION. It fails when the client cannot be
 // resolved, before claude runs.
 func stepMCPConfig() (string, error) {
 	binary, err := holder.Binary("")
@@ -204,7 +204,7 @@ func stepMCPConfig() (string, error) {
 		return "", fmt.Errorf("step MCP server: %w", err)
 	}
 	doc := stepMCPDocument{MCPServers: map[string]stepMCPServer{
-		"orrery": {Command: binary, Args: []string{"mcp", "--step"}},
+		"vada": {Command: binary, Args: []string{"mcp", "--step"}},
 	}}
 	data, err := json.Marshal(doc)
 	if err != nil {

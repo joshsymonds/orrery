@@ -24,10 +24,10 @@ import io.github.joshsymonds.vada.api.LocalLiveStreams
 import io.github.joshsymonds.vada.api.VadaClient
 import io.github.joshsymonds.vada.api.Quiescence
 import io.github.joshsymonds.vada.awaitUntil
-import io.github.joshsymonds.orrery.gen.orrery.v1.Alert
-import io.github.joshsymonds.orrery.gen.orrery.v1.HostStatusResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.ListHeadlessResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.PanesListResponse
+import io.github.joshsymonds.vada.gen.vada.v1.Alert
+import io.github.joshsymonds.vada.gen.vada.v1.HostStatusResponse
+import io.github.joshsymonds.vada.gen.vada.v1.ListHeadlessResponse
+import io.github.joshsymonds.vada.gen.vada.v1.PanesListResponse
 import io.github.joshsymonds.vada.mainThreadComposeRule
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -43,12 +43,12 @@ class PaneListNoticesTest {
     private companion object {
         const val NOW = 1_700_000_000L
         const val HOST = "example-host"
-        const val HOST_STATUS = "/orrery.v1.Host/Status"
-        const val PANES_LIST = "/orrery.v1.Panes/List"
-        const val LIST_HEADLESS = "/orrery.v1.Sessions/ListHeadless"
-        const val NOTICES_LIST = "/orrery.v1.Notices/List"
-        const val INBOX_LIST = "/orrery.v1.Inbox/List"
-        const val ALERT_PREFERENCES = "orrery-alerts"
+        const val HOST_STATUS = "/vada.v1.Host/Status"
+        const val PANES_LIST = "/vada.v1.Panes/List"
+        const val LIST_HEADLESS = "/vada.v1.Sessions/ListHeadless"
+        const val NOTICES_LIST = "/vada.v1.Notices/List"
+        const val INBOX_LIST = "/vada.v1.Inbox/List"
+        const val ALERT_PREFERENCES = "vada-alerts"
         const val SIXTY_SECONDS = 60_000L
         const val ALERT_EVERY = 10_000L
         const val BELL = "open-notices"

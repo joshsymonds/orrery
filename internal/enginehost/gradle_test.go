@@ -216,7 +216,7 @@ func TestGradleEnvironTakesTheMachinesGradleSettings(t *testing.T) {
 	if err := os.MkdirAll(initDir, 0o700); err != nil {
 		t.Fatalf("make the stale init.d: %v", err)
 	}
-	stale := filepath.Join(initDir, "orrery-build-lock.gradle")
+	stale := filepath.Join(initDir, "vada-build-lock.gradle")
 	if err := os.WriteFile(stale, []byte("// stale lock\n"), 0o600); err != nil {
 		t.Fatalf("write %s: %v", stale, err)
 	}
@@ -284,8 +284,8 @@ func TestMachineGradleDirIsInTheVadaConfigDirectory(t *testing.T) {
 		vars map[string]string
 		want string
 	}{
-		{map[string]string{"XDG_CONFIG_HOME": "/cfg", "HOME": "/home/u"}, "/cfg/orrery/gradle"},
-		{map[string]string{"HOME": "/home/u"}, "/home/u/.config/orrery/gradle"},
+		{map[string]string{"XDG_CONFIG_HOME": "/cfg", "HOME": "/home/u"}, "/cfg/vada/gradle"},
+		{map[string]string{"HOME": "/home/u"}, "/home/u/.config/vada/gradle"},
 		{map[string]string{}, ""},
 	} {
 		if got := MachineGradleDir(env(tc.vars)); got != tc.want {

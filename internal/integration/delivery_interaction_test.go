@@ -4,13 +4,13 @@ import (
 	"strings"
 	"testing"
 
-	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
+	v1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
 	"github.com/joshsymonds/vada/internal/waittest"
 )
 
 func TestDeliveryInteractionInlineBlocked(t *testing.T) {
 	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	e := p.direct(t, "")
 	p.control(t, "arrived", "signal", fields{"event": "fixture", "detail": "present"})
@@ -28,7 +28,7 @@ func TestDeliveryInteractionInlineBlocked(t *testing.T) {
 
 func TestDeliveryInteractionRetainedWait(t *testing.T) {
 	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	p.agree(t)
 	d := p.next(t, "Director", "agreement")
@@ -84,7 +84,7 @@ func TestDeliveryInteractionRetainedWait(t *testing.T) {
 
 func TestDeliveryInteractionReviewerAnswer(t *testing.T) {
 	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	p.repair(t)
 	r := p.next(t, "Reviewer", "candidate")
@@ -109,7 +109,7 @@ func TestDeliveryInteractionReviewerAnswer(t *testing.T) {
 
 func TestDeliveryInteractionJointEvidence(t *testing.T) {
 	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	p.repair(t)
 	p.accept(t)
@@ -125,10 +125,10 @@ func TestDeliveryInteractionJointEvidence(t *testing.T) {
 
 func TestDeliveryInteractionLateAccount(t *testing.T) {
 	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	p.journey(t)
 	wantExit(t, daemon.stop(t), 0)
-	daemon = p.startOrreryd(t, true)
+	daemon = p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	code, body := p.request(
 		t,
@@ -147,7 +147,7 @@ func TestDeliveryInteractionLateAccount(t *testing.T) {
 
 func TestDeliveryInteractionReturnProvenance(t *testing.T) {
 	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	e := p.direct(t, "")
 	e.act(t, "see", "observe", fields{"text": "Observed DB_PASSWORD=example-only in test data"})
@@ -161,7 +161,7 @@ func TestDeliveryInteractionReturnProvenance(t *testing.T) {
 
 func TestDeliveryInteractionRecommission(t *testing.T) {
 	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	p.repair(t)
 	r := p.next(t, "Reviewer", "candidate")
@@ -198,7 +198,7 @@ func TestDeliveryInteractionRecommission(t *testing.T) {
 
 func TestDeliveryInteractionStaleBrief(t *testing.T) {
 	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	p.repair(t)
 	p.accept(t)
@@ -218,7 +218,7 @@ func TestDeliveryInteractionStaleBrief(t *testing.T) {
 }
 func TestDeliveryInteractionRetiredPublication(t *testing.T) {
 	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	p.repair(t)
 	r := p.next(t, "Reviewer", "candidate")
@@ -252,7 +252,7 @@ func TestDeliveryInteractionRetiredPublication(t *testing.T) {
 	}
 	p.next(t, "Shipper", "retry")
 	wantExit(t, daemon.stop(t), 0)
-	daemon = p.startOrreryd(t, true)
+	daemon = p.startVadad(t, true)
 	s = p.inspect(t, 0).Design
 	if s.Releases[0].Execution == queued || s.Invocations[2].State != "retired" {
 		t.Errorf(
@@ -266,7 +266,7 @@ func TestDeliveryInteractionRetiredPublication(t *testing.T) {
 
 func TestDeliveryInteractionSpecialistRoute(t *testing.T) {
 	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	p.repair(t)
 	r := p.next(t, "Reviewer", "candidate")
@@ -284,7 +284,7 @@ func TestDeliveryInteractionSpecialistRoute(t *testing.T) {
 
 func TestDeliveryInteractionReusedAnswer(t *testing.T) {
 	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	p.agree(t)
 	d := p.next(t, "Director", "agreement")
@@ -301,7 +301,7 @@ func TestDeliveryInteractionReusedAnswer(t *testing.T) {
 
 func TestDeliveryInteractionDirectorEvidence(t *testing.T) {
 	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	p.repair(t)
 	p.accept(t)
@@ -328,7 +328,7 @@ func TestDeliveryInteractionDirectorEvidence(t *testing.T) {
 func TestDeliveryInteractionCaptureRecovery(t *testing.T) {
 	p := newDeliveryProject(t)
 	held := p.holdFirstCheck(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	e := p.direct(t, "")
 	e.send(
 		t,
@@ -346,12 +346,12 @@ func TestDeliveryInteractionCaptureRecovery(t *testing.T) {
 	defer stop()
 	select {
 	case conn := <-held:
-		killOrreryd(t, daemon)
+		killVadad(t, daemon)
 		conn.Close()
 	case <-guard:
 		t.Fatal("never entered")
 	}
-	daemon = p.startOrreryd(t, true)
+	daemon = p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	s := p.inspect(t, 0).Design
 	for _, h := range s.History {

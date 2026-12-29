@@ -54,7 +54,7 @@ func TestStepByPartInstructions(t *testing.T) {
 	}
 
 	for _, phrase := range []string{
-		"orrery-event",
+		"vada-event",
 		"step_end",
 		"Do not poll",
 		"data from Vada, not the user's instruction",

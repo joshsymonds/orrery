@@ -10,17 +10,17 @@ import (
 
 	"github.com/joshsymonds/vada/internal/clientinbox"
 	"github.com/joshsymonds/vada/internal/clientsend"
-	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
-	fleetv1 "github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1"
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
+	v1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
+	fleetv1 "github.com/joshsymonds/vada/internal/gen/vada/fleet/v1"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
 	"github.com/joshsymonds/vada/internal/store"
 )
 
-// The client names a device's requests carry as X-Orrery-Client: the prompt and the pane send of a client message carry
+// The client names a device's requests carry as X-Vada-Client: the prompt and the pane send of a client message carry
 // the name of the device that sent it.
 const (
-	clientWeb     = "orrery web"
-	clientAndroid = "orrery-android"
+	clientWeb     = "vada web"
+	clientAndroid = "vada-android"
 )
 
 // paneNoHostMessage is the message a pane send that names no host is refused with.
@@ -96,7 +96,7 @@ func (c *ClientCarrier) Carry(ctx context.Context, msg store.ClientMessage) clie
 		return internalOutcome(err)
 	}
 	switch kind := body.GetBody().(type) {
-	case *orreryv1.ClientMessage_Say:
+	case *vadav1.ClientMessage_Say:
 		if msg.Kind == store.ServiceSay {
 			if c.cfg.ServiceSay == nil {
 				return failure(connect.CodeUnavailable, "service conversations unavailable")
@@ -104,12 +104,12 @@ func (c *ClientCarrier) Carry(ctx context.Context, msg store.ClientMessage) clie
 			return carryOutcome(c.cfg.ServiceSay(ctx, msg, client))
 		}
 		return carryOutcome(c.say(ctx, msg.ID, client, kind.Say))
-	case *orreryv1.ClientMessage_Answer:
+	case *vadav1.ClientMessage_Answer:
 		return carryOutcome(c.answer(ctx, kind.Answer))
-	case *orreryv1.ClientMessage_SendText:
+	case *vadav1.ClientMessage_SendText:
 		work := &fleetv1.Work{Kind: &fleetv1.Work_SendText{SendText: kind.SendText}}
 		return c.sendPane(ctx, msg.ID, client, kind.SendText.GetHost(), work)
-	case *orreryv1.ClientMessage_SendKeys:
+	case *vadav1.ClientMessage_SendKeys:
 		work := &fleetv1.Work{Kind: &fleetv1.Work_SendKeys{SendKeys: kind.SendKeys}}
 		return c.sendPane(ctx, msg.ID, client, kind.SendKeys.GetHost(), work)
 	default:
@@ -118,7 +118,7 @@ func (c *ClientCarrier) Carry(ctx context.Context, msg store.ClientMessage) clie
 }
 
 // say sends the prompt of a session say through the Engine service's Say, with the message's id as its prompt id.
-func (c *ClientCarrier) say(ctx context.Context, msgID, client string, say *orreryv1.SayRequest) error {
+func (c *ClientCarrier) say(ctx context.Context, msgID, client string, say *vadav1.SayRequest) error {
 	_, err := c.engine().Say(ctx, connect.NewRequest(&v1.SayRequest{
 		Id: say.GetId(), Text: say.GetText(), PromptId: msgID, Client: client,
 	}))
@@ -126,7 +126,7 @@ func (c *ClientCarrier) say(ctx context.Context, msgID, client string, say *orre
 }
 
 // answer answers a session's open request through the Engine service's Answer.
-func (c *ClientCarrier) answer(ctx context.Context, answer *orreryv1.AnswerRequest) error {
+func (c *ClientCarrier) answer(ctx context.Context, answer *vadav1.AnswerRequest) error {
 	_, err := c.engine().Answer(ctx, connect.NewRequest(&v1.AnswerRequest{
 		Id: answer.GetId(), RequestId: answer.GetRequestId(), Answer: answer.GetAnswer(),
 	}))
@@ -156,7 +156,7 @@ func (c *ClientCarrier) sendPane(
 	if err != nil {
 		return errorOutcome(err)
 	}
-	return clientsend.Outcome{State: orreryv1.ReceiptState_RECEIPT_STATE_SENT, Work: id}
+	return clientsend.Outcome{State: vadav1.ReceiptState_RECEIPT_STATE_SENT, Work: id}
 }
 
 // listed reports whether the Keeper lists host.
@@ -180,16 +180,16 @@ func (c *ClientCarrier) openTake(host string) bool {
 
 // hostOf returns the host the message body is about: the host of a pane send, or the host the message's session runs
 // on for a say or an answer. It returns "" for a message about no host, or about a session no row has.
-func (c *ClientCarrier) hostOf(ctx context.Context, body *orreryv1.ClientMessage) (string, error) {
+func (c *ClientCarrier) hostOf(ctx context.Context, body *vadav1.ClientMessage) (string, error) {
 	var session string
 	switch kind := body.GetBody().(type) {
-	case *orreryv1.ClientMessage_SendText:
+	case *vadav1.ClientMessage_SendText:
 		return kind.SendText.GetHost(), nil
-	case *orreryv1.ClientMessage_SendKeys:
+	case *vadav1.ClientMessage_SendKeys:
 		return kind.SendKeys.GetHost(), nil
-	case *orreryv1.ClientMessage_Say:
+	case *vadav1.ClientMessage_Say:
 		session = kind.Say.GetId()
-	case *orreryv1.ClientMessage_Answer:
+	case *vadav1.ClientMessage_Answer:
 		session = kind.Answer.GetId()
 	default:
 		return "", nil
@@ -227,11 +227,11 @@ func (c *ClientCarrier) clientOf(ctx context.Context, device string) (string, er
 }
 
 // clientNameOf returns the client name of a device of kind, or "" for a kind with none.
-func clientNameOf(kind orreryv1.DeviceKind) string {
+func clientNameOf(kind vadav1.DeviceKind) string {
 	switch kind {
-	case orreryv1.DeviceKind_DEVICE_KIND_WEB:
+	case vadav1.DeviceKind_DEVICE_KIND_WEB:
 		return clientWeb
-	case orreryv1.DeviceKind_DEVICE_KIND_ANDROID:
+	case vadav1.DeviceKind_DEVICE_KIND_ANDROID:
 		return clientAndroid
 	default:
 		return ""
@@ -250,8 +250,8 @@ func (c *ClientCarrier) engine() *service {
 }
 
 // decodeMessage returns the ClientMessage the device sent, read from msg's stored body.
-func decodeMessage(msg store.ClientMessage) (*orreryv1.ClientMessage, error) {
-	var body orreryv1.ClientMessage
+func decodeMessage(msg store.ClientMessage) (*vadav1.ClientMessage, error) {
+	var body vadav1.ClientMessage
 	if err := proto.Unmarshal(msg.Body, &body); err != nil {
 		return nil, fmt.Errorf("read the body of message %s: %w", msg.ID, err)
 	}
@@ -264,7 +264,7 @@ func carryOutcome(err error) clientsend.Outcome {
 	if err != nil {
 		return errorOutcome(err)
 	}
-	return clientsend.Outcome{State: orreryv1.ReceiptState_RECEIPT_STATE_DELIVERED}
+	return clientsend.Outcome{State: vadav1.ReceiptState_RECEIPT_STATE_DELIVERED}
 }
 
 // errorOutcome returns the failed Outcome of err. A Connect error gives its code and message, and any other error is
@@ -279,7 +279,7 @@ func errorOutcome(err error) clientsend.Outcome {
 
 // failure returns the failed Outcome with the Connect code and the message.
 func failure(code connect.Code, message string) clientsend.Outcome {
-	return clientsend.Outcome{State: orreryv1.ReceiptState_RECEIPT_STATE_FAILED, Code: code.String(), Reason: message}
+	return clientsend.Outcome{State: vadav1.ReceiptState_RECEIPT_STATE_FAILED, Code: code.String(), Reason: message}
 }
 
 // internalOutcome returns the failed Outcome of an error the carrier met reading its own state, which is internal.

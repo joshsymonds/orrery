@@ -21,12 +21,12 @@ import io.github.joshsymonds.vada.api.LocalLiveStreams
 import io.github.joshsymonds.vada.api.VadaClient
 import io.github.joshsymonds.vada.api.Quiescence
 import io.github.joshsymonds.vada.awaitUntil
-import io.github.joshsymonds.orrery.gen.orrery.v1.HostStatusResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.ListHeadlessResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.ListResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.Pane as PaneProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.PanesListResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.Session as SessionProto
+import io.github.joshsymonds.vada.gen.vada.v1.HostStatusResponse
+import io.github.joshsymonds.vada.gen.vada.v1.ListHeadlessResponse
+import io.github.joshsymonds.vada.gen.vada.v1.ListResponse
+import io.github.joshsymonds.vada.gen.vada.v1.Pane as PaneProto
+import io.github.joshsymonds.vada.gen.vada.v1.PanesListResponse
+import io.github.joshsymonds.vada.gen.vada.v1.Session as SessionProto
 import io.github.joshsymonds.vada.mainThreadComposeRule
 import io.github.joshsymonds.vada.push.PushNotifier
 import org.junit.Assert.assertEquals
@@ -51,16 +51,16 @@ class InboxDroidTickTest {
         const val ALPHA = "/home/user/alpha"
         const val BETA = "/home/user/beta"
         const val HOST = "example-host"
-        const val PANES_LIST = "/orrery.v1.Panes/List"
-        const val SESSIONS_LIST = "/orrery.v1.Sessions/List"
-        const val LIST_HEADLESS = "/orrery.v1.Sessions/ListHeadless"
-        const val HOST_STATUS = "/orrery.v1.Host/Status"
-        const val INBOX_LIST = "/orrery.v1.Inbox/List"
-        const val ACCOUNTS_LIST = "/orrery.v1.Accounts/List"
-        const val ROUTES_GET = "/orrery.v1.Routes/Get"
-        const val USAGE_READINGS = "/orrery.v1.Usage/Readings"
-        const val USAGE_SPEND = "/orrery.v1.Usage/Spend"
-        const val DEVICE_PREFERENCES = "orrery-device"
+        const val PANES_LIST = "/vada.v1.Panes/List"
+        const val SESSIONS_LIST = "/vada.v1.Sessions/List"
+        const val LIST_HEADLESS = "/vada.v1.Sessions/ListHeadless"
+        const val HOST_STATUS = "/vada.v1.Host/Status"
+        const val INBOX_LIST = "/vada.v1.Inbox/List"
+        const val ACCOUNTS_LIST = "/vada.v1.Accounts/List"
+        const val ROUTES_GET = "/vada.v1.Routes/Get"
+        const val USAGE_READINGS = "/vada.v1.Usage/Readings"
+        const val USAGE_SPEND = "/vada.v1.Usage/Spend"
+        const val DEVICE_PREFERENCES = "vada-device"
         const val ALPHA_TAG = "project:$HOST|$ALPHA"
         const val BETA_TAG = "project:$HOST|$BETA"
         const val MOVING_PANE = "%1"
@@ -93,7 +93,7 @@ class InboxDroidTickTest {
         .setQuestion("")
         .setQuestionHash("")
         .setNewestReply(NOW - 60)
-        .setOrreryId(vadaId)
+        .setVadaId(vadaId)
         .setClaudeSession("synthetic-claude-$id")
         .build()
 

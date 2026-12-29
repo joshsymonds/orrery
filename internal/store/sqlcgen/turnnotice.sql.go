@@ -10,15 +10,15 @@ import (
 )
 
 const deferredReply = `-- name: DeferredReply :one
-SELECT CAST(orrery_internal.project_json(b.payload) #>> '{text}' AS text)
+SELECT CAST(vada_internal.project_json(b.payload) #>> '{text}' AS text)
 FROM events b WHERE b.session_id = $1 AND b.seq < $2
   AND b.seq > COALESCE((SELECT t.seq FROM events t
     WHERE t.session_id = $1 AND t.kind = 'engine_turn_ended'
       AND t.seq < $2 ORDER BY t.seq DESC LIMIT 1), 0)
   AND b.kind = 'engine_block'
-  AND (orrery_internal.project_json(b.payload) #>> '{role}') = 'assistant'
-  AND (orrery_internal.project_json(b.payload) #>> '{kind}') = 'text'
-  AND (orrery_internal.project_json(b.payload) #>> '{parentToolUseId}') = ''
+  AND (vada_internal.project_json(b.payload) #>> '{role}') = 'assistant'
+  AND (vada_internal.project_json(b.payload) #>> '{kind}') = 'text'
+  AND (vada_internal.project_json(b.payload) #>> '{parentToolUseId}') = ''
 ORDER BY b.seq DESC LIMIT 1
 `
 
@@ -44,7 +44,7 @@ WITH latest AS (
     SELECT e.seq FROM events e
     WHERE e.session_id = $1 AND e.seq < (SELECT seq FROM latest)
       AND e.kind = 'engine_changed'
-      AND (orrery_internal.project_json(e.payload) #>> '{fields,state}')
+      AND (vada_internal.project_json(e.payload) #>> '{fields,state}')
           IN ('done', 'stopped', 'interrupted', 'failed', 'lost')
     ORDER BY e.seq DESC LIMIT 1
 ), answers AS (
@@ -52,8 +52,8 @@ WITH latest AS (
     FROM events t WHERE t.session_id = $1 AND t.kind = 'engine_turn_ended'
       AND t.seq > COALESCE((SELECT seq FROM boundary), 0)
 )
-SELECT CAST(COALESCE(orrery_internal.project_json(p.payload) #>> '{sender}', '') AS text) AS sender,
-       CAST(COALESCE(orrery_internal.project_json(p.payload) #>> '{promptId}', '') AS text) AS prompt_id,
+SELECT CAST(COALESCE(vada_internal.project_json(p.payload) #>> '{sender}', '') AS text) AS sender,
+       CAST(COALESCE(vada_internal.project_json(p.payload) #>> '{promptId}', '') AS text) AS prompt_id,
        a.seq AS turn_seq
 FROM answers a LEFT JOIN events p
   ON p.session_id = $1 AND p.kind = 'engine_prompt'

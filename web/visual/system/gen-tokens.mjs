@@ -256,7 +256,7 @@ function kotlinText() {
 
   return [
     `// ${NOTE}`,
-    'package io.github.joshsymonds.orrery.ui.theme',
+    'package io.github.joshsymonds.vada.ui.theme',
     '',
     'import androidx.compose.animation.core.CubicBezierEasing',
     'import androidx.compose.animation.core.Easing',
@@ -301,7 +301,7 @@ const outputs = [
   ['web/visual/system/tokens.css', cssText(SYSTEM_HEAD)],
   ['web/src/tokens.css', cssText(`/* ${NOTE} */`)],
   ['web/src/tokens/rules.ts', rulesText()],
-  ['android/app/src/main/kotlin/io/github/joshsymonds/orrery/ui/theme/VadaTokens.kt', kotlinText()],
+  ['android/app/src/main/kotlin/io/github/joshsymonds/vada/ui/theme/VadaTokens.kt', kotlinText()],
 ];
 
 const matches = (file, text) => fs.existsSync(file) && fs.readFileSync(file, 'utf8') === text;

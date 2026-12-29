@@ -1,16 +1,16 @@
 package io.github.joshsymonds.vada.api
 
 import com.connectrpc.Code
-import io.github.joshsymonds.orrery.gen.orrery.v1.ArchiveRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.ArchiveResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.UnarchiveRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.UnarchiveResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.HeadlessSession as HeadlessSessionProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.ListHeadlessResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.ListResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.Pane as PaneProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.PanesListResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.Session as SessionProto
+import io.github.joshsymonds.vada.gen.vada.v1.ArchiveRequest
+import io.github.joshsymonds.vada.gen.vada.v1.ArchiveResponse
+import io.github.joshsymonds.vada.gen.vada.v1.UnarchiveRequest
+import io.github.joshsymonds.vada.gen.vada.v1.UnarchiveResponse
+import io.github.joshsymonds.vada.gen.vada.v1.HeadlessSession as HeadlessSessionProto
+import io.github.joshsymonds.vada.gen.vada.v1.ListHeadlessResponse
+import io.github.joshsymonds.vada.gen.vada.v1.ListResponse
+import io.github.joshsymonds.vada.gen.vada.v1.Pane as PaneProto
+import io.github.joshsymonds.vada.gen.vada.v1.PanesListResponse
+import io.github.joshsymonds.vada.gen.vada.v1.Session as SessionProto
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
 import org.junit.Test
@@ -22,7 +22,7 @@ class VadaClientInboxTest {
             server.respond(
                 PANES_LIST,
                 PanesListResponse.newBuilder()
-                    .addPanes(PaneProto.newBuilder().setId("%3").setOrreryId("example-session"))
+                    .addPanes(PaneProto.newBuilder().setId("%3").setVadaId("example-session"))
                     .addPanes(PaneProto.newBuilder().setId("%4"))
                     .build(),
             )
@@ -131,14 +131,14 @@ class VadaClientInboxTest {
         assertEquals("POST", request.method)
         assertEquals(procedure, request.rawPath)
         assertEquals("application/proto", request.headers["content-type"])
-        assertEquals("orrery-android", request.headers["x-orrery-client"])
+        assertEquals("vada-android", request.headers["x-vada-client"])
     }
 
     private companion object {
-        const val CONTROL_ARCHIVE = "/orrery.v1.Control/Archive"
-        const val CONTROL_UNARCHIVE = "/orrery.v1.Control/Unarchive"
-        const val PANES_LIST = "/orrery.v1.Panes/List"
-        const val HEADLESS_LIST = "/orrery.v1.Sessions/ListHeadless"
-        const val SESSIONS_LIST = "/orrery.v1.Sessions/List"
+        const val CONTROL_ARCHIVE = "/vada.v1.Control/Archive"
+        const val CONTROL_UNARCHIVE = "/vada.v1.Control/Unarchive"
+        const val PANES_LIST = "/vada.v1.Panes/List"
+        const val HEADLESS_LIST = "/vada.v1.Sessions/ListHeadless"
+        const val SESSIONS_LIST = "/vada.v1.Sessions/List"
     }
 }

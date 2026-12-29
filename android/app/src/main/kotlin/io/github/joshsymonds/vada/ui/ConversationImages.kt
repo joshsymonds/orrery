@@ -38,8 +38,8 @@ import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
 
-internal const val ROUTE_TAG = "orrery.route"
-internal const val IMAGE_TAG = "orrery.image"
+internal const val ROUTE_TAG = "vada.route"
+internal const val IMAGE_TAG = "vada.image"
 internal val LocalImages = compositionLocalOf<ConversationImages?> { null }
 private val workspaceSuffix = Regex("\\.(png|jpe?g|gif|webp)$", RegexOption.IGNORE_CASE)
 

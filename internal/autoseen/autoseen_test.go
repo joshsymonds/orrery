@@ -110,7 +110,7 @@ type fixture struct {
 func newFixture(t *testing.T) fixture {
 	t.Helper()
 	ctx := t.Context()
-	inner := startServer(t, "orrery-autoseen-inner")
+	inner := startServer(t, "vada-autoseen-inner")
 	if _, err := inner.client.Run(ctx, "-f", noConfig, "new-session", "-d", "-s", "s1",
 		"-c", t.TempDir(), testCommand); err != nil {
 		t.Fatalf("new-session: %v", err)
@@ -148,7 +148,7 @@ func newFixture(t *testing.T) fixture {
 		t.Fatalf("bind typed key: %v", err)
 	}
 
-	outer := startServer(t, "orrery-autoseen-outer")
+	outer := startServer(t, "vada-autoseen-outer")
 	exited := filepath.Join(events, "exited")
 	attach := "env -u TMUX tmux -L " + inner.server.Name + " attach -t s1; : > '" + exited + "'"
 	if _, err := outer.client.Run(ctx, "-f", noConfig, "new-session", "-d", "-s", "o1",
@@ -238,7 +238,7 @@ func waitFor(t *testing.T, dir, what string, check func() (bool, error)) {
 // to return nil.
 func serve(t *testing.T, cfg daemon.Config) {
 	t.Helper()
-	socketPath := filepath.Join(t.TempDir(), "orreryd.sock")
+	socketPath := filepath.Join(t.TempDir(), "vadad.sock")
 	ln, err := daemon.Listen(socketPath)
 	if err != nil {
 		t.Fatalf("Listen(%s): %v", socketPath, err)

@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
+	v1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
 	"github.com/joshsymonds/vada/internal/holdertest"
 )
 
@@ -27,7 +27,7 @@ func TestDeliveryJ3(t *testing.T) {
 	stepReadoptWrite(t, filepath.Join(p.repo, "list"), "#!"+p.shell+"\necho \"[$1]\"\n")
 	p.git(t, "commit", "-qam", "Already repaired")
 	revision := p.git(t, "rev-parse", "HEAD")
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	e := p.direct(t, revision)
 	e.act(t, "comparison", "capture", fields{"argv": []string{"./list"}, "revision": p.base})
 	e.example(t, "existing", []string{"./list"}, 0, "[]")
@@ -47,7 +47,7 @@ func TestDeliveryJ4(t *testing.T) {
 	for _, status := range []string{"done", "blocked", "death", "malformed"} {
 		t.Run(status, func(t *testing.T) {
 			p := newDeliveryProject(t)
-			daemon := p.startOrreryd(t, true)
+			daemon := p.startVadad(t, true)
 			e := p.direct(t, "")
 			e.act(
 				t,
@@ -133,7 +133,7 @@ func TestDeliveryJ4(t *testing.T) {
 
 func TestDeliveryJ5(t *testing.T) {
 	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	e := p.direct(t, "")
 	empty := e.example(t, "zero", []string{"echo", "0 cases selected"}, 0, "0 cases selected")
 	actual := e.example(t, "measure", []string{"./list"}, 0, "[null]")
@@ -150,7 +150,7 @@ func TestDeliveryJ6(t *testing.T) {
 	for _, verdict := range []string{"changes_requested", "inconclusive"} {
 		t.Run(verdict, func(t *testing.T) {
 			p := newDeliveryProject(t)
-			daemon := p.startOrreryd(t, true)
+			daemon := p.startVadad(t, true)
 			p.repair(t)
 			p.next(t, "Reviewer", "candidate").finish(t, verdict, "Investigated")
 			s := p.until(t, func(s *v1.Design) bool {
@@ -193,7 +193,7 @@ func TestDeliveryJ6(t *testing.T) {
 
 func TestDeliveryJ7(t *testing.T) {
 	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	p.repair(t)
 	reviewer := p.next(t, "Reviewer", "candidate")
 	amend := p.agreement()
@@ -227,7 +227,7 @@ func TestDeliveryJ8(t *testing.T) {
 	scope := holdertest.FakeScope(t)
 	p.env = append(p.env, "FAKE_SYSTEMD_RUN_ARGS="+filepath.Join(p.root, "scope"))
 	p.nodeClock = newClockDriver(t)
-	daemon := p.startOrreryd(t, true, "--holder-scope", scope)
+	daemon := p.startVadad(t, true, "--holder-scope", scope)
 	e := p.direct(t, "")
 	e.act(
 		t,
@@ -267,8 +267,8 @@ func TestDeliveryJ8(t *testing.T) {
 	if s.Notices[1].DeliveredTo != "" {
 		t.Fatal("notice sent during pause")
 	}
-	killOrreryd(t, daemon)
-	daemon = p.startOrreryd(t, true, "--holder-scope", scope)
+	killVadad(t, daemon)
+	daemon = p.startVadad(t, true, "--holder-scope", scope)
 	p.control(t, "resume", "execution", "EXECUTION_INTENT_ACTIVE")
 	successor.notice(t, "patch")
 	successor.act(t, "seen", "acknowledge", s.Notices[1].Id)
@@ -286,7 +286,7 @@ func TestDeliveryJ8(t *testing.T) {
 
 func TestDeliveryJ9(t *testing.T) {
 	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	e := p.direct(t, "")
 	signal := fields{"event": "device-ready", "detail": "phone"}
 	p.control(t, "early", "signal", signal)
@@ -332,7 +332,7 @@ func TestDeliveryJ11(t *testing.T) {
 	p := newDeliveryProject(t)
 	second := p.target + "-second"
 	p.extra = second
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	p.repair(t)
 	p.accept(t)
 	sh := p.next(t, "Shipper", "accepted")
@@ -362,7 +362,7 @@ func TestDeliveryJ11(t *testing.T) {
 		return false
 	})
 	wantExit(t, daemon.stop(t), 0)
-	daemon = p.startOrreryd(t, true)
+	daemon = p.startVadad(t, true)
 	p.control(t, "recover", "retry", sh.Session)
 	next := p.next(t, "Shipper", "retry")
 	next.act(t, "inspect-first", "publish", p.target)
@@ -378,7 +378,7 @@ func TestDeliveryJ11(t *testing.T) {
 
 func TestDeliveryJ12(t *testing.T) {
 	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	p.repair(t)
 	p.accept(t)
 	d := p.ship(t)
@@ -490,7 +490,7 @@ func TestDeliveryJ12(t *testing.T) {
 
 func TestDeliveryJ10Authority(t *testing.T) {
 	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	agreement := p.agreement()
 	agreement["authorizeWork"] = false
 	agreement["destinations"] = []string{}
@@ -585,7 +585,7 @@ func TestDeliveryJ10Authority(t *testing.T) {
 
 func TestDeliveryJ7NewBase(t *testing.T) {
 	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	first := p.repair(t)
 	p.accept(t)
 	old := p.next(t, "Shipper", "accepted")
@@ -663,7 +663,7 @@ func TestDeliveryJ7NewBase(t *testing.T) {
 
 func TestDeliveryJ11Unconfirmed(t *testing.T) {
 	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	p.repair(t)
 	p.accept(t)
 	sh := p.next(t, "Shipper", "accepted")

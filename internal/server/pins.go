@@ -12,10 +12,10 @@ import (
 	"connectrpc.com/connect"
 
 	"github.com/joshsymonds/vada/internal/accountroute"
-	enginev1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
-	enginev1connect "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1/enginev1connect"
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
-	orreryv1connect "github.com/joshsymonds/vada/internal/gen/orrery/v1/orreryv1connect"
+	enginev1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
+	enginev1connect "github.com/joshsymonds/vada/internal/gen/vada/engine/v1/enginev1connect"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
+	vadav1connect "github.com/joshsymonds/vada/internal/gen/vada/v1/vadav1connect"
 	"github.com/joshsymonds/vada/internal/ledger"
 	"github.com/joshsymonds/vada/internal/rpcretry"
 	"github.com/joshsymonds/vada/internal/store"
@@ -31,7 +31,7 @@ const pinsLedgerMessage = "read the ledger"
 // directory cannot be read.
 const pinsHomeMessage = "read home directory"
 
-// pinsServer answers orrery.v1.Pins. List reads the store reader, and counts each pin's conversations on host, the
+// pinsServer answers vada.v1.Pins. List reads the store reader, and counts each pin's conversations on host, the
 // serving host, with accountroute.Resolve; a nil reader answers it unavailable. Resolve reads the same snapshot and
 // answers each directory it names with accountroute.Resolve, the function the gateway chooses an account with, and with
 // the failover its account has now, judged from the ledger the gateway writes. Put and
@@ -40,7 +40,7 @@ const pinsHomeMessage = "read home directory"
 // rpcretry.NeverConnected accepts its error. Put answers the pin as vadad stored it, with its conversations counted
 // from the store after the write.
 type pinsServer struct {
-	orreryv1connect.UnimplementedPinsHandler
+	vadav1connect.UnimplementedPinsHandler
 	reader   *store.Reader
 	host     string
 	commands enginev1connect.AccountsClient
@@ -56,8 +56,8 @@ type pinsServer struct {
 // account holds.
 func (p pinsServer) List(
 	ctx context.Context,
-	_ *connect.Request[orreryv1.PinsListRequest],
-) (*connect.Response[orreryv1.PinsListResponse], error) {
+	_ *connect.Request[vadav1.PinsListRequest],
+) (*connect.Response[vadav1.PinsListResponse], error) {
 	if p.reader == nil {
 		return nil, listError(connect.CodeUnavailable, accountStoreUnavailable)
 	}
@@ -66,11 +66,11 @@ func (p pinsServer) List(
 		return nil, accountReadError(err, pinsReadMessage)
 	}
 	counts := countConversations(snap)
-	pins := make([]*orreryv1.Pin, 0, len(snap.Pins))
+	pins := make([]*vadav1.Pin, 0, len(snap.Pins))
 	for _, pin := range snap.Pins {
 		pins = append(pins, pinOfCounted(pin, counts.byPin[pin.Dir]))
 	}
-	return connect.NewResponse(&orreryv1.PinsListResponse{
+	return connect.NewResponse(&vadav1.PinsListResponse{
 		Pins:                 pins,
 		DefaultConversations: counts.defaults,
 	}), nil
@@ -80,8 +80,8 @@ func (p pinsServer) List(
 // for it now.
 func (p pinsServer) Put(
 	ctx context.Context,
-	req *connect.Request[orreryv1.PinsPutRequest],
-) (*connect.Response[orreryv1.PinsPutResponse], error) {
+	req *connect.Request[vadav1.PinsPutRequest],
+) (*connect.Response[vadav1.PinsPutResponse], error) {
 	reply, err := forwardAccount(
 		ctx,
 		p.commands,
@@ -104,7 +104,7 @@ func (p pinsServer) Put(
 	if err != nil {
 		return nil, err
 	}
-	return connect.NewResponse(&orreryv1.PinsPutResponse{
+	return connect.NewResponse(&vadav1.PinsPutResponse{
 		Pin: pinOfCounted(accountroute.Pin{
 			Dir: stored.GetDir(), Account: stored.GetAccount(), Created: stored.GetCreated(),
 		}, conversations),
@@ -114,8 +114,8 @@ func (p pinsServer) Put(
 // Remove forwards the removal of the pin on the directory to vadad.
 func (p pinsServer) Remove(
 	ctx context.Context,
-	req *connect.Request[orreryv1.PinsRemoveRequest],
-) (*connect.Response[orreryv1.PinsRemoveResponse], error) {
+	req *connect.Request[vadav1.PinsRemoveRequest],
+) (*connect.Response[vadav1.PinsRemoveResponse], error) {
 	_, err := forwardAccount(
 		ctx,
 		p.commands,
@@ -129,7 +129,7 @@ func (p pinsServer) Remove(
 	if err != nil {
 		return nil, err
 	}
-	return connect.NewResponse(&orreryv1.PinsRemoveResponse{}), nil
+	return connect.NewResponse(&vadav1.PinsRemoveResponse{}), nil
 }
 
 // Resolve answers the directory given, then with parents each parent of it up to the serving user's home directory,
@@ -139,8 +139,8 @@ func (p pinsServer) Remove(
 // must be an absolute, clean path.
 func (p pinsServer) Resolve(
 	ctx context.Context,
-	req *connect.Request[orreryv1.PinsResolveRequest],
-) (*connect.Response[orreryv1.PinsResolveResponse], error) {
+	req *connect.Request[vadav1.PinsResolveRequest],
+) (*connect.Response[vadav1.PinsResolveResponse], error) {
 	dir := req.Msg.GetDir()
 	if err := accountroute.Clean(dir); err != nil {
 		return nil, listError(connect.CodeInvalidArgument, err.Error())
@@ -177,7 +177,7 @@ func (p pinsServer) Resolve(
 	}
 	resolver := newPinsResolver(snap, accounts, readings, p.clock.Now().Unix(), p.ledgerReader)
 	seen := make(map[string]bool, len(dirs))
-	entries := make([]*orreryv1.PinsResolveEntry, 0, len(dirs))
+	entries := make([]*vadav1.PinsResolveEntry, 0, len(dirs))
 	for _, named := range dirs {
 		if seen[named] {
 			continue
@@ -189,7 +189,7 @@ func (p pinsServer) Resolve(
 		}
 		entries = append(entries, entry)
 	}
-	return connect.NewResponse(&orreryv1.PinsResolveResponse{Entries: entries}), nil
+	return connect.NewResponse(&vadav1.PinsResolveResponse{Entries: entries}), nil
 }
 
 // limitReadings returns the usage limit readings the ledger holds, which a failover judges accounts by. A serve with no
@@ -275,10 +275,10 @@ func newPinsResolver(
 
 // entry answers dir: the account its requests use and the pin holding it, whether it has a pin of its own, the
 // conversations a pin on it would move, and the failover its account has now.
-func (r pinsResolver) entry(ctx context.Context, dir string) (*orreryv1.PinsResolveEntry, error) {
+func (r pinsResolver) entry(ctx context.Context, dir string) (*vadav1.PinsResolveEntry, error) {
 	held := accountroute.Resolve(r.pins, r.defaultAccount, dir)
 	pinned := slices.ContainsFunc(r.pins, func(pin accountroute.Pin) bool { return pin.Dir == dir })
-	entry := &orreryv1.PinsResolveEntry{
+	entry := &vadav1.PinsResolveEntry{
 		Dir:     dir,
 		Account: held.Account,
 		Pin:     held.Pin,
@@ -379,8 +379,8 @@ func countConversations(snap store.PinsSnapshot) pinCounts {
 }
 
 // pinOfCounted returns the protobuf form of pin, with its conversations.
-func pinOfCounted(pin accountroute.Pin, conversations int64) *orreryv1.Pin {
-	return &orreryv1.Pin{
+func pinOfCounted(pin accountroute.Pin, conversations int64) *vadav1.Pin {
+	return &vadav1.Pin{
 		Dir:           pin.Dir,
 		Account:       pin.Account,
 		Created:       pin.Created,
@@ -404,7 +404,7 @@ func newPinsHandler(
 		timeout = defaultControlTimeout
 	}
 	options := append([]connect.HandlerOption{connect.WithReadMaxBytes(maxControlBody)}, opts...)
-	return orreryv1connect.NewPinsHandler(
+	return vadav1connect.NewPinsHandler(
 		pinsServer{
 			reader: reader, host: host, commands: commands, timeout: timeout, clock: clock, ledgerReader: ledgerReader,
 		},

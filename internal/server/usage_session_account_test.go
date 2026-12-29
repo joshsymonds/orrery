@@ -6,7 +6,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
 	"github.com/joshsymonds/vada/internal/ledger"
 	"github.com/joshsymonds/vada/internal/server"
 	"github.com/joshsymonds/vada/internal/store"
@@ -111,8 +111,8 @@ func seedSessionAccountLedger(t *testing.T, storePath string, requests []account
 // holds the two requests on its seat, whatever their rows name. The subscription account holds one request for each
 // model, and none holds the two requests on the forward seat that name no billed account and no stored one. The
 // in-flight request is not counted.
-func wantSessionAccountTotals() []*orreryv1.UsageSessionTotal {
-	return []*orreryv1.UsageSessionTotal{
+func wantSessionAccountTotals() []*vadav1.UsageSessionTotal {
+	return []*vadav1.UsageSessionTotal{
 		{
 			Account: "", Model: usageModelOne, AgentType: usageAgentOne, Requests: 2, InputTokens: 2,
 			BilledCostNanoUsd: 8, ListCostNanoUsd: 8,
@@ -133,7 +133,7 @@ func wantSessionAccountTotals() []*orreryv1.UsageSessionTotal {
 }
 
 func TestUsageSessionAccount(t *testing.T) {
-	sessionStore := filepath.Join(t.TempDir(), "orrery.db")
+	sessionStore := filepath.Join(t.TempDir(), "vada.db")
 	seedUsageSessions(t, sessionStore)
 	insertSessionAccounts(t, sessionStore)
 	sessionLedger := seedSessionAccountLedger(t, sessionStore, sessionAccountRequests())

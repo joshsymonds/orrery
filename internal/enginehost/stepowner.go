@@ -33,7 +33,7 @@ var ErrStepNotLimited = errors.New("step is not limited")
 const stepResumePrompt = "The usage limit has reset. Carry on with your task from where you stopped."
 
 // resumeIDNamespace starts the parts every automatic resume's PromptID hashes, so the ids are this package's.
-const resumeIDNamespace = "orrery-enginehost-resume"
+const resumeIDNamespace = "vada-enginehost-resume"
 
 // resumePromptID returns the PromptID of the automatic resume of the step id for the usage limit that resets at the unix
 // second resets. It is the lowercase hex sha256 of the namespace, id and reset joined with NUL. The same inputs give the

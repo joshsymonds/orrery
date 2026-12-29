@@ -9,7 +9,7 @@ import { act } from "preact/test-utils";
 import { App } from "./app";
 import { createClients } from "./client";
 import { accountsServe } from "./fixtures/accounts";
-import { type Account, AccountSchema, type RouteRegistry, RouteRegistrySchema } from "./gen/orrery/v1/accounts_pb";
+import { type Account, AccountSchema, type RouteRegistry, RouteRegistrySchema } from "./gen/vada/v1/accounts_pb";
 import {
   Usage,
   type UsageReading,
@@ -19,7 +19,7 @@ import {
   UsageSeatSpendSchema,
   UsageSessionTotalsResponseSchema,
   UsageSpendResponseSchema,
-} from "./gen/orrery/v1/usage_pb";
+} from "./gen/vada/v1/usage_pb";
 import type { SeenClock } from "./seen";
 import { mockTimers } from "./testclock";
 import { assertNone, installTestDom, removeTestDom, teardownOnce } from "./testdom";

@@ -11,8 +11,8 @@ import (
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/proto"
 
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
-	"github.com/joshsymonds/vada/internal/gen/orrery/v1/orreryv1connect"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
+	"github.com/joshsymonds/vada/internal/gen/vada/v1/vadav1connect"
 	"github.com/joshsymonds/vada/internal/ledger"
 	"github.com/joshsymonds/vada/internal/server"
 	"github.com/joshsymonds/vada/internal/store"
@@ -151,7 +151,7 @@ func seedUsageLedger(t *testing.T, storePath string) string {
 }
 
 // usageClient serves the Usage API that server.New builds from cfg, admitting allowedLogin, and returns a client for it.
-func usageClient(t *testing.T, cfg server.Config) orreryv1connect.UsageClient {
+func usageClient(t *testing.T, cfg server.Config) vadav1connect.UsageClient {
 	t.Helper()
 	cfg.Logins = []string{allowedLogin}
 	cfg.Tmux = newTmuxClient(t)
@@ -162,13 +162,13 @@ func usageClient(t *testing.T, cfg server.Config) orreryv1connect.UsageClient {
 	}
 	srv := httptest.NewServer(handler)
 	t.Cleanup(srv.Close)
-	return orreryv1connect.NewUsageClient(guardedHTTPClient(), srv.URL)
+	return vadav1connect.NewUsageClient(guardedHTTPClient(), srv.URL)
 }
 
 // sessionTotals returns the totals the Usage API answers for the Vada session id. It fails the test on any error.
-func sessionTotals(t *testing.T, client orreryv1connect.UsageClient, id string) []*orreryv1.UsageSessionTotal {
+func sessionTotals(t *testing.T, client vadav1connect.UsageClient, id string) []*vadav1.UsageSessionTotal {
 	t.Helper()
-	req := connect.NewRequest(&orreryv1.UsageSessionTotalsRequest{Session: id})
+	req := connect.NewRequest(&vadav1.UsageSessionTotalsRequest{Session: id})
 	resp, err := client.SessionTotals(t.Context(), req)
 	if err != nil {
 		t.Fatalf("SessionTotals(%s): %v", id, err)
@@ -177,9 +177,9 @@ func sessionTotals(t *testing.T, client orreryv1connect.UsageClient, id string) 
 }
 
 // expectSessionTotalsCode fails the test unless the Usage API fails the totals of the Vada session id with want.
-func expectSessionTotalsCode(t *testing.T, client orreryv1connect.UsageClient, id string, want connect.Code) {
+func expectSessionTotalsCode(t *testing.T, client vadav1connect.UsageClient, id string, want connect.Code) {
 	t.Helper()
-	req := connect.NewRequest(&orreryv1.UsageSessionTotalsRequest{Session: id})
+	req := connect.NewRequest(&vadav1.UsageSessionTotalsRequest{Session: id})
 	_, err := client.SessionTotals(t.Context(), req)
 	if err == nil {
 		t.Fatalf("SessionTotals(%s) succeeded, want code %v", id, want)
@@ -190,7 +190,7 @@ func expectSessionTotalsCode(t *testing.T, client orreryv1connect.UsageClient, i
 }
 
 // requireTotals fails the test unless got holds the totals of want, in order.
-func requireTotals(t *testing.T, got, want []*orreryv1.UsageSessionTotal) {
+func requireTotals(t *testing.T, got, want []*vadav1.UsageSessionTotal) {
 	t.Helper()
 	if len(got) != len(want) {
 		t.Fatalf("totals: got %d, want %d: %v", len(got), len(want), got)
@@ -204,8 +204,8 @@ func requireTotals(t *testing.T, got, want []*orreryv1.UsageSessionTotal) {
 
 // wantTotalsOfA are the totals of vada-1, in model then agent type order. They count the three finalized groups of
 // usageClaudeA. The in-flight request and the requests of the other sessions are not among them.
-func wantTotalsOfA() []*orreryv1.UsageSessionTotal {
-	return []*orreryv1.UsageSessionTotal{
+func wantTotalsOfA() []*vadav1.UsageSessionTotal {
+	return []*vadav1.UsageSessionTotal{
 		{
 			Model: usageModelOne, AgentType: usageAgentOne, Requests: 2,
 			InputTokens: 300, OutputTokens: 30, CacheReadTokens: 3000, CacheWriteTokens: 200,
@@ -227,8 +227,8 @@ func wantTotalsOfA() []*orreryv1.UsageSessionTotal {
 }
 
 // wantTotalsOfB are the totals of vada-2, the one request of usageClaudeB.
-func wantTotalsOfB() []*orreryv1.UsageSessionTotal {
-	return []*orreryv1.UsageSessionTotal{
+func wantTotalsOfB() []*vadav1.UsageSessionTotal {
+	return []*vadav1.UsageSessionTotal{
 		{
 			Model: usageModelOne, AgentType: usageAgentOne, Requests: 1,
 			InputTokens: 9000, OutputTokens: 900, CacheReadTokens: 9000, CacheWriteTokens: 9000,
@@ -290,7 +290,7 @@ func requireIndexedPlan(t *testing.T, plan []string) {
 }
 
 func TestUsageSessionTotals(t *testing.T) {
-	storePath := filepath.Join(t.TempDir(), "orrery.db")
+	storePath := filepath.Join(t.TempDir(), "vada.db")
 	seedUsageSessions(t, storePath)
 	ledgerPath := seedUsageLedger(t, storePath)
 	client := usageClient(t, server.Config{

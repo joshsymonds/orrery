@@ -7,7 +7,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 
 import { couldNotTell, nothingChanged, runWrite } from "./accountswrite";
 import { newStartId } from "./actions";
-import type { Schedule, ScheduleRun } from "./gen/orrery/v1/schedules_pb";
+import type { Schedule, ScheduleRun } from "./gen/vada/v1/schedules_pb";
 import { Icon, type IconName, StateGlyph, stateWord } from "./glyphs";
 import { engineLabel } from "./harness";
 import { pending, type ScheduleBook, type ScheduleClient, timeIn, timingWords, untilWords } from "./schedules";

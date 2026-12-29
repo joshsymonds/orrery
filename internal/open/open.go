@@ -131,7 +131,7 @@ func transcriptExists(path string) (bool, error) {
 	}
 }
 
-// createSession starts detached session name in dir running argv, and sets @orrery_dir to dir, in one tmux call
+// createSession starts detached session name in dir running argv, and sets @vada_dir to dir, in one tmux call
 // so the option is set as the session starts.
 func createSession(ctx context.Context, cfg Config, name, dir string, argv []string) error {
 	args := slices.Concat(
@@ -166,7 +166,7 @@ func paneArgv(ctx context.Context, cfg Config, argv []string) []string {
 	if !isPOSIXShell(shell) {
 		return argv
 	}
-	return slices.Concat([]string{shell, "-c", `exec "$@"`, "orrery"}, argv)
+	return slices.Concat([]string{shell, "-c", `exec "$@"`, "vada"}, argv)
 }
 
 // isPOSIXShell reports whether the shell at path is one whose -c runs `exec "$@"` with its arguments.
@@ -212,7 +212,7 @@ func tmuxDirArg(dir string) string {
 // session is one tmux session as listSessions reads it.
 type session struct {
 	name     string
-	dir      string // @orrery_dir, "" when unset
+	dir      string // @vada_dir, "" when unset
 	activity int64
 }
 
@@ -365,7 +365,7 @@ func resolveNew(ctx context.Context, cfg Config, args []string) (Plan, error) {
 	return Plan{Session: freeName(sessions, name), Dir: filepath.Join(root, name), MakeDir: true}, nil
 }
 
-// directoryPlan picks the session for dir: the one whose @orrery_dir is dir, else an unset-directory
+// directoryPlan picks the session for dir: the one whose @vada_dir is dir, else an unset-directory
 // session named after dir's basename, else a plan to create a session for dir.
 func directoryPlan(sessions []session, dir string) Plan {
 	if s, ok := sessionForDir(sessions, dir); ok {
@@ -422,7 +422,7 @@ func mostRecent(sessions []session) (session, bool) {
 	return best, found
 }
 
-// sessionForDir returns the non-shell session whose @orrery_dir is dir.
+// sessionForDir returns the non-shell session whose @vada_dir is dir.
 func sessionForDir(sessions []session, dir string) (session, bool) {
 	dir = filepath.Clean(dir)
 	for _, s := range sessions {

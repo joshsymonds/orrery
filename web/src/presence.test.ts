@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import type { PresenceReportRequest } from "./gen/orrery/v1/orrery_pb";
+import type { PresenceReportRequest } from "./gen/vada/v1/vada_pb";
 import { type Viewing, viewingOf, watchPresence } from "./presence";
 import type { SeenClock, SeenWindow } from "./seen";
 

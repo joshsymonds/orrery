@@ -29,7 +29,7 @@ func (f fixture) retainCommittedErr(t *testing.T, owned []string, want error) {
 // retained lists the refs that keep work.
 func (f fixture) retained(t *testing.T) string {
 	t.Helper()
-	return git(t, f.repo, "for-each-ref", "--format=%(refname) %(objectname)", "refs/orrery")
+	return git(t, f.repo, "for-each-ref", "--format=%(refname) %(objectname)", "refs/vada")
 }
 
 // contents reads every file of the worktree and of its own git directory, the index and HEAD among them. It runs no git
@@ -76,7 +76,7 @@ func TestRetainCommittedKeepsOnlyTheCommitOfADirtyWorktree(t *testing.T) {
 			if !maps.Equal(f.contents(t), before) {
 				t.Error("RetainCommitted changed the worktree, its index or its HEAD")
 			}
-			if refs := f.retained(t); refs != "refs/orrery/retained/"+head+" "+head {
+			if refs := f.retained(t); refs != "refs/vada/retained/"+head+" "+head {
 				t.Errorf("retained refs = %q, want only %s", refs, head)
 			}
 			// Neither the submission nor the removal of the uncommitted work is allowed because its commit is safe.

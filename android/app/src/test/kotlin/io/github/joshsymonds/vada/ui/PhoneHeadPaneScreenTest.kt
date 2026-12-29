@@ -25,14 +25,14 @@ import io.github.joshsymonds.vada.api.Reply
 import io.github.joshsymonds.vada.api.StreamEnd
 import io.github.joshsymonds.vada.awaitExactlyOne
 import io.github.joshsymonds.vada.awaitUntil
-import io.github.joshsymonds.orrery.gen.orrery.v1.ConversationItem as ConversationItemProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.ConversationResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.HostEntry as HostEntryProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.HostStat as HostStatProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.HostStatusResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.MarkSeenResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.Pane as PaneProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.PanesListResponse
+import io.github.joshsymonds.vada.gen.vada.v1.ConversationItem as ConversationItemProto
+import io.github.joshsymonds.vada.gen.vada.v1.ConversationResponse
+import io.github.joshsymonds.vada.gen.vada.v1.HostEntry as HostEntryProto
+import io.github.joshsymonds.vada.gen.vada.v1.HostStat as HostStatProto
+import io.github.joshsymonds.vada.gen.vada.v1.HostStatusResponse
+import io.github.joshsymonds.vada.gen.vada.v1.MarkSeenResponse
+import io.github.joshsymonds.vada.gen.vada.v1.Pane as PaneProto
+import io.github.joshsymonds.vada.gen.vada.v1.PanesListResponse
 import io.github.joshsymonds.vada.mainThreadAndroidComposeRule
 import org.junit.Rule
 import org.junit.Test
@@ -43,11 +43,11 @@ import org.robolectric.annotation.Config
 private const val PANE_ID = "%3"
 private const val PANE_HOST = "example-host"
 private const val VADA_ID = "synthetic-vada-id"
-private const val PANES_PATH = "/orrery.v1.Panes/List"
-private const val CONVERSATION_PATH = "/orrery.v1.Panes/Conversation"
-private const val STREAM_PATH = "/orrery.v1.Panes/WatchConversation"
-private const val SEEN_PATH = "/orrery.v1.Panes/MarkSeen"
-private const val HOST_PATH = "/orrery.v1.Host/Status"
+private const val PANES_PATH = "/vada.v1.Panes/List"
+private const val CONVERSATION_PATH = "/vada.v1.Panes/Conversation"
+private const val STREAM_PATH = "/vada.v1.Panes/WatchConversation"
+private const val SEEN_PATH = "/vada.v1.Panes/MarkSeen"
+private const val HOST_PATH = "/vada.v1.Host/Status"
 private const val FIXED_NOW_SECONDS = 1_800_000_000L
 private const val FIXTURE_SEEN = 4102444900L
 private const val REPLY_COUNT = 40
@@ -97,7 +97,7 @@ class PhoneHeadPaneScreenTest {
                     .setSeen(FIXTURE_SEEN)
                     .setQuestion("")
                     .setQuestionHash("abc123")
-                    .setOrreryId(VADA_ID)
+                    .setVadaId(VADA_ID)
                     .setPutOff(putOff),
             )
             .build()

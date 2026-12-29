@@ -12,7 +12,7 @@ import {
   WaitingMessageSchema,
   type ConversationItem,
   type EngineText,
-} from "./gen/orrery/v1/orrery_pb";
+} from "./gen/vada/v1/vada_pb";
 import type { Conversation } from "./conversation";
 import { findMatches, type Match } from "./find";
 import { flashMillis } from "./flash";
@@ -483,8 +483,8 @@ test("only the Android client marks a saved prompt as coming from your phone", (
     {
       conversation: conversation({
         items: [
-          item({ kind: "prompt", time: 100n, client: "orrery-android", text: "From the phone" }),
-          item({ kind: "prompt", time: 101n, client: "orrery web", text: "From the browser" }),
+          item({ kind: "prompt", time: 100n, client: "vada-android", text: "From the phone" }),
+          item({ kind: "prompt", time: 101n, client: "vada web", text: "From the browser" }),
         ],
       }),
       seenAt: 0,

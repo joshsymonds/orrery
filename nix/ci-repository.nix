@@ -9,5 +9,5 @@ in
 pkgs.mkShell (base.env // {
   inherit (base) packages;
   shellHook = base.enterShell;
-  ORRERY_CI_REPOSITORY = "1";
+  VADA_CI_REPOSITORY = "1";
 })

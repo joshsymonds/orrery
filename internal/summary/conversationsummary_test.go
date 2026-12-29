@@ -53,8 +53,8 @@ func TestConversationSummaryPaneAsks(t *testing.T) {
 	}
 }
 
-// TestConversationSummaryPaneWrites checks that a reply's conversation line lands in @orrery_conversation_summary and
-// its summary line in @orrery_summary, from the same run, with the conversation line cut to 240 runes.
+// TestConversationSummaryPaneWrites checks that a reply's conversation line lands in @vada_conversation_summary and
+// its summary line in @vada_summary, from the same run, with the conversation line cut to 240 runes.
 func TestConversationSummaryPaneWrites(t *testing.T) {
 	t.Run("conversation and summary lines", func(t *testing.T) {
 		r := newRig(t, nil, 0)

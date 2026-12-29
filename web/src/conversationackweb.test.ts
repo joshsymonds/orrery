@@ -9,10 +9,10 @@ import { ackDelayMs, retryDelayMs, watchInbox } from "./inboxtake";
 import { turn, until } from "./testwait";
 
 const origin = "https://vada.test";
-const takePath = "/orrery.v1.Inbox/Take";
-const ackPath = "/orrery.v1.Inbox/Ack";
-const panesPath = "/orrery.v1.Panes/WatchConversation";
-const sessionsPath = "/orrery.v1.Sessions/WatchConversation";
+const takePath = "/vada.v1.Inbox/Take";
+const ackPath = "/vada.v1.Inbox/Ack";
+const panesPath = "/vada.v1.Panes/WatchConversation";
+const sessionsPath = "/vada.v1.Sessions/WatchConversation";
 const device = { id: "device-1", name: "Firefox on Linux" };
 const jsonHeaders = { "content-type": "application/json" };
 const streamHeaders = { "content-type": "application/connect+json" };

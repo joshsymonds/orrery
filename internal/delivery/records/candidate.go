@@ -4,7 +4,7 @@ package records
 import (
 	"slices"
 
-	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
+	v1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
 )
 
 // Applicable reports whether the current agreement covers this submission, directly or by retention.

@@ -17,7 +17,7 @@ import (
 func engineHistoryStore(t *testing.T) string {
 	t.Helper()
 	ctx := context.Background()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openWriterAt(t, path)
 	now := engineNowAt()
 	if err := s.SyncServer(ctx, "", "-L a", []Pane{
@@ -148,7 +148,7 @@ func TestEngineHistoryRejectsUnknownAndPaneIDs(t *testing.T) {
 func TestEngineHistoryReturnsUnavailableWhenStoreIsMissing(t *testing.T) {
 	t.Parallel()
 	dir := filepath.Join(t.TempDir(), "absent")
-	path := filepath.Join(dir, "orrery.db")
+	path := filepath.Join(dir, "vada.db")
 
 	_, err := NewReader(path).EngineHistory(context.Background(), "e1", 0, 10)
 	if !errors.Is(err, ErrUnavailable) {
@@ -179,7 +179,7 @@ func TestEngineHistoryRejectsNonPositiveLimit(t *testing.T) {
 func unfinishedHistoryStore(t *testing.T) (string, *Store) {
 	t.Helper()
 	ctx := context.Background()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openWriterAt(t, path)
 	if err := s.ApplyEngine(ctx, []EngineOp{
 		EngineAdd{ID: "e1", Dir: "/a", State: "working"},
@@ -246,7 +246,7 @@ func TestEngineHistoryDropsTextAfterEngineTextDone(t *testing.T) {
 func TestEngineHistoryReadsStepKindWithNoUnfinishedText(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openWriterAt(t, path)
 	if err := s.ApplyEngine(ctx, []EngineOp{
 		EngineAdd{ID: "s1", Dir: "/c", State: "idle", Kind: KindStep},
@@ -271,7 +271,7 @@ func TestEngineHistoryReadsStepKindWithNoUnfinishedText(t *testing.T) {
 func olderEngineStore(t *testing.T, replies int) string {
 	t.Helper()
 	ctx := context.Background()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openWriterAt(t, path)
 	ops := []EngineOp{
 		EngineAdd{ID: "e1", Dir: "/a", State: "idle"},
@@ -368,7 +368,7 @@ func TestEngineEventsBeforeOlderErrors(t *testing.T) {
 	}
 
 	dir := filepath.Join(t.TempDir(), "absent")
-	path := filepath.Join(dir, "orrery.db")
+	path := filepath.Join(dir, "vada.db")
 	_, err := NewReader(path).EngineEventsBefore(ctx, "e1", 100, 10)
 	if !errors.Is(err, ErrUnavailable) {
 		t.Fatalf("EngineEventsBefore of missing store: got %v, want ErrUnavailable", err)

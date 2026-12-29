@@ -11,11 +11,11 @@ import (
 	"connectrpc.com/connect"
 
 	"github.com/joshsymonds/vada/internal/fleetagent"
-	enginev1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
-	enginev1connect "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1/enginev1connect"
-	fleetv1connect "github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1/fleetv1connect"
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
-	"github.com/joshsymonds/vada/internal/gen/orrery/v1/orreryv1connect"
+	enginev1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
+	enginev1connect "github.com/joshsymonds/vada/internal/gen/vada/engine/v1/enginev1connect"
+	fleetv1connect "github.com/joshsymonds/vada/internal/gen/vada/fleet/v1/fleetv1connect"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
+	"github.com/joshsymonds/vada/internal/gen/vada/v1/vadav1connect"
 	"github.com/joshsymonds/vada/internal/server"
 	"github.com/joshsymonds/vada/internal/waittest"
 )
@@ -78,11 +78,11 @@ func rigStartHandler(
 // startOnHost sends a Start of dir on host through control, with the request fields the start tests do not vary.
 func startOnHost(
 	t *testing.T,
-	control orreryv1connect.ControlClient,
+	control vadav1connect.ControlClient,
 	host, dir string,
-) (*connect.Response[orreryv1.StartResponse], error) {
+) (*connect.Response[vadav1.StartResponse], error) {
 	t.Helper()
-	return control.Start(t.Context(), connect.NewRequest(&orreryv1.StartRequest{
+	return control.Start(t.Context(), connect.NewRequest(&vadav1.StartRequest{
 		Host: host, Dir: dir, Prompt: "synthetic prompt",
 	}))
 }
@@ -92,7 +92,7 @@ func startOnHost(
 func assertOnlyStart(
 	t *testing.T,
 	fake *fakeEngine,
-	resp *connect.Response[orreryv1.StartResponse],
+	resp *connect.Response[vadav1.StartResponse],
 	host, dir string,
 ) {
 	t.Helper()
@@ -253,7 +253,7 @@ func TestPublicHostsStartUnreachableHost(t *testing.T) {
 	startCtx, leave := context.WithCancel(t.Context())
 	answers := make(chan error, 1)
 	go func() {
-		_, err := control.Start(startCtx, connect.NewRequest(&orreryv1.StartRequest{
+		_, err := control.Start(startCtx, connect.NewRequest(&vadav1.StartRequest{
 			Host: routingHost, Dir: dir, Prompt: "synthetic prompt",
 		}))
 		answers <- err

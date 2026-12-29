@@ -13,7 +13,7 @@ import (
 
 	"github.com/joshsymonds/vada/internal/delivery/capture"
 	"github.com/joshsymonds/vada/internal/delivery/scheduling/reuse"
-	wire "github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1"
+	wire "github.com/joshsymonds/vada/internal/gen/vada/fleet/v1"
 	"github.com/joshsymonds/vada/internal/hostexec"
 	"github.com/joshsymonds/vada/internal/waittest"
 )

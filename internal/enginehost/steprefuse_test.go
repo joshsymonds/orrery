@@ -172,7 +172,7 @@ func TestStepRefusedUnresolvedAgentStartsNothing(t *testing.T) {
 	refusalCheck(t, f, id, err)
 	for _, place := range []string{
 		agent,
-		filepath.Join(stepConfigHome(f.home), "orrery", "role-definitions.toml"),
+		filepath.Join(stepConfigHome(f.home), "vada", "role-definitions.toml"),
 		stepRoleRefusedDefined,
 	} {
 		if !strings.Contains(err.Error(), place) {

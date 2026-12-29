@@ -75,9 +75,9 @@ func mustLaunch(t *testing.T, cfg LaunchConfig) *Process {
 // testBinary returns the absolute path of the client that the test build put first on PATH.
 func testBinary(t *testing.T) string {
 	t.Helper()
-	path, err := exec.LookPath("orrery")
+	path, err := exec.LookPath("vada")
 	if err != nil {
-		t.Fatalf("find orrery: %v", err)
+		t.Fatalf("find vada: %v", err)
 	}
 	return path
 }
@@ -90,7 +90,7 @@ func TestBinarySearch(t *testing.T) {
 		exectest.WriteFile(t, path, []byte("#!/bin/sh\n"), 0o700)
 		return path
 	}
-	old := install(legacy, "orrery")
+	old := install(legacy, "vada")
 	newPath := install(current, "vada")
 	for _, tc := range []struct {
 		name, path, want string
@@ -108,12 +108,12 @@ func TestBinarySearch(t *testing.T) {
 	}
 
 	t.Setenv("PATH", current)
-	install(current, "orrery")
+	install(current, "vada")
 	if got, err := Binary(""); err != nil || got != newPath {
 		t.Fatalf("both names on PATH = %q, %v, want %q", got, err, newPath)
 	}
 	exe := filepath.Join(adjacent, "vadad")
-	for _, name := range []string{"orrery", "vada"} {
+	for _, name := range []string{"vada", "vada"} {
 		want := install(adjacent, name)
 		if got, err := defaultBinary(exe); err != nil || got != want {
 			t.Fatalf("beside daemon = %q, %v, want %q", got, err, want)
@@ -146,14 +146,14 @@ func fakeSystemdRunPath(t *testing.T) string {
 
 // scopeGlobStopLine is the line the fake systemctl records for the stop a launch makes of every loaded scope of
 // testSession, whatever its nonce.
-const scopeGlobStopLine = "--user stop orrery-hold-" + testSession + "-????????????????.scope"
+const scopeGlobStopLine = "--user stop vada-hold-" + testSession + "-????????????????.scope"
 
 // scopeUnitPattern matches the unit name of a launch's scope of testSession, as --unit takes it: no .scope suffix, and a
 // nonce of hex digits.
 var scopeUnitPattern = regexp.MustCompile("^" + regexp.QuoteMeta(scopeUnitPrefix+testSession) + "-[0-9a-f]{16}$")
 
 // scopeArgs returns the arguments that put a holder of testSession in its own user scope named unit, before the holder's
-// argv. They set no memory cap, which the host's drop-in for orrery-hold-*.scope units sets.
+// argv. They set no memory cap, which the host's drop-in for vada-hold-*.scope units sets.
 func scopeArgs(unit string) []string {
 	return []string{
 		"--user", "--scope", "--collect", "--expand-environment=no", "-p", "OOMPolicy=continue",

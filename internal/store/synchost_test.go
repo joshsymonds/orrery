@@ -21,7 +21,7 @@ func hostPanesOf(t *testing.T, path, host string) []Session {
 func TestStoreSyncHostTidiesOnlyItsHost(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openWriterAt(t, path)
 	t0 := time.Unix(1_700_000_000, 0)
 

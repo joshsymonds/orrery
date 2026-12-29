@@ -37,41 +37,41 @@ func ParseState(s string) (State, error) {
 
 // Per-pane tmux option names, set at pane scope. Values are single-line.
 const (
-	OptionID                  = "@orrery_id"
-	OptionState               = "@orrery_state"
-	OptionChanged             = "@orrery_changed"
-	OptionSeen                = "@orrery_seen"
-	OptionQuestion            = "@orrery_question"
-	OptionSummary             = "@orrery_summary"
-	OptionConversationSummary = "@orrery_conversation_summary"
-	OptionLabel               = "@orrery_label"
-	OptionContext             = "@orrery_context"
-	OptionDir                 = "@orrery_dir"
-	OptionClaudeSession       = "@orrery_claude_session"
-	OptionTranscript          = "@orrery_transcript"
-	OptionTool                = "@orrery_tool"
+	OptionID                  = "@vada_id"
+	OptionState               = "@vada_state"
+	OptionChanged             = "@vada_changed"
+	OptionSeen                = "@vada_seen"
+	OptionQuestion            = "@vada_question"
+	OptionSummary             = "@vada_summary"
+	OptionConversationSummary = "@vada_conversation_summary"
+	OptionLabel               = "@vada_label"
+	OptionContext             = "@vada_context"
+	OptionDir                 = "@vada_dir"
+	OptionClaudeSession       = "@vada_claude_session"
+	OptionTranscript          = "@vada_transcript"
+	OptionTool                = "@vada_tool"
 	// OptionCwd holds the working directory of the pane's session, as its registry entry gives it. It is set only by a
 	// bound update with a cwd, so an update with none leaves it, and the store keeps it as the session's dir.
-	OptionCwd = "@orrery_cwd"
+	OptionCwd = "@vada_cwd"
 	// OptionTurnStart holds the unix seconds of the newest UserPromptSubmit. The state options move only when the
 	// state changes, so a prompt sent to a pane that is already working leaves OptionChanged at the earlier turn's
 	// start. This option moves on every prompt.
-	OptionTurnStart = "@orrery_turn_start"
+	OptionTurnStart = "@vada_turn_start"
 	// OptionHeld holds the unix seconds of the transcript line that ended the pane's last turn while its Claude Code
 	// session registry entry still reads busy. Claude Code keeps a session busy while a background agent, workflow or
 	// teammate it started runs, so the pane stays working, not done, with no turn running: the task's end starts the
 	// turn whose end makes the pane done. Every registry update that leaves the pane otherwise unsets it.
-	OptionHeld = "@orrery_held"
+	OptionHeld = "@vada_held"
 )
 
-// Idle reports whether a pane in state, with held saying whether its @orrery_held is set, runs no turn: it is done, or
+// Idle reports whether a pane in state, with held saying whether its @vada_held is set, runs no turn: it is done, or
 // working and held (see OptionHeld).
 func Idle(state State, held bool) bool {
 	return state == StateDone || state == StateWorking && held
 }
 
 // ShellSessionPrefix is the fixed prefix of shell session names.
-const ShellSessionPrefix = "_orrery-shell-"
+const ShellSessionPrefix = "_vada-shell-"
 
 // claudeSessionKey is the wire key of Pane.ClaudeSession. It is a constant rather than a
 // struct tag, so the camel-case rule of the tag linter does not apply to it.
@@ -100,7 +100,7 @@ type Pane struct {
 	Activity      int64  `json:"activity"`
 	Tool          string `json:"tool"`
 	Held          bool   `json:"held"`
-	// ConversationSummary is the pane's @orrery_conversation_summary option. It is not a struct tag, so the wire key is
+	// ConversationSummary is the pane's @vada_conversation_summary option. It is not a struct tag, so the wire key is
 	// conversationSummaryKey, written after claude_session when set.
 	ConversationSummary string `json:"-"`
 }
@@ -177,19 +177,19 @@ func stringKey(keys map[string]json.RawMessage, key string) (string, error) {
 
 // Environment variable names and the value that marks a summarizer process.
 const (
-	EnvSocket       = "ORRERY_SOCKET"
-	EnvSummarizer   = "ORRERY_SUMMARIZER"
+	EnvSocket       = "VADA_SOCKET"
+	EnvSummarizer   = "VADA_SUMMARIZER"
 	SummarizerValue = "1"
 )
 
 // EnvSession is the marker that names a Vada-started headless session.
-const EnvSession = "ORRERY_SESSION"
+const EnvSession = "VADA_SESSION"
 
 // EnvGeneration and HeaderGeneration identify the placement that sent a tool call.
-const EnvGeneration = "ORRERY_SESSION_GENERATION"
+const EnvGeneration = "VADA_SESSION_GENERATION"
 
 // HeaderGeneration carries the calling placement generation.
-const HeaderGeneration = "Orrery-Session-Generation"
+const HeaderGeneration = "Vada-Session-Generation"
 
 // deliverySessionPrefix starts the id of every delivery session, and deliverySessionLen is the length of the id.
 const (
@@ -207,18 +207,18 @@ func DeliverySession(id string) bool {
 // Request headers that name the session a client call runs in: HeaderSession carries EnvSession, and HeaderTmux and
 // HeaderTmuxPane carry the TMUX and TMUX_PANE of a session in tmux.
 const (
-	HeaderSession  = "Orrery-Session"
-	HeaderTmux     = "Orrery-Tmux"
-	HeaderTmuxPane = "Orrery-Tmux-Pane"
+	HeaderSession  = "Vada-Session"
+	HeaderTmux     = "Vada-Tmux"
+	HeaderTmuxPane = "Vada-Tmux-Pane"
 )
 
 // HeaderPage marks a call that serve forwards for the web page. The page may start conversations only in the folders that
 // Control.Start admits, and vadad holds what such a call schedules to them.
-const HeaderPage = "Orrery-Page"
+const HeaderPage = "Vada-Page"
 
 // HeaderHost is the Vada name of the host that a session-service call comes from. The listener that serves the call
 // sets it over any value the caller sent, so the name it carries is the one the listener admitted.
-const HeaderHost = "Orrery-Host"
+const HeaderHost = "Vada-Host"
 
 // FleetProtocolVersion is the version of the fleet protocol a build speaks. A host reports it in its Heartbeat, and the
 // controller reports it in each HostRecord. fleetctl.ProtocolVersion is this value. It changes with a fleet
@@ -232,10 +232,10 @@ const FleetProtocolVersion uint32 = 8
 // controller. The relay admits a call only when the secret it carries matches the relay's own.
 //
 //nolint:gosec // G101 matches the name, but the value is the name of an HTTP header, which holds no credential.
-const HeaderSecret = "Orrery-Fleet-Secret"
+const HeaderSecret = "Vada-Fleet-Secret"
 
-// SocketPath resolves the daemon socket: flagValue when non-empty, else ORRERY_SOCKET,
-// else $XDG_RUNTIME_DIR/orrery/orreryd.sock. It returns an error when none of them is set.
+// SocketPath resolves the daemon socket: flagValue when non-empty, else VADA_SOCKET,
+// else $XDG_RUNTIME_DIR/vada/vadad.sock. It returns an error when none of them is set.
 func SocketPath(flagValue string, getenv func(string) string) (string, error) {
 	if flagValue != "" {
 		return flagValue, nil
@@ -244,7 +244,7 @@ func SocketPath(flagValue string, getenv func(string) string) (string, error) {
 		return sock, nil
 	}
 	if runtimeDir := getenv("XDG_RUNTIME_DIR"); runtimeDir != "" {
-		return filepath.Join(runtimeDir, "orrery", "orreryd.sock"), nil
+		return filepath.Join(runtimeDir, "vada", "vadad.sock"), nil
 	}
 	return "", fmt.Errorf("no daemon socket: pass --socket, set %s, or set XDG_RUNTIME_DIR", EnvSocket)
 }
@@ -261,7 +261,7 @@ func IsSummarizer(getenv func(string) string) bool {
 }
 
 // QuestionHash returns the lowercase hex SHA-256 of question's raw bytes, exactly as stored
-// in the @orrery_question option. The empty string hashes as an unset question.
+// in the @vada_question option. The empty string hashes as an unset question.
 func QuestionHash(question string) string {
 	sum := sha256.Sum256([]byte(question))
 	return hex.EncodeToString(sum[:])

@@ -5,7 +5,7 @@ import { create } from "@bufbuild/protobuf";
 import { type JSX, render } from "preact";
 
 import { type DockFacts, placeholder, stateLine } from "./dockwords";
-import { NoticeKeySchema } from "./gen/orrery/v1/notice_pb";
+import { NoticeKeySchema } from "./gen/vada/v1/notice_pb";
 import { StateGlyph } from "./glyphs";
 import { type NoticeFields, noticeHead } from "./noticewords";
 import { installTestDom, removeTestDom } from "./testdom";

@@ -87,14 +87,14 @@ func newAwaitFixture(t *testing.T) *awaitFixture {
 	// The holders of b are cleared after vadad's sessions stop and before the fleet's agents do, so each withheld holder is resumed
 	// first (see withhold).
 	t.Cleanup(func() { clearHolders(t, fleet.StateDirs[routingHostB]) })
-	writeRoutingFile(t, filepath.Join(config, "orrery", "hosts.toml"), fmt.Sprintf(
+	writeRoutingFile(t, filepath.Join(config, "vada", "hosts.toml"), fmt.Sprintf(
 		"name = %q\n\n[[hosts]]\nname = %q\naddress = %q\n",
 		awaitController, routingHostB, fleet.AdvertisedAddress(t, routingHostB),
 	))
 	path := mustStorePath(t, getenv)
 	return &awaitFixture{
 		fleet: fleet, getenv: getenv, path: path, store: openPaneStore(t, path),
-		shell: shell, claude: claude, socket: filepath.Join(root, "orreryd.sock"),
+		shell: shell, claude: claude, socket: filepath.Join(root, "vadad.sock"),
 		clock: newRestartClock(make(chan struct{}, 1)), router: discardRouter{},
 	}
 }

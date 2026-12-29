@@ -16,8 +16,8 @@ import (
 	"github.com/prometheus/common/expfmt"
 	"github.com/prometheus/common/model"
 
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
-	"github.com/joshsymonds/vada/internal/gen/orrery/v1/orreryv1connect"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
+	"github.com/joshsymonds/vada/internal/gen/vada/v1/vadav1connect"
 	"github.com/joshsymonds/vada/internal/tmuxctl"
 )
 
@@ -34,7 +34,7 @@ func TestServeMetricsListenScrapesConnectSeries(t *testing.T) {
 	getenv := func(key string) string { return map[string]string{"XDG_STATE_HOME": state}[key] }
 	dbPath := serveStoreSeeded(t, getenv)
 	daemon := serveSessionSocket(t, func(mux *http.ServeMux) { mountServeDevices(mux, dbPath) })
-	opts := globals{server: tmuxctl.Server{Name: "orrery-serve-test-unstarted"}, daemonSocket: daemon}
+	opts := globals{server: tmuxctl.Server{Name: "vada-serve-test-unstarted"}, daemonSocket: daemon}
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	done, addr, metricsAddr := serveStartWithMetrics(ctx, t, opts, getenv, "--allow-login", serveTestLogin)
@@ -43,11 +43,11 @@ func TestServeMetricsListenScrapesConnectSeries(t *testing.T) {
 	// The session socket serves no Engine, so the call answers with an error. The series counts the call whatever its
 	// answer.
 	httpClient := &http.Client{Transport: serveLoginTransport{base: http.DefaultTransport}}
-	_, _ = orreryv1connect.NewControlClient(httpClient, "http://"+addr).Interrupt(
-		ctx, connect.NewRequest(&orreryv1.InterruptRequest{Id: "session-7"}))
+	_, _ = vadav1connect.NewControlClient(httpClient, "http://"+addr).Interrupt(
+		ctx, connect.NewRequest(&vadav1.InterruptRequest{Id: "session-7"}))
 
 	families := serveScrape(ctx, t, metricsAddr)
-	method := strings.TrimPrefix(orreryv1connect.ControlInterruptProcedure, "/")
+	method := strings.TrimPrefix(vadav1connect.ControlInterruptProcedure, "/")
 	wantLabels := []string{"rpc_method", "rpc_response_status_code"}
 	rpc, ok := families[serveRPCSeriesFamily]
 	if !ok {
@@ -118,7 +118,7 @@ func TestServeMetricsListenRefusesNonLoopback(t *testing.T) {
 
 	state := t.TempDir()
 	getenv := func(key string) string { return map[string]string{"XDG_STATE_HOME": state}[key] }
-	opts := globals{server: tmuxctl.Server{Name: "orrery-serve-test-unstarted"}}
+	opts := globals{server: tmuxctl.Server{Name: "vada-serve-test-unstarted"}}
 	_, port, err := net.SplitHostPort(serveHeldLoopbackAddr(t))
 	if err != nil {
 		t.Fatalf("SplitHostPort: %v", err)

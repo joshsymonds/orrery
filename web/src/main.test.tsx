@@ -15,16 +15,16 @@ import { mockTimers } from "./testclock";
 import { turn, until } from "./testwait";
 import { assertNone, installTestDom, removeTestDom, teardownOnce } from "./testdom";
 
-const panesPath = "/orrery.v1.Panes/List";
-const sessionsPath = "/orrery.v1.Sessions/List";
-const headlessPath = "/orrery.v1.Sessions/ListHeadless";
-const watchPath = "/orrery.v1.Events/Watch";
-const presencePath = "/orrery.v1.Presence/Report";
-const inboxListPath = "/orrery.v1.Inbox/List";
-const inboxTakePath = "/orrery.v1.Inbox/Take";
-const hostStatusPath = "/orrery.v1.Host/Status";
-const clientHeader = "X-Orrery-Client";
-const clientValue = "orrery web";
+const panesPath = "/vada.v1.Panes/List";
+const sessionsPath = "/vada.v1.Sessions/List";
+const headlessPath = "/vada.v1.Sessions/ListHeadless";
+const watchPath = "/vada.v1.Events/Watch";
+const presencePath = "/vada.v1.Presence/Report";
+const inboxListPath = "/vada.v1.Inbox/List";
+const inboxTakePath = "/vada.v1.Inbox/Take";
+const hostStatusPath = "/vada.v1.Host/Status";
+const clientHeader = "X-Vada-Client";
+const clientValue = "vada web";
 const intervalMs = 5;
 // The pause before a stream that failed unavailable reopens, short so a test that waits for the reopen does not wait long.
 const retryMs = 5;
@@ -754,23 +754,23 @@ test("the page calls only the list, get and watch paths it reads", (t) =>
     const server = fakeServer("api", true);
     const stop = start(root, clientsFor(server), intervalMs);
     try {
-      await until(t.signal, () => server.paths.has("/orrery.v1.Panes/WatchConversation") && server.watches.length === 1,
+      await until(t.signal, () => server.paths.has("/vada.v1.Panes/WatchConversation") && server.watches.length === 1,
         "the pane and event streams");
       assert.deepEqual(
         [...server.paths].sort(),
         [
-          "/orrery.v1.Accounts/List",
+          "/vada.v1.Accounts/List",
           hostStatusPath,
           inboxListPath,
           inboxTakePath,
           panesPath,
-          "/orrery.v1.Panes/WatchConversation",
+          "/vada.v1.Panes/WatchConversation",
           sessionsPath,
           headlessPath,
-          "/orrery.v1.Routes/Get",
-          "/orrery.v1.Schedules/List",
-          "/orrery.v1.Usage/Readings",
-          "/orrery.v1.Usage/Spend",
+          "/vada.v1.Routes/Get",
+          "/vada.v1.Schedules/List",
+          "/vada.v1.Usage/Readings",
+          "/vada.v1.Usage/Spend",
           watchPath,
         ].sort(),
       );
@@ -1299,7 +1299,7 @@ test("Reloading a bare window keeps its conversation when an earlier project arr
     const server = fakeServer("widget");
     const stop = start(root, clientsFor(server), longPollMs);
     await until(t.signal, () => document.title === "widget · Vada", "the implicit selection");
-    assert.equal(window.history.state?.orrery, "#/inbox/pane/box/%251");
+    assert.equal(window.history.state?.vada, "#/inbox/pane/box/%251");
     stop();
     server.extraPanes = [paneOf("%2", "api")];
     start(root, clientsFor(server), longPollMs);

@@ -103,8 +103,8 @@ class SupervisorTest(unittest.TestCase):
             with self.subTest(point=point), tempfile.TemporaryDirectory() as tmp:
                 root = Path(tmp)
                 locator = root/"locator"
-                joint.freeze(locator, dict(Socket=tmp, Database="orrery", Writer="orrery_writer",
-                                           Reader="orrery_reader"))
+                joint.freeze(locator, dict(Socket=tmp, Database="vada", Writer="vada_writer",
+                                           Reader="vada_reader"))
                 source = root/"pgdata"
                 source.mkdir()
                 db = pg["Serving"](root, locator, source)
@@ -409,7 +409,7 @@ class SupervisorTest(unittest.TestCase):
                         return str(os.getpid())
                     return f"DropInPaths={units[args[-1]]}\nActiveState=inactive\nMainPID=0"
                 if args[0] == "daemon-reload":
-                    for path in state.glob(".config/systemd/user/*/90-orrery-joint.conf"):
+                    for path in state.glob(".config/systemd/user/*/90-vada-joint.conf"):
                         units[path.parent.name[:-2]] = path
                 if args[0] == "is-active":
                     return "active"

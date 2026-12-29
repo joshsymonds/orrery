@@ -210,7 +210,7 @@ func TestRunReducesTheEnvironment(t *testing.T) {
 	dir := project(t)
 	for _, name := range []string{
 		"ANTHROPIC_API_KEY", "DATABASE_URL", "EXAMPLE_SETTING", "GIT_DIR", "GIT_WORK_TREE", "SSH_AUTH_SOCK",
-		"DBUS_SESSION_BUS_ADDRESS", "XDG_RUNTIME_DIR", "LD_PRELOAD_EXAMPLE", "BASH_ENV", "ORRERY_CLOCK",
+		"DBUS_SESSION_BUS_ADDRESS", "XDG_RUNTIME_DIR", "LD_PRELOAD_EXAMPLE", "BASH_ENV", "VADA_CLOCK",
 	} {
 		t.Setenv(name, "withheld-example")
 	}

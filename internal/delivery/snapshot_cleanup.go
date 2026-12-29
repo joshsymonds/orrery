@@ -9,7 +9,7 @@ import (
 	"path/filepath"
 	"time"
 
-	wire "github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1"
+	wire "github.com/joshsymonds/vada/internal/gen/vada/fleet/v1"
 	"github.com/joshsymonds/vada/internal/holder"
 )
 

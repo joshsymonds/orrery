@@ -147,7 +147,7 @@ as `id` (default latest), or `history` with a specific draft operation. Outside 
 
 Run the owner commands on the Linux controller host in a shell outside a held session. They use
 `vadad --sessions` and its private Unix socket. You can select a private daemon with
-`vada --socket PATH delivery …`. The [protobuf definitions](../../proto/orrery/engine/v1/delivery.proto)
+`vada --socket PATH delivery …`. The [protobuf definitions](../../proto/vada/engine/v1/delivery.proto)
 give the complete request and response fields. The service accepts protobuf JSON through the CLI.
 
 ## Agree and authorize
@@ -173,7 +173,7 @@ vada delivery agree <<'JSON'
 JSON
 ```
 
-The controller keeps the agreed commit reachable under `refs/orrery/retained/`
+The controller keeps the agreed commit reachable under `refs/vada/retained/`
 in the private repository. Read the returned generation. An explicit `tell` can notify the Director conversation
 before work is authorized. Implementation remains paused. To authorize work, send the complete revised agreement under a new
 operation ID with `expectedGeneration` set to that generation and `authorizeWork` true. The Director
@@ -287,7 +287,7 @@ explicit retention decision before publication.
 
 Use a private destination directory that supports Linux unnamed temporary files and
 no-replace renames. The installer checks content under a directory lock and keeps staging files
-in that same directory. Reserve the `.orrery-publication-` prefix for it. Coordinate with any
+in that same directory. Reserve the `.vada-publication-` prefix for it. Coordinate with any
 other writer to the directory. An unrelated writer can race replacement of an existing file.
 A Release capture runs the destination itself. Vada verifies its identity and content before and
 after execution. Changes at either endpoint are detectable. A transient substitution in between
@@ -387,8 +387,8 @@ with an ID for a particular result or omit the ID for history.
 ## Handoffs and evidence
 
 First authorization requires an explicit [project environment](durable-execution.md).
-A plain source can use `git config --local orrery.environment host`. Declare dependencies in
-the project recipe. Delivery ignores the old `orrery.checkSetup` setting. Describe acceptance
+A plain source can use `git config --local vada.environment host`. Declare dependencies in
+the project recipe. Delivery ignores the old `vada.checkSetup` setting. Describe acceptance
 in Blueprints. New agreements reject `checks` and `checkTimeoutSeconds`.
 
 Engineers use targeted captures. Discovery inspects source independently. Materiality consolidates

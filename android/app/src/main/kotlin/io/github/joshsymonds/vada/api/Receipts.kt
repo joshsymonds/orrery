@@ -1,7 +1,7 @@
 package io.github.joshsymonds.vada.api
 
 import com.connectrpc.Code
-import io.github.joshsymonds.orrery.gen.orrery.v1.ClientMessage as ClientMessageProto
+import io.github.joshsymonds.vada.gen.vada.v1.ClientMessage as ClientMessageProto
 import java.io.IOException
 import java.net.SocketTimeoutException
 import java.util.UUID

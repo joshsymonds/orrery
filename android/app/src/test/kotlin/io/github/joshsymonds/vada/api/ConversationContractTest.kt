@@ -1,9 +1,9 @@
 package io.github.joshsymonds.vada.api
 
-import io.github.joshsymonds.orrery.gen.orrery.v1.ConversationContext as ConversationContextProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.ConversationItem as ConversationItemProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.ConversationResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.WaitingMessage
+import io.github.joshsymonds.vada.gen.vada.v1.ConversationContext as ConversationContextProto
+import io.github.joshsymonds.vada.gen.vada.v1.ConversationItem as ConversationItemProto
+import io.github.joshsymonds.vada.gen.vada.v1.ConversationResponse
+import io.github.joshsymonds.vada.gen.vada.v1.WaitingMessage
 import io.github.joshsymonds.vada.ui.ConvoEntry
 import io.github.joshsymonds.vada.ui.ToolCall
 import io.github.joshsymonds.vada.ui.foldConversation
@@ -107,6 +107,6 @@ class ConversationContractTest {
     }
 
     private companion object {
-        const val CONVERSATION = "/orrery.v1.Panes/Conversation"
+        const val CONVERSATION = "/vada.v1.Panes/Conversation"
     }
 }

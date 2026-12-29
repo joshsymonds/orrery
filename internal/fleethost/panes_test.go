@@ -11,8 +11,8 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"github.com/joshsymonds/vada/internal/fleethost"
-	fleetv1 "github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1"
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
+	fleetv1 "github.com/joshsymonds/vada/internal/gen/vada/fleet/v1"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
 	"github.com/joshsymonds/vada/internal/holderhost"
 	"github.com/joshsymonds/vada/internal/node"
 )
@@ -107,7 +107,7 @@ func (k *healthedKeeper) Health(context.Context, string) (*fleetv1.Health, time.
 func TestPanesFromHeartbeat(t *testing.T) {
 	t.Parallel()
 	heard := time.Date(2026, time.December, 1, 9, 30, 0, 0, time.UTC)
-	panes := []*orreryv1.Pane{{Id: "%1", Host: hostName}, {Id: "%2", Host: hostName}}
+	panes := []*vadav1.Pane{{Id: "%1", Host: hostName}, {Id: "%2", Host: hostName}}
 	keeper := &healthedKeeper{
 		fakeKeeper: &fakeKeeper{
 			reach: true,

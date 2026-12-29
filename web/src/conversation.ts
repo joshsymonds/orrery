@@ -7,7 +7,7 @@ import type {
   SessionsOlderResponse,
   SessionsWatchConversationResponse,
   WatchConversationResponse,
-} from "./gen/orrery/v1/orrery_pb";
+} from "./gen/vada/v1/vada_pb";
 
 // What a page holds of one streamed conversation: the transcript and seq to resume from, every item it has loaded, the
 // oldest cursor of those items and whether older items may remain, the state, the unfinished text of each open block,

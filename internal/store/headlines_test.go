@@ -17,7 +17,7 @@ import (
 func headlineStore(t *testing.T) (*Store, string) {
 	t.Helper()
 	ctx := context.Background()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openWriterAt(t, path)
 	t0 := engineNowAt().Unix()
 	at := func(offset int64) time.Time { return time.Unix(t0+offset, 0) }
@@ -116,7 +116,7 @@ func TestSessionHeadlineDueSessionReadsOneDueSession(t *testing.T) {
 func TestSessionHeadlineRecentTurnsReturnPromptsAndMainTextOldestFirst(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openWriterAt(t, path)
 	if err := s.ApplyEngine(ctx, []EngineOp{
 		EngineAdd{ID: "e-talk", Dir: "/work/talk", State: "idle"},

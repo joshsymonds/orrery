@@ -1,8 +1,8 @@
 // The usage data the usage interfaces code against: what the band and the accounts page hold, the empty value they hold
 // before any read lands, and the windows and span the usage figures are drawn over.
 
-import type { Account, RouteRegistry } from "./gen/orrery/v1/accounts_pb";
-import type { UsageReading, UsageSeatSpend } from "./gen/orrery/v1/usage_pb";
+import type { Account, RouteRegistry } from "./gen/vada/v1/accounts_pb";
+import type { UsageReading, UsageSeatSpend } from "./gen/vada/v1/usage_pb";
 import { emptyQuota, type QuotaState } from "./usagequota";
 
 // UsageData is the usage a page holds: the accounts and their default, the route registry, the latest limit readings, and the

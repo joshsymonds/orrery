@@ -69,7 +69,7 @@ func newDeliveryProject(t *testing.T) *deliveryProject {
 	p := newPeerProject(t)
 	p.target = filepath.Join(p.root, "home", "installed")
 	p.git(t, "init", "-q", "-b", "main")
-	p.git(t, "config", "--local", "orrery.environment", "host")
+	p.git(t, "config", "--local", "vada.environment", "host")
 	for file, script := range map[string]string{
 		"list":  "echo \"[${1:-null}]\"",
 		"check": "echo check >>" + filepath.Join(p.root, "checks") + "\n" + `test "$(./list)" = '[]' && test "$(./list 3)" = '[3]'`,
@@ -111,7 +111,7 @@ func (p *deliveryProject) request(t *testing.T, method string, input any) (int, 
 	req, err := http.NewRequestWithContext(
 		t.Context(),
 		http.MethodPost,
-		"http://localhost/orrery.engine.v1.Delivery/"+method,
+		"http://localhost/vada.engine.v1.Delivery/"+method,
 		bytes.NewReader(b),
 	)
 	if err != nil {
@@ -183,7 +183,7 @@ func (p *deliveryProject) agree(t *testing.T) {
 
 func TestDeliveryJ1(t *testing.T) {
 	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	p.journey(t)
 	if trees := p.git(t, "worktree", "list", "--porcelain"); strings.Contains(trees, "/delivery/") {
 		t.Error("clean private delivery worktrees left behind", trees)
@@ -197,7 +197,7 @@ func TestDeliveryJ1(t *testing.T) {
 	p.git(t, "commit", "--allow-empty", "-qm", "branch moved")
 	driver := newClockDriver(t)
 	p.env = clockEnv(p.env, driver)
-	daemon = p.startOrreryd(t, true)
+	daemon = p.startVadad(t, true)
 	p.agree(t)
 	if err := driver.Advance(24 * time.Hour); err != nil {
 		t.Fatal(err)
@@ -224,10 +224,10 @@ func TestDeliveryJ1(t *testing.T) {
 
 func TestDeliveryJ10Replay(t *testing.T) {
 	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	p.agree(t)
 	wantExit(t, daemon.stop(t), 0)
-	daemon = p.startOrreryd(t, true)
+	daemon = p.startVadad(t, true)
 	p.agree(t)
 	changed := p.agreement()
 	changed["intent"] = "Replace the agreement"
@@ -240,7 +240,7 @@ func TestDeliveryJ10Replay(t *testing.T) {
 
 func TestDeliveryJ10NoSelfCommission(t *testing.T) {
 	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	code, body := p.request(t, "Act", map[string]any{
 		"designId": "list", "generation": "1", "operationId": "spoof",
 		"commission": map[string]any{"id": "change", "objective": "Run without grant", "blueprints": []string{"empty"}},
@@ -256,7 +256,7 @@ func TestDeliveryJ10NoSelfCommission(t *testing.T) {
 // fixture removes the temporary database and command directories.
 func (p *deliveryProject) awaitWorkers(t *testing.T) {
 	t.Helper()
-	paths, err := filepath.Glob(filepath.Join(p.root, "state", "orrery", "delivery", "commands", "*", "lock"))
+	paths, err := filepath.Glob(filepath.Join(p.root, "state", "vada", "delivery", "commands", "*", "lock"))
 	if err != nil {
 		t.Fatal(err)
 	}

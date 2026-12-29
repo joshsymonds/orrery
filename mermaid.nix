@@ -11,7 +11,7 @@ let
     hash = "sha256-6eDRZ9sxdUgcutr/OOjZCxMPaj3bRRpH5DxXf9UR82U=";
   };
 in
-pkgs.runCommand "orrery-mermaid" { } ''
+pkgs.runCommand "vada-mermaid" { } ''
   tar -xzf ${src} package/dist/mermaid.min.js package/LICENSE
   mkdir "$out"
   cp package/dist/mermaid.min.js "$out/"

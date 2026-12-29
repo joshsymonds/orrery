@@ -14,8 +14,8 @@ import (
 
 	"connectrpc.com/connect"
 
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
-	"github.com/joshsymonds/vada/internal/gen/orrery/v1/orreryv1connect"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
+	"github.com/joshsymonds/vada/internal/gen/vada/v1/vadav1connect"
 	"github.com/joshsymonds/vada/internal/tmuxctl"
 )
 
@@ -92,7 +92,7 @@ func (a fleetSecretAgent) answer(conn net.Conn, done <-chan struct{}) {
 func fleetSecretEnv(t *testing.T, addr string) func(string) string {
 	t.Helper()
 	config := t.TempDir()
-	dir := filepath.Join(config, "orrery")
+	dir := filepath.Join(config, "vada")
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatalf("make hosts directory: %v", err)
 	}
@@ -125,7 +125,7 @@ func TestFleetSecretServe(t *testing.T) {
 		getenv := fleetSecretEnv(t, agent.addr)
 		dbPath := serveStoreSeeded(t, getenv)
 		daemon := serveSessionSocket(t, func(mux *http.ServeMux) { mountServeDevices(mux, dbPath) })
-		opts := globals{server: tmuxctl.Server{Name: "orrery-serve-test-unstarted"}, daemonSocket: daemon}
+		opts := globals{server: tmuxctl.Server{Name: "vada-serve-test-unstarted"}, daemonSocket: daemon}
 		ctx, cancel := context.WithCancel(t.Context())
 		defer cancel()
 		done, addr := serveStart(ctx, t, opts, getenv,
@@ -136,9 +136,9 @@ func TestFleetSecretServe(t *testing.T) {
 		// Panes.WatchConversation of the listed host is one Hosts.Watch through vadad's session socket. No vadad runs
 		// in this test, and the session socket serves no Hosts, so the watch fails at once, and serve never dials the
 		// agent. The stream's call or its stream.Err carries the failure.
-		panesClient := orreryv1connect.NewPanesClient(
+		panesClient := vadav1connect.NewPanesClient(
 			&http.Client{Transport: serveLoginTransport{base: http.DefaultTransport}}, "http://"+addr)
-		stream, err := panesClient.WatchConversation(ctx, connect.NewRequest(&orreryv1.WatchConversationRequest{
+		stream, err := panesClient.WatchConversation(ctx, connect.NewRequest(&vadav1.WatchConversationRequest{
 			Pane: "%1", Host: fleetSecretAgentName,
 		}))
 		if err == nil {
@@ -173,7 +173,7 @@ func TestFleetSecretServe(t *testing.T) {
 		t.Run("a host listed with "+tc.name+" fails naming the flag", func(t *testing.T) {
 			agent := startFleetSecretAgent(t)
 			getenv := fleetSecretEnv(t, agent.addr)
-			opts := globals{server: tmuxctl.Server{Name: "orrery-serve-test-unstarted"}}
+			opts := globals{server: tmuxctl.Server{Name: "vada-serve-test-unstarted"}}
 			args := []string{"--listen", "127.0.0.1:0", "--allow-login", serveTestLogin}
 			if tc.secretFile != "" {
 				args = append(args, "--fleet-secret", tc.secretFile)

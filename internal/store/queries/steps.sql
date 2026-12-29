@@ -92,10 +92,10 @@ SET loop_round = $1, loop_failures = $2, loop_owner_nudge = $3, loop_held = $4, 
 WHERE id = $10;
 
 -- name: GetStepTurnEnd :one
-SELECT events.seq, CAST(((orrery_internal.project_json(events.payload) #>> '{isError}')::boolean::integer) AS BIGINT) AS is_error, sessions.turn_output,
+SELECT events.seq, CAST(((vada_internal.project_json(events.payload) #>> '{isError}')::boolean::integer) AS BIGINT) AS is_error, sessions.turn_output,
        sessions.awaited, steps.loop_seq,
-       CAST(COALESCE((orrery_internal.project_json(events.payload) #>> '{terminalReason}'), '') AS TEXT) AS terminal_reason,
-       CAST(COALESCE((orrery_internal.project_json(events.payload) #>> '{result}'), '') AS TEXT) AS turn_result
+       CAST(COALESCE((vada_internal.project_json(events.payload) #>> '{terminalReason}'), '') AS TEXT) AS terminal_reason,
+       CAST(COALESCE((vada_internal.project_json(events.payload) #>> '{result}'), '') AS TEXT) AS turn_result
 FROM events
 JOIN sessions ON sessions.id = events.session_id
 JOIN steps ON steps.id = events.session_id
@@ -190,12 +190,12 @@ SELECT sqlc.arg(event), sqlc.arg(session), sqlc.arg(at)
 WHERE NOT EXISTS (
     SELECT 1 FROM events AS prompts
     WHERE prompts.session_id = sqlc.arg(session) AND prompts.kind = 'engine_prompt'
-      AND (orrery_internal.project_json(prompts.payload) #>> '{promptId}') = sqlc.arg(event)
+      AND (vada_internal.project_json(prompts.payload) #>> '{promptId}') = sqlc.arg(event)
       AND prompts.seq = (SELECT MAX(newest.seq) FROM events AS newest
                          WHERE newest.session_id = prompts.session_id AND newest.kind = 'engine_prompt'
-                           AND orrery_internal.project_json(newest.payload)->>'sender' = 'event'
-                           AND (orrery_internal.project_json(newest.payload) #>> '{promptId}') = sqlc.arg(event))
-      AND COALESCE((orrery_internal.project_json(prompts.payload) #>> '{sender}'), '') = 'event'
+                           AND vada_internal.project_json(newest.payload)->>'sender' = 'event'
+                           AND (vada_internal.project_json(newest.payload) #>> '{promptId}') = sqlc.arg(event))
+      AND COALESCE((vada_internal.project_json(prompts.payload) #>> '{sender}'), '') = 'event'
       AND EXISTS (
           SELECT 1 FROM prompt_states AS states
           WHERE states.session_id = prompts.session_id AND states.write_id = prompts.write_id
@@ -218,11 +218,11 @@ WHERE caller_events.session = sqlc.arg(session_id)
       AND aggregate_mark.event = 'aggregate/' || caller_events.event
   )
   AND caller_events.event IN (
-    SELECT (orrery_internal.project_json(prompts.payload) #>> '{promptId}') FROM events AS prompts
+    SELECT (vada_internal.project_json(prompts.payload) #>> '{promptId}') FROM events AS prompts
     WHERE prompts.session_id = sqlc.arg(session_id) AND prompts.kind = 'engine_prompt'
       AND prompts.write_id <> '' AND prompts.write_id = sqlc.arg(write_id)
-      AND COALESCE((orrery_internal.project_json(prompts.payload) #>> '{sender}'), '') = 'event'
-      AND COALESCE((orrery_internal.project_json(prompts.payload) #>> '{promptId}'), '') <> ''
+      AND COALESCE((vada_internal.project_json(prompts.payload) #>> '{sender}'), '') = 'event'
+      AND COALESCE((vada_internal.project_json(prompts.payload) #>> '{promptId}'), '') <> ''
 );
 
 -- name: UnmarkUnstartedEvents :exec
@@ -234,11 +234,11 @@ WHERE caller_events.session = sqlc.arg(id)
       AND aggregate_mark.event = 'aggregate/' || caller_events.event
   )
   AND caller_events.event IN (
-    SELECT (orrery_internal.project_json(prompts.payload) #>> '{promptId}') FROM events AS prompts
+    SELECT (vada_internal.project_json(prompts.payload) #>> '{promptId}') FROM events AS prompts
     WHERE prompts.session_id = sqlc.arg(id) AND prompts.kind = 'engine_prompt' AND prompts.write_id <> ''
       AND prompts.seq > (SELECT sessions.prompts_from FROM sessions WHERE sessions.id = sqlc.arg(id))
-      AND COALESCE((orrery_internal.project_json(prompts.payload) #>> '{sender}'), '') = 'event'
-      AND COALESCE((orrery_internal.project_json(prompts.payload) #>> '{promptId}'), '') <> ''
+      AND COALESCE((vada_internal.project_json(prompts.payload) #>> '{sender}'), '') = 'event'
+      AND COALESCE((vada_internal.project_json(prompts.payload) #>> '{promptId}'), '') <> ''
       AND NOT EXISTS (
           SELECT 1 FROM prompt_states AS states
           WHERE states.session_id = prompts.session_id AND states.write_id = prompts.write_id

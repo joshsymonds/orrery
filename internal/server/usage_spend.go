@@ -5,7 +5,7 @@ import (
 
 	"connectrpc.com/connect"
 
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
 )
 
 // usageSpendWindow is the fixed message for a spend read whose window ends before it starts.
@@ -15,8 +15,8 @@ const usageSpendWindow = "spend window ends before it starts"
 // unavailable, and a window that ends before it starts answers invalid argument.
 func (u usageServer) Spend(
 	ctx context.Context,
-	req *connect.Request[orreryv1.UsageSpendRequest],
-) (*connect.Response[orreryv1.UsageSpendResponse], error) {
+	req *connect.Request[vadav1.UsageSpendRequest],
+) (*connect.Response[vadav1.UsageSpendResponse], error) {
 	if u.ledger == nil {
 		return nil, listError(connect.CodeUnavailable, usageUnavailable)
 	}
@@ -28,14 +28,14 @@ func (u usageServer) Spend(
 	if err != nil {
 		return nil, listError(connect.CodeInternal, "read spend")
 	}
-	seats := make([]*orreryv1.UsageSeatSpend, 0, len(spend))
+	seats := make([]*vadav1.UsageSeatSpend, 0, len(spend))
 	for _, s := range spend {
-		seats = append(seats, &orreryv1.UsageSeatSpend{
+		seats = append(seats, &vadav1.UsageSeatSpend{
 			Seat:                s.Seat,
 			BilledCostNanoUsd:   s.BilledCostNanoUSD,
 			ListCostNanoUsd:     s.ListCostNanoUSD,
 			UnknownCostRequests: s.UnknownCostRequests,
 		})
 	}
-	return connect.NewResponse(&orreryv1.UsageSpendResponse{Seats: seats}), nil
+	return connect.NewResponse(&vadav1.UsageSpendResponse{Seats: seats}), nil
 }

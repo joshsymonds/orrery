@@ -13,33 +13,33 @@ target=$1
 # No credentials or startup parameters from other clusters.
 for name in "${!PG@}"; do unset "$name"; done
 mkdir -m 0700 -- "$target"
-export PGDATA="$target/pgdata" PGUSER=orrery_owner PGDATABASE=orrery
+export PGDATA="$target/pgdata" PGUSER=vada_owner PGDATABASE=vada
 user=$(id -un)
 [[ $user =~ ^[a-zA-Z_][a-zA-Z0-9_-]*$ ]]
 initdb --no-locale -E UTF8 --auth-host=reject --auth-local=peer -U "$PGUSER" -D "$PGDATA"
 cat > "$PGDATA/pg_hba.conf" <<'HBA'
-local replication orrery_owner peer map=controller
-local all orrery_owner peer map=controller
-local orrery orrery_writer,orrery_reader peer map=controller
+local replication vada_owner peer map=controller
+local all vada_owner peer map=controller
+local vada vada_writer,vada_reader peer map=controller
 HBA
-for role in orrery_owner orrery_writer orrery_reader; do
+for role in vada_owner vada_writer vada_reader; do
     printf 'controller %s %s\n' "$user" "$role"
 done > "$PGDATA/pg_ident.conf"
 printf "listen_addresses = ''\n" >> "$PGDATA/postgresql.conf"
-PGHOST=$(mktemp -d /tmp/orrery-stage.XXXXXXXX)
+PGHOST=$(mktemp -d /tmp/vada-stage.XXXXXXXX)
 export PGHOST
 pg_ctl -D "$PGDATA" -w -o "-k $PGHOST" -l "$target/postgres.log" start
 trap 'pg_ctl -D "$PGDATA" -w -m fast stop && rmdir "$PGHOST"' EXIT
-createdb -T template0 orrery
+createdb -T template0 vada
 sql() { psql -X -v ON_ERROR_STOP=1 "$@"; }
-sql -c 'CREATE ROLE orrery_writer LOGIN; CREATE ROLE orrery_reader LOGIN;'
+sql -c 'CREATE ROLE vada_writer LOGIN; CREATE ROLE vada_reader LOGIN;'
 # controller.go checks this version and digest on every connection.
 digest=$({ cat "$here/baseline.sql"; printf '\0'; cat "$here/changes.sql"; } | sha256sum | cut -d' ' -f1)
 sql -1 -f "$here/baseline.sql" -f "$here/changes.sql" \
-    -c "INSERT INTO orrery_internal.controller_schema(version,digest) VALUES (1,'$digest')"
-sql -v writer=orrery_writer -v reader=orrery_reader -f "$here/roles.sql"
+    -c "INSERT INTO vada_internal.controller_schema(version,digest) VALUES (1,'$digest')"
+sql -v writer=vada_writer -v reader=vada_reader -f "$here/roles.sql"
 sql -c 'ANALYZE'
-sql -U orrery_writer -c 'BEGIN; SELECT orrery_internal.begin_write(); SELECT orrery_internal.finish_write(); ROLLBACK;'
+sql -U vada_writer -c 'BEGIN; SELECT vada_internal.begin_write(); SELECT vada_internal.finish_write(); ROLLBACK;'
 pg_ctl -D "$PGDATA" -w -m fast stop
 trap - EXIT
 rmdir "$PGHOST"

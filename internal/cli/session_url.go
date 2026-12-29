@@ -9,8 +9,8 @@ import (
 
 	"connectrpc.com/connect"
 
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
-	"github.com/joshsymonds/vada/internal/gen/orrery/v1/orreryv1connect"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
+	"github.com/joshsymonds/vada/internal/gen/vada/v1/vadav1connect"
 	"github.com/joshsymonds/vada/internal/rpcretry"
 )
 
@@ -26,7 +26,7 @@ func sessionURL(ctx context.Context, clock rpcretry.Clock, rawURL string, args [
 	if verb == "watch" {
 		return sessionWatchURL(ctx, clock, httpClient, rawURL, rest, out)
 	}
-	control := orreryv1connect.NewControlClient(httpClient, rawURL)
+	control := vadav1connect.NewControlClient(httpClient, rawURL)
 	switch verb {
 	case "start":
 		return sessionStartURL(ctx, control, rest, out)
@@ -46,12 +46,12 @@ func sessionURL(ctx context.Context, clock rpcretry.Clock, rawURL string, args [
 }
 
 // sessionStartURL calls Control.Start for `session --url URL start` and writes the new id to out. DIR is sent as given.
-func sessionStartURL(ctx context.Context, control orreryv1connect.ControlClient, args []string, out io.Writer) error {
+func sessionStartURL(ctx context.Context, control vadav1connect.ControlClient, args []string, out io.Writer) error {
 	start, ok := parseStartArgs(args)
 	if !ok {
 		return sessionForm("start", sessionStartForm)
 	}
-	resp, err := control.Start(ctx, connect.NewRequest(&orreryv1.StartRequest{
+	resp, err := control.Start(ctx, connect.NewRequest(&vadav1.StartRequest{
 		Host:    start.host,
 		Dir:     start.dir,
 		Prompt:  start.prompt,
@@ -68,20 +68,20 @@ func sessionStartURL(ctx context.Context, control orreryv1connect.ControlClient,
 }
 
 // sessionSayURL calls Control.Say for `session --url URL say ID TEXT`.
-func sessionSayURL(ctx context.Context, control orreryv1connect.ControlClient, args []string) error {
+func sessionSayURL(ctx context.Context, control vadav1connect.ControlClient, args []string) error {
 	if len(args) != sessionTwoArgs {
 		return sessionForm("say", "ID TEXT")
 	}
-	_, err := control.Say(ctx, connect.NewRequest(&orreryv1.SayRequest{Id: args[0], Text: args[1]}))
+	_, err := control.Say(ctx, connect.NewRequest(&vadav1.SayRequest{Id: args[0], Text: args[1]}))
 	return sessionRPCFailure("say", err)
 }
 
 // sessionAnswerURL calls Control.Answer for `session --url URL answer ID REQUEST_ID ANSWER`.
-func sessionAnswerURL(ctx context.Context, control orreryv1connect.ControlClient, args []string) error {
+func sessionAnswerURL(ctx context.Context, control vadav1connect.ControlClient, args []string) error {
 	if len(args) != sessionThreeArgs {
 		return sessionForm("answer", "ID REQUEST_ID ANSWER")
 	}
-	_, err := control.Answer(ctx, connect.NewRequest(&orreryv1.AnswerRequest{
+	_, err := control.Answer(ctx, connect.NewRequest(&vadav1.AnswerRequest{
 		Id:        args[0],
 		RequestId: args[1],
 		Answer:    args[2],
@@ -90,29 +90,29 @@ func sessionAnswerURL(ctx context.Context, control orreryv1connect.ControlClient
 }
 
 // sessionInterruptURL calls Control.Interrupt for `session --url URL interrupt ID`.
-func sessionInterruptURL(ctx context.Context, control orreryv1connect.ControlClient, args []string) error {
+func sessionInterruptURL(ctx context.Context, control vadav1connect.ControlClient, args []string) error {
 	if len(args) != sessionOneArg {
 		return sessionForm("interrupt", "ID")
 	}
-	_, err := control.Interrupt(ctx, connect.NewRequest(&orreryv1.InterruptRequest{Id: args[0]}))
+	_, err := control.Interrupt(ctx, connect.NewRequest(&vadav1.InterruptRequest{Id: args[0]}))
 	return sessionRPCFailure("interrupt", err)
 }
 
 // sessionStopURL calls Control.Stop for `session --url URL stop ID`.
-func sessionStopURL(ctx context.Context, control orreryv1connect.ControlClient, args []string) error {
+func sessionStopURL(ctx context.Context, control vadav1connect.ControlClient, args []string) error {
 	if len(args) != sessionOneArg {
 		return sessionForm("stop", "ID")
 	}
-	_, err := control.Stop(ctx, connect.NewRequest(&orreryv1.StopRequest{Id: args[0]}))
+	_, err := control.Stop(ctx, connect.NewRequest(&vadav1.StopRequest{Id: args[0]}))
 	return sessionRPCFailure("stop", err)
 }
 
 // sessionSeenURL calls Control.Seen for `session --url URL seen ID`.
-func sessionSeenURL(ctx context.Context, control orreryv1connect.ControlClient, args []string) error {
+func sessionSeenURL(ctx context.Context, control vadav1connect.ControlClient, args []string) error {
 	if len(args) != sessionOneArg {
 		return sessionForm("seen", "ID")
 	}
-	_, err := control.Seen(ctx, connect.NewRequest(&orreryv1.SeenRequest{Id: args[0]}))
+	_, err := control.Seen(ctx, connect.NewRequest(&vadav1.SeenRequest{Id: args[0]}))
 	return sessionRPCFailure("seen", err)
 }
 
@@ -131,14 +131,14 @@ func sessionWatchURL(
 	if len(args) != sessionOneArg {
 		return sessionForm("watch", "ID")
 	}
-	listed, err := orreryv1connect.NewSessionsClient(httpClient, rawURL).List(
-		ctx, connect.NewRequest(&orreryv1.ListRequest{}),
+	listed, err := vadav1connect.NewSessionsClient(httpClient, rawURL).List(
+		ctx, connect.NewRequest(&vadav1.ListRequest{}),
 	)
 	if err != nil {
 		return sessionRPCFailure("watch", err)
 	}
 	newest := listed.Msg.GetSeq()
-	events := orreryv1connect.NewEventsClient(httpClient, rawURL)
+	events := vadav1connect.NewEventsClient(httpClient, rawURL)
 	watch := &urlWatch{id: args[0], newest: newest, out: out}
 	err = watch.run(ctx, clock, events)
 	if connect.CodeOf(err) == connect.CodeOutOfRange && watch.messages == 0 {
@@ -164,7 +164,7 @@ type urlWatch struct {
 // stream that delivered messages and then ended with Unavailable ends its call, so the next call's window starts from
 // the last message. A call whose open or stream fails with Unavailable before any message is retried within
 // rpcretry.Window of its start.
-func (w *urlWatch) run(ctx context.Context, clock rpcretry.Clock, events orreryv1connect.EventsClient) error {
+func (w *urlWatch) run(ctx context.Context, clock rpcretry.Clock, events vadav1connect.EventsClient) error {
 	for {
 		reopen := false
 		err := rpcretry.Do(ctx, clock, rpcretry.Unavailable, func(callCtx context.Context) error {
@@ -181,8 +181,8 @@ func (w *urlWatch) run(ctx context.Context, clock rpcretry.Clock, events orreryv
 // read opens the Events stream after the cursor and writes the session's messages from it. It reports whether the
 // stream ended with Unavailable after it delivered a message, which means run opens it again. Otherwise it returns the
 // error that ended the watch, or nil when the session stopped.
-func (w *urlWatch) read(ctx context.Context, events orreryv1connect.EventsClient) (bool, error) {
-	stream, err := events.Watch(ctx, connect.NewRequest(&orreryv1.WatchRequest{After: w.after}))
+func (w *urlWatch) read(ctx context.Context, events vadav1connect.EventsClient) (bool, error) {
+	stream, err := events.Watch(ctx, connect.NewRequest(&vadav1.WatchRequest{After: w.after}))
 	if err != nil {
 		return false, fmt.Errorf("open stream: %w", err)
 	}
@@ -197,7 +197,7 @@ func (w *urlWatch) read(ctx context.Context, events orreryv1connect.EventsClient
 // write writes each message of the session that stream delivers, as one line, and records each message's seq as the
 // cursor. It returns nil once a message at or past newest leaves the session stopped or failed. A stream that ends
 // before then is an error.
-func (w *urlWatch) write(stream *connect.ServerStreamForClient[orreryv1.WatchResponse]) error {
+func (w *urlWatch) write(stream *connect.ServerStreamForClient[vadav1.WatchResponse]) error {
 	for stream.Receive() {
 		msg := stream.Msg()
 		if directoryRefresh(msg) {
@@ -224,7 +224,7 @@ func (w *urlWatch) write(stream *connect.ServerStreamForClient[orreryv1.WatchRes
 }
 
 // engineState returns the state that msg sets for a headless session, and whether msg sets one.
-func engineState(msg *orreryv1.WatchResponse) (string, bool) {
+func engineState(msg *vadav1.WatchResponse) (string, bool) {
 	if added := msg.GetEngineAdded(); added != nil {
 		return added.GetState(), true
 	}

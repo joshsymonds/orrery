@@ -44,7 +44,7 @@ func assertCronJobs(t *testing.T, got, want []store.CronJob) {
 func TestCronJobsCreateIsIdempotentByToolUse(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	s := openArchiveStore(t, filepath.Join(t.TempDir(), "orrery.db"))
+	s := openArchiveStore(t, filepath.Join(t.TempDir(), "vada.db"))
 	first := store.CronJob{
 		ID: "job-1", Session: "vada-1", ToolUseID: "toolu_1", Cron: "*/5 * * * *", Prompt: "check the build",
 		Recurring: true, Created: time.Unix(1700000000, 0),
@@ -90,7 +90,7 @@ func TestCronJobsCreateIsIdempotentByToolUse(t *testing.T) {
 func TestCronJobsDeleteOnlyInSession(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	s := openArchiveStore(t, filepath.Join(t.TempDir(), "orrery.db"))
+	s := openArchiveStore(t, filepath.Join(t.TempDir(), "vada.db"))
 	mine := store.CronJob{ID: "job-1", Session: "vada-1", ToolUseID: "toolu_1", Cron: "*/5 * * * *", Prompt: "a",
 		Created: time.Unix(1700000000, 0)}
 	theirs := store.CronJob{ID: "job-2", Session: "vada-2", ToolUseID: "toolu_1", Cron: "*/5 * * * *", Prompt: "b",
@@ -132,7 +132,7 @@ func TestCronJobsDeleteOnlyInSession(t *testing.T) {
 func TestCronJobsListBySessionAndAll(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	s := openArchiveStore(t, filepath.Join(t.TempDir(), "orrery.db"))
+	s := openArchiveStore(t, filepath.Join(t.TempDir(), "vada.db"))
 	// Stored newest first, so the lists must order by creation time, not by insertion.
 	a2 := store.CronJob{ID: "job-a2", Session: "vada-a", ToolUseID: "toolu_2", Cron: "0 9 * * *", Prompt: "two",
 		Created: time.Unix(1700000020, 0)}
@@ -172,7 +172,7 @@ func TestCronJobsListBySessionAndAll(t *testing.T) {
 func TestCronJobsFiredSetsLastFire(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	s := openArchiveStore(t, filepath.Join(t.TempDir(), "orrery.db"))
+	s := openArchiveStore(t, filepath.Join(t.TempDir(), "vada.db"))
 	target := store.CronJob{
 		ID: "job-1", Session: "vada-1", ToolUseID: "toolu_1", Cron: "*/5 * * * *", Prompt: "check",
 		Recurring: true, Created: time.Unix(1700000000, 0),
@@ -201,7 +201,7 @@ func TestCronJobsFiredSetsLastFire(t *testing.T) {
 func TestCronJobsDeleteSession(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	s := openArchiveStore(t, filepath.Join(t.TempDir(), "orrery.db"))
+	s := openArchiveStore(t, filepath.Join(t.TempDir(), "vada.db"))
 	a1 := store.CronJob{ID: "job-a1", Session: "vada-a", ToolUseID: "toolu_1", Cron: "0 8 * * *", Prompt: "one",
 		Created: time.Unix(1700000010, 0)}
 	a2 := store.CronJob{ID: "job-a2", Session: "vada-a", ToolUseID: "toolu_2", Cron: "0 9 * * *", Prompt: "two",
@@ -238,7 +238,7 @@ func TestCronJobsDeleteSession(t *testing.T) {
 func TestCronJobsArchiveHeadlessRemovesJobs(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	s := openArchiveStore(t, filepath.Join(t.TempDir(), "orrery.db"))
+	s := openArchiveStore(t, filepath.Join(t.TempDir(), "vada.db"))
 	mine := store.CronJob{ID: "job-1", Session: "vada-1", ToolUseID: "toolu_1", Cron: "*/5 * * * *", Prompt: "a",
 		Created: time.Unix(1700000000, 0)}
 	other := store.CronJob{ID: "job-2", Session: "vada-2", ToolUseID: "toolu_1", Cron: "*/5 * * * *", Prompt: "b",
@@ -274,7 +274,7 @@ func TestCronJobsArchiveHeadlessRemovesJobs(t *testing.T) {
 func TestCronJobsSurviveReopen(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	storetest.Seed(t, path)
 	job := store.CronJob{
 		ID: "job-1", Session: "vada-1", ToolUseID: "toolu_1", Cron: "0 9 * * 1-5", Prompt: "check the deploy",

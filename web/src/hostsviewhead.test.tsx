@@ -15,7 +15,7 @@ import {
   HostStatusResponseSchema,
   type Pane,
   PaneSchema,
-} from "./gen/orrery/v1/orrery_pb";
+} from "./gen/vada/v1/vada_pb";
 import { type Row, rowsFrom } from "./rows";
 import type { SeenClock } from "./seen";
 import { mockTimers } from "./testclock";
@@ -90,7 +90,7 @@ function paneOn(id: string, host: string): Pane {
     summary: `pane ${id}`,
     changed: BigInt(now - 800),
     seen: BigInt(now - 800),
-    orreryId: `conv-${id}`,
+    vadaId: `conv-${id}`,
   });
 }
 

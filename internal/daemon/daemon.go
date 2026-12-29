@@ -335,7 +335,7 @@ func (h *frameHandler) reportRead(ctx context.Context, frame protocol.HookFrame)
 	h.cfg.Read(ReadReport{PaneID: frame.TmuxPane, Read: frame.Read})
 }
 
-// contextWrite returns the write of a session's context to pane's @orrery_context. The context is that of the stamp in
+// contextWrite returns the write of a session's context to pane's @vada_context. The context is that of the stamp in
 // effect for cwd under h.cfg.Home, or else that of baseURL. When the stamp cannot be read, the option is unset, so the
 // pane is left out of the intent call rather than given a context it may not hold.
 func (h *frameHandler) contextWrite(ctx context.Context, pane, cwd, baseURL string) tmuxctl.OptionWrite {

@@ -6,7 +6,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	owed "github.com/joshsymonds/vada/internal/delivery/obligation"
-	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
+	v1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
 )
 
 // WithConditions derives the owner and successor assessment, and what is owed, from the recorded

@@ -17,11 +17,11 @@ import (
 // interruptFormat is an interrupt control request, with one %s where its random request id goes.
 const interruptFormat = `{"type":"control_request","request_id":"%s","request":{"subtype":"interrupt"}}`
 
-// randomIDPattern matches a random request id: orrery- and 32 lowercase hex digits.
-var randomIDPattern = regexp.MustCompile(`^orrery-[0-9a-f]{32}$`)
+// randomIDPattern matches a random request id: vada- and 32 lowercase hex digits.
+var randomIDPattern = regexp.MustCompile(`^vada-[0-9a-f]{32}$`)
 
 // randomIDInLine matches the request id a control request line carries.
-var randomIDInLine = regexp.MustCompile(`"request_id":"(orrery-[0-9a-f]{32})"`)
+var randomIDInLine = regexp.MustCompile(`"request_id":"(vada-[0-9a-f]{32})"`)
 
 // idWrite is one write to a process's stdin: the write id it carried and its bytes. A plain Write records an empty id.
 type idWrite struct {
@@ -207,7 +207,7 @@ func TestInterruptAndModeChangeGetFreshRandomIDs(t *testing.T) {
 	seen := make(map[string]bool)
 	for _, write := range writes[1:] {
 		if !randomIDPattern.MatchString(write.id) {
-			t.Fatalf("write id = %q, want orrery- plus 32 lowercase hex digits", write.id)
+			t.Fatalf("write id = %q, want vada- plus 32 lowercase hex digits", write.id)
 		}
 		if seen[write.id] {
 			t.Fatalf("write id %q is used twice, want a fresh id per write", write.id)

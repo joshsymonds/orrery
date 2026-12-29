@@ -14,7 +14,7 @@ import (
 func TestRoutesSnapshotGivesRoutesAndTokens(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openLLMStore(t, path)
 	addRouteAccounts(t, s)
 	// No context in fullRoutes names acct-gamma, so its token must not come back.

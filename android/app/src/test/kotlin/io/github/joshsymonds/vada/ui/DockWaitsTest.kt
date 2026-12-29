@@ -22,11 +22,11 @@ import io.github.joshsymonds.vada.api.PendingItem
 import io.github.joshsymonds.vada.api.Reply
 import io.github.joshsymonds.vada.api.StreamEnd
 import io.github.joshsymonds.vada.awaitUntil
-import io.github.joshsymonds.orrery.gen.orrery.v1.ConversationItem as ConversationItemProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.ConversationState
-import io.github.joshsymonds.orrery.gen.orrery.v1.HeadlessSession
-import io.github.joshsymonds.orrery.gen.orrery.v1.PendingEvent
-import io.github.joshsymonds.orrery.gen.orrery.v1.SessionsWatchConversationResponse
+import io.github.joshsymonds.vada.gen.vada.v1.ConversationItem as ConversationItemProto
+import io.github.joshsymonds.vada.gen.vada.v1.ConversationState
+import io.github.joshsymonds.vada.gen.vada.v1.HeadlessSession
+import io.github.joshsymonds.vada.gen.vada.v1.PendingEvent
+import io.github.joshsymonds.vada.gen.vada.v1.SessionsWatchConversationResponse
 import io.github.joshsymonds.vada.mainThreadAndroidComposeRule
 import java.util.concurrent.CopyOnWriteArrayList
 import org.junit.Rule
@@ -41,7 +41,7 @@ private const val SPEAK_ONE = "1 event waits until you speak"
 private const val SPEAK_TWO = "2 events wait until you speak"
 private const val REQUEST_ONE = "1 event waits on the question you put off"
 private const val REPLY = "a reply"
-private const val WATCH_PATH = "/orrery.v1.Sessions/WatchConversation"
+private const val WATCH_PATH = "/vada.v1.Sessions/WatchConversation"
 private const val TRANSCRIPT_ID = "0123456789abcdef0123456789abcdef"
 
 @RunWith(RobolectricTestRunner::class)

@@ -9,12 +9,12 @@ import { mockTimers } from "./testclock";
 import { until } from "./testwait";
 import { installTestDom, removeTestDom, teardownOnce } from "./testdom";
 
-const panesListPath = "/orrery.v1.Panes/List";
-const sessionsListPath = "/orrery.v1.Sessions/List";
-const panesWatchPath = "/orrery.v1.Panes/WatchConversation";
-const inboxListPath = "/orrery.v1.Inbox/List";
-const inboxTakePath = "/orrery.v1.Inbox/Take";
-const inboxAckPath = "/orrery.v1.Inbox/Ack";
+const panesListPath = "/vada.v1.Panes/List";
+const sessionsListPath = "/vada.v1.Sessions/List";
+const panesWatchPath = "/vada.v1.Panes/WatchConversation";
+const inboxListPath = "/vada.v1.Inbox/List";
+const inboxTakePath = "/vada.v1.Inbox/Take";
+const inboxAckPath = "/vada.v1.Inbox/Ack";
 const apiRow = "pane:box:%1";
 const webRow = "pane:box:%2";
 const alertKey = "five-hour-alert";
@@ -80,7 +80,7 @@ function fakeServer(): FakeServer {
       if (path === panesListPath) {
         return json(panesBody);
       }
-      if (path === sessionsListPath || path === "/orrery.v1.Sessions/ListHeadless") {
+      if (path === sessionsListPath || path === "/vada.v1.Sessions/ListHeadless") {
         return json({ sessions: [], seq: "0" });
       }
       if (path === inboxTakePath) {

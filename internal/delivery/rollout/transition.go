@@ -210,7 +210,7 @@ type Transition struct {
 	// Expires ends the operation if its command has not started by then, whatever the grants say.
 	Expires  time.Time `json:"expires,omitzero"`
 	Recovery *Recovery `json:"recovery,omitempty"`
-	// Told has read-only access to rollout resources and the same ORRERY_ variables as Apply. It can coordinate
+	// Told has read-only access to rollout resources and the same VADA_ variables as Apply. It can coordinate
 	// the incident delivery receipt and prints "told" if another route reached the owner.
 	Told *Call `json:"told,omitempty"`
 }

@@ -80,7 +80,7 @@ func newDirLedgerGateway(
 }
 
 // dirLedgerRequest returns a Messages request of body that presents the caller key, names the Claude session session
-// when it is not empty, and pins the account pin with the X-Orrery-Account header from a loopback peer when pin is not
+// when it is not empty, and pins the account pin with the X-Vada-Account header from a loopback peer when pin is not
 // empty.
 func dirLedgerRequest(t *testing.T, body, session, pin string) *http.Request {
 	t.Helper()
@@ -91,7 +91,7 @@ func dirLedgerRequest(t *testing.T, body, session, pin string) *http.Request {
 		req.Header.Set(dirAcctSessionHeader, session)
 	}
 	if pin != "" {
-		req.Header.Set("X-Orrery-Account", pin)
+		req.Header.Set("X-Vada-Account", pin)
 		req.RemoteAddr = loopbackPeer
 	}
 

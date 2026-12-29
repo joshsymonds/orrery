@@ -75,8 +75,8 @@ func (l *flightWiringLog) String() string {
 }
 
 // flightWiringEnv returns a getenv over a fresh state directory and tmux directory, the store path that getenv
-// resolves, and the traces directory beside that store. The store is XDG_STATE_HOME/orrery/orrery.db, so the traces
-// are in XDG_STATE_HOME/orrery/traces.
+// resolves, and the traces directory beside that store. The store is XDG_STATE_HOME/vada/vada.db, so the traces
+// are in XDG_STATE_HOME/vada/traces.
 func flightWiringEnv(t *testing.T) (func(string) string, string, string) {
 	t.Helper()
 	state := wiringStateDir(t)
@@ -90,7 +90,7 @@ func flightWiringEnv(t *testing.T) (func(string) string, string, string) {
 	if err != nil {
 		t.Fatalf("store path: %v", err)
 	}
-	return getenv, path, filepath.Join(state, "orrery", "traces")
+	return getenv, path, filepath.Join(state, "vada", "traces")
 }
 
 // flightWiringRecorder starts the flight recorder over the store getenv resolves, at the lowered threshold, as run
@@ -167,7 +167,7 @@ func TestFlightStartTraceWhenReadyIsLate(t *testing.T) {
 	storetest.Seed(t, path)
 	opts, err := parseFlags([]string{
 		"--sessions", "--session-shell", "/bin/sh",
-		"--socket", filepath.Join(t.TempDir(), "orreryd.sock"),
+		"--socket", filepath.Join(t.TempDir(), "vadad.sock"),
 	}, getenv)
 	if err != nil {
 		t.Fatalf("parseFlags: %v", err)
@@ -212,7 +212,7 @@ func TestFlightRefusedStartServesOn(t *testing.T) {
 	}
 	t.Cleanup(held.Stop)
 
-	socket := filepath.Join(t.TempDir(), "orreryd.sock")
+	socket := filepath.Join(t.TempDir(), "vadad.sock")
 	var stderr flightWiringLog
 	codes := make(chan int, 1)
 	go func() { codes <- run([]string{"--socket", socket}, io.Discard, &stderr, getenv) }()

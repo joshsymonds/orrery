@@ -28,7 +28,7 @@ import (
 
 // The test binary also runs as the processes of the fixture, named by its first argument.
 const (
-	holderMode     = "holder"     // the orrery holder that holder.Launch starts
+	holderMode     = "holder"     // the vada holder that holder.Launch starts
 	controllerMode = "controller" // serves Authorize on a socket until its stdin closes
 	providerMode   = "provider"   // calls the socket once for each call on its stdin
 	launcherMode   = "launcher"   // starts a provider and exits, leaving it an orphan
@@ -264,7 +264,7 @@ func startScoped(t *testing.T, stateDir, session, sock, systemdRun string) provi
 		t.Fatal(err)
 	}
 	p, err := holder.Launch(t.Context(), holder.LaunchConfig{
-		Orrery: self, Scope: systemdRun, StateDir: stateDir, Session: session,
+		Vada: self, Scope: systemdRun, StateDir: stateDir, Session: session,
 		Child: proc.Config{Path: self, Args: []string{providerMode, sock}, Dir: t.TempDir()},
 	})
 	if err != nil {
@@ -345,7 +345,7 @@ func TestOwner(t *testing.T) {
 	want(t, askOwner(t, sock, "role"), http.StatusForbidden)
 }
 
-// An orrery session's processes inherit the marker that names it. It is evidence against an owner wherever the process
+// An vada session's processes inherit the marker that names it. It is evidence against an owner wherever the process
 // has gone since, unless the controller itself runs in that session, as one under test can.
 func TestInheritedMarker(t *testing.T) {
 	t.Setenv(protocol.EnvSession, "outer")

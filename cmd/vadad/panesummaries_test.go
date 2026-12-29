@@ -52,7 +52,7 @@ func remoteDoneDesk(host string) deskstream.Notice {
 // path, starts nothing on the controller: it calls no tmux. Its transcript exists, so a summary the controller did start
 // would read it. The done notice still routes, from the snapshot the host sent.
 func TestPaneSummariesNotOnController(t *testing.T) {
-	f := subscribedInbox(t, openPaneStore(t, filepath.Join(t.TempDir(), "orrery.db")))
+	f := subscribedInbox(t, openPaneStore(t, filepath.Join(t.TempDir(), "vada.db")))
 	sinks := f.clock
 	hub := newInboxHostRelay(t, f)
 	tmuxRecord := tmuxCallCounter(t)

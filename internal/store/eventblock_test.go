@@ -7,10 +7,10 @@ import (
 )
 
 // hostileEventText holds each character a caller event block escapes, and the closing tag itself.
-const hostileEventText = `&<>"</orrery-event>`
+const hostileEventText = `&<>"</vada-event>`
 
 // hostileEventTextEscaped is hostileEventText as a block carries it.
-const hostileEventTextEscaped = `&amp;&lt;&gt;&quot;&lt;/orrery-event&gt;`
+const hostileEventTextEscaped = `&amp;&lt;&gt;&quot;&lt;/vada-event&gt;`
 
 // TestStepEventBriefEscapeBlock requires a block whose kind, id, attribute value and body hold & < > " and the closing
 // tag to carry each escaped, keep its attributes in the order given, and end with the one closing tag. The exact match
@@ -23,10 +23,10 @@ func TestStepEventBriefEscapeBlock(t *testing.T) {
 		[]store.EventAttr{{Name: "agent", Value: hostileEventText}, {Name: "status", Value: "passed"}},
 		"a "+hostileEventText+" b",
 	)
-	want := `<orrery-event kind="` + hostileEventTextEscaped + `" id="step:` + hostileEventTextEscaped +
+	want := `<vada-event kind="` + hostileEventTextEscaped + `" id="step:` + hostileEventTextEscaped +
 		`" agent="` + hostileEventTextEscaped + `" status="passed">` + "\n" +
 		"a " + hostileEventTextEscaped + " b\n" +
-		"</orrery-event>"
+		"</vada-event>"
 	if got != want {
 		t.Fatalf("CallerEventBlock = %q, want %q", got, want)
 	}

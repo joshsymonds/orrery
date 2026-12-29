@@ -19,8 +19,8 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"github.com/joshsymonds/vada/internal/fleetctl"
-	fleetv1 "github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1"
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
+	fleetv1 "github.com/joshsymonds/vada/internal/gen/vada/fleet/v1"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
 	"github.com/joshsymonds/vada/internal/store"
 	"github.com/joshsymonds/vada/internal/storetest"
 )
@@ -34,7 +34,7 @@ func inboxNow() time.Time {
 // the inbox through.
 func testKeeper(t *testing.T, logs io.Writer) (*fleetctl.Keeper, *store.Store, string) {
 	t.Helper()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	storetest.Seed(t, path)
 	st, err := store.Open(t.Context(), path, storetest.NoSync())
 	if err != nil {
@@ -56,7 +56,7 @@ func testKeeper(t *testing.T, logs io.Writer) (*fleetctl.Keeper, *store.Store, s
 // markerWork returns the Work that marks pane seen, under id, as a Take sends it. The tests queue it as an item that no caller
 // waits for.
 func markerWork(id, pane string) *fleetv1.Work {
-	return &fleetv1.Work{Id: id, Kind: &fleetv1.Work_MarkSeen{MarkSeen: &orreryv1.MarkSeenRequest{Pane: pane}}}
+	return &fleetv1.Work{Id: id, Kind: &fleetv1.Work_MarkSeen{MarkSeen: &vadav1.MarkSeenRequest{Pane: pane}}}
 }
 
 // queueMarker queues the markerWork of pane in host's inbox, and returns the item's id.

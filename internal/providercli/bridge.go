@@ -23,7 +23,7 @@ import (
 )
 
 const (
-	mcpName          = "orrery"
+	mcpName          = "vada"
 	modelRequest     = 3
 	interruptRequest = 5
 	metaProvider     = "meta"
@@ -37,7 +37,7 @@ const (
 )
 
 // ConfigEnv carries node-resolved settings to the held adapter only.
-const ConfigEnv = "ORRERY_PROVIDER_CONFIG"
+const ConfigEnv = "VADA_PROVIDER_CONFIG"
 
 // Config specifies the workspace, provider and scoped Vada MCP service.
 type Config struct {
@@ -51,7 +51,7 @@ type Config struct {
 	Resume       string `json:"resume"`
 	Instructions string `json:"instructions"`
 	Schema       string `json:"schema"`
-	MCPBinary    string `json:"orrery"`
+	MCPBinary    string `json:"vada"`
 	Socket       string `json:"socket"`
 	Step         bool   `json:"step"`
 	ReadOnly     bool   `json:"readOnly"`
@@ -173,7 +173,7 @@ func (c Config) command(ctx context.Context, tmp string) *exec.Cmd {
 	}
 	// #nosec G204 -- node-resolved CLI or setpriv, with separate arguments and no shell.
 	cmd := exec.CommandContext(ctx, exe, args...)
-	cmd.Env = append(c.Env(), "TMPDIR="+tmp, "ORRERY_SESSION="+c.Session)
+	cmd.Env = append(c.Env(), "TMPDIR="+tmp, "VADA_SESSION="+c.Session)
 	cmd.Dir = c.Dir
 	cmd.WaitDelay = time.Second
 	return cmd
@@ -253,7 +253,7 @@ func Serve(ctx context.Context, raw string, stdin io.Reader, stdout io.Writer) e
 	if err := c.Check(); err != nil {
 		return err
 	}
-	tmp, err := os.MkdirTemp("", "orrery-session-*")
+	tmp, err := os.MkdirTemp("", "vada-session-*")
 	if err != nil {
 		return fmt.Errorf("create session directory: %w", err)
 	}
@@ -421,10 +421,10 @@ func (b *bridge) googleSetup(info obj, args []string) error {
 		"command": b.MCPBinary,
 		"args":    args,
 		"env": []obj{
-			{nameKey: "ORRERY_SESSION", valueKey: b.Session},
-			{nameKey: "ORRERY_SESSION_GENERATION", valueKey: b.Generation},
-			{nameKey: "ORRERY_PROVIDER_STATE", valueKey: filepath.Dir(b.Home)},
-			{nameKey: "ORRERY_MODEL_CATALOG", valueKey: b.catalog},
+			{nameKey: "VADA_SESSION", valueKey: b.Session},
+			{nameKey: "VADA_SESSION_GENERATION", valueKey: b.Generation},
+			{nameKey: "VADA_PROVIDER_STATE", valueKey: filepath.Dir(b.Home)},
+			{nameKey: "VADA_MODEL_CATALOG", valueKey: b.catalog},
 		},
 	}
 	params := obj{
@@ -519,10 +519,10 @@ func (b *bridge) museSetup(info obj, args []string) error {
 		"command":   b.MCPBinary,
 		"args":      args,
 		"env": obj{
-			"ORRERY_SESSION":            b.Session,
-			"ORRERY_SESSION_GENERATION": b.Generation,
-			"ORRERY_PROVIDER_STATE":     filepath.Dir(b.Home),
-			"ORRERY_MODEL_CATALOG":      b.catalog,
+			"VADA_SESSION":            b.Session,
+			"VADA_SESSION_GENERATION": b.Generation,
+			"VADA_PROVIDER_STATE":     filepath.Dir(b.Home),
+			"VADA_MODEL_CATALOG":      b.catalog,
 		},
 	}
 	cfg := obj{"developerPrompt": b.Instructions, "mcpServers": obj{mcpName: server}}

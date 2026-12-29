@@ -11,7 +11,7 @@ import { type Conversation, shownConversation } from "./conversation";
 import { elapsed } from "./dockwords";
 import type { Match } from "./find";
 import { historyLimit, noTrouble, type Trouble } from "./follow";
-import type { ConversationItem, EngineText } from "./gen/orrery/v1/orrery_pb";
+import type { ConversationItem, EngineText } from "./gen/vada/v1/vada_pb";
 import { NoticeLine, readerNowContext, type RunCall, sameCalls, ThinkingLine, ToolLine, ToolRun, useReveal } from "./lines";
 import { imageContext } from "./markdown";
 import { Reply } from "./reply";
@@ -709,7 +709,7 @@ function itemBody({
           <YouBlock
             text={item.text}
             time={item.time}
-            phone={item.client === "orrery-android"}
+            phone={item.client === "vada-android"}
             query={query}
             current={current}
           />

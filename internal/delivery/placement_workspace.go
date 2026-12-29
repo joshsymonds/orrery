@@ -11,7 +11,7 @@ import (
 
 	"github.com/joshsymonds/vada/internal/delivery/workspace"
 	"github.com/joshsymonds/vada/internal/enginehost"
-	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
+	v1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
 	"github.com/joshsymonds/vada/internal/holder"
 	"github.com/joshsymonds/vada/internal/hostexec"
 	"github.com/joshsymonds/vada/internal/portable"
@@ -206,7 +206,7 @@ func stageRole(ctx context.Context, source portable.Location, repo, base string,
 	if !errors.Is(err, fs.ErrNotExist) {
 		return "", fmt.Errorf("inspect role source for recovery: %w", err)
 	}
-	name := ".orrery-" + rand.Text()
+	name := ".vada-" + rand.Text()
 	fresh := false
 	record := func(id string) error {
 		fresh = true
@@ -257,7 +257,7 @@ func recoverRoleStage(
 		return stage, nil
 	}
 	if saved.Stage == "" { // Source copied before stage names were recorded.
-		saved.Stage = ".orrery-" + rand.Text()
+		saved.Stage = ".vada-" + rand.Text()
 		if failure := persist(track.path, saved); failure != nil {
 			return "", failure
 		}
@@ -321,7 +321,7 @@ func verifyRoleStage(
 		return "", fmt.Errorf("resolve role source: %w", err)
 	}
 	if !ok || filepath.Clean(stage) != stage || filepath.Dir(stage) != filepath.Dir(root) ||
-		!strings.HasPrefix(filepath.Base(stage), ".orrery-") ||
+		!strings.HasPrefix(filepath.Base(stage), ".vada-") ||
 		saved.Stage != "" && filepath.Base(stage) != saved.Stage {
 		return "", errors.New("unexpected role staging path")
 	}
@@ -338,9 +338,9 @@ func verifyRoleStage(
 func checkStageIdentity(ctx context.Context, stage portable.Location, saved copiedRole) error {
 	// Fleet file metadata omits device and inode. Use the same stat format
 	// as portable.CopyTracked and AddWorktree on the worker.
-	const ids = `alias.orrery-stage=!stat -c '%d-%i' -- ` +
+	const ids = `alias.vada-stage=!stat -c '%d-%i' -- ` +
 		`"$(git rev-parse --git-common-dir)" "$(git rev-parse --absolute-git-dir)"`
-	got, err := roleCommand(ctx, stage, "-c", ids, "orrery-stage")
+	got, err := roleCommand(ctx, stage, "-c", ids, "vada-stage")
 	if err != nil {
 		return err
 	}

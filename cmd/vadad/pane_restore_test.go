@@ -515,7 +515,7 @@ func resumeDeciding(t *testing.T) {
 	ctx := t.Context()
 	home := t.TempDir()
 	transition := controllerTransition(paneTestPane, protocol.StateWaiting, paneCwd(t, home), paneWaitingHook)
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openPaneStore(t, path)
 	if err := s.PutNotice(ctx, paneRow(protocol.StateWaiting, phaseDeciding,
 		dueAt(paneClock, 0), sourceOf(t, transition))); err != nil {
@@ -545,7 +545,7 @@ func resumeHeld(t *testing.T) {
 	ctx := t.Context()
 	home := t.TempDir()
 	transition := controllerTransition(paneTestPane, protocol.StateWaiting, paneCwd(t, home), paneWaitingHook)
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openPaneStore(t, path)
 	caller := &paneJudgeCaller{}
 	viewed := func() time.Time { return time.Unix(paneClock, 0) }
@@ -592,7 +592,7 @@ func resumeDelayed(t *testing.T) {
 	ctx := t.Context()
 	home := t.TempDir()
 	transition := controllerTransition(paneTestPane, protocol.StateDone, paneCwd(t, home), paneDoneHook)
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openPaneStore(t, path)
 	caller := &paneJudgeCaller{}
 	panes := controllerPanes(protocol.StateDone)
@@ -652,7 +652,7 @@ func resumeRaised(t *testing.T) {
 	ctx := t.Context()
 	home := t.TempDir()
 	transition := controllerTransition(paneTestPane, protocol.StateWaiting, paneCwd(t, home), paneWaitingHook)
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openPaneStore(t, path)
 	const id = "n-synthetic-raised"
 	row := paneRow(protocol.StateWaiting, phaseRaised, 0, sourceOf(t, transition))

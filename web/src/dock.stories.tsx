@@ -12,7 +12,7 @@ import * as dock from "./dock";
 import type { DockFacts } from "./dockwords";
 import { liveEpoch } from "./fixtures/clock";
 import { paneStreams } from "./fixtures/panes";
-import { PendingEventSchema, QueuedMessageSchema } from "./gen/orrery/v1/orrery_pb";
+import { PendingEventSchema, QueuedMessageSchema } from "./gen/vada/v1/vada_pb";
 
 // must returns value, or throws naming what the fixtures do not hold.
 function must<T>(value: T | undefined, what: string): T {

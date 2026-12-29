@@ -7,7 +7,7 @@ import (
 )
 
 // TestPromptClientPromptItemCarriesTheSendingClient checks that a session's prompt item carries the client of the
-// request that sent its prompt: orrery-android for a prompt sent from the phone, and "orrery web", which is no phone
+// request that sent its prompt: vada-android for a prompt sent from the phone, and "vada web", which is no phone
 // client, for a prompt sent from Vada web.
 func TestPromptClientPromptItemCarriesTheSendingClient(t *testing.T) {
 	t.Parallel()
@@ -17,14 +17,14 @@ func TestPromptClientPromptItemCarriesTheSendingClient(t *testing.T) {
 		want    string
 	}{
 		{
-			name:    "prompt sent from the phone carries orrery-android",
-			payload: `{"text":"fix the build","promptId":"p1","client":"orrery-android"}`,
-			want:    "orrery-android",
+			name:    "prompt sent from the phone carries vada-android",
+			payload: `{"text":"fix the build","promptId":"p1","client":"vada-android"}`,
+			want:    "vada-android",
 		},
 		{
-			name:    "Vada web prompt keeps its orrery web client header",
-			payload: `{"text":"fix the build","promptId":"p2","client":"orrery web"}`,
-			want:    "orrery web",
+			name:    "Vada web prompt keeps its vada web client header",
+			payload: `{"text":"fix the build","promptId":"p2","client":"vada web"}`,
+			want:    "vada web",
 		},
 	}
 	for _, tt := range tests {

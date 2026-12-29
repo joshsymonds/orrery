@@ -135,18 +135,18 @@ func TestSnapshotRefusesWhatWasNotDeclaredOrCannotTravel(t *testing.T) {
 	if err := os.Remove(filepath.Join(f.repo, "extra")); err != nil {
 		t.Fatal(err)
 	}
-	f.write(".gitattributes", "*.bin filter=orrery-test-filter\n")
+	f.write(".gitattributes", "*.bin filter=vada-test-filter\n")
 	f.write("large.bin", "pointer\n")
 	f.commit("Filtered")
 	head = f.head()
 	wantError(t, "filtered content", snapshot(), transport.ErrNonportable)
-	f.git("config", "filter.orrery-test-filter.clean", "tee .git/filtered")
+	f.git("config", "filter.vada-test-filter.clean", "tee .git/filtered")
 	f.write("large.bin", "edited pointer\n")
 	wantError(t, "filtered edit", snapshot("large.bin"), transport.ErrNonportable)
 	if _, err := os.Stat(filepath.Join(f.repo, ".git", "filtered")); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("source conversion ran before rejection: %v", err)
 	}
-	f.git("config", "--unset", "filter.orrery-test-filter.clean")
+	f.git("config", "--unset", "filter.vada-test-filter.clean")
 	f.git("restore", "large.bin")
 	f.git("rm", "-q", ".gitattributes", "large.bin")
 	f.git("update-index", "--add", "--cacheinfo", "160000,"+head+",module")

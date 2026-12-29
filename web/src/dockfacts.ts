@@ -1,6 +1,6 @@
 import type { Conversation } from "./conversation";
 import type { DockFacts, DockKind, DockTool } from "./dockwords";
-import type { ConversationItem, Pane } from "./gen/orrery/v1/orrery_pb";
+import type { ConversationItem, Pane } from "./gen/vada/v1/vada_pb";
 import type { Row } from "./rows";
 import { lastPathElement } from "./titleparts";
 

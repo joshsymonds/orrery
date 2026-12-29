@@ -10,21 +10,21 @@ import (
 	"testing"
 	"time"
 
-	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
+	v1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
 )
 
 // switchHost stands in for a system switch: it makes one disposable host run
 // the revision that the operation names.
 const switchHost = `set -eu
 host=$1; old=$2; new=$3; world=$4
-[ "$(date +%s)" -lt "$ORRERY_START_BY" ]
+[ "$(date +%s)" -lt "$VADA_START_BY" ]
 [ "$(cat "$world/$host")" = "$old" ]
 echo "$host" >>"$world/switches"
 echo "$new" >"$world/$host"
 `
 
-// releaseProject is a project that releases itself as Orrery does: signed
+// releaseProject is a project that releases itself as Vada does: signed
 // source with its tag, a pin in another repository, and one switch per host.
 type releaseProject struct {
 	*deliveryProject
@@ -38,14 +38,14 @@ func newReleaseProject(t *testing.T) *releaseProject {
 	t.Helper()
 	p := &releaseProject{deliveryProject: newDeliveryProject(t), source: newSourceRemotes(t)}
 	p.world = filepath.Join(p.root, "world")
-	helpers := filepath.Join(p.repo, ".orrery", "helpers", "source")
+	helpers := filepath.Join(p.repo, ".vada", "helpers", "source")
 	for _, dir := range []string{p.world, helpers} {
 		if err := os.MkdirAll(dir, 0o700); err != nil {
 			t.Fatal(err)
 		}
 	}
-	for _, name := range []string{"orrery-source", "orrery-release"} {
-		data, err := os.ReadFile(filepath.Join("..", "..", ".orrery", "helpers", "source", name))
+	for _, name := range []string{"vada-source", "vada-release"} {
+		data, err := os.ReadFile(filepath.Join("..", "..", ".vada", "helpers", "source", name))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -66,7 +66,7 @@ func newReleaseProject(t *testing.T) *releaseProject {
 	p.source.write(t, filepath.Join(p.repo, "look"), "#!"+p.shell+"\nexec cat \"$1\"\n", 0o755)
 	release := func(words ...string) []string {
 		return append([]string{
-			".orrery/helpers/source/orrery-release", "--bindings", filepath.Join(p.source.dir, "bindings.json"),
+			".vada/helpers/source/vada-release", "--bindings", filepath.Join(p.source.dir, "bindings.json"),
 		}, words...)
 	}
 	effect := func(kind, id, action string) fields { return fields{"kind": kind, "id": id, "action": action} }
@@ -80,7 +80,7 @@ func newReleaseProject(t *testing.T) *releaseProject {
 			"writes":      effects,
 		}
 	}
-	pinned := effect("pin", "orrery", "publish")
+	pinned := effect("pin", "vada", "publish")
 	pinned["exposes"] = []fields{{"resource": "service:controller", "how": "an ordinary system switch"}}
 	canary, controller := effect("service", "canary", "switch"), effect("service", "controller", "switch")
 	canary["optional"], controller["optional"] = true, true
@@ -99,7 +99,7 @@ func newReleaseProject(t *testing.T) *releaseProject {
 				effect("git-ref", "v*", "publish"),
 			),
 			writes("pin", release("pin"), pinned),
-			writes("unpin", release("unpin"), effect("pin", "orrery", "restore")),
+			writes("unpin", release("unpin"), effect("pin", "vada", "restore")),
 			writes("switch", []string{"./switch"}, canary, controller),
 			{"id": "published", "command": release("read")},
 			{"id": "look", "command": []string{"./look"}},
@@ -152,7 +152,7 @@ func (p *releaseProject) repins(id, binding, action, from, to string, more field
 	out := fields{
 		"id": id, "reason": "The next step", "deadlineSeconds": 120, "apply": fields{"binding": binding, "args": words},
 		"changes": []fields{{
-			"kind": "pin", "id": "orrery", "action": action, "expect": from, "desired": to,
+			"kind": "pin", "id": "vada", "action": action, "expect": from, "desired": to,
 			"read": fields{"binding": "published", "args": []string{"pin"}},
 		}},
 	}
@@ -181,7 +181,7 @@ func (p *releaseProject) switches(host, to, after string) fields {
 	}
 }
 
-// Orrery's own kind of release, through its real helper and disposable
+// Vada's own kind of release, through its real helper and disposable
 // remotes. An unsigned Candidate that also replaces the helper gets one signed
 // commit with the same tree. The Shipper proposes the push, the
 // pin and the switches. The canary fails, so the published pin still offers the
@@ -190,7 +190,7 @@ func (p *releaseProject) switches(host, to, after string) fields {
 // repeats nothing.
 func TestReleaseOfSignedSource(t *testing.T) {
 	p := newReleaseProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	a := p.agreement()
 	a["publication"], a["audience"] = "PUBLICATION_REQUIRED", "both hosts"
@@ -205,7 +205,7 @@ func TestReleaseOfSignedSource(t *testing.T) {
 	d.finish(t, "done", "Commissioned")
 	intruder := filepath.Join(p.root, "intruder")
 	unsigned := p.accepted(t, p.role(t, "list", "Engineer", "commission"),
-		repairList+"; printf '#!/bin/sh\\ntouch "+intruder+"\\n' >.orrery/helpers/source/orrery-release")
+		repairList+"; printf '#!/bin/sh\\ntouch "+intruder+"\\n' >.vada/helpers/source/vada-release")
 
 	batch := p.queue(t, batches(1)).Batches[0].Batch
 	if d := p.await(t, batch.Id, func(d *v1.Design) bool {
@@ -245,7 +245,7 @@ func TestReleaseOfSignedSource(t *testing.T) {
 	shipper.act(t, "wait", "wait", fields{"event": canary, "detail": "The canary has to be healthy"})
 	shipper.finish(t, "blocked", "Waiting for the canary")
 	p.permits(t, "go", [3]string{"publish", "git-ref", "main"}, [3]string{"publish", "git-ref", "v*"},
-		[3]string{"publish", "pin", "orrery"}, [3]string{"switch", "service", "*"})
+		[3]string{"publish", "pin", "vada"}, [3]string{"switch", "service", "*"})
 	stopped := func(d *v1.Design) bool { return operations(d)["canary"] == "stopped" }
 	p.await(t, batch.Id, stopped)
 
@@ -281,15 +281,15 @@ func TestReleaseOfSignedSource(t *testing.T) {
 	if risk := exposed(); len(risk) != 1 || risk[0].Resource != "service:controller" {
 		t.Fatalf("the controller is not named at risk: %v", risk)
 	}
-	if alerts := p.inbox(t); !slices.ContainsFunc(alerts, func(a *orreryv1.Alert) bool {
-		return strings.Contains(a.Body, "service:controller can still pick this version up from pin:orrery")
+	if alerts := p.inbox(t); !slices.ContainsFunc(alerts, func(a *vadav1.Alert) bool {
+		return strings.Contains(a.Body, "service:controller can still pick this version up from pin:vada")
 	}) {
 		t.Fatalf("no alert warns of the pin: %v", alerts)
 	}
 
-	killOrreryd(t, daemon)
+	killVadad(t, daemon)
 	p.source.elsewhere(t, p.source.config, "host.nix", "{ }\n")
-	daemon = p.startOrreryd(t, true)
+	daemon = p.startVadad(t, true)
 	p.await(t, batch.Id, stopped)
 	wantRemotes(2)
 
@@ -301,7 +301,7 @@ func TestReleaseOfSignedSource(t *testing.T) {
 	if len(exposed()) != 1 {
 		t.Fatal("a proposal took the warning away")
 	}
-	p.permits(t, "back", [3]string{"restore", "pin", "orrery"})
+	p.permits(t, "back", [3]string{"restore", "pin", "vada"})
 	p.await(t, batch.Id, func(d *v1.Design) bool { return operations(d)["unpin"] == "done" })
 	wantRemotes(3)
 	if got := p.source.switched(t); got != p.previous {
@@ -318,7 +318,7 @@ func TestReleaseOfSignedSource(t *testing.T) {
 		"main",
 	); !strings.HasPrefix(
 		log,
-		"Unpin Orrery v0.2.0\nChange host.nix\nPin Orrery v0.2.0\n",
+		"Unpin Vada v0.2.0\nChange host.nix\nPin Vada v0.2.0\n",
 	) {
 		t.Fatalf("the reversal lost somebody's work:\n%s", log)
 	}
@@ -365,8 +365,8 @@ func TestReleaseAdapterRefusals(t *testing.T) {
 	t.Parallel()
 	p := newSourceRemotes(t)
 	p.command(t, p.dir, "git", "init", "-q", p.work)
-	for _, name := range []string{"orrery-source", "orrery-release"} {
-		data, err := os.ReadFile(filepath.Join("..", "..", ".orrery", "helpers", "source", name))
+	for _, name := range []string{"vada-source", "vada-release"} {
+		data, err := os.ReadFile(filepath.Join("..", "..", ".vada", "helpers", "source", name))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -394,13 +394,13 @@ func TestReleaseAdapterRefusals(t *testing.T) {
 		"another main":    {soon, change(next, "absent", next), exitStopped, "main moved"},
 		"unsigned":        {soon, change(base, "absent", plain), exitStopped, "no signature of a bound signer"},
 		"a tag that is":   {soon, change(base, base, next), exitInvalid, "must be absent"},
-		"other resources": {soon, `[{"kind":"pin","id":"orrery","expect":"a","desired":"b"}]`, exitInvalid, "the operation changes"},
+		"other resources": {soon, `[{"kind":"pin","id":"vada","expect":"a","desired":"b"}]`, exitInvalid, "the operation changes"},
 		"no operation":    {soon, "", exitInvalid, "no operation of the controller"},
 	} {
 		code, out := p.adapter(t, []string{
-			"ORRERY_OPERATION=" + name,
-			"ORRERY_START_BY=" + strconv.FormatInt(c.by.Unix(), 10),
-			"ORRERY_CHANGES=" + c.changes,
+			"VADA_OPERATION=" + name,
+			"VADA_START_BY=" + strconv.FormatInt(c.by.Unix(), 10),
+			"VADA_CHANGES=" + c.changes,
 		}, "source", "Keep the list", "One fix")
 		if code != c.code || !strings.Contains(out, c.want) {
 			t.Errorf("%s: exit %d, want %d with %q: %s", name, code, c.code, c.want, out)
@@ -412,8 +412,8 @@ func TestReleaseAdapterRefusals(t *testing.T) {
 
 	// A lost reply leaves the push, and the same operation finds it.
 	operation := []string{
-		"ORRERY_OPERATION=op", "ORRERY_START_BY=" + strconv.FormatInt(soon.Unix(), 10),
-		"ORRERY_CHANGES=" + change(base, "absent", next),
+		"VADA_OPERATION=op", "VADA_START_BY=" + strconv.FormatInt(soon.Unix(), 10),
+		"VADA_CHANGES=" + change(base, "absent", next),
 	}
 	if code, out := p.adapter(
 		t,
@@ -446,7 +446,7 @@ func TestReleaseAdapterRefusals(t *testing.T) {
 // adapter runs the project's copy of the adapter, as a policy names it.
 func (p *sourceProject) adapter(t *testing.T, env []string, words ...string) (int, string) {
 	t.Helper()
-	cmd := exec.CommandContext(t.Context(), filepath.Join(p.work, "orrery-release"),
+	cmd := exec.CommandContext(t.Context(), filepath.Join(p.work, "vada-release"),
 		append([]string{"--bindings", filepath.Join(p.dir, "bindings.json")}, words...)...)
 	cmd.Dir, cmd.Env = p.dir, append(slices.Clone(p.env), env...)
 	out, err := cmd.CombinedOutput()
@@ -456,14 +456,14 @@ func (p *sourceProject) adapter(t *testing.T, env []string, words ...string) (in
 	return cmd.ProcessState.ExitCode(), string(out)
 }
 
-// newAdapterProject has the approved helpers in its checkout and remotes seeded as Orrery's v0.1.0 release and its
+// newAdapterProject has the approved helpers in its checkout and remotes seeded as Vada's v0.1.0 release and its
 // configuration are. It returns the project and the revision of that release.
 func newAdapterProject(t *testing.T) (*sourceProject, string) {
 	t.Helper()
 	p := newSourceRemotes(t)
 	p.command(t, p.dir, "git", "init", "-q", p.work)
-	for _, name := range []string{"orrery-source", "orrery-release"} {
-		data, err := os.ReadFile(filepath.Join("..", "..", ".orrery", "helpers", "source", name))
+	for _, name := range []string{"vada-source", "vada-release"} {
+		data, err := os.ReadFile(filepath.Join("..", "..", ".vada", "helpers", "source", name))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -480,14 +480,14 @@ func newAdapterProject(t *testing.T) (*sourceProject, string) {
 // adapterEnv is the controller's description of one operation, as the policy's command receives it.
 func adapterEnv(operation string, by time.Time, changes string) []string {
 	return []string{
-		"ORRERY_OPERATION=" + operation,
-		"ORRERY_START_BY=" + strconv.FormatInt(by.Unix(), 10),
-		"ORRERY_CHANGES=" + changes,
+		"VADA_OPERATION=" + operation,
+		"VADA_START_BY=" + strconv.FormatInt(by.Unix(), 10),
+		"VADA_CHANGES=" + changes,
 	}
 }
 
 func pinChange(from, to string) string {
-	return `[{"kind":"pin","id":"orrery","expect":"` + from + `","desired":"` + to + `"}]`
+	return `[{"kind":"pin","id":"vada","expect":"` + from + `","desired":"` + to + `"}]`
 }
 
 // A release that another writer published is adopted by pin, once the helper's store has forgotten it. The tag and
@@ -513,7 +513,7 @@ func TestReleaseAdapterAdoptsPublishedRelease(t *testing.T) {
 
 	p.command(t, p.work, "git", "checkout", "-q", "-b", "side", plain)
 	aside := p.commit(t, p.work, "list.txt", "one\ntwo\nthree\n", "-S")
-	p.command(t, p.work, "git", "tag", "-s", "v0.4.0", "-m", "Orrery v0.4.0", aside)
+	p.command(t, p.work, "git", "tag", "-s", "v0.4.0", "-m", "Vada v0.4.0", aside)
 	p.command(t, p.work, "git", "push", "-q", p.source, "v0.4.0")
 	refused("aside", aside, "is not on main")
 
@@ -524,12 +524,12 @@ func TestReleaseAdapterAdoptsPublishedRelease(t *testing.T) {
 	p.command(t, p.work, "git", "add", "list.txt")
 	p.command(t, p.work, "git", "-c", "user.signingKey="+other, "commit", "-q", "-S", "-m", "Change list.txt")
 	stranger := p.command(t, p.work, "git", "rev-parse", "HEAD")
-	p.command(t, p.work, "git", "-c", "user.signingKey="+other, "tag", "-s", "v0.3.0", "-m", "Orrery v0.3.0", stranger)
+	p.command(t, p.work, "git", "-c", "user.signingKey="+other, "tag", "-s", "v0.3.0", "-m", "Vada v0.3.0", stranger)
 	p.command(t, p.work, "git", "push", "-q", p.source, "main", "v0.3.0")
 	refused("stranger", stranger, "no valid signature of a bound signer")
 
 	release := p.commit(t, p.work, "list.txt", "one\ntwo\nfour\nfive\n", "-S")
-	p.command(t, p.work, "git", "tag", "-s", "v0.5.0", "-m", "Orrery v0.5.0", release)
+	p.command(t, p.work, "git", "tag", "-s", "v0.5.0", "-m", "Vada v0.5.0", release)
 	p.command(t, p.work, "git", "push", "-q", p.source, "main", "v0.5.0")
 	if code, out := p.adapter(t, adapterEnv("adopt", soon, pinChange(base, release)), "pin"); code != 0 ||
 		!strings.Contains(out, `"outcome": "confirmed"`) {

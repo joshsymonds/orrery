@@ -10,7 +10,7 @@ import (
 func TestPendingRowsReopen(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 
 	seedMigrated(t, path)
 	s, err := Open(ctx, path, noSync())
@@ -132,7 +132,7 @@ func TestPendingRowsReopen(t *testing.T) {
 func TestNoticeSilentReopen(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 
 	seedMigrated(t, path)
 	s, err := Open(ctx, path, noSync())

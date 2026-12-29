@@ -12,9 +12,9 @@ import (
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/proto"
 
-	enginev1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
-	"github.com/joshsymonds/vada/internal/gen/orrery/v1/orreryv1connect"
+	enginev1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
+	"github.com/joshsymonds/vada/internal/gen/vada/v1/vadav1connect"
 	"github.com/joshsymonds/vada/internal/store"
 )
 
@@ -129,7 +129,7 @@ func seedBusyCases(t *testing.T, path string) {
 
 // busyClient serves Sessions over the store at path on the clock busyStart, with steps as the step client, and returns a
 // client for it.
-func busyClient(t *testing.T, path string, steps StepClient) orreryv1connect.SessionsClient {
+func busyClient(t *testing.T, path string, steps StepClient) vadav1connect.SessionsClient {
 	t.Helper()
 	handlerPath, handler := newSessionsHandler(
 		store.NewReader(path), "", busyStart, steps, nil, newChangeHub(nil, nil), nil, 0, 0, nil,
@@ -138,7 +138,7 @@ func busyClient(t *testing.T, path string, steps StepClient) orreryv1connect.Ses
 	mux.Handle(handlerPath, handler)
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
-	return orreryv1connect.NewSessionsClient(srv.Client(), srv.URL)
+	return vadav1connect.NewSessionsClient(srv.Client(), srv.URL)
 }
 
 // busyRow is a list row with an id and a state.
@@ -167,7 +167,7 @@ func expectBusyStates(t *testing.T, list string, got, want map[string]string) {
 // expectBusy lists the store through sessions, by Sessions.List and ListHeadless, and fails the test unless the pane and
 // the headless session of one case list wantPane and wantHeadless.
 func expectBusy(
-	t *testing.T, step string, sessions orreryv1connect.SessionsClient, pane, headless, wantPane, wantHeadless string,
+	t *testing.T, step string, sessions vadav1connect.SessionsClient, pane, headless, wantPane, wantHeadless string,
 ) {
 	t.Helper()
 	panes := pickStates(busyStates(listSessionRows(t, sessions)), pane)
@@ -263,11 +263,11 @@ func TestInboxStatesBusy(t *testing.T) {
 		steps := &busySteps{listErr: connect.NewError(connect.CodeInternal, errors.New("synthetic failure"))}
 		sessions := busyClient(t, path, steps)
 
-		_, err := sessions.List(t.Context(), connect.NewRequest(&orreryv1.ListRequest{}))
+		_, err := sessions.List(t.Context(), connect.NewRequest(&vadav1.ListRequest{}))
 		expectBusyUnavailable(t, "List", err)
 		expectRunningCalls(t, steps, 1)
 
-		_, err = sessions.ListHeadless(t.Context(), connect.NewRequest(&orreryv1.ListHeadlessRequest{}))
+		_, err = sessions.ListHeadless(t.Context(), connect.NewRequest(&vadav1.ListHeadlessRequest{}))
 		expectBusyUnavailable(t, "ListHeadless", err)
 		expectRunningCalls(t, steps, 2)
 	})

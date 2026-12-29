@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	fleet "github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1"
+	fleet "github.com/joshsymonds/vada/internal/gen/vada/fleet/v1"
 )
 
 func TestQuotas(t *testing.T) {
@@ -87,11 +87,11 @@ func TestQueueAndInterrupt(t *testing.T) {
 func TestMCPBinaryWireName(t *testing.T) {
 	const path = "/bin/vada"
 	var cfg Config
-	if err := json.Unmarshal([]byte(`{"orrery":"/bin/vada"}`), &cfg); err != nil || cfg.MCPBinary != path {
+	if err := json.Unmarshal([]byte(`{"vada":"/bin/vada"}`), &cfg); err != nil || cfg.MCPBinary != path {
 		t.Fatalf("legacy config decoded to %q, %v", cfg.MCPBinary, err)
 	}
 	data, err := json.Marshal(cfg)
-	if err != nil || !bytes.Contains(data, []byte(`"orrery":"/bin/vada"`)) {
+	if err != nil || !bytes.Contains(data, []byte(`"vada":"/bin/vada"`)) {
 		t.Fatalf("missing legacy command field in %s, %v", data, err)
 	}
 }

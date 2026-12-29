@@ -7,24 +7,24 @@ GRANT CONNECT ON DATABASE :"DBNAME" TO :"reader", :"writer";
 GRANT TEMPORARY ON DATABASE :"DBNAME" TO :"writer";
 
 REVOKE CREATE ON SCHEMA public FROM PUBLIC;
-REVOKE ALL ON SCHEMA orrery_internal FROM PUBLIC;
-GRANT USAGE ON SCHEMA public, orrery_internal TO :"reader", :"writer";
-REVOKE ALL ON ALL TABLES IN SCHEMA public, orrery_internal FROM PUBLIC;
-REVOKE EXECUTE ON ALL FUNCTIONS IN SCHEMA orrery_internal FROM PUBLIC;
+REVOKE ALL ON SCHEMA vada_internal FROM PUBLIC;
+GRANT USAGE ON SCHEMA public, vada_internal TO :"reader", :"writer";
+REVOKE ALL ON ALL TABLES IN SCHEMA public, vada_internal FROM PUBLIC;
+REVOKE EXECUTE ON ALL FUNCTIONS IN SCHEMA vada_internal FROM PUBLIC;
 
 GRANT SELECT ON ALL TABLES IN SCHEMA public TO :"reader", :"writer";
-GRANT SELECT ON orrery_internal.controller_schema TO :"reader", :"writer";
-GRANT EXECUTE ON FUNCTION orrery_internal.project_json(text), orrery_internal.schedule_ended(bytea) TO :"reader", :"writer";
+GRANT SELECT ON vada_internal.controller_schema TO :"reader", :"writer";
+GRANT EXECUTE ON FUNCTION vada_internal.project_json(text), vada_internal.schedule_ended(bytea) TO :"reader", :"writer";
 
 GRANT INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO :"writer";
-GRANT SELECT, INSERT, DELETE ON orrery_internal.commit_tokens TO :"writer";
-GRANT SELECT, INSERT, UPDATE ON orrery_internal.stream_heads TO :"writer";
+GRANT SELECT, INSERT, DELETE ON vada_internal.commit_tokens TO :"writer";
+GRANT SELECT, INSERT, UPDATE ON vada_internal.stream_heads TO :"writer";
 GRANT EXECUTE ON FUNCTION
-    orrery_internal.begin_write(text),
-    orrery_internal.require_finish(),
-    orrery_internal.finish_write(),
-    orrery_internal.collect_changes(),
-    orrery_internal.lock_streams(text[]),
-    orrery_internal.next_cursor(text)
+    vada_internal.begin_write(text),
+    vada_internal.require_finish(),
+    vada_internal.finish_write(),
+    vada_internal.collect_changes(),
+    vada_internal.lock_streams(text[]),
+    vada_internal.next_cursor(text)
 TO :"writer";
 COMMIT;

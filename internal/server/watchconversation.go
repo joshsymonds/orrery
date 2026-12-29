@@ -15,7 +15,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"github.com/joshsymonds/vada/internal/conversation"
-	v1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
+	v1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
 	"github.com/joshsymonds/vada/internal/inotify"
 	"github.com/joshsymonds/vada/internal/protocol"
 )
@@ -152,7 +152,7 @@ func (w *paneWatch) step(ctx context.Context, content bool) (bool, error) {
 	if err != nil {
 		return false, connectError(err)
 	}
-	if id := pane.GetOrreryId(); id != "" {
+	if id := pane.GetVadaId(); id != "" {
 		w.follow(id)
 	}
 	armed := w.track(path)

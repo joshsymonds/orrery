@@ -10,7 +10,7 @@ func TestPromptClientPayloadCarriesClientOnlyWhenSet(t *testing.T) {
 
 	ops := []EngineOp{
 		EngineAdd{ID: "e1", Dir: "/a", State: "working"},
-		EnginePrompt{ID: "e1", Text: "from the phone", Client: "orrery-android", WriteID: "w1"},
+		EnginePrompt{ID: "e1", Text: "from the phone", Client: "vada-android", WriteID: "w1"},
 		EnginePrompt{ID: "e1", Text: "from nobody", WriteID: "w2"},
 	}
 	if err := s.ApplyEngine(t.Context(), ops, engineNowAt()); err != nil {
@@ -19,7 +19,7 @@ func TestPromptClientPayloadCarriesClientOnlyWhenSet(t *testing.T) {
 
 	assertEngineEvents(t, s, engineNowAt(), []wantEngineEvent{
 		{"e1", EventEngineAdded, map[string]any{"dir": "/a", "state": "working"}},
-		{"e1", EventEnginePrompt, map[string]any{"text": "from the phone", "client": "orrery-android"}},
+		{"e1", EventEnginePrompt, map[string]any{"text": "from the phone", "client": "vada-android"}},
 		{"e1", EventEnginePrompt, map[string]any{"text": "from nobody"}},
 	})
 }

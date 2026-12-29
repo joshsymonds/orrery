@@ -1,6 +1,6 @@
 import { create } from "@bufbuild/protobuf";
 
-import { type PresenceReportRequest, PresenceReportRequestSchema } from "./gen/orrery/v1/orrery_pb";
+import { type PresenceReportRequest, PresenceReportRequestSchema } from "./gen/vada/v1/vada_pb";
 import type { Row } from "./rows";
 import type { SeenClock, SeenWindow } from "./seen";
 

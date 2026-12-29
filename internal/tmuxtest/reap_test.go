@@ -81,32 +81,32 @@ func TestReapStopsOnlyServersOfTestBinariesThatAreGone(t *testing.T) {
 	proc := newFakeProc(t)
 	// The live test binary 100 owns one server, which stays.
 	proc.add(100, "integration.test", "/tmp/go-build/integration.test")
-	proc.add(201, serverComm, "tmux", "-L", "orrery-integration-100-0a1b", "-f", "/dev/null", "new-session", "-d")
+	proc.add(201, serverComm, "tmux", "-L", "vada-integration-100-0a1b", "-f", "/dev/null", "new-session", "-d")
 	// The gone binaries 300 and 400 own servers, which are orphans.
-	proc.add(202, serverComm, "tmux", "-L", "orrery-test-300-abc123", "new-session", "-d")
-	proc.add(203, serverComm, "/nix/store/x-tmux/bin/tmux", "-Lorrery-integration-400-ff")
+	proc.add(202, serverComm, "tmux", "-L", "vada-test-300-abc123", "new-session", "-d")
+	proc.add(203, serverComm, "/nix/store/x-tmux/bin/tmux", "-Lvada-integration-400-ff")
 	// A client of a gone binary's server is no server.
-	proc.add(204, "tmux: client", "tmux", "-L", "orrery-test-300-abc123", "attach")
+	proc.add(204, "tmux: client", "tmux", "-L", "vada-test-300-abc123", "attach")
 	// The other names tests give their servers match too.
-	proc.add(212, serverComm, "tmux", "-L", "orrery-test-send-300-abc")
-	proc.add(213, serverComm, "tmux", "-L", "orrery-summary-test-500-0f")
-	proc.add(214, serverComm, "tmux", "-L", "orrery-panes-600-1a2b")
+	proc.add(212, serverComm, "tmux", "-L", "vada-test-send-300-abc")
+	proc.add(213, serverComm, "tmux", "-L", "vada-summary-test-500-0f")
+	proc.add(214, serverComm, "tmux", "-L", "vada-panes-600-1a2b")
 	// A live owner's server under a longer name stays.
-	proc.add(215, serverComm, "tmux", "-L", "orrery-test-picker-100-ab")
+	proc.add(215, serverComm, "tmux", "-L", "vada-test-picker-100-ab")
 	// Servers the owner or other tools run, and near misses: no -L, another name, an uppercase hex, a word in place of
 	// the pid, a pid of zero, no word before the pid, a word with a digit, an empty word, and the last two fields
 	// swapped so they are not <pid>-<hex>.
 	proc.add(205, serverComm, "tmux", "new-session")
 	proc.add(206, serverComm, "tmux", "-L", "default")
-	proc.add(208, serverComm, "tmux", "-L", "orrery-test-300-ABC")
-	proc.add(209, serverComm, "tmux", "-L", "orrery-test-300-abc-def")
-	proc.add(210, serverComm, "tmux", "-L", "orrery-test-0-abc")
-	proc.add(216, serverComm, "tmux", "-L", "orrery-300-abc")
-	proc.add(217, serverComm, "tmux", "-L", "orrery-test2-300-abc")
-	proc.add(218, serverComm, "tmux", "-L", "orrery--test-300-abc")
-	proc.add(219, serverComm, "tmux", "-L", "orrery-test-abc-300")
+	proc.add(208, serverComm, "tmux", "-L", "vada-test-300-ABC")
+	proc.add(209, serverComm, "tmux", "-L", "vada-test-300-abc-def")
+	proc.add(210, serverComm, "tmux", "-L", "vada-test-0-abc")
+	proc.add(216, serverComm, "tmux", "-L", "vada-300-abc")
+	proc.add(217, serverComm, "tmux", "-L", "vada-test2-300-abc")
+	proc.add(218, serverComm, "tmux", "-L", "vada--test-300-abc")
+	proc.add(219, serverComm, "tmux", "-L", "vada-test-abc-300")
 	// A non-tmux process whose arguments look like a test server's.
-	proc.add(211, serverComm, "sh", "-L", "orrery-test-300-abc")
+	proc.add(211, serverComm, "sh", "-L", "vada-test-300-abc")
 
 	var sent []signal
 	reaped, err := proc.reaper(&sent).Reap()
@@ -114,11 +114,11 @@ func TestReapStopsOnlyServersOfTestBinariesThatAreGone(t *testing.T) {
 		t.Fatalf("Reap: %v", err)
 	}
 	want := []Orphan{
-		{PID: 202, Name: "orrery-test-300-abc123", Owner: 300},
-		{PID: 203, Name: "orrery-integration-400-ff", Owner: 400},
-		{PID: 212, Name: "orrery-test-send-300-abc", Owner: 300},
-		{PID: 213, Name: "orrery-summary-test-500-0f", Owner: 500},
-		{PID: 214, Name: "orrery-panes-600-1a2b", Owner: 600},
+		{PID: 202, Name: "vada-test-300-abc123", Owner: 300},
+		{PID: 203, Name: "vada-integration-400-ff", Owner: 400},
+		{PID: 212, Name: "vada-test-send-300-abc", Owner: 300},
+		{PID: 213, Name: "vada-summary-test-500-0f", Owner: 500},
+		{PID: 214, Name: "vada-panes-600-1a2b", Owner: 600},
 	}
 	if !reflect.DeepEqual(reaped, want) {
 		t.Fatalf("reaped %+v, want %+v", reaped, want)
@@ -135,7 +135,7 @@ func TestReapStopsOnlyServersOfTestBinariesThatAreGone(t *testing.T) {
 func TestReapKillsAnOrphanThatOutlivesSIGTERM(t *testing.T) {
 	t.Parallel()
 	proc := newFakeProc(t)
-	proc.add(202, serverComm, "tmux", "-L", "orrery-test-300-abc")
+	proc.add(202, serverComm, "tmux", "-L", "vada-test-300-abc")
 	var sent []signal
 	if _, err := proc.reaper(&sent, 202).Reap(); err != nil {
 		t.Fatalf("Reap: %v", err)
@@ -150,7 +150,7 @@ func TestReapKillsAnOrphanThatOutlivesSIGTERM(t *testing.T) {
 func TestReapLeavesAPidReusedAfterSIGTERM(t *testing.T) {
 	t.Parallel()
 	proc := newFakeProc(t)
-	proc.add(202, serverComm, "tmux", "-L", "orrery-test-300-abc")
+	proc.add(202, serverComm, "tmux", "-L", "vada-test-300-abc")
 	var sent []signal
 	r := proc.reaper(&sent, 202)
 	r.Exited = func(pid int) bool {
@@ -169,8 +169,8 @@ func TestReapLeavesAPidReusedAfterSIGTERM(t *testing.T) {
 func TestReapSkipsAnOrphanGoneBeforeItsSignal(t *testing.T) {
 	t.Parallel()
 	proc := newFakeProc(t)
-	proc.add(202, serverComm, "tmux", "-L", "orrery-test-300-abc")
-	proc.add(203, serverComm, "tmux", "-L", "orrery-test-300-def")
+	proc.add(202, serverComm, "tmux", "-L", "vada-test-300-abc")
+	proc.add(203, serverComm, "tmux", "-L", "vada-test-300-def")
 	var sent []signal
 	r := proc.reaper(&sent)
 	inner := r.Signal
@@ -192,7 +192,7 @@ func TestReapSkipsAnOrphanGoneBeforeItsSignal(t *testing.T) {
 func TestReapReturnsASignalFailure(t *testing.T) {
 	t.Parallel()
 	proc := newFakeProc(t)
-	proc.add(202, serverComm, "tmux", "-L", "orrery-test-300-abc")
+	proc.add(202, serverComm, "tmux", "-L", "vada-test-300-abc")
 	var sent []signal
 	r := proc.reaper(&sent)
 	r.Signal = func(int, syscall.Signal) error { return syscall.EPERM }

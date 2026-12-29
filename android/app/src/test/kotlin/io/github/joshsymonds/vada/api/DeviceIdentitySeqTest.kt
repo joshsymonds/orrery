@@ -12,7 +12,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-private const val DEVICE_PREFERENCES = "orrery-device"
+private const val DEVICE_PREFERENCES = "vada-device"
 private const val THREADS = 4
 private const val CALLS_PER_THREAD = 250
 

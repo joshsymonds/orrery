@@ -1,8 +1,8 @@
 package io.github.joshsymonds.vada.api
 
-import io.github.joshsymonds.orrery.gen.orrery.v1.ConversationItem as ConversationItemProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.ConversationResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.SessionsWatchConversationResponse
+import io.github.joshsymonds.vada.gen.vada.v1.ConversationItem as ConversationItemProto
+import io.github.joshsymonds.vada.gen.vada.v1.ConversationResponse
+import io.github.joshsymonds.vada.gen.vada.v1.SessionsWatchConversationResponse
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -84,7 +84,7 @@ class ShapesItemTest {
 
     private companion object {
         const val SESSION_ID = "0123456789abcdef0123456789abcdef"
-        const val SESSION_WATCH_CONVERSATION = "/orrery.v1.Sessions/WatchConversation"
-        const val CONVERSATION = "/orrery.v1.Panes/Conversation"
+        const val SESSION_WATCH_CONVERSATION = "/vada.v1.Sessions/WatchConversation"
+        const val CONVERSATION = "/vada.v1.Panes/Conversation"
     }
 }

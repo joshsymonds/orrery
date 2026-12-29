@@ -1,13 +1,13 @@
 package io.github.joshsymonds.vada.api
 
 import com.connectrpc.Code
-import io.github.joshsymonds.orrery.gen.orrery.v1.ConversationContext as ConversationContextProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.ConversationItem as ConversationItemProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.ConversationState as ConversationStateProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.Pane as PaneProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.WaitingMessage
-import io.github.joshsymonds.orrery.gen.orrery.v1.WatchConversationRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.WatchConversationResponse
+import io.github.joshsymonds.vada.gen.vada.v1.ConversationContext as ConversationContextProto
+import io.github.joshsymonds.vada.gen.vada.v1.ConversationItem as ConversationItemProto
+import io.github.joshsymonds.vada.gen.vada.v1.ConversationState as ConversationStateProto
+import io.github.joshsymonds.vada.gen.vada.v1.Pane as PaneProto
+import io.github.joshsymonds.vada.gen.vada.v1.WaitingMessage
+import io.github.joshsymonds.vada.gen.vada.v1.WatchConversationRequest
+import io.github.joshsymonds.vada.gen.vada.v1.WatchConversationResponse
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancelAndJoin
@@ -175,7 +175,7 @@ class VadaClientStreamTest {
             assertEquals("POST", request.method)
             assertEquals(WATCH_CONVERSATION, request.rawPath)
             assertEquals("application/connect+proto", request.headers["content-type"])
-            assertEquals("orrery-android", request.headers["x-orrery-client"])
+            assertEquals("vada-android", request.headers["x-vada-client"])
 
             val sent = WatchConversationRequest.parseFrom(decodeEnvelope(request.body))
             assertEquals("%3", sent.pane)
@@ -296,6 +296,6 @@ class VadaClientStreamTest {
     }
 
     private companion object {
-        const val WATCH_CONVERSATION = "/orrery.v1.Panes/WatchConversation"
+        const val WATCH_CONVERSATION = "/vada.v1.Panes/WatchConversation"
     }
 }

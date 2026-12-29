@@ -1,5 +1,5 @@
 // Package hosts reads the remote hosts that this controller reaches, from the machine's hosts file. The file is
-// $XDG_CONFIG_HOME/orrery/hosts.toml when XDG_CONFIG_HOME is set, else $HOME/.config/orrery/hosts.toml.
+// $XDG_CONFIG_HOME/vada/hosts.toml when XDG_CONFIG_HOME is set, else $HOME/.config/vada/hosts.toml.
 //
 // The file is TOML. A top-level name is the controller's Vada name. A top-level default names the host that work
 // naming no host takes: the controller's name or a listed host. Each entry of the hosts array of tables names one
@@ -42,8 +42,8 @@ type File struct {
 	Hosts   []Host `toml:"hosts"`
 }
 
-// Path returns the hosts file's path. It is $XDG_CONFIG_HOME/orrery/hosts.toml when XDG_CONFIG_HOME is set, else
-// $HOME/.config/orrery/hosts.toml. It fails when neither XDG_CONFIG_HOME nor HOME is set.
+// Path returns the hosts file's path. It is $XDG_CONFIG_HOME/vada/hosts.toml when XDG_CONFIG_HOME is set, else
+// $HOME/.config/vada/hosts.toml. It fails when neither XDG_CONFIG_HOME nor HOME is set.
 func Path(getenv func(string) string) (string, error) {
 	config := getenv("XDG_CONFIG_HOME")
 	if config == "" {
@@ -53,7 +53,7 @@ func Path(getenv func(string) string) (string, error) {
 		}
 		config = filepath.Join(home, ".config")
 	}
-	return filepath.Join(config, "orrery", "hosts.toml"), nil
+	return filepath.Join(config, "vada", "hosts.toml"), nil
 }
 
 // Load reads and decodes the hosts file that Path names. A missing file is the zero File with no error, so a machine

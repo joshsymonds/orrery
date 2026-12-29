@@ -9,11 +9,11 @@ import (
 
 	"connectrpc.com/connect"
 
-	v1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
-	"github.com/joshsymonds/vada/internal/gen/orrery/v1/orreryv1connect"
+	v1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
+	"github.com/joshsymonds/vada/internal/gen/vada/v1/vadav1connect"
 )
 
-type emptyCheckoutPanes struct{ orreryv1connect.PanesClient }
+type emptyCheckoutPanes struct{ vadav1connect.PanesClient }
 
 func (emptyCheckoutPanes) List(
 	context.Context,

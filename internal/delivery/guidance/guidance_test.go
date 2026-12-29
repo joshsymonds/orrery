@@ -10,7 +10,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/joshsymonds/vada/internal/delivery/guidance"
-	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
+	v1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
 )
 
 type project struct {
@@ -217,7 +217,7 @@ func TestLinkedInstructions(t *testing.T) {
 		"docs/more.md":                 "More.\n",
 		"docs/recover me.md":           "Recover.\n",
 		".github/workflows/deploy.yml": "on: push\n",
-		".orrery/shipping.json":        "{}\n",
+		".vada/shipping.json":        "{}\n",
 		"RELEASE.md":                   "Announce.\n",
 		"docs/logo.png":                "\x89PNG\x00\n",
 	})
@@ -239,7 +239,7 @@ func TestLinkedInstructions(t *testing.T) {
 	if d := document(got, "docs/logo.png"); d.Effective.Text != "" || d.Effective.Blob == "" {
 		t.Errorf("a file that is not text keeps its identity only: %v", d)
 	}
-	for _, name := range []string{"../up.md", ".orrery/shipping.json", "absent.md"} {
+	for _, name := range []string{"../up.md", ".vada/shipping.json", "absent.md"} {
 		_, err := guidance.Select(t.Context(), guidance.Request{Repository: p.dir, Include: []string{name}})
 		if err == nil {
 			t.Errorf("included %s", name)

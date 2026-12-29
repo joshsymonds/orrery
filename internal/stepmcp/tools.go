@@ -13,9 +13,9 @@ import (
 	"connectrpc.com/connect"
 	"github.com/google/jsonschema-go/jsonschema"
 
-	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
-	"github.com/joshsymonds/vada/internal/gen/orrery/engine/v1/enginev1connect"
-	"github.com/joshsymonds/vada/internal/gen/orrery/v1/orreryv1connect"
+	v1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
+	"github.com/joshsymonds/vada/internal/gen/vada/engine/v1/enginev1connect"
+	"github.com/joshsymonds/vada/internal/gen/vada/v1/vadav1connect"
 	"github.com/joshsymonds/vada/internal/goal"
 	"github.com/joshsymonds/vada/internal/rpcretry"
 )
@@ -35,7 +35,7 @@ type serverOptions struct {
 	designs        enginev1connect.DesignsClient
 	director       enginev1connect.DeliveryClient
 	crons          enginev1connect.CronsClient
-	schedules      orreryv1connect.SchedulesClient
+	schedules      vadav1connect.SchedulesClient
 	clock          rpcretry.Clock
 }
 
@@ -56,7 +56,7 @@ func WithCrons(crons enginev1connect.CronsClient) Option {
 	}
 }
 
-// NewServer returns the MCP server "orrery" whose step tools call steps and whose cron tools call the crons that opts
+// NewServer returns the MCP server "vada" whose step tools call steps and whose cron tools call the crons that opts
 // set. It serves the tools of the table NewTable builds with the same arguments.
 func NewServer(steps enginev1connect.StepsClient, opts ...Option) (*Server, error) {
 	table, err := NewTable(steps, opts...)
@@ -164,7 +164,7 @@ func stepTools(steps enginev1connect.StepsClient, clock rpcretry.Clock) ([]Tool,
 
 // startedNext is the next of step_start's result: what the caller does with the started step. Its end arrives as an
 // event, so the caller does not poll.
-const startedNext = "The step runs in the background. Its end arrives in this conversation as an orrery-event of " +
+const startedNext = "The step runs in the background. Its end arrives in this conversation as an vada-event of " +
 	"kind step_end, so do not poll for it."
 
 // startArgs is the arguments of step_start. A step's workspace and prompt are required; the rest are optional.

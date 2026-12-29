@@ -6,7 +6,7 @@ import "testing"
 const (
 	initGroup       = "0::/init.scope\n"
 	managerGroup    = "0::/user.slice/user@1000.service/init.scope\n"
-	controllerGroup = "0::/user.slice/user@1000.service/app.slice/orreryd.service\n"
+	controllerGroup = "0::/user.slice/user@1000.service/app.slice/vadad.service\n"
 	loginGroup      = "0::/user.slice/session-3.scope\n"
 	listenerGroup   = "0::/system.slice/sshd.service\n"
 	rootGroup       = "0::/\n"

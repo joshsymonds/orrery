@@ -3,9 +3,9 @@ package io.github.joshsymonds.vada.ui
 import androidx.compose.runtime.State
 import androidx.compose.runtime.mutableStateOf
 import io.github.joshsymonds.vada.api.UsageReadings
-import io.github.joshsymonds.orrery.gen.orrery.v1.UsageAccountSnapshot
-import io.github.joshsymonds.orrery.gen.orrery.v1.UsageAccountSnapshot.Row
-import io.github.joshsymonds.orrery.gen.orrery.v1.UsageAccountSnapshot.Window
+import io.github.joshsymonds.vada.gen.vada.v1.UsageAccountSnapshot
+import io.github.joshsymonds.vada.gen.vada.v1.UsageAccountSnapshot.Row
+import io.github.joshsymonds.vada.gen.vada.v1.UsageAccountSnapshot.Window
 import java.io.IOException
 import kotlin.math.roundToInt
 

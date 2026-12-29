@@ -17,11 +17,11 @@ import (
 	"tailscale.com/tailcfg"
 )
 
-// fixtureName is the name of every loopback peer whose environment lacks ORRERY_TEST_HOST (peerEnv), which names it.
+// fixtureName is the name of every loopback peer whose environment lacks VADA_TEST_HOST (peerEnv), which names it.
 // Every node of a test runs on this machine, so the process that holds a connection is what tells two of them apart.
 const (
 	fixtureName = "fixture-node"
-	peerEnv     = "ORRERY_TEST_HOST="
+	peerEnv     = "VADA_TEST_HOST="
 )
 
 // WhoIs is the dependency used by the relay.

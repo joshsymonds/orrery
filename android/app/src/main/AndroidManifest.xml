@@ -10,7 +10,7 @@
              them, so the open conversation, its draft and its place in the list stay; a recreated activity would start
              again at the inbox. -->
         <activity
-            android:name="io.github.joshsymonds.orrery.MainActivity"
+            android:name="io.github.joshsymonds.vada.MainActivity"
             android:exported="true"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|density|uiMode"
             android:launchMode="singleTop"
@@ -21,18 +21,18 @@
             </intent-filter>
         </activity>
         <receiver
-            android:name="io.github.joshsymonds.orrery.push.ReplyReceiver"
+            android:name="io.github.joshsymonds.vada.push.ReplyReceiver"
             android:exported="false">
             <intent-filter>
-                <action android:name="io.github.joshsymonds.orrery.action.KEY" />
-                <action android:name="io.github.joshsymonds.orrery.action.REPLY" />
+                <action android:name="io.github.joshsymonds.vada.action.KEY" />
+                <action android:name="io.github.joshsymonds.vada.action.REPLY" />
             </intent-filter>
         </receiver>
         <receiver
-            android:name="io.github.joshsymonds.orrery.push.AlertSeenReceiver"
+            android:name="io.github.joshsymonds.vada.push.AlertSeenReceiver"
             android:exported="false" />
         <service
-            android:name="io.github.joshsymonds.orrery.push.OrreryPushService"
+            android:name="io.github.joshsymonds.vada.push.VadaPushService"
             android:exported="false">
             <intent-filter>
                 <action android:name="org.unifiedpush.android.connector.PUSH_EVENT" />

@@ -61,7 +61,7 @@ func mustList(t *testing.T, store *push.Store) []push.Subscription {
 
 func TestPushRegisterRoundTripPersists(t *testing.T) {
 	t.Parallel()
-	path := filepath.Join(t.TempDir(), "state", "orrery", "push.json")
+	path := filepath.Join(t.TempDir(), "state", "vada", "push.json")
 	store, err := push.NewStore(path, []string{push.DefaultPushHost})
 	if err != nil {
 		t.Fatalf("NewStore: %v", err)
@@ -294,13 +294,13 @@ func TestPushRegisterDefaultStorePath(t *testing.T) {
 		{
 			name:   "XDG_STATE_HOME wins over HOME",
 			env:    map[string]string{"XDG_STATE_HOME": "/synthetic/state", "HOME": "/synthetic/home"},
-			want:   filepath.Join("/synthetic/state", "orrery", "push.json"),
+			want:   filepath.Join("/synthetic/state", "vada", "push.json"),
 			wantOK: true,
 		},
 		{
 			name:   "HOME fallback",
 			env:    map[string]string{"HOME": "/synthetic/home"},
-			want:   filepath.Join("/synthetic/home", ".local", "state", "orrery", "push.json"),
+			want:   filepath.Join("/synthetic/home", ".local", "state", "vada", "push.json"),
 			wantOK: true,
 		},
 		{

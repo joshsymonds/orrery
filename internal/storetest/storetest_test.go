@@ -32,7 +32,7 @@ func TestSeedFilledFillsOnceAndSeedsEveryPath(t *testing.T) {
 		return s.SyncServer(ctx, "", "-L a", []store.Pane{{ID: "vada-1", Pane: "%1"}}, time.Unix(1_700_000_000, 0))
 	}
 	for _, name := range []string{"first", "second"} {
-		path := filepath.Join(t.TempDir(), name, "orrery.db")
+		path := filepath.Join(t.TempDir(), name, "vada.db")
 		storetest.SeedFilled(t, path, "storetest one pane", fill)
 		snap, err := store.NewReader(path).Snapshot(t.Context())
 		if err != nil {

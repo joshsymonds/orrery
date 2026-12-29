@@ -35,7 +35,7 @@ func assertDirs(t *testing.T, got, want []string) {
 
 func TestDirsListsEngineDirsAndStepWorkspacesNewestFirst(t *testing.T) {
 	t.Parallel()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openWriterAt(t, path)
 	applyDirsOps(t, s, -300, EngineAdd{ID: "e-old", Dir: "/engine-old", State: "idle"})
 	applyDirsOps(t, s, -200, stepWorkspaceOf("s1", "/ws/s1"))
@@ -51,7 +51,7 @@ func TestDirsListsEngineDirsAndStepWorkspacesNewestFirst(t *testing.T) {
 
 func TestDirsListsEachDirOnceAtItsNewestPosition(t *testing.T) {
 	t.Parallel()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openWriterAt(t, path)
 	applyDirsOps(t, s, -500, EngineAdd{ID: "e-x", Dir: "/x", State: "idle"})
 	applyDirsOps(t, s, -400, EngineAdd{ID: "e-y", Dir: "/y", State: "idle"})
@@ -67,7 +67,7 @@ func TestDirsListsEachDirOnceAtItsNewestPosition(t *testing.T) {
 
 func TestDirsBreaksTimeTiesByDirAscending(t *testing.T) {
 	t.Parallel()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openWriterAt(t, path)
 	applyDirsOps(t, s, 0,
 		EngineAdd{ID: "e-b", Dir: "/b", State: "idle"},
@@ -85,7 +85,7 @@ func TestDirsBreaksTimeTiesByDirAscending(t *testing.T) {
 func TestDirsOmitsWorktreesPaneSessionsAndEmptyDirs(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openWriterAt(t, path)
 	applyDirsOps(t, s, -100,
 		EngineAdd{ID: "e-kept", Dir: "/kept", State: "idle"},
@@ -116,7 +116,7 @@ func TestDirsOmitsWorktreesPaneSessionsAndEmptyDirs(t *testing.T) {
 func TestDirsReturnsUnavailableWhenStoreIsMissing(t *testing.T) {
 	t.Parallel()
 	dir := filepath.Join(t.TempDir(), "absent")
-	path := filepath.Join(dir, "orrery.db")
+	path := filepath.Join(dir, "vada.db")
 
 	_, err := NewReader(path).Dirs(context.Background())
 	if !errors.Is(err, ErrUnavailable) {
@@ -133,7 +133,7 @@ func TestDirsReturnsUnavailableWhenStoreIsMissing(t *testing.T) {
 func TestDirsLeavesSessionsAndEventsUnchanged(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openWriterAt(t, path)
 	applyDirsOps(t, s, -100, EngineAdd{ID: "e1", Dir: "/a", State: "idle"})
 	applyDirsOps(t, s, -50, stepWorkspaceOf("s1", "/ws/s1"))

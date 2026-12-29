@@ -11,8 +11,8 @@ import { act } from "preact/test-utils";
 import { App } from "./app";
 import { createClients, createTransport } from "./client";
 import { accepting, carried, FakeInbox } from "./fakeinbox";
-import type { ClientMessage } from "./gen/orrery/v1/inbox_pb";
-import { type HostStatusResponse, HostStatusResponseSchema } from "./gen/orrery/v1/orrery_pb";
+import type { ClientMessage } from "./gen/vada/v1/inbox_pb";
+import { type HostStatusResponse, HostStatusResponseSchema } from "./gen/vada/v1/vada_pb";
 import type { Viewing } from "./presence";
 import type { Row } from "./rows";
 import type { SeenClock, SeenWindow } from "./seen";
@@ -21,17 +21,17 @@ import { pause, turn, until as waitUntil } from "./testwait";
 
 const now = 1000;
 
-const paneWatchPath = "/orrery.v1.Panes/WatchConversation";
-const sessionWatchPath = "/orrery.v1.Sessions/WatchConversation";
-const sessionOlderPath = "/orrery.v1.Sessions/Older";
-const sendTextPath = "/orrery.v1.Panes/SendText";
-const sayPath = "/orrery.v1.Control/Say";
-const pullPath = "/orrery.v1.Panes/PullQueued";
+const paneWatchPath = "/vada.v1.Panes/WatchConversation";
+const sessionWatchPath = "/vada.v1.Sessions/WatchConversation";
+const sessionOlderPath = "/vada.v1.Sessions/Older";
+const sendTextPath = "/vada.v1.Panes/SendText";
+const sayPath = "/vada.v1.Control/Say";
+const pullPath = "/vada.v1.Panes/PullQueued";
 const queuedText = "queued words";
-const markPanePath = "/orrery.v1.Panes/MarkSeen";
-const markSessionPath = "/orrery.v1.Control/Seen";
-const archivePath = "/orrery.v1.Control/Archive";
-const unarchivePath = "/orrery.v1.Control/Unarchive";
+const markPanePath = "/vada.v1.Panes/MarkSeen";
+const markSessionPath = "/vada.v1.Control/Seen";
+const archivePath = "/vada.v1.Control/Archive";
+const unarchivePath = "/vada.v1.Control/Unarchive";
 const seenFailedText = "could not mark seen";
 // askRefusedText is the Ask's note for an answer the server refused or failed.
 const askRefusedText = "Not answered: the question changed before your answer arrived. This is what it asks now.";
@@ -46,12 +46,12 @@ function keysSent(fake: FakeServer) {
   return carried(fake.inbox.messages, "sendKeys");
 }
 
-const startSessionPath = "/orrery.v1.Control/Start";
-const pickerAskPath = "/orrery.v1.Picker/Ask";
-const pickerRunPath = "/orrery.v1.Picker/Run";
-const proposePath = "/orrery.v1.Picker/Propose";
-const withdrawPath = "/orrery.v1.Control/Withdraw";
-const interruptPath = "/orrery.v1.Control/Interrupt";
+const startSessionPath = "/vada.v1.Control/Start";
+const pickerAskPath = "/vada.v1.Picker/Ask";
+const pickerRunPath = "/vada.v1.Picker/Run";
+const proposePath = "/vada.v1.Picker/Propose";
+const withdrawPath = "/vada.v1.Control/Withdraw";
+const interruptPath = "/vada.v1.Control/Interrupt";
 
 type Clients = ReturnType<typeof createClients>;
 

@@ -27,7 +27,7 @@ import (
 const (
 	noConfig = "/dev/null"
 	// popupEnv names the file a popup job appends to once it has started. Only TestPopupJob reads it.
-	popupEnv = "ORRERY_SHELL_POPUP"
+	popupEnv = "VADA_SHELL_POPUP"
 )
 
 // fixture is a private tmux server holding a base session, with two clients attached to it through
@@ -56,7 +56,7 @@ func newFixture(t *testing.T) *fixture {
 	if _, err := rand.Read(suffix[:]); err != nil {
 		t.Fatalf("random server name: %v", err)
 	}
-	name := fmt.Sprintf("orrery-shell-test-%d-%x", os.Getpid(), suffix)
+	name := fmt.Sprintf("vada-shell-test-%d-%x", os.Getpid(), suffix)
 	// The events directory is made before the server, so that its cleanup runs after the server is killed: a client's
 	// detach, which the hooks append for, can happen until then.
 	events := t.TempDir()
@@ -345,11 +345,11 @@ func TestOpenCreatesSessionForAwkwardDirectories(t *testing.T) {
 				t.Fatalf("Open(%q): %v", dir, err)
 			}
 			f.waitFor("session "+name+" starts in dir", func() error { return f.panePathErr(name, dir) })
-			if got := f.run("display-message", "-p", "-t", "="+name+":", "#{@orrery_dir}"); got != dir {
-				t.Fatalf("@orrery_dir = %q, want %q", got, dir)
+			if got := f.run("display-message", "-p", "-t", "="+name+":", "#{@vada_dir}"); got != dir {
+				t.Fatalf("@vada_dir = %q, want %q", got, dir)
 			}
 			// The session's directory is the name as written, and only an expansion of its formats would run the job, so
-			// the exact @orrery_dir is the proof; the marker is checked as it stands.
+			// the exact @vada_dir is the proof; the marker is checked as it stands.
 			f.waitFor("popup attaches "+name+" on invoking client", func() error { return f.popupErr(name) })
 			if _, err := os.Stat(marker); !os.IsNotExist(err) {
 				t.Fatalf("command in directory name ran: stat %s = %v", marker, err)

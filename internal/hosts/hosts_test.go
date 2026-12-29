@@ -25,7 +25,7 @@ func envWith(config string) func(string) string {
 func hostsEnv(t *testing.T, content string) (func(string) string, string) {
 	t.Helper()
 	config := t.TempDir()
-	path := filepath.Join(config, "orrery", "hosts.toml")
+	path := filepath.Join(config, "vada", "hosts.toml")
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		t.Fatal(err)
 	}

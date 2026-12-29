@@ -8,10 +8,10 @@ import { type DeviceIdentity, type DeviceStorage, deviceIdentity, deviceName, de
 
 const origin = "https://vada.test";
 const firefoxLinux = "Mozilla/5.0 (X11; Linux x86_64; rv:121.0) Gecko/20100101 Firefox/121.0";
-const deviceHeader = "X-Orrery-Device";
-const registerPath = "/orrery.v1.Devices/Register";
-const panesPath = "/orrery.v1.Panes/List";
-const sessionsPath = "/orrery.v1.Sessions/List";
+const deviceHeader = "X-Vada-Device";
+const registerPath = "/vada.v1.Devices/Register";
+const panesPath = "/vada.v1.Panes/List";
+const sessionsPath = "/vada.v1.Sessions/List";
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 
 // memoryStorage is the page's local storage as a test holds it, which outlives each load of the page.
@@ -114,7 +114,7 @@ test("DeviceWeb registers with the ID saved by an earlier release", async () => 
   const storage = memoryStorage();
   const server = deviceServer();
   const id = "61ee0853-4c57-4895-94d7-617f2b9adf4c";
-  storage.setItem("orrery.device", id);
+  storage.setItem("vada.device", id);
   const { clients } = await load(storage, server);
   await clients.panes.list({});
   assert.deepEqual(server.registrations.map((registration) => registration.id), [id]);

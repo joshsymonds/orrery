@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/joshsymonds/vada/internal/gen/orrery/v1/orreryv1connect"
+	"github.com/joshsymonds/vada/internal/gen/vada/v1/vadav1connect"
 )
 
 // stallSendTimeout is the Watch send deadline of the blocked-send tests. It is far longer than the test binary's
@@ -202,7 +202,7 @@ func waitBlockedSend(t *testing.T, obs *observedListener) {
 // deadline is stallSendTimeout, so only the shutdown can end the send.
 func TestShutdownEndsBlockedSendWithinGrace(t *testing.T) {
 	t.Parallel()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	openFilledEventStore(t, path, "big", shutdownReplayCount, writeBigEvents)
 	shutdown := make(chan struct{})
 	srv := httptest.NewUnstartedServer(newShutdownHandler(t, path, nil, shutdown, stallSendTimeout))
@@ -214,7 +214,7 @@ func TestShutdownEndsBlockedSendWithinGrace(t *testing.T) {
 		base:  stalledTransport(make(chan net.Conn, deadlineConnCapacity)),
 		login: allowedLogin,
 	}}
-	replaying := openWatch(t, orreryv1connect.NewEventsClient(stalledHTTP, srv.URL), 0)
+	replaying := openWatch(t, vadav1connect.NewEventsClient(stalledHTTP, srv.URL), 0)
 	if got := replaying.next(t).GetSeq(); got != 1 {
 		t.Fatalf("replayed message: seq %d, want 1", got)
 	}

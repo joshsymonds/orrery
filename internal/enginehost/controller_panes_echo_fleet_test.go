@@ -12,7 +12,7 @@ import (
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/proto"
 
-	fleetv1 "github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1"
+	fleetv1 "github.com/joshsymonds/vada/internal/gen/vada/fleet/v1"
 	"github.com/joshsymonds/vada/internal/protocol"
 	"github.com/joshsymonds/vada/internal/store"
 )
@@ -46,7 +46,7 @@ func (f fakeEchoSends) PaneSends(_ context.Context, host, pane string, from, to 
 }
 
 // TestControllerPanesThroughNodeEchoFleetAnswersCallersHost reads the sends to %1 through PaneSends. The store holds
-// sends to %1 under two hosts, and a call carrying Orrery-Host names one of them, so it gets only that host's sends in
+// sends to %1 under two hosts, and a call carrying Vada-Host names one of them, so it gets only that host's sends in
 // the range, oldest first.
 func TestControllerPanesThroughNodeEchoFleetAnswersCallersHost(t *testing.T) {
 	t.Parallel()
@@ -90,7 +90,7 @@ func TestControllerPanesThroughNodeEchoFleetRefusals(t *testing.T) {
 		client := fleetClient(t, &Fleet{Sends: fakeEchoSends{}})
 		req := connect.NewRequest(&fleetv1.PaneSendsRequest{Pane: "%1", From: 0, To: 1})
 		_, err := client.PaneSends(t.Context(), req)
-		wantConnectError(t, err, connect.CodeInvalidArgument, "the Orrery-Host header names no host")
+		wantConnectError(t, err, connect.CodeInvalidArgument, "the Vada-Host header names no host")
 	})
 	t.Run("nil sends unavailable", func(t *testing.T) {
 		t.Parallel()

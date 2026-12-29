@@ -7,11 +7,11 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.core.view.WindowCompat
 import androidx.test.core.app.ApplicationProvider
-import io.github.joshsymonds.orrery.MainActivity
+import io.github.joshsymonds.vada.MainActivity
 import io.github.joshsymonds.vada.api.FakeVadaServer
-import io.github.joshsymonds.orrery.gen.orrery.v1.MarkSeenResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.Pane as PaneProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.PanesListResponse
+import io.github.joshsymonds.vada.gen.vada.v1.MarkSeenResponse
+import io.github.joshsymonds.vada.gen.vada.v1.Pane as PaneProto
+import io.github.joshsymonds.vada.gen.vada.v1.PanesListResponse
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -26,8 +26,8 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 private const val NOW = 1_700_000_000L
-private const val PANES_PATH = "/orrery.v1.Panes/List"
-private const val SEEN_PATH = "/orrery.v1.Panes/MarkSeen"
+private const val PANES_PATH = "/vada.v1.Panes/List"
+private const val SEEN_PATH = "/vada.v1.Panes/MarkSeen"
 private const val VADA_BASE_ARGB = 0xFF121419.toInt()
 
 @RunWith(RobolectricTestRunner::class)
@@ -46,7 +46,7 @@ class MainActivityThemeTest {
     @Before
     fun pointSettingsAtFakeServer() {
         context = ApplicationProvider.getApplicationContext()
-        context.getSharedPreferences("orrery-settings", Context.MODE_PRIVATE).edit().clear().commit()
+        context.getSharedPreferences("vada-settings", Context.MODE_PRIVATE).edit().clear().commit()
         server = FakeVadaServer()
         ServerSettings(context).saveServerUrl(server.baseUrl)
         server.respond(PANES_PATH, panesProto("%1" to "alpha-build", "%2" to "alpha-review"))

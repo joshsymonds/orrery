@@ -14,11 +14,11 @@ import (
 
 	"connectrpc.com/connect"
 
-	enginev1connect "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1/enginev1connect"
-	fleetv1 "github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1"
-	fleetv1connect "github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1/fleetv1connect"
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
-	"github.com/joshsymonds/vada/internal/gen/orrery/v1/orreryv1connect"
+	enginev1connect "github.com/joshsymonds/vada/internal/gen/vada/engine/v1/enginev1connect"
+	fleetv1 "github.com/joshsymonds/vada/internal/gen/vada/fleet/v1"
+	fleetv1connect "github.com/joshsymonds/vada/internal/gen/vada/fleet/v1/fleetv1connect"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
+	"github.com/joshsymonds/vada/internal/gen/vada/v1/vadav1connect"
 	"github.com/joshsymonds/vada/internal/server"
 	"github.com/joshsymonds/vada/internal/tmuxctl"
 )
@@ -79,7 +79,7 @@ func convEndHandler(
 
 // convEndFleet returns the Hosts client of a controller whose one host is served by panes, its node's Panes. The
 // service's Watch relays each delta that the node's stream sends, so a stream the controller relays is the node's.
-func convEndFleet(t *testing.T, panes orreryv1connect.PanesClient) fleetv1connect.HostsClient {
+func convEndFleet(t *testing.T, panes vadav1connect.PanesClient) fleetv1connect.HostsClient {
 	t.Helper()
 	path, handler := fleetv1connect.NewHostsHandler(convEndHosts{panes: panes})
 	mux := http.NewServeMux()
@@ -92,7 +92,7 @@ func convEndFleet(t *testing.T, panes orreryv1connect.PanesClient) fleetv1connec
 // convEndHosts is the Hosts service of convEndFleet. Only Watch is served.
 type convEndHosts struct {
 	fleetv1connect.UnimplementedHostsHandler
-	panes orreryv1connect.PanesClient
+	panes vadav1connect.PanesClient
 }
 
 // Watch opens the node's WatchConversation for the request, and sends each delta it streams, until the node's stream
@@ -174,7 +174,7 @@ func TestWatchConversationEndsOnShutdown(t *testing.T) {
 	pane := conversationPane(t, tmux, liveOptions(path))
 	shutdown := make(chan struct{})
 	client := panesClient(t, convEndHandler(t, tmux, shutdown, 0, nil))
-	stream := openConversation(t, client, &orreryv1.WatchConversationRequest{Pane: pane, Limit: 2, Host: convEndHost})
+	stream := openConversation(t, client, &vadav1.WatchConversationRequest{Pane: pane, Limit: 2, Host: convEndHost})
 	stream.next(t)
 	stream.settle(t)
 
@@ -193,7 +193,7 @@ func TestWatchConversationEndsStalledReaderAtSendDeadline(t *testing.T) {
 	pane := conversationPane(t, tmux, liveOptions(path))
 	feed, changes := startChanges(t, nil)
 	url, closed, obs := startConvDeadlineServer(t, convEndHandler(t, tmux, nil, deadlineStalledSendTimeout, changes))
-	req := &orreryv1.WatchConversationRequest{Pane: pane, Limit: convLargeReplies, Host: convEndHost}
+	req := &vadav1.WatchConversationRequest{Pane: pane, Limit: convLargeReplies, Host: convEndHost}
 
 	// Both connections hold their write deadlines. The stalled send's stays unapplied until the healthy stream has
 	// been checked, and release applies it as already due. The healthy stream's sends wait on its reader, never on a
@@ -202,11 +202,11 @@ func TestWatchConversationEndsStalledReaderAtSendDeadline(t *testing.T) {
 	obs.holdNew()
 	dialed := make(chan net.Conn, 1)
 	stalledHTTP := &http.Client{Transport: headerTransport{base: stalledTransport(dialed), login: allowedLogin}}
-	stalled := openConversation(t, orreryv1connect.NewPanesClient(stalledHTTP, url), req)
+	stalled := openConversation(t, vadav1connect.NewPanesClient(stalledHTTP, url), req)
 	stalledAddr := (<-dialed).LocalAddr().String()
 	waitStalledWrite(t, obs)
 
-	healthy := openConversation(t, orreryv1connect.NewPanesClient(guardedHTTPClient(), url), req)
+	healthy := openConversation(t, vadav1connect.NewPanesClient(guardedHTTPClient(), url), req)
 	if first := healthy.next(t); !first.GetReset_() {
 		t.Fatalf("healthy first delta reset=%v, want a reset", first.GetReset_())
 	}
@@ -238,8 +238,8 @@ func TestWatchConversationShutdownEndsBlockedSendWithinGrace(t *testing.T) {
 
 	dialed := make(chan net.Conn, 1)
 	stalledHTTP := &http.Client{Transport: headerTransport{base: stalledTransport(dialed), login: allowedLogin}}
-	openConversation(t, orreryv1connect.NewPanesClient(stalledHTTP, url),
-		&orreryv1.WatchConversationRequest{Pane: pane, Limit: convLargeReplies, Host: convEndHost})
+	openConversation(t, vadav1connect.NewPanesClient(stalledHTTP, url),
+		&vadav1.WatchConversationRequest{Pane: pane, Limit: convLargeReplies, Host: convEndHost})
 	stalledAddr := (<-dialed).LocalAddr().String()
 	waitStalledWrite(t, obs)
 

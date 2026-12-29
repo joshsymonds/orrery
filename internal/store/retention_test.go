@@ -13,7 +13,7 @@ import (
 func TestPruneServiceReadMarkers(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openWriterAt(t, path)
 	at := time.Unix(1_700_000_000, 0)
 	if err := s.ApplyEngine(ctx, []EngineOp{
@@ -61,7 +61,7 @@ func TestPruneServiceReadMarkers(t *testing.T) {
 
 func TestPruneEventsWriterPlan(t *testing.T) {
 	t.Parallel()
-	s := openWriterAt(t, filepath.Join(t.TempDir(), "orrery.db"))
+	s := openWriterAt(t, filepath.Join(t.TempDir(), "vada.db"))
 	ctx := t.Context()
 	if err := s.ApplyEngine(ctx, []EngineOp{EngineAdd{ID: "role", Kind: KindService}}, time.Unix(1, 0)); err != nil {
 		t.Fatal(err)
@@ -103,7 +103,7 @@ func TestPruneEventsWriterPlan(t *testing.T) {
 func TestPruneEventsRechecksCandidates(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openWriterAt(t, path)
 	if err := s.ApplyEngine(ctx, []EngineOp{EngineAdd{ID: "role", Kind: KindService}}, time.Unix(1, 0)); err != nil {
 		t.Fatal(err)

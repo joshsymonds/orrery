@@ -13,7 +13,7 @@ import (
 
 // stampSettings is the --settings JSON that the synthetic stamp in stampTestHome carries: its whole env, with a loopback
 // base URL and a second entry, so the test sees the env carried whole.
-const stampSettings = `{"env":{"ANTHROPIC_BASE_URL":"http://127.0.0.1:9","ORRERY_STAMP_TEST":"whole"}}`
+const stampSettings = `{"env":{"ANTHROPIC_BASE_URL":"http://127.0.0.1:9","VADA_STAMP_TEST":"whole"}}`
 
 // stampTestWrite writes content to path, creating its parent directories.
 func stampTestWrite(t *testing.T, path, content string) {
@@ -103,7 +103,7 @@ func TestStartWithStampPassesStampSettingsAndResumeKeepsThem(t *testing.T) {
 	if len(args) != 2 {
 		t.Fatalf("fake claude starts = %q, want two", args)
 	}
-	want := cronSettingsWant(`{"ANTHROPIC_BASE_URL":"http://127.0.0.1:9","ORRERY_STAMP_TEST":"whole"}`, testVada(t))
+	want := cronSettingsWant(`{"ANTHROPIC_BASE_URL":"http://127.0.0.1:9","VADA_STAMP_TEST":"whole"}`, testVada(t))
 	for i, line := range args {
 		if got := cronSettingsArg(t, line); got != want {
 			t.Fatalf("start %d --settings = %s, want %s", i, got, want)
@@ -158,7 +158,7 @@ func TestStepInLinkedWorktreeOfStampedCheckoutPassesStampSettings(t *testing.T) 
 // stampStepSettings is the --settings JSON of a step under the stamp in stampTestHome, with HOME home: the stamp's whole
 // env, and the user CLAUDE.md under home excluded.
 func stampStepSettings(home string) string {
-	return `{"env":{"ANTHROPIC_BASE_URL":"http://127.0.0.1:9","ORRERY_STAMP_TEST":"whole"},"claudeMdExcludes":["` +
+	return `{"env":{"ANTHROPIC_BASE_URL":"http://127.0.0.1:9","VADA_STAMP_TEST":"whole"},"claudeMdExcludes":["` +
 		filepath.Join(home, ".claude", "CLAUDE.md") + `"]}`
 }
 

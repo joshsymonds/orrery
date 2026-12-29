@@ -8,8 +8,8 @@ import (
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/proto"
 
-	enginev1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
+	enginev1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
 	"github.com/joshsymonds/vada/internal/protocol"
 )
 
@@ -19,7 +19,7 @@ const (
 	renameStored  = "Fix the login flow"
 )
 
-// renameVadaID is the @orrery_id a pane of the rename tests carries, so the pane is a Vada pane.
+// renameVadaID is the @vada_id a pane of the rename tests carries, so the pane is a Vada pane.
 const renameVadaID = "synthetic-vada-id"
 
 func TestRenameConversationPane(t *testing.T) {
@@ -34,7 +34,7 @@ func TestRenameConversationPane(t *testing.T) {
 	handler := hostPanesHandler(tmux)
 
 	_, err := panesClient(t, handler).Rename(t.Context(),
-		connect.NewRequest(&orreryv1.PanesRenameRequest{Pane: pane, Title: renameSpelled}))
+		connect.NewRequest(&vadav1.PanesRenameRequest{Pane: pane, Title: renameSpelled}))
 	if err != nil {
 		t.Fatalf("Panes.Rename: %v", err)
 	}
@@ -63,7 +63,7 @@ func TestRenameConversationPaneNoVadaID(t *testing.T) {
 	client := hostPanesClient(t, tmux, "synthetic-host")
 
 	_, err := client.Rename(t.Context(),
-		connect.NewRequest(&orreryv1.PanesRenameRequest{Pane: pane, Title: renameSpelled}))
+		connect.NewRequest(&vadav1.PanesRenameRequest{Pane: pane, Title: renameSpelled}))
 	var connectErr *connect.Error
 	if !errors.As(err, &connectErr) {
 		t.Fatalf("Panes.Rename error = %v, want a *connect.Error", err)
@@ -88,7 +88,7 @@ func TestRenameConversationBlankTitle(t *testing.T) {
 	client := hostPanesClient(t, tmux, "synthetic-host")
 
 	for _, title := range []string{"", " \t\n "} {
-		_, err := client.Rename(t.Context(), connect.NewRequest(&orreryv1.PanesRenameRequest{Pane: pane, Title: title}))
+		_, err := client.Rename(t.Context(), connect.NewRequest(&vadav1.PanesRenameRequest{Pane: pane, Title: title}))
 		var connectErr *connect.Error
 		if !errors.As(err, &connectErr) {
 			t.Fatalf("Panes.Rename(%q) error = %v, want a *connect.Error", title, err)
@@ -116,7 +116,7 @@ func TestRenameConversationTitleBounds(t *testing.T) {
 	// é is two bytes and one rune, so 120 of them are 240 bytes: the bound counts runes.
 	longest := strings.Repeat("é", 120)
 	if _, err := client.Rename(t.Context(),
-		connect.NewRequest(&orreryv1.PanesRenameRequest{Pane: pane, Title: longest})); err != nil {
+		connect.NewRequest(&vadav1.PanesRenameRequest{Pane: pane, Title: longest})); err != nil {
 		t.Fatalf("Panes.Rename of 120 runes: %v", err)
 	}
 	if got, _, err := tmux.PaneOption(t.Context(), pane, protocol.OptionLabel); err != nil || got != longest {
@@ -124,7 +124,7 @@ func TestRenameConversationTitleBounds(t *testing.T) {
 	}
 
 	_, err := client.Rename(t.Context(),
-		connect.NewRequest(&orreryv1.PanesRenameRequest{Pane: pane, Title: longest + "é"}))
+		connect.NewRequest(&vadav1.PanesRenameRequest{Pane: pane, Title: longest + "é"}))
 	var connectErr *connect.Error
 	if !errors.As(err, &connectErr) || connectErr.Code() != connect.CodeInvalidArgument {
 		t.Fatalf("Panes.Rename of 121 runes error = %v, want invalid_argument", err)
@@ -140,7 +140,7 @@ func TestRenameConversationControlForwards(t *testing.T) {
 	fake := &fakeEngine{}
 	control := controlClient(t, newHomedControlHandler(t, t.TempDir(), newFakeDaemon(t, fake), 0))
 	if _, err := control.Rename(t.Context(),
-		connect.NewRequest(&orreryv1.RenameRequest{Id: synthSessionID, Title: renameSpelled})); err != nil {
+		connect.NewRequest(&vadav1.RenameRequest{Id: synthSessionID, Title: renameSpelled})); err != nil {
 		t.Fatalf("Control.Rename: %v", err)
 	}
 

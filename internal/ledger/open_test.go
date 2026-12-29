@@ -11,23 +11,23 @@ import (
 	"time"
 )
 
-// storeState is the bytes and modification time of an orrery.db.
+// storeState is the bytes and modification time of an vada.db.
 type storeState struct {
 	data  []byte
 	mtime time.Time
 }
 
-// writeStoreFile writes an invented orrery.db into a new temp dir, gives it a fixed modification time, so a write to it
+// writeStoreFile writes an invented vada.db into a new temp dir, gives it a fixed modification time, so a write to it
 // shows as a new time, and returns its path.
 func writeStoreFile(t *testing.T) string {
 	t.Helper()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	mtime := time.Date(2026, time.March, 1, 12, 0, 0, 0, time.UTC)
-	if err := os.WriteFile(path, []byte("invented orrery.db, not a real store"), 0o600); err != nil {
-		t.Fatalf("write orrery.db: %v", err)
+	if err := os.WriteFile(path, []byte("invented vada.db, not a real store"), 0o600); err != nil {
+		t.Fatalf("write vada.db: %v", err)
 	}
 	if err := os.Chtimes(path, mtime, mtime); err != nil {
-		t.Fatalf("set orrery.db mtime: %v", err)
+		t.Fatalf("set vada.db mtime: %v", err)
 	}
 	return path
 }
@@ -46,15 +46,15 @@ func stateOf(t *testing.T, path string) storeState {
 	return storeState{data: data, mtime: info.ModTime()}
 }
 
-// requireStoreUnchanged fails the test when the orrery.db at path no longer matches want, naming the step.
+// requireStoreUnchanged fails the test when the vada.db at path no longer matches want, naming the step.
 func requireStoreUnchanged(t *testing.T, path string, want storeState, step string) {
 	t.Helper()
 	got := stateOf(t, path)
 	if !bytes.Equal(got.data, want.data) {
-		t.Fatalf("orrery.db bytes changed after %s", step)
+		t.Fatalf("vada.db bytes changed after %s", step)
 	}
 	if !got.mtime.Equal(want.mtime) {
-		t.Fatalf("orrery.db mtime changed after %s: %v, want %v", step, got.mtime, want.mtime)
+		t.Fatalf("vada.db mtime changed after %s: %v, want %v", step, got.mtime, want.mtime)
 	}
 }
 
@@ -104,7 +104,7 @@ func writeNewerLedger(t *testing.T, path string) {
 }
 
 func TestLedgerOpen(t *testing.T) {
-	t.Run("creates and migrates ledger.db beside orrery.db", func(t *testing.T) {
+	t.Run("creates and migrates ledger.db beside vada.db", func(t *testing.T) {
 		ctx := context.Background()
 		storePath := writeStoreFile(t)
 		want := stateOf(t, storePath)
@@ -211,12 +211,12 @@ func TestLedgerOpen(t *testing.T) {
 		if err != nil {
 			t.Fatalf("list temp dir: %v", err)
 		}
-		if len(entries) != 1 || entries[0].Name() != "orrery.db" {
+		if len(entries) != 1 || entries[0].Name() != "vada.db" {
 			names := make([]string, 0, len(entries))
 			for _, e := range entries {
 				names = append(names, e.Name())
 			}
-			t.Fatalf("directory after reads holds %v, want only orrery.db", names)
+			t.Fatalf("directory after reads holds %v, want only vada.db", names)
 		}
 	})
 }

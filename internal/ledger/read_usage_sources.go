@@ -91,7 +91,7 @@ func nativeSource(account string) Attribution {
 // label nor proof of a subscription, even if an account with that ID exists today.
 func legacyGateway(account, seat string, provider Provider, at int64) UsageSource {
 	src := Attribution{Kind: SourceGateway, Seat: seat}.Membership(provider, at)
-	path := fmt.Sprintf("orrery:legacy:v1:%q:%q", src.SourceKey, account)
+	path := fmt.Sprintf("vada:legacy:v1:%q:%q", src.SourceKey, account)
 	src.SourceKey = fmt.Sprintf("source:%x", sha256.Sum256([]byte(path)))
 	src.Key = src.SourceKey
 	return src

@@ -14,8 +14,8 @@ import (
 	"connectrpc.com/connect"
 
 	"github.com/joshsymonds/vada/internal/cli"
-	enginev1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
-	"github.com/joshsymonds/vada/internal/gen/orrery/engine/v1/enginev1connect"
+	enginev1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
+	"github.com/joshsymonds/vada/internal/gen/vada/engine/v1/enginev1connect"
 	"github.com/joshsymonds/vada/internal/ledger"
 	"github.com/joshsymonds/vada/internal/push"
 	"github.com/joshsymonds/vada/internal/server"
@@ -74,7 +74,7 @@ type cliURLResult struct {
 func seedCLIURLStore(t *testing.T) string {
 	t.Helper()
 	ctx := t.Context()
-	dbPath := filepath.Join(t.TempDir(), "orrery.db")
+	dbPath := filepath.Join(t.TempDir(), "vada.db")
 	storetest.Seed(t, dbPath)
 	writer, err := store.Open(ctx, dbPath, storetest.NoSync())
 	if err != nil {

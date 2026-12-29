@@ -18,10 +18,10 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"github.com/joshsymonds/vada/internal/fleetagent"
-	fleetv1 "github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1"
-	"github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1/fleetv1connect"
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
-	"github.com/joshsymonds/vada/internal/gen/orrery/v1/orreryv1connect"
+	fleetv1 "github.com/joshsymonds/vada/internal/gen/vada/fleet/v1"
+	"github.com/joshsymonds/vada/internal/gen/vada/fleet/v1/fleetv1connect"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
+	"github.com/joshsymonds/vada/internal/gen/vada/v1/vadav1connect"
 )
 
 // countingHostWork is the HostWork of the record tests. Each Work it answers counts as one carry-out of its id, and is
@@ -79,14 +79,14 @@ func (h *countingHostWork) total() int {
 // blockingSendPanes is the Panes handler of the restart test. Its SendText counts each call, signals entered, and then waits
 // until its ctx ends, so a send is in progress on the agent when the agent stops.
 type blockingSendPanes struct {
-	orreryv1connect.UnimplementedPanesHandler
+	vadav1connect.UnimplementedPanesHandler
 	calls   atomic.Int32
 	entered chan struct{}
 }
 
 // SendText counts the call, signals entered, and fails once its ctx ends.
-func (p *blockingSendPanes) SendText(ctx context.Context, _ *connect.Request[orreryv1.SendTextRequest]) (
-	*connect.Response[orreryv1.SendTextResponse], error,
+func (p *blockingSendPanes) SendText(ctx context.Context, _ *connect.Request[vadav1.SendTextRequest]) (
+	*connect.Response[vadav1.SendTextResponse], error,
 ) {
 	p.calls.Add(1)
 	p.entered <- struct{}{}
@@ -156,12 +156,12 @@ func harmlessWorks(root string) []*fleetv1.Work {
 		fileWork(fleetv1.FileOperation_FILE_OPERATION_LSTAT),
 		fileWork(fleetv1.FileOperation_FILE_OPERATION_READ_DIR),
 		fileWork(fleetv1.FileOperation_FILE_OPERATION_EVAL_SYMLINKS),
-		{Kind: &fleetv1.Work_Screen{Screen: &orreryv1.ScreenRequest{Pane: "%3"}}},
-		{Kind: &fleetv1.Work_Conversation{Conversation: &orreryv1.ConversationRequest{Pane: "%3"}}},
-		{Kind: &fleetv1.Work_Older{Older: &orreryv1.OlderRequest{Pane: "%3"}}},
-		{Kind: &fleetv1.Work_PullQueued{PullQueued: &orreryv1.PullQueuedRequest{Pane: "%3"}}},
+		{Kind: &fleetv1.Work_Screen{Screen: &vadav1.ScreenRequest{Pane: "%3"}}},
+		{Kind: &fleetv1.Work_Conversation{Conversation: &vadav1.ConversationRequest{Pane: "%3"}}},
+		{Kind: &fleetv1.Work_Older{Older: &vadav1.OlderRequest{Pane: "%3"}}},
+		{Kind: &fleetv1.Work_PullQueued{PullQueued: &vadav1.PullQueuedRequest{Pane: "%3"}}},
 		{Kind: &fleetv1.Work_CheckFolder{CheckFolder: &fleetv1.CheckFolder{Dir: root}}},
-		{Kind: &fleetv1.Work_WatchConversation{WatchConversation: &orreryv1.WatchConversationRequest{Pane: "%3"}}},
+		{Kind: &fleetv1.Work_WatchConversation{WatchConversation: &vadav1.WatchConversationRequest{Pane: "%3"}}},
 	}
 	for i, work := range works {
 		work.Id = strconv.Itoa(11 + i)

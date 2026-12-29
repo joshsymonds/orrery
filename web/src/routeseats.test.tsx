@@ -6,7 +6,7 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 
 import { registry as fixtureRegistry } from "./fixtures/accounts";
-import { type RouteRegistry, RouteRegistrySchema } from "./gen/orrery/v1/accounts_pb";
+import { type RouteRegistry, RouteRegistrySchema } from "./gen/vada/v1/accounts_pb";
 import { RouteSeats } from "./routeseats";
 import { mockTimers } from "./testclock";
 import { installTestDom, removeTestDom, teardownOnce } from "./testdom";

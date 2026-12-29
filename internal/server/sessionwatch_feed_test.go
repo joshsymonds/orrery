@@ -15,10 +15,10 @@ import (
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/proto"
 
-	enginev1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
-	enginev1connect "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1/enginev1connect"
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
-	orreryv1connect "github.com/joshsymonds/vada/internal/gen/orrery/v1/orreryv1connect"
+	enginev1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
+	enginev1connect "github.com/joshsymonds/vada/internal/gen/vada/engine/v1/enginev1connect"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
+	vadav1connect "github.com/joshsymonds/vada/internal/gen/vada/v1/vadav1connect"
 	"github.com/joshsymonds/vada/internal/store"
 	"github.com/joshsymonds/vada/internal/storetest"
 )
@@ -77,7 +77,7 @@ func sessionFeedSetup(t *testing.T) *sessionFeedRig {
 
 func sessionFeedWithThreads(t *testing.T, threads enginev1connect.ServiceThreadsClient) *sessionFeedRig {
 	t.Helper()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	storetest.Seed(t, path)
 	s, err := store.Open(t.Context(), path, storetest.NoSync())
 	if err != nil {
@@ -97,7 +97,7 @@ func sessionFeedWithThreads(t *testing.T, threads enginev1connect.ServiceThreads
 	clock := &atomic.Int64{}
 	clock.Store(sessionFeedAt)
 	reads := &sessionFeedReads{counts: map[string]int{}, steps: make(chan string, sessionFeedBuffer)}
-	sessionsPath, sessionsHandler := orreryv1connect.NewSessionsHandler(sessionsServer{
+	sessionsPath, sessionsHandler := vadav1connect.NewSessionsHandler(sessionsServer{
 		threads:     threads,
 		reader:      store.NewReader(path),
 		now:         func() time.Time { return time.Unix(clock.Load(), 0) },
@@ -107,7 +107,7 @@ func sessionFeedWithThreads(t *testing.T, threads enginev1connect.ServiceThreads
 		sendTimeout: defaultEventSendTimeout,
 		stepped:     reads.stepped,
 	})
-	eventsPath, eventsHandler := orreryv1connect.NewEventsHandler(eventsServer{
+	eventsPath, eventsHandler := vadav1connect.NewEventsHandler(eventsServer{
 		reader: store.NewReader(path), changes: hub, sendTimeout: defaultEventSendTimeout,
 	})
 	mux := http.NewServeMux()
@@ -145,14 +145,14 @@ func sessionFeedReply(t *testing.T, s *store.Store, n int) {
 }
 
 // sessionFeedReplyItem is the conversation item of reply n, as sessionFeedReply writes it.
-func sessionFeedReplyItem(n int) *orreryv1.ConversationItem {
-	return &orreryv1.ConversationItem{Kind: "reply", Time: sessionFeedAt, Text: fmt.Sprintf("reply %d", n)}
+func sessionFeedReplyItem(n int) *vadav1.ConversationItem {
+	return &vadav1.ConversationItem{Kind: "reply", Time: sessionFeedAt, Text: fmt.Sprintf("reply %d", n)}
 }
 
 // sessionFeedHeadless is the headless session of the feed tests as sessionFeedAddSession writes it: labeled label, in
 // dir, and changed at sessionFeedAt.
-func sessionFeedHeadless(id, dir, label string) *orreryv1.HeadlessSession {
-	return &orreryv1.HeadlessSession{Id: id, Dir: dir, Label: label, State: "idle", Changed: sessionFeedAt}
+func sessionFeedHeadless(id, dir, label string) *vadav1.HeadlessSession {
+	return &vadav1.HeadlessSession{Id: id, Dir: dir, Label: label, State: "idle", Changed: sessionFeedAt}
 }
 
 // sessionFeedChange is the message the change feed sends after a write appended events through seq to the sessions.
@@ -163,7 +163,7 @@ func sessionFeedChange(seq int64, sessions ...string) *enginev1.ChangesWatchResp
 // sessionFeedStream is one WatchConversation stream the feed tests open. msgs carries each message and is closed when
 // the stream ends, err is the reason it ended, and done closes once the goroutine that reads the stream has returned.
 type sessionFeedStream struct {
-	msgs   chan *orreryv1.SessionsWatchConversationResponse
+	msgs   chan *vadav1.SessionsWatchConversationResponse
 	done   chan struct{}
 	cancel context.CancelFunc
 	err    error
@@ -174,9 +174,9 @@ func sessionFeedOpen(t *testing.T, rig *sessionFeedRig, id string) *sessionFeedS
 	t.Helper()
 	ctx, cancel := context.WithCancel(t.Context())
 	st := &sessionFeedStream{
-		msgs: make(chan *orreryv1.SessionsWatchConversationResponse), done: make(chan struct{}), cancel: cancel,
+		msgs: make(chan *vadav1.SessionsWatchConversationResponse), done: make(chan struct{}), cancel: cancel,
 	}
-	sessions := orreryv1connect.NewSessionsClient(http.DefaultClient, rig.url)
+	sessions := vadav1connect.NewSessionsClient(http.DefaultClient, rig.url)
 	go st.run(ctx, sessions, id)
 	t.Cleanup(func() {
 		cancel()
@@ -186,17 +186,17 @@ func sessionFeedOpen(t *testing.T, rig *sessionFeedRig, id string) *sessionFeedS
 }
 
 // run forwards the stream's messages to msgs, then closes msgs once err holds why the stream ended.
-func (st *sessionFeedStream) run(ctx context.Context, sessions orreryv1connect.SessionsClient, id string) {
+func (st *sessionFeedStream) run(ctx context.Context, sessions vadav1connect.SessionsClient, id string) {
 	defer close(st.done)
 	st.err = st.forward(ctx, sessions, id)
 	close(st.msgs)
 }
 
 // forward sends each message of the stream to msgs until the stream ends or ctx ends, and returns why it ended.
-func (st *sessionFeedStream) forward(ctx context.Context, sessions orreryv1connect.SessionsClient, id string) error {
+func (st *sessionFeedStream) forward(ctx context.Context, sessions vadav1connect.SessionsClient, id string) error {
 	stream, err := sessions.WatchConversation(
 		ctx,
-		connect.NewRequest(&orreryv1.SessionsWatchConversationRequest{Id: id}),
+		connect.NewRequest(&vadav1.SessionsWatchConversationRequest{Id: id}),
 	)
 	if err != nil {
 		return fmt.Errorf("open WatchConversation: %w", err)
@@ -212,7 +212,7 @@ func (st *sessionFeedStream) forward(ctx context.Context, sessions orreryv1conne
 }
 
 // sessionFeedNext returns the next message of st, failing the test when the stream ends first.
-func sessionFeedNext(t *testing.T, st *sessionFeedStream) *orreryv1.SessionsWatchConversationResponse {
+func sessionFeedNext(t *testing.T, st *sessionFeedStream) *vadav1.SessionsWatchConversationResponse {
 	t.Helper()
 	msg, ok := <-st.msgs
 	if !ok {
@@ -222,7 +222,7 @@ func sessionFeedNext(t *testing.T, st *sessionFeedStream) *orreryv1.SessionsWatc
 }
 
 // sessionFeedWant fails the test unless the next message of st is want.
-func sessionFeedWant(t *testing.T, st *sessionFeedStream, want *orreryv1.SessionsWatchConversationResponse) {
+func sessionFeedWant(t *testing.T, st *sessionFeedStream, want *vadav1.SessionsWatchConversationResponse) {
 	t.Helper()
 	if got := sessionFeedNext(t, st); !proto.Equal(got, want) {
 		t.Fatalf("message: got %v, want %v", got, want)
@@ -301,20 +301,20 @@ func TestSessionWatchStreamFeedWakesOnlyItsSession(t *testing.T) {
 	sessionFeedAddSession(t, rig.store, sessionFeedT, "/t")
 	s := sessionFeedOpen(t, rig, sessionFeedS)
 	tt := sessionFeedOpen(t, rig, sessionFeedT)
-	sessionFeedWant(t, s, &orreryv1.SessionsWatchConversationResponse{
+	sessionFeedWant(t, s, &vadav1.SessionsWatchConversationResponse{
 		Transcript: sessionFeedS, Seq: 1, Reset_: true,
-		State: &orreryv1.ConversationState{Session: sessionFeedHeadless(sessionFeedS, "/s", "s")},
+		State: &vadav1.ConversationState{Session: sessionFeedHeadless(sessionFeedS, "/s", "s")},
 	})
-	sessionFeedWant(t, tt, &orreryv1.SessionsWatchConversationResponse{
+	sessionFeedWant(t, tt, &vadav1.SessionsWatchConversationResponse{
 		Transcript: sessionFeedT, Seq: 2, Reset_: true,
-		State: &orreryv1.ConversationState{Session: sessionFeedHeadless(sessionFeedT, "/t", "t")},
+		State: &vadav1.ConversationState{Session: sessionFeedHeadless(sessionFeedT, "/t", "t")},
 	})
 
 	call := <-rig.changes.calls
 	sessionFeedReply(t, rig.store, 1)
 	call.msgs <- sessionFeedChange(3, sessionFeedS)
-	sessionFeedWant(t, s, &orreryv1.SessionsWatchConversationResponse{
-		Transcript: sessionFeedS, Seq: 3, Items: []*orreryv1.ConversationItem{sessionFeedReplyItem(1)},
+	sessionFeedWant(t, s, &vadav1.SessionsWatchConversationResponse{
+		Transcript: sessionFeedS, Seq: 3, Items: []*vadav1.ConversationItem{sessionFeedReplyItem(1)},
 	})
 	// The message names only S, so the feed wakes no other stream: T's only read is its opening one, and it sends nothing.
 	if got := rig.reads.count(sessionFeedS); got != 2 {
@@ -336,13 +336,13 @@ func TestSessionWatchStreamFeedReopenReadsOnce(t *testing.T) {
 	sessionFeedAddSession(t, rig.store, sessionFeedT, "/t")
 	s := sessionFeedOpen(t, rig, sessionFeedS)
 	tt := sessionFeedOpen(t, rig, sessionFeedT)
-	sessionFeedWant(t, s, &orreryv1.SessionsWatchConversationResponse{
+	sessionFeedWant(t, s, &vadav1.SessionsWatchConversationResponse{
 		Transcript: sessionFeedS, Seq: 1, Reset_: true,
-		State: &orreryv1.ConversationState{Session: sessionFeedHeadless(sessionFeedS, "/s", "s")},
+		State: &vadav1.ConversationState{Session: sessionFeedHeadless(sessionFeedS, "/s", "s")},
 	})
-	sessionFeedWant(t, tt, &orreryv1.SessionsWatchConversationResponse{
+	sessionFeedWant(t, tt, &vadav1.SessionsWatchConversationResponse{
 		Transcript: sessionFeedT, Seq: 2, Reset_: true,
-		State: &orreryv1.ConversationState{Session: sessionFeedHeadless(sessionFeedT, "/t", "t")},
+		State: &vadav1.ConversationState{Session: sessionFeedHeadless(sessionFeedT, "/t", "t")},
 	})
 	sessionFeedAwaitSteps(rig)
 
@@ -361,16 +361,16 @@ func TestSessionWatchStreamFeedReopenReadsOnce(t *testing.T) {
 			t.Fatalf("reads of %s: %d, want 2, one opening read and one read after the reopen", id, got)
 		}
 	}
-	sessionFeedWant(t, s, &orreryv1.SessionsWatchConversationResponse{
-		Transcript: sessionFeedS, Seq: 3, Items: []*orreryv1.ConversationItem{sessionFeedReplyItem(1)},
+	sessionFeedWant(t, s, &vadav1.SessionsWatchConversationResponse{
+		Transcript: sessionFeedS, Seq: 3, Items: []*vadav1.ConversationItem{sessionFeedReplyItem(1)},
 	})
 	sessionFeedNoMessage(t, tt)
 
 	// Reply 1 was delivered once, so the next change brings reply 2 and no repeat of reply 1.
 	sessionFeedReply(t, rig.store, 2)
 	reopened.msgs <- sessionFeedChange(4, sessionFeedS)
-	sessionFeedWant(t, s, &orreryv1.SessionsWatchConversationResponse{
-		Transcript: sessionFeedS, Seq: 4, Items: []*orreryv1.ConversationItem{sessionFeedReplyItem(2)},
+	sessionFeedWant(t, s, &vadav1.SessionsWatchConversationResponse{
+		Transcript: sessionFeedS, Seq: 4, Items: []*vadav1.ConversationItem{sessionFeedReplyItem(2)},
 	})
 }
 
@@ -382,9 +382,9 @@ func TestSessionWatchStreamFeedKeepaliveDeadline(t *testing.T) {
 	rig := sessionFeedSetup(t)
 	sessionFeedAddSession(t, rig.store, sessionFeedS, "/s")
 	s := sessionFeedOpen(t, rig, sessionFeedS)
-	sessionFeedWant(t, s, &orreryv1.SessionsWatchConversationResponse{
+	sessionFeedWant(t, s, &vadav1.SessionsWatchConversationResponse{
 		Transcript: sessionFeedS, Seq: 1, Reset_: true,
-		State: &orreryv1.ConversationState{Session: sessionFeedHeadless(sessionFeedS, "/s", "s")},
+		State: &vadav1.ConversationState{Session: sessionFeedHeadless(sessionFeedS, "/s", "s")},
 	})
 	if timer := <-rig.timers.armed; timer.after != defaultConversationKeepalive {
 		t.Fatalf("keepalive timer armed for %v, want %v", timer.after, defaultConversationKeepalive)
@@ -394,8 +394,8 @@ func TestSessionWatchStreamFeedKeepaliveDeadline(t *testing.T) {
 	sessionFeedReply(t, rig.store, 1)
 	call := <-rig.changes.calls
 	call.msgs <- sessionFeedChange(2, sessionFeedS)
-	sessionFeedWant(t, s, &orreryv1.SessionsWatchConversationResponse{
-		Transcript: sessionFeedS, Seq: 2, Items: []*orreryv1.ConversationItem{sessionFeedReplyItem(1)},
+	sessionFeedWant(t, s, &vadav1.SessionsWatchConversationResponse{
+		Transcript: sessionFeedS, Seq: 2, Items: []*vadav1.ConversationItem{sessionFeedReplyItem(1)},
 	})
 	timer := <-rig.timers.armed
 	if timer.after != defaultConversationKeepalive {
@@ -403,7 +403,7 @@ func TestSessionWatchStreamFeedKeepaliveDeadline(t *testing.T) {
 	}
 
 	timer.fire <- time.Time{}
-	sessionFeedWant(t, s, &orreryv1.SessionsWatchConversationResponse{Transcript: sessionFeedS, Seq: 2})
+	sessionFeedWant(t, s, &vadav1.SessionsWatchConversationResponse{Transcript: sessionFeedS, Seq: 2})
 	if got := rig.reads.count(sessionFeedS); got != 2 {
 		t.Fatalf(
 			"reads of %s: %d, want 2: the opening read and the read for the change, none for the keepalive",
@@ -426,11 +426,11 @@ func TestSessionWatchStreamFeedBackgroundWindowDeadline(t *testing.T) {
 	rig.clock.Store(ended + 60)
 
 	s := sessionFeedOpen(t, rig, sessionFeedS)
-	sessionFeedWant(t, s, &orreryv1.SessionsWatchConversationResponse{
+	sessionFeedWant(t, s, &vadav1.SessionsWatchConversationResponse{
 		Transcript: sessionFeedS, Seq: 3, Reset_: true,
-		State: &orreryv1.ConversationState{
+		State: &vadav1.ConversationState{
 			Session: sessionFeedHeadless(sessionFeedS, "/s", "s"),
-			Background: []*orreryv1.BackgroundTask{{
+			Background: []*vadav1.BackgroundTask{{
 				Id: "task-shell", ToolUseId: "tool-shell", Description: "Run the build", Type: "shell",
 				Status: "done", Started: sessionFeedAt, Ended: ended,
 			}},
@@ -441,9 +441,9 @@ func TestSessionWatchStreamFeedBackgroundWindowDeadline(t *testing.T) {
 	background := sessionFeedAwaitTimer(rig, time.Second)
 	rig.clock.Store(ended + 61)
 	background.fire <- time.Time{}
-	sessionFeedWant(t, s, &orreryv1.SessionsWatchConversationResponse{
+	sessionFeedWant(t, s, &vadav1.SessionsWatchConversationResponse{
 		Transcript: sessionFeedS, Seq: 3,
-		State: &orreryv1.ConversationState{Session: sessionFeedHeadless(sessionFeedS, "/s", "s")},
+		State: &vadav1.ConversationState{Session: sessionFeedHeadless(sessionFeedS, "/s", "s")},
 	})
 	if got := rig.reads.count(sessionFeedS); got != 2 {
 		t.Fatalf("reads of %s: %d, want 2: the opening read and one read when the window closes", sessionFeedS, got)
@@ -463,9 +463,9 @@ func TestSessionWatchStreamFeedOneSubscription(t *testing.T) {
 	for _, id := range []string{sessionFeedS, sessionFeedS, sessionFeedT} {
 		sessionFeedNext(t, sessionFeedOpen(t, rig, id))
 	}
-	events := orreryv1connect.NewEventsClient(http.DefaultClient, rig.url)
+	events := vadav1connect.NewEventsClient(http.DefaultClient, rig.url)
 	ctx, cancel := context.WithCancel(t.Context())
-	stream, err := events.Watch(ctx, connect.NewRequest(&orreryv1.WatchRequest{After: 0}))
+	stream, err := events.Watch(ctx, connect.NewRequest(&vadav1.WatchRequest{After: 0}))
 	if err != nil {
 		t.Fatalf("Watch: %v", err)
 	}

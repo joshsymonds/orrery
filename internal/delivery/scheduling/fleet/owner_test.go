@@ -33,7 +33,7 @@ func TestOwnerReservationRecovers(t *testing.T) {
 		b := hostB()
 		b.Projects = nil
 		y.join(hostA(), b)
-		y.must(y.ApplyPolicy(ctx, y.changeProject("b", "exclude", "orrery")))
+		y.must(y.ApplyPolicy(ctx, y.changeProject("b", "exclude", "vada")))
 		y.enqueue(job("existing", size(1, 1, 0)), job("waiting", size(1, 1, 0)))
 		first := y.round()
 		y.launch(admitted(t, first, "existing"))
@@ -156,7 +156,7 @@ func TestProjectRulesRecoverAndFence(t *testing.T) {
 	wantErr(t, "only excluded", y.ApplyPolicy(ctx, y.changeProject("b", "only", "third")), fleet.ErrInvalid)
 	wantErr(t, "exclude exclusive", y.ApplyPolicy(ctx, y.changeProject("b", "exclude", "frame")), fleet.ErrInvalid)
 	wantErr(t, "clear wrong project", y.ApplyPolicy(ctx, y.changeProject("b", "unonly", "other")), fleet.ErrStale)
-	wantErr(t, "transfer", y.CheckTransfer(ctx, "b", "orrery"), fleet.ErrFenced)
+	wantErr(t, "transfer", y.CheckTransfer(ctx, "b", "vada"), fleet.ErrFenced)
 	y.must(y.CheckTransfer(ctx, "b", "frame"))
 	if y.BeginProbe(ctx, pending.Ticket) == nil || y.CheckStart(ctx, pending.Ticket) == nil {
 		t.Fatal("allowed launch after hard restriction")

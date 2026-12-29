@@ -59,7 +59,7 @@ func TestGatewayDirectoryOwnCallsSummaryNamesDirectory(t *testing.T) {
 			if got := onlyCall(t, r.bin).args; got != want {
 				t.Fatalf("argv = %q, want %q", got, want)
 			}
-			assertEnv(t, r.bin, []string{"ORRERY_SUMMARIZER=1", "ANTHROPIC_BASE_URL=" + tc.wantURL})
+			assertEnv(t, r.bin, []string{"VADA_SUMMARIZER=1", "ANTHROPIC_BASE_URL=" + tc.wantURL})
 		})
 	}
 }

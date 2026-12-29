@@ -22,7 +22,7 @@ func servedPaneStarted(t *testing.T, path, id string) int64 {
 func TestInboxOrderHoldsPaneStart(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openWriterAt(t, path)
 	t1 := time.Unix(1_700_000_000, 0)
 
@@ -61,7 +61,7 @@ func TestInboxOrderHoldsPaneStart(t *testing.T) {
 func TestInboxOrderHoldsNewClaudeSessionStarts(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openWriterAt(t, path)
 	t1 := time.Unix(1_700_000_000, 0)
 	t2 := t1.Add(time.Hour)
@@ -97,7 +97,7 @@ func TestInboxOrderHoldsNewClaudeSessionStarts(t *testing.T) {
 func TestInboxOrderHoldsEngineStart(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openWriterAt(t, path)
 	t1 := time.Unix(1_700_000_000, 0)
 	t2 := t1.Add(time.Hour)

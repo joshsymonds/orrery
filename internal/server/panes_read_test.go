@@ -9,8 +9,8 @@ import (
 
 	"connectrpc.com/connect"
 
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
-	"github.com/joshsymonds/vada/internal/gen/orrery/v1/orreryv1connect"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
+	"github.com/joshsymonds/vada/internal/gen/vada/v1/vadav1connect"
 	"github.com/joshsymonds/vada/internal/server"
 )
 
@@ -24,7 +24,7 @@ func readClock() time.Time {
 
 // readClient serves handler on an httptest server and returns a generated Panes client whose requests carry
 // allowedLogin and the client header. It speaks Connect's JSON codec when protoJSON is set, else the default codec.
-func readClient(t *testing.T, handler http.Handler, protoJSON bool) orreryv1connect.PanesClient {
+func readClient(t *testing.T, handler http.Handler, protoJSON bool) vadav1connect.PanesClient {
 	t.Helper()
 	srv := httptest.NewServer(handler)
 	t.Cleanup(srv.Close)
@@ -33,7 +33,7 @@ func readClient(t *testing.T, handler http.Handler, protoJSON bool) orreryv1conn
 	if protoJSON {
 		opts = append(opts, connect.WithProtoJSON())
 	}
-	return orreryv1connect.NewPanesClient(httpClient, srv.URL, opts...)
+	return vadav1connect.NewPanesClient(httpClient, srv.URL, opts...)
 }
 
 func TestPanesReadReportsScreenAndConversation(t *testing.T) {
@@ -59,14 +59,14 @@ func TestPanesReadReportsScreenAndConversation(t *testing.T) {
 
 			if _, err := client.Screen(
 				t.Context(),
-				connect.NewRequest(&orreryv1.ScreenRequest{Pane: pane}),
+				connect.NewRequest(&vadav1.ScreenRequest{Pane: pane}),
 			); err != nil {
 				t.Fatalf("Panes.Screen: %v", err)
 			}
 			if got := reports.readCalls(); !slices.Equal(got, one) {
 				t.Fatalf("Panes.Screen reports = %+v, want %+v", got, one)
 			}
-			got, err := client.Conversation(t.Context(), connect.NewRequest(&orreryv1.ConversationRequest{Pane: pane}))
+			got, err := client.Conversation(t.Context(), connect.NewRequest(&vadav1.ConversationRequest{Pane: pane}))
 			if err != nil {
 				t.Fatalf("Panes.Conversation: %v", err)
 			}
@@ -101,12 +101,12 @@ func TestPanesReadReportsNothingWhenRefused(t *testing.T) {
 				Tmux: tmux, Host: "synthetic-host", Now: readClock, NewTimer: neverTimer, Read: reports.reportRead,
 			}))
 
-			_, err := client.Screen(t.Context(), connect.NewRequest(&orreryv1.ScreenRequest{Pane: c.pane}))
+			_, err := client.Screen(t.Context(), connect.NewRequest(&vadav1.ScreenRequest{Pane: c.pane}))
 			if err == nil {
 				t.Fatalf("Panes.Screen(%q) succeeded, want a refusal", c.pane)
 			}
 			_, err = client.Conversation(t.Context(),
-				connect.NewRequest(&orreryv1.ConversationRequest{Pane: c.pane}))
+				connect.NewRequest(&vadav1.ConversationRequest{Pane: c.pane}))
 			if err == nil {
 				t.Fatalf("Panes.Conversation(%q) succeeded, want a refusal", c.pane)
 			}
@@ -124,10 +124,10 @@ func TestPanesReadNilReporterStillAnswers(t *testing.T) {
 	pane := conversationPane(t, tmux, liveOptions(writeConversation(t, 1)))
 	client := hostPanesClient(t, tmux, "synthetic-host")
 
-	if _, err := client.Screen(t.Context(), connect.NewRequest(&orreryv1.ScreenRequest{Pane: pane})); err != nil {
+	if _, err := client.Screen(t.Context(), connect.NewRequest(&vadav1.ScreenRequest{Pane: pane})); err != nil {
 		t.Fatalf("Panes.Screen: %v", err)
 	}
-	got, err := client.Conversation(t.Context(), connect.NewRequest(&orreryv1.ConversationRequest{Pane: pane}))
+	got, err := client.Conversation(t.Context(), connect.NewRequest(&vadav1.ConversationRequest{Pane: pane}))
 	if err != nil {
 		t.Fatalf("Panes.Conversation: %v", err)
 	}

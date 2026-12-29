@@ -6,7 +6,7 @@ import (
 	"net/http"
 	"time"
 
-	fleetv1 "github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1"
+	fleetv1 "github.com/joshsymonds/vada/internal/gen/vada/fleet/v1"
 	"github.com/joshsymonds/vada/internal/open"
 	"github.com/joshsymonds/vada/internal/protocol"
 	"github.com/joshsymonds/vada/internal/store"
@@ -21,7 +21,7 @@ type Load struct {
 }
 
 // PaneSnapshot is one pane of a host's tmux servers, as a controller lists it. Server is the tmux socket, as
-// tmuxctl.Server.Column gives it. Pane is the tmux pane id, and ID is the pane's @orrery_id. Session and Window
+// tmuxctl.Server.Column gives it. Pane is the tmux pane id, and ID is the pane's @vada_id. Session and Window
 // locate the pane in tmux, and Fields holds the ten options that Vada mirrors onto the pane.
 type PaneSnapshot struct {
 	Server  string       `json:"server"`
@@ -81,7 +81,7 @@ var ErrNoServer = errors.New("no tmux server running")
 // HostPanes is the panes of one host: the panes of this machine's own tmux servers. An AgentConfig names one, and the
 // agent's decline-pane and open_pane ops answer with it.
 type HostPanes interface {
-	// Handler serves orrery.v1.Panes for this host's own panes.
+	// Handler serves vada.v1.Panes for this host's own panes.
 	Handler() http.Handler
 	// Watch sends a full listing of the host's panes first, then each change, until ctx ends or send fails. It returns the
 	// error that ended the watch.

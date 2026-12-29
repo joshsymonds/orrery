@@ -104,7 +104,7 @@ private const val STEP_KIND = "step_end"
 private const val MORE_PREFIX = "More: "
 private const val THINKING_BLOCK = "thinking"
 private const val TEXT_BLOCK = "text"
-private const val PHONE_CLIENT = "orrery-android"
+private const val PHONE_CLIENT = "vada-android"
 
 // The item kinds that draw an entry, and so can open a local day.
 private val DAY_KINDS = setOf(
@@ -122,7 +122,7 @@ private val DAY_KINDS = setOf(
 // blockPattern matches an event block as store.CallerEventBlock writes it: the opening tag with its kind and id first and
 // any further attributes after them, the body on lines of its own, and the closing tag.
 private val blockPattern = Regex(
-    """<orrery-event kind="([^"]*)" id="([^"]*)"((?: [a-z_]+="[^"]*")*)>\n([\s\S]*)\n</orrery-event>""",
+    """<vada-event kind="([^"]*)" id="([^"]*)"((?: [a-z_]+="[^"]*")*)>\n([\s\S]*)\n</vada-event>""",
 )
 private val attributePattern = Regex(""" ([a-z_]+)="([^"]*)"""")
 private val entityPattern = Regex("""&(amp|lt|gt|quot);""")

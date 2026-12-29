@@ -1,4 +1,4 @@
-import type { UsageAccountSnapshot_Source, UsageAccountSnapshot_Window } from "./gen/orrery/v1/usage_pb";
+import type { UsageAccountSnapshot_Source, UsageAccountSnapshot_Window } from "./gen/vada/v1/usage_pb";
 import type { BandRow } from "./usagemodel";
 import type { QuotaKey, QuotaState } from "./usagequota";
 

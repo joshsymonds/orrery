@@ -17,12 +17,12 @@ import { turn, until as waitUntil } from "./testwait";
 // more.
 const now = 2_000_000_000;
 const day = 86400;
-const notNowPath = "/orrery.v1.Control/NotNow";
-const bringBackPath = "/orrery.v1.Control/BringBack";
-const declinePath = "/orrery.v1.Control/Decline";
-const archivePath = "/orrery.v1.Control/Archive";
-const paneWatchPath = "/orrery.v1.Panes/WatchConversation";
-const sessionWatchPath = "/orrery.v1.Sessions/WatchConversation";
+const notNowPath = "/vada.v1.Control/NotNow";
+const bringBackPath = "/vada.v1.Control/BringBack";
+const declinePath = "/vada.v1.Control/Decline";
+const archivePath = "/vada.v1.Control/Archive";
+const paneWatchPath = "/vada.v1.Panes/WatchConversation";
+const sessionWatchPath = "/vada.v1.Sessions/WatchConversation";
 const refusedWords = "Not answered: the question changed before your answer arrived. This is what it asks now.";
 // The turns a test lets a write it started run to its end before it reads that nothing was sent.
 const flushRounds = 10;

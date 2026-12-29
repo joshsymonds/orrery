@@ -29,17 +29,17 @@ def read_fragment(slot, signature, package):
 
 def run(binary, *args):
     package = str(Path.cwd().relative_to(ROOT))
-    cache = Path(os.environ["ORRERY_COVER_DIR"])
+    cache = Path(os.environ["VADA_COVER_DIR"])
     slot = cache / (hashlib.sha256(package.encode()).hexdigest() + ".gz")
     profile = Path(next(a.split("=", 1)[1] for a in args if a.startswith("-test.coverprofile=")))
-    record = Path(os.environ["ORRERY_TEST_CPU_FILE"])
+    record = Path(os.environ["VADA_TEST_CPU_FILE"])
     # The executable identifies its compiled Go dependencies. Source scanners
     # and tests that build separate commands also depend on external Go files.
-    production = os.environ["ORRERY_COVER_INPUTS"]
-    tree = os.environ["ORRERY_COVER_FIXTURES"]
+    production = os.environ["VADA_COVER_INPUTS"]
+    tree = os.environ["VADA_COVER_FIXTURES"]
     holders = (record.parent / "holders").read_text().splitlines()
     if package in ("internal/hostexec", "internal/engine"):
-        tree = os.environ["ORRERY_COVER_ALL"]
+        tree = os.environ["VADA_COVER_ALL"]
     elif package in ("internal/integration", "internal/tmuxconf") or str(Path.cwd()) in holders:
         tree = production
     current_map = record.parent / "current-map"
@@ -55,10 +55,10 @@ def run(binary, *args):
     for arg in args:
         if not arg.startswith(("-test.coverprofile=", "-test.gocoverdir=")):
             key.update(b"\0" + os.fsencode(arg))
-    for name in ("GOFLAGS", "GOMAXPROCS", "GORACE", "GODEBUG", "ORRERY_TEST_PG_TMPDIR", "PATH"):
+    for name in ("GOFLAGS", "GOMAXPROCS", "GORACE", "GODEBUG", "VADA_TEST_PG_TMPDIR", "PATH"):
         key.update(b"\0" + os.fsencode(os.getenv(name, "")))
     signature = key.hexdigest().encode() + b"\n"
-    if os.getenv("ORRERY_COVER_READ"):
+    if os.getenv("VADA_COVER_READ"):
         fragment = read_fragment(slot, signature, package)
         if fragment:
             source, tmux, cpu, data = fragment
@@ -83,7 +83,7 @@ def run(binary, *args):
     scratch = Path(os.environ["TMUX_TMPDIR"]) / str(os.getpid())
     scratch.mkdir()
     measured = scratch / "cpu"
-    env = dict(os.environ, ORRERY_TEST_CPU_FILE=str(measured), TMUX_TMPDIR=str(scratch))
+    env = dict(os.environ, VADA_TEST_CPU_FILE=str(measured), TMUX_TMPDIR=str(scratch))
     status = subprocess.call([ROOT / "scripts/test-deadline.sh", binary, *args], env=env)
     cpu = measured.read_bytes()
     with record.open("ab") as out:

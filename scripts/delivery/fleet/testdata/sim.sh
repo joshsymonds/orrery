@@ -74,7 +74,7 @@ nix() {
 start() {
     # The service outlives its host's supervisor and holds none of its files.
     setsid bash -c 'for fd in /proc/$$/fd/*; do fd=${fd##*/}; [ "$fd" -le 2 ] || eval "exec $fd>&-"; done
-        echo $$ > "$1"; exec -a sleep "$0" 600' "$1/bin/orreryd" "$host/pid" < /dev/null > /dev/null 2>&1 &
+        echo $$ > "$1"; exec -a sleep "$0" 600' "$1/bin/vadad" "$host/pid" < /dev/null > /dev/null 2>&1 &
 }
 
 activate() {
@@ -106,7 +106,7 @@ activate() {
     [ ! -e "$host/migrates" ] || cp "$host/migrates" "$host/schema"
     if [ -e "$host/broken-${package##*/}" ]; then
         echo 0 > "$host/pid"
-        echo "warning: the following units failed: orreryd.service" >&2
+        echo "warning: the following units failed: vadad.service" >&2
         return 4
     fi
     start "$package"

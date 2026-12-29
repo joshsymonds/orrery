@@ -20,8 +20,8 @@ import (
 	"github.com/joshsymonds/vada/internal/clientinbox/clientinboxtest"
 	"github.com/joshsymonds/vada/internal/deskstream"
 	"github.com/joshsymonds/vada/internal/enginehost"
-	fleetv1 "github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1"
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
+	fleetv1 "github.com/joshsymonds/vada/internal/gen/vada/fleet/v1"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
 	"github.com/joshsymonds/vada/internal/notice"
 	"github.com/joshsymonds/vada/internal/protocol"
 	"github.com/joshsymonds/vada/internal/push"
@@ -158,7 +158,7 @@ func newInboxFixtureAt(t *testing.T, st *store.Store, start int64) *inboxFixture
 		viewing: newViewTracker(clock.Now),
 	}
 	for _, device := range []string{inboxDeviceA, inboxDeviceB} {
-		f.registry.SetDevice(&orreryv1.Device{Id: device, User: inboxUser})
+		f.registry.SetDevice(&vadav1.Device{Id: device, User: inboxUser})
 	}
 	f.users.SetUsers([]string{inboxUser})
 	f.inbox = alertinbox.New(alertinbox.Config{
@@ -255,7 +255,7 @@ func (f *inboxFixture) openAlerts() []store.AlertRow {
 func (f *inboxFixture) listedShown() map[notice.Key]bool {
 	f.t.Helper()
 	listed, err := f.inbox.List(f.t.Context(), clientinbox.Caller{Login: inboxUser, Device: inboxDeviceA},
-		&orreryv1.InboxListRequest{})
+		&vadav1.InboxListRequest{})
 	if err != nil {
 		f.t.Fatalf("List by %s: %v", inboxDeviceA, err)
 	}
@@ -356,7 +356,7 @@ func postAlertmanager(t *testing.T, webhook *alerts.Webhook) {
 func TestAlertEntersInbox(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	f := newInboxFixture(t, openPaneStore(t, filepath.Join(t.TempDir(), "orrery.db")))
+	f := newInboxFixture(t, openPaneStore(t, filepath.Join(t.TempDir(), "vada.db")))
 	webhook := alerts.New()
 	router := f.router(f.clock, webhook)
 	router.Attach(ctx, f.store)
@@ -410,7 +410,7 @@ func TestAlertEntersInbox(t *testing.T) {
 func TestNoticesCallsReadAlerts(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	f := newInboxFixture(t, openPaneStore(t, filepath.Join(t.TempDir(), "orrery.db")))
+	f := newInboxFixture(t, openPaneStore(t, filepath.Join(t.TempDir(), "vada.db")))
 	router := f.router(f.clock, nil)
 	router.Attach(ctx, f.store)
 
@@ -454,7 +454,7 @@ func TestNoticesCallsReadAlerts(t *testing.T) {
 func TestDeskStreamUnchanged(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	f := newInboxFixture(t, openPaneStore(t, filepath.Join(t.TempDir(), "orrery.db")))
+	f := newInboxFixture(t, openPaneStore(t, filepath.Join(t.TempDir(), "vada.db")))
 	desk := deskstream.NewHub(inboxHost, slog.New(slog.DiscardHandler))
 	t.Cleanup(desk.Close)
 	sub := desk.Subscribe()

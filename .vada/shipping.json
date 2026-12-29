@@ -1,0 +1,12 @@
+{
+  "waitSeconds": 0,
+  "limit": 1,
+  "base": "refs/remotes/release/main",
+  "integrator": {
+    "command": [".vada/helpers/source/vada-release", "--bindings", "/etc/vada-shipping/source.json"],
+    "timeoutSeconds": 120
+  },
+  "hosted": [
+    {"id": "ci", "command": "scripts/hosted-ci.sh"}
+  ]
+}

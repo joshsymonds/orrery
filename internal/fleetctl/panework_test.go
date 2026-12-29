@@ -13,8 +13,8 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"github.com/joshsymonds/vada/internal/fleetctl"
-	fleetv1 "github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1"
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
+	fleetv1 "github.com/joshsymonds/vada/internal/gen/vada/fleet/v1"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
 	"github.com/joshsymonds/vada/internal/store"
 	"github.com/joshsymonds/vada/internal/storetest"
 )
@@ -50,7 +50,7 @@ type paneRig struct {
 // newPaneRig returns a paneRig with a Keeper over a new store, which the test closes when it ends.
 func newPaneRig(t *testing.T) *paneRig {
 	t.Helper()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	storetest.Seed(t, path)
 	st, err := store.Open(t.Context(), path, storetest.NoSync())
 	if err != nil {
@@ -105,17 +105,17 @@ func signalQueued(queued chan<- struct{}) func(host string, id int64) {
 
 // screenWork returns the Work of a screen of a pane, without an id.
 func screenWork() *fleetv1.Work {
-	return &fleetv1.Work{Kind: &fleetv1.Work_Screen{Screen: &orreryv1.ScreenRequest{Pane: "%1"}}}
+	return &fleetv1.Work{Kind: &fleetv1.Work_Screen{Screen: &vadav1.ScreenRequest{Pane: "%1"}}}
 }
 
 // sendTextWork returns the Work of sending text to a pane, without an id.
 func sendTextWork(text string) *fleetv1.Work {
-	return &fleetv1.Work{Kind: &fleetv1.Work_SendText{SendText: &orreryv1.SendTextRequest{Pane: "%1", Text: text}}}
+	return &fleetv1.Work{Kind: &fleetv1.Work_SendText{SendText: &vadav1.SendTextRequest{Pane: "%1", Text: text}}}
 }
 
 // watchRequest returns the request of a watch of a pane.
-func watchRequest() *orreryv1.WatchConversationRequest {
-	return &orreryv1.WatchConversationRequest{Pane: "%1"}
+func watchRequest() *vadav1.WatchConversationRequest {
+	return &vadav1.WatchConversationRequest{Pane: "%1"}
 }
 
 // watchWork returns the Work of a watch_conversation of a pane, without an id.
@@ -134,7 +134,7 @@ func screenAnswer(id string) *fleetv1.Result {
 	return &fleetv1.Result{
 		Id:     id,
 		Ok:     true,
-		Answer: &fleetv1.Result_Screen{Screen: &orreryv1.ScreenResponse{Screen: []byte("hello")}},
+		Answer: &fleetv1.Result_Screen{Screen: &vadav1.ScreenResponse{Screen: []byte("hello")}},
 	}
 }
 
@@ -154,7 +154,7 @@ func deltaReport(watch string, seq int64) *fleetv1.ReportRequest {
 	return &fleetv1.ReportRequest{Body: &fleetv1.ReportRequest_PaneDelta{PaneDelta: &fleetv1.PaneDelta{
 		Watch: watch,
 		Seq:   uint64(seq),
-		Delta: &orreryv1.WatchConversationResponse{Seq: seq},
+		Delta: &vadav1.WatchConversationResponse{Seq: seq},
 	}}}
 }
 
@@ -282,7 +282,7 @@ func startSend(ctx context.Context, keeper *fleetctl.Keeper, work *fleetv1.Work)
 func startWatch(
 	ctx context.Context,
 	keeper *fleetctl.Keeper,
-	send func(*orreryv1.WatchConversationResponse) error,
+	send func(*vadav1.WatchConversationResponse) error,
 ) <-chan error {
 	done := make(chan error, 1)
 	go func() {
@@ -554,8 +554,8 @@ func TestPaneWatchPushKeeperDeltasInOrder(t *testing.T) {
 	rig := newPaneRig(t)
 	ctx := t.Context()
 	cancelTake, works, takeErr := startOpenTake(t, rig.keeper)
-	pushed := make(chan *orreryv1.WatchConversationResponse, 8)
-	watchErr := startWatch(ctx, rig.keeper, func(delta *orreryv1.WatchConversationResponse) error {
+	pushed := make(chan *vadav1.WatchConversationResponse, 8)
+	watchErr := startWatch(ctx, rig.keeper, func(delta *vadav1.WatchConversationResponse) error {
 		pushed <- delta
 		return nil
 	})
@@ -595,8 +595,8 @@ func TestPaneWatchPushKeeperFailedResultEndsWithIt(t *testing.T) {
 	rig := newPaneRig(t)
 	ctx := t.Context()
 	cancelTake, works, takeErr := startOpenTake(t, rig.keeper)
-	pushed := make(chan *orreryv1.WatchConversationResponse, 8)
-	watchErr := startWatch(ctx, rig.keeper, func(delta *orreryv1.WatchConversationResponse) error {
+	pushed := make(chan *vadav1.WatchConversationResponse, 8)
+	watchErr := startWatch(ctx, rig.keeper, func(delta *vadav1.WatchConversationResponse) error {
 		pushed <- delta
 		return nil
 	})
@@ -632,7 +632,7 @@ func TestPaneWatchPushKeeperRefusesDeltaAfterCallerLeaves(t *testing.T) {
 	ctx := t.Context()
 	cancelTake, works, takeErr := startOpenTake(t, rig.keeper)
 	watchCtx, cancelWatch := context.WithCancel(ctx)
-	watchErr := startWatch(watchCtx, rig.keeper, func(*orreryv1.WatchConversationResponse) error { return nil })
+	watchErr := startWatch(watchCtx, rig.keeper, func(*vadav1.WatchConversationResponse) error { return nil })
 
 	watchID := (<-works).GetId()
 	cancelWatch()
@@ -663,7 +663,7 @@ func TestPaneWatchPushKeeperSendFailureWithdraws(t *testing.T) {
 	ctx := t.Context()
 	cancelTake, works, takeErr := startOpenTake(t, rig.keeper)
 	errStream := errors.New("stream closed")
-	watchErr := startWatch(ctx, rig.keeper, func(*orreryv1.WatchConversationResponse) error {
+	watchErr := startWatch(ctx, rig.keeper, func(*vadav1.WatchConversationResponse) error {
 		return errStream
 	})
 

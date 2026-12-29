@@ -11,7 +11,7 @@ import (
 )
 
 // recorderID is the session id every recorder in these tests carries.
-const recorderID = "orrery-session-1"
+const recorderID = "vada-session-1"
 
 // step is one event fed to a recorder and the ops it must yield, in order.
 type step struct {

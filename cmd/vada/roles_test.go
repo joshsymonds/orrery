@@ -119,7 +119,7 @@ deny = ["Agent"]
 func TestRoleFileRendersEachRoleFromXDGConfigHome(t *testing.T) {
 	t.Parallel()
 	xdg := t.TempDir()
-	path := filepath.Join(xdg, "orrery", "role-definitions.toml")
+	path := filepath.Join(xdg, "vada", "role-definitions.toml")
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		t.Fatal(err)
 	}

@@ -23,10 +23,10 @@ cat > /dev/null
 exec sleep 1000
 `
 
-// TestOrrerydKilledTakesItsSummaryRun SIGKILLs the controller's node while its summary run is held, and requires the run
+// TestVadadKilledTakesItsSummaryRun SIGKILLs the controller's node while its summary run is held, and requires the run
 // gone once the node is reaped: a killed node runs no cleanup, so only the run's parent-death signal can end it. The
 // node runs the pane summaries, as every host's node does, so its summary run is the one held.
-func TestOrrerydKilledTakesItsSummaryRun(t *testing.T) {
+func TestVadadKilledTakesItsSummaryRun(t *testing.T) {
 	t.Parallel()
 	client, name := newServer(t)
 	pane := startPane(t, client, "sleep 300")
@@ -49,7 +49,7 @@ func TestOrrerydKilledTakesItsSummaryRun(t *testing.T) {
 
 // waitForPID waits until a fake claude run of daemon has written its pid file at path, and returns the pid it holds.
 // It has no deadline of its own, and fails at once when daemon exits first.
-func waitForPID(t *testing.T, daemon *orreryProcess, path string) int {
+func waitForPID(t *testing.T, daemon *vadaProcess, path string) int {
 	t.Helper()
 	ticker := time.NewTicker(pollEvery)
 	defer ticker.Stop()

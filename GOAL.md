@@ -37,7 +37,7 @@ revisions and remaining gaps as work progresses. Keep this brief out of the prod
 ## Implementation log
 
 - Verified native goal active and starting HEAD dc7b904ef. TestDeliveryJ1 reached the private
-  controller (then `orreryd`) over sessions.sock with storetest PostgreSQL and a real Git CLI project.
+  controller (then `vadad`) over sessions.sock with storetest PostgreSQL and a real Git CLI project.
   Authorized Agree returned HTTP 404.
   TestDeliveryJ10Replay also stopped on absent Agree. TestDeliveryJ10NoSelfCommission got 404 instead of
   403 for an unattributed Act. These are entry failures only. Remaining journey assertions still need exercise.
@@ -58,7 +58,7 @@ revisions and remaining gaps as work progresses. Keep this brief out of the prod
   Added TestDeliveryJ10Authority. The incomplete controller lacked pending packages, so verified its
   HTTP 404 separately at 7ddebfb60. Brief inspection example omitted required part; all five roles
   failed TestPromptOffersOperationsTheControllerDecodes with the stronger assertion. Fixed, brief tests pass.
-- Private gate checkout on gnomon at ~/Personal/orrery.worktrees/delivery-v1-gate/source initialized
+- Private gate checkout on gnomon at ~/Personal/vada.worktrees/delivery-v1-gate/source initialized
   from a local bundle with tags and base, HEAD 96844231b. No broad gate run yet.
 - e8d63b400 integrated knowledge. 38e504ab3 adds explicit integration scope after red
   TestCommissionedIntegrationCanRetrieveTheOtherRevision. e6c4db667 projects conditions after red
@@ -109,7 +109,7 @@ revisions and remaining gaps as work progresses. Keep this brief out of the prod
   contributions last. Eight returned blocked after my directory scope spelling error, one
   passed first round. All nine contributed usable code after manual review. The subsequent
   publication hardening step passed all five checks in 581 seconds, 1,007 prompt bytes.
-  These engineering handoffs used the existing Vada harness, then called Orrery. They did
+  These engineering handoffs used the existing Vada harness, then called Vada. They did
   not exercise the new controller with live models. Scripted journeys establish tool behavior.
   The step API reports no token, cache or subscription measurements here. No owner intervention,
   no production release.

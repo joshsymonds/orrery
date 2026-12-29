@@ -6,7 +6,7 @@ import { act } from "preact/test-utils";
 import { App } from "../app";
 import { createTransport } from "../client";
 import { FakeInbox } from "../fakeinbox";
-import { InterruptResponseSchema, SessionSchema } from "../gen/orrery/v1/orrery_pb";
+import { InterruptResponseSchema, SessionSchema } from "../gen/vada/v1/vada_pb";
 import { rowsFrom } from "../rows";
 import { installTestDom, removeTestDom } from "../testdom";
 import { DesktopContext, type ViewContext } from "./context";

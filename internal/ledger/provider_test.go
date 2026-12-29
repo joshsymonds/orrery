@@ -4,7 +4,7 @@ import (
 	"testing"
 
 	"github.com/joshsymonds/vada/internal/engine/session"
-	fleet "github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1"
+	fleet "github.com/joshsymonds/vada/internal/gen/vada/fleet/v1"
 	"github.com/joshsymonds/vada/internal/ledger"
 )
 

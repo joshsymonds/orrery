@@ -24,7 +24,7 @@ func TestScopeKeepsItsCommandLiteral(t *testing.T) {
 		t.Fatalf("find printf: %v", err)
 	}
 	literal := []string{`$$`, `${HOME##*/}`, `$HOME`, `"$@"`, `$1`}
-	unit := "orrery-scope-literal-test-" + strconv.Itoa(os.Getpid())
+	unit := "vada-scope-literal-test-" + strconv.Itoa(os.Getpid())
 	argv := append(ScopeFlags(unit), printf, `%s\n`)
 	cmd := exec.Command(systemdRun, append(argv, literal...)...)
 	var stdout, stderr strings.Builder

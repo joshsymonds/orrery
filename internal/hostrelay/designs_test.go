@@ -11,8 +11,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/joshsymonds/vada/internal/gen/orrery/engine/v1/enginev1connect"
-	"github.com/joshsymonds/vada/internal/gen/orrery/v1/orreryv1connect"
+	"github.com/joshsymonds/vada/internal/gen/vada/engine/v1/enginev1connect"
+	"github.com/joshsymonds/vada/internal/gen/vada/v1/vadav1connect"
 	"github.com/joshsymonds/vada/internal/holder"
 	"github.com/joshsymonds/vada/internal/protocol"
 )
@@ -61,15 +61,15 @@ func TestForwardDesignIdentity(t *testing.T) {
 		{enginev1connect.DeliveryInspectProcedure, session, "agent"},
 		{enginev1connect.DeliveryActProcedure, "other", ""},
 		{enginev1connect.DeliveryControlProcedure, session, ""},
-		{orreryv1connect.SchedulesCreateProcedure, session, "agent"},
-		{orreryv1connect.SchedulesRunNowProcedure, session, "agent"},
-		{orreryv1connect.SchedulesListProcedure, session, "agent"},
-		{orreryv1connect.SchedulesGetProcedure, session, "agent"},
-		{orreryv1connect.SchedulesUpdateProcedure, session, "agent"},
-		{orreryv1connect.SchedulesPauseProcedure, session, "agent"},
-		{orreryv1connect.SchedulesResumeProcedure, session, "agent"},
-		{orreryv1connect.SchedulesCancelProcedure, session, "agent"},
-		{orreryv1connect.SchedulesListProcedure, "other", ""},
+		{vadav1connect.SchedulesCreateProcedure, session, "agent"},
+		{vadav1connect.SchedulesRunNowProcedure, session, "agent"},
+		{vadav1connect.SchedulesListProcedure, session, "agent"},
+		{vadav1connect.SchedulesGetProcedure, session, "agent"},
+		{vadav1connect.SchedulesUpdateProcedure, session, "agent"},
+		{vadav1connect.SchedulesPauseProcedure, session, "agent"},
+		{vadav1connect.SchedulesResumeProcedure, session, "agent"},
+		{vadav1connect.SchedulesCancelProcedure, session, "agent"},
+		{vadav1connect.SchedulesListProcedure, "other", ""},
 		{enginev1connect.DesignsSubmitDesignsProcedure, "other", ""},
 		{enginev1connect.DeliveryAgreeProcedure, session, ""},
 	} {
@@ -102,9 +102,9 @@ func TestForwardVouchesForPanes(t *testing.T) {
 		path, session, want string
 		refusal             error
 	}{
-		"owner's pane":            {orreryv1connect.SchedulesListProcedure, "", "agent", nil},
-		"process of a session":    {orreryv1connect.SchedulesListProcedure, "", "", refused},
-		"call that names both":    {orreryv1connect.SchedulesListProcedure, session, "", nil},
+		"owner's pane":            {vadav1connect.SchedulesListProcedure, "", "agent", nil},
+		"process of a session":    {vadav1connect.SchedulesListProcedure, "", "", refused},
+		"call that names both":    {vadav1connect.SchedulesListProcedure, session, "", nil},
 		"call that takes no pane": {enginev1connect.StepsStartStepProcedure, "", "", nil},
 	} {
 		req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, tc.path, nil)

@@ -14,7 +14,7 @@ import (
 
 	"github.com/joshsymonds/vada/internal/accountroute"
 	"github.com/joshsymonds/vada/internal/gateway"
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
 	"github.com/joshsymonds/vada/internal/ledger"
 )
 
@@ -53,20 +53,20 @@ func TestUsageRetentionReadings(t *testing.T) {
 		finishRetentionHeaders(t, path, readingsAccountB, readingsFirst, outside)
 		finishRetentionHeaders(t, path, readingsAccountB, readingsSecond, map[string]string{"7d_oi-utilization": "NaN"})
 		usage := usageSpendClient(t, newSpendHandler(t, ledger.NewReader(path)))
-		read := func(want ...*orreryv1.UsageReading) []*orreryv1.UsageReading {
+		read := func(want ...*vadav1.UsageReading) []*vadav1.UsageReading {
 			t.Helper()
-			got, err := usage.Readings(ctx, connect.NewRequest(&orreryv1.UsageReadingsRequest{}))
+			got, err := usage.Readings(ctx, connect.NewRequest(&vadav1.UsageReadingsRequest{}))
 			if err != nil {
 				t.Fatal(err)
 			}
 			rows := got.Msg.GetReadings()
-			if !slices.EqualFunc(rows, want, func(a, b *orreryv1.UsageReading) bool { return proto.Equal(a, b) }) {
+			if !slices.EqualFunc(rows, want, func(a, b *vadav1.UsageReading) bool { return proto.Equal(a, b) }) {
 				t.Fatalf("Usage.Readings=%v, want %v", rows, want)
 			}
 			t.Logf("Usage.Readings after reopen: %v", rows)
 			return rows
 		}
-		oi := &orreryv1.UsageReading{Account: readingsAccountB, Claim: "7d_oi", Utilization: new(0.21),
+		oi := &vadav1.UsageReading{Account: readingsAccountB, Claim: "7d_oi", Utilization: new(0.21),
 			Reset_: new(readingsFiveReset), Status: "allowed", Observed: readingsFirst}
 		sole := read(oi)
 		t.Logf("sole current account=%s %.0f%% at %d", sole[0].Account, 100*sole[0].GetUtilization(), readingsSecond)
@@ -77,10 +77,10 @@ func TestUsageRetentionReadings(t *testing.T) {
 		now := readingsSecond + 91
 		finishRetentionHeaders(t, path, readingsAccountB, now, nil)
 		rows := read(
-			&orreryv1.UsageReading{Account: readingsAccountB, Claim: "5h", Utilization: new(0.0),
+			&vadav1.UsageReading{Account: readingsAccountB, Claim: "5h", Utilization: new(0.0),
 				Reset_: new(readingsFiveReset), Status: "allowed", Observed: readingsSecond + 1},
 			oi,
-			&orreryv1.UsageReading{
+			&vadav1.UsageReading{
 				Account:  readingsAccountB,
 				Claim:    "overage",
 				Status:   "rejected",
@@ -149,12 +149,12 @@ func TestUsageRetentionReadings(t *testing.T) {
 		state.Readings = rows
 		for _, now := range []int64{readingsFiveReset - 1, readingsFiveReset, readingsFiveReset + 1} {
 			state.Now = now
-			got, err := usage.Readings(ctx, connect.NewRequest(&orreryv1.UsageReadingsRequest{}))
+			got, err := usage.Readings(ctx, connect.NewRequest(&vadav1.UsageReadingsRequest{}))
 			if err != nil || len(got.Msg.Readings) != 2 {
 				t.Fatalf("Usage.Readings: %v, %v", got, err)
 			}
 			b := got.Msg.Readings[1]
-			if !proto.Equal(b, &orreryv1.UsageReading{Account: readingsAccountB, Claim: "7d_oi", Utilization: new(0.21),
+			if !proto.Equal(b, &vadav1.UsageReading{Account: readingsAccountB, Claim: "7d_oi", Utilization: new(0.21),
 				Status: "allowed", Reset_: new(readingsFiveReset), Observed: readingsFirst}) {
 				t.Fatalf("outside history=%v", b)
 			}

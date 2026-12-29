@@ -11,7 +11,7 @@ import (
 
 	"connectrpc.com/connect"
 
-	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
+	v1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
 )
 
 // ReadStepCheck implements enginev1connect.StepsHandler. It records the request as "Check ID CHECK round=R" and
@@ -55,7 +55,7 @@ func TestStepCheckPrintsTheCheckAsStepCheckDoes(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			fake := &stepsFake{}
-			daemon := filepath.Join(t.TempDir(), "orreryd.sock")
+			daemon := filepath.Join(t.TempDir(), "vadad.sock")
 			serveStepsFake(t, daemon, fake)
 			res := runToolCommand(t, envFrom(nil), daemon, tc.stdin, "step_check")
 			if res.code != exitOK {
@@ -77,7 +77,7 @@ func TestStepCheckRefusedExitsOne(t *testing.T) {
 	t.Parallel()
 	refusal := "step s1 has no check lint; its checks are head"
 	fake := &stepsFake{refuse: connect.NewError(connect.CodeInvalidArgument, errors.New(refusal))}
-	daemon := filepath.Join(t.TempDir(), "orreryd.sock")
+	daemon := filepath.Join(t.TempDir(), "vadad.sock")
 	serveStepsFake(t, daemon, fake)
 	res := runToolCommand(t, envFrom(nil), daemon, `{"id":"s1","check":"lint"}`, "step_check")
 	if res.code != exitFailure {

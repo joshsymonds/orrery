@@ -14,10 +14,10 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"github.com/joshsymonds/vada/internal/clientinbox"
-	enginev1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
-	"github.com/joshsymonds/vada/internal/gen/orrery/engine/v1/enginev1connect"
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
-	"github.com/joshsymonds/vada/internal/gen/orrery/v1/orreryv1connect"
+	enginev1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
+	"github.com/joshsymonds/vada/internal/gen/vada/engine/v1/enginev1connect"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
+	"github.com/joshsymonds/vada/internal/gen/vada/v1/vadav1connect"
 	"github.com/joshsymonds/vada/internal/push"
 	"github.com/joshsymonds/vada/internal/server"
 )
@@ -47,8 +47,8 @@ func (f *fakeDevicesEngine) Register(
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.registers = append(f.registers, req.Msg)
-	return connect.NewResponse(&enginev1.DevicesRegisterResponse{Response: &orreryv1.DevicesRegisterResponse{
-		Device: &orreryv1.Device{Id: req.Msg.GetRequest().GetId(), User: req.Msg.GetLogin()},
+	return connect.NewResponse(&enginev1.DevicesRegisterResponse{Response: &vadav1.DevicesRegisterResponse{
+		Device: &vadav1.Device{Id: req.Msg.GetRequest().GetId(), User: req.Msg.GetLogin()},
 	}}), nil
 }
 
@@ -93,8 +93,8 @@ type fakeInboxEngine struct {
 }
 
 // syntheticAlerts returns the two open alerts that fakeInboxEngine's List answers, in order.
-func syntheticAlerts() []*orreryv1.Alert {
-	return []*orreryv1.Alert{{Id: "synthetic-alert-a"}, {Id: "synthetic-alert-b"}}
+func syntheticAlerts() []*vadav1.Alert {
+	return []*vadav1.Alert{{Id: "synthetic-alert-a"}, {Id: "synthetic-alert-b"}}
 }
 
 // List records req and answers the fake's alerts, in order.
@@ -106,7 +106,7 @@ func (f *fakeInboxEngine) List(
 	defer f.mu.Unlock()
 	f.lists = append(f.lists, req.Msg)
 	return connect.NewResponse(&enginev1.InboxListResponse{
-		Response: &orreryv1.InboxListResponse{Alerts: syntheticAlerts()},
+		Response: &vadav1.InboxListResponse{Alerts: syntheticAlerts()},
 	}), nil
 }
 
@@ -243,19 +243,19 @@ func TestDeviceRegisterPushSubscription(t *testing.T) {
 	endpoint := "https://" + pushHost + "/synthetic-device-push"
 	p256dh, auth := pushKeys(t)
 
-	pushReq := connect.NewRequest(&orreryv1.RegisterRequest{Endpoint: endpoint, P256Dh: p256dh, Auth: auth})
+	pushReq := connect.NewRequest(&vadav1.RegisterRequest{Endpoint: endpoint, P256Dh: p256dh, Auth: auth})
 	pushReq.Header().Set(clientinbox.HeaderDevice, syntheticDevice)
-	if _, err := orreryv1connect.NewPushClient(rig.client, rig.url).Register(t.Context(), pushReq); err != nil {
+	if _, err := vadav1connect.NewPushClient(rig.client, rig.url).Register(t.Context(), pushReq); err != nil {
 		t.Fatalf("Push.Register: %v", err)
 	}
 	if got := storedSubscription(t, rig.store, endpoint).Device; got != syntheticDevice {
 		t.Fatalf("stored device of the subscription = %q, want %q", got, syntheticDevice)
 	}
 
-	res, err := orreryv1connect.NewDevicesClient(rig.client, rig.url).Register(t.Context(),
-		connect.NewRequest(&orreryv1.DevicesRegisterRequest{
+	res, err := vadav1connect.NewDevicesClient(rig.client, rig.url).Register(t.Context(),
+		connect.NewRequest(&vadav1.DevicesRegisterRequest{
 			Id:   registeredDevice,
-			Kind: orreryv1.DeviceKind_DEVICE_KIND_WEB,
+			Kind: vadav1.DeviceKind_DEVICE_KIND_WEB,
 			Name: "synthetic browser",
 			Push: endpoint,
 		}))
@@ -285,21 +285,21 @@ func TestDeviceRegisterPushSubscription(t *testing.T) {
 // engine, relays each item the engine sends in order, and that Inbox.Ack forwards its through field the same way.
 func TestDeviceInboxTakeForwarded(t *testing.T) {
 	t.Parallel()
-	alert := &enginev1.InboxTakeResponse{Response: &orreryv1.InboxTakeResponse{
+	alert := &enginev1.InboxTakeResponse{Response: &vadav1.InboxTakeResponse{
 		Seq:  5,
-		Item: &orreryv1.InboxTakeResponse_Alert{Alert: &orreryv1.Alert{Id: "synthetic-alert"}},
+		Item: &vadav1.InboxTakeResponse_Alert{Alert: &vadav1.Alert{Id: "synthetic-alert"}},
 	}}
-	cleared := &enginev1.InboxTakeResponse{Response: &orreryv1.InboxTakeResponse{
+	cleared := &enginev1.InboxTakeResponse{Response: &vadav1.InboxTakeResponse{
 		Seq:  6,
-		Item: &orreryv1.InboxTakeResponse_Cleared{Cleared: &orreryv1.AlertCleared{Id: "synthetic-alert"}},
+		Item: &vadav1.InboxTakeResponse_Cleared{Cleared: &vadav1.AlertCleared{Id: "synthetic-alert"}},
 	}}
 	rig := newForwardRig(t, alert, cleared)
-	inbox := orreryv1connect.NewInboxClient(rig.client, rig.url)
+	inbox := vadav1connect.NewInboxClient(rig.client, rig.url)
 
-	takeReq := connect.NewRequest(&orreryv1.InboxTakeRequest{After: 4})
+	takeReq := connect.NewRequest(&vadav1.InboxTakeRequest{After: 4})
 	takeReq.Header().Set(clientinbox.HeaderDevice, syntheticDevice)
 	got := takeItems(t, inbox, takeReq)
-	want := []*orreryv1.InboxTakeResponse{alert.GetResponse(), cleared.GetResponse()}
+	want := []*vadav1.InboxTakeResponse{alert.GetResponse(), cleared.GetResponse()}
 	if len(got) != len(want) {
 		t.Fatalf("Inbox.Take relayed %d items, want %d", len(got), len(want))
 	}
@@ -316,7 +316,7 @@ func TestDeviceInboxTakeForwarded(t *testing.T) {
 			takes, allowedLogin, syntheticDevice)
 	}
 
-	ackReq := connect.NewRequest(&orreryv1.InboxAckRequest{Through: 6})
+	ackReq := connect.NewRequest(&vadav1.InboxAckRequest{Through: 6})
 	ackReq.Header().Set(clientinbox.HeaderDevice, syntheticDevice)
 	if _, err := inbox.Ack(t.Context(), ackReq); err != nil {
 		t.Fatalf("Inbox.Ack: %v", err)
@@ -334,9 +334,9 @@ func TestDeviceInboxTakeForwarded(t *testing.T) {
 func TestClientInboxListForwarded(t *testing.T) {
 	t.Parallel()
 	rig := newForwardRig(t)
-	inbox := orreryv1connect.NewInboxClient(rig.client, rig.url)
+	inbox := vadav1connect.NewInboxClient(rig.client, rig.url)
 
-	listReq := connect.NewRequest(&orreryv1.InboxListRequest{})
+	listReq := connect.NewRequest(&vadav1.InboxListRequest{})
 	listReq.Header().Set(clientinbox.HeaderDevice, syntheticDevice)
 	res, err := inbox.List(t.Context(), listReq)
 	if err != nil {
@@ -364,15 +364,15 @@ func TestClientInboxListForwarded(t *testing.T) {
 // takeItems calls Inbox.Take with req, and returns the items its stream relays, in order. The stream must end cleanly.
 func takeItems(
 	t *testing.T,
-	inbox orreryv1connect.InboxClient,
-	req *connect.Request[orreryv1.InboxTakeRequest],
-) []*orreryv1.InboxTakeResponse {
+	inbox vadav1connect.InboxClient,
+	req *connect.Request[vadav1.InboxTakeRequest],
+) []*vadav1.InboxTakeResponse {
 	t.Helper()
 	stream, err := inbox.Take(t.Context(), req)
 	if err != nil {
 		t.Fatalf("Inbox.Take: %v", err)
 	}
-	var items []*orreryv1.InboxTakeResponse
+	var items []*vadav1.InboxTakeResponse
 	for stream.Receive() {
 		items = append(items, stream.Msg())
 	}
@@ -386,26 +386,26 @@ func takeItems(
 // engine, and answers the receipt the engine returns. An engine refusal reaches the caller with its code.
 func TestServeForwardsInboxSend(t *testing.T) {
 	t.Parallel()
-	message := &orreryv1.ClientMessage{
+	message := &vadav1.ClientMessage{
 		Id:        "synthetic-message",
 		DeviceSeq: 3,
 		Composed:  1_700_000_000,
-		Body:      &orreryv1.ClientMessage_Say{Say: &orreryv1.SayRequest{Id: "synthetic-session", Text: "hello"}},
+		Body:      &vadav1.ClientMessage_Say{Say: &vadav1.SayRequest{Id: "synthetic-session", Text: "hello"}},
 	}
 
 	t.Run("receipt", func(t *testing.T) {
 		t.Parallel()
 		rig := newForwardRig(t)
-		receipt := &orreryv1.InboxSendResponse{Receipt: &orreryv1.MessageReceipt{
+		receipt := &vadav1.InboxSendResponse{Receipt: &vadav1.MessageReceipt{
 			Id:    message.GetId(),
-			State: orreryv1.ReceiptState_RECEIPT_STATE_SENT,
+			State: vadav1.ReceiptState_RECEIPT_STATE_SENT,
 			At:    1_700_000_001,
 		}}
 		rig.inbox.answerSend(&enginev1.InboxSendResponse{Response: receipt}, nil)
 
-		req := connect.NewRequest(&orreryv1.InboxSendRequest{Message: message})
+		req := connect.NewRequest(&vadav1.InboxSendRequest{Message: message})
 		req.Header().Set(clientinbox.HeaderDevice, syntheticDevice)
-		res, err := orreryv1connect.NewInboxClient(rig.client, rig.url).Send(t.Context(), req)
+		res, err := vadav1connect.NewInboxClient(rig.client, rig.url).Send(t.Context(), req)
 		if err != nil {
 			t.Fatalf("Inbox.Send: %v", err)
 		}
@@ -426,9 +426,9 @@ func TestServeForwardsInboxSend(t *testing.T) {
 		rig := newForwardRig(t)
 		rig.inbox.answerSend(nil, connect.NewError(connect.CodeFailedPrecondition, errors.New("synthetic refusal")))
 
-		req := connect.NewRequest(&orreryv1.InboxSendRequest{Message: message})
+		req := connect.NewRequest(&vadav1.InboxSendRequest{Message: message})
 		req.Header().Set(clientinbox.HeaderDevice, syntheticDevice)
-		_, err := orreryv1connect.NewInboxClient(rig.client, rig.url).Send(t.Context(), req)
+		_, err := vadav1connect.NewInboxClient(rig.client, rig.url).Send(t.Context(), req)
 		if got := connect.CodeOf(err); got != connect.CodeFailedPrecondition {
 			t.Fatalf("Inbox.Send refused with code %v (%v), want %v", got, err, connect.CodeFailedPrecondition)
 		}
@@ -440,11 +440,11 @@ func TestServeForwardsInboxSend(t *testing.T) {
 func TestDevicePresenceForwarded(t *testing.T) {
 	t.Parallel()
 	rig := newForwardRig(t)
-	presence := orreryv1connect.NewPresenceClient(rig.client, rig.url)
+	presence := vadav1connect.NewPresenceClient(rig.client, rig.url)
 
-	report := connect.NewRequest(&orreryv1.PresenceReportRequest{
+	report := connect.NewRequest(&vadav1.PresenceReportRequest{
 		Foreground: true,
-		Viewing:    &orreryv1.PresenceReportRequest_ViewingPane{ViewingPane: "%1"},
+		Viewing:    &vadav1.PresenceReportRequest_ViewingPane{ViewingPane: "%1"},
 	})
 	report.Header().Set(clientinbox.HeaderDevice, syntheticDevice)
 	if _, err := presence.Report(t.Context(), report); err != nil {
@@ -458,7 +458,7 @@ func TestDevicePresenceForwarded(t *testing.T) {
 	}
 
 	if _, err := presence.Report(t.Context(),
-		connect.NewRequest(&orreryv1.PresenceReportRequest{Foreground: true})); err != nil {
+		connect.NewRequest(&vadav1.PresenceReportRequest{Foreground: true})); err != nil {
 		t.Fatalf("Presence.Report without a device: %v", err)
 	}
 	if got := len(rig.devices.reported()); got != 1 {

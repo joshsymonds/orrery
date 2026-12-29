@@ -15,8 +15,8 @@ import {
   unreadCount,
   unseenIds,
 } from "./alertbook";
-import { type Alert, AlertClearedSchema, AlertSchema } from "./gen/orrery/v1/inbox_pb";
-import { NoticeKeySchema } from "./gen/orrery/v1/notice_pb";
+import { type Alert, AlertClearedSchema, AlertSchema } from "./gen/vada/v1/inbox_pb";
+import { NoticeKeySchema } from "./gen/vada/v1/notice_pb";
 
 // alertOf is an alert with the id and key given, raised at time 100 in the waiting state, with the fields given over it.
 function alertOf(id: string, key: string, fields: MessageInitShape<typeof AlertSchema> = {}): Alert {

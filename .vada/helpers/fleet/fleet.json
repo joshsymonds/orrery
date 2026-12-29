@@ -1,0 +1,85 @@
+{
+  "defaults": {
+    "platform": "x86_64-linux",
+    "state": "/var/lib/vada-fleet",
+    "profile": "/nix/var/nix/profiles/system",
+    "current": "/run/current-system",
+    "nix": [
+      "/run/current-system/sw/bin/nix", "--extra-experimental-features", "nix-command flakes",
+      "--option", "narinfo-cache-negative-ttl", "0"
+    ],
+    "setProfile": ["/run/current-system/sw/bin/nix-env"],
+    "cache": {
+      "url": "http://ultraviolet:8081/nix-config",
+      "push": ["/run/current-system/sw/bin/runuser", "-u", "joshsymonds", "--", "/run/current-system/sw/bin/attic", "push", "household:nix-config"]
+    },
+    "launch": [
+      "/run/current-system/sw/bin/systemd-run", "--quiet", "--collect", "--unit={unit}",
+      "--property=Restart=on-failure", "--property=RestartSec=5"
+    ],
+    "expect": ["vada", "source", "home-manager-joshsymonds.service"]
+  },
+  "hosts": {
+    "vermissian": {
+      "reach": [
+        "/run/current-system/sw/bin/runuser", "-u", "joshsymonds", "--",
+        "/run/current-system/sw/bin/ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", "vermissian", "sudo", "-n"
+      ],
+      "package": "nixosConfigurations.vermissian.config.home-manager.users.joshsymonds.programs.vada.package",
+      "system": "nixosConfigurations.vermissian.config.system.build.toplevel",
+      "services": [
+        {
+          "name": "vada-node", "exe": "bin/vada",
+          "pid": ["/run/current-system/sw/bin/systemctl", "--user", "-M", "joshsymonds@", "show", "-p", "MainPID", "--value", "vada-node.service"]
+        }
+      ]
+    },
+    "ultraviolet": {
+      "reach": [
+        "/run/current-system/sw/bin/runuser", "-u", "joshsymonds", "--",
+        "/run/current-system/sw/bin/ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", "ultraviolet", "sudo", "-n"
+      ],
+      "controller": true,
+      "equivalentUnits": ["vada-cheatsheet-serve.service", "prometheus.service"],
+      "package": "nixosConfigurations.ultraviolet.config.home-manager.users.joshsymonds.programs.vada.package",
+      "system": "nixosConfigurations.ultraviolet.config.system.build.toplevel",
+      "storage": [
+        "/run/current-system/sw/bin/runuser", "-u", "joshsymonds", "--",
+        "/run/current-system/sw/bin/psql", "-X", "-A", "-t", "-h", "/run/user/1000/vada-postgres",
+        "-U", "vada_owner", "-d", "vada", "-c", "SELECT digest FROM vada_internal.controller_schema"
+      ],
+      "services": [
+        {
+          "name": "vadad", "exe": "bin/vadad",
+          "pid": ["/run/current-system/sw/bin/systemctl", "--user", "-M", "joshsymonds@", "show", "-p", "MainPID", "--value", "vadad.service"]
+        },
+        {
+          "name": "vada-node", "exe": "bin/vada",
+          "pid": ["/run/current-system/sw/bin/systemctl", "--user", "-M", "joshsymonds@", "show", "-p", "MainPID", "--value", "vada-node.service"]
+        },
+        {
+          "name": "vada-serve", "exe": "bin/vada",
+          "pid": ["/run/current-system/sw/bin/systemctl", "--user", "-M", "joshsymonds@", "show", "-p", "MainPID", "--value", "vada-serve.service"]
+        },
+        {
+          "name": "vada-gateway", "exe": "bin/vada",
+          "pid": ["/run/current-system/sw/bin/systemctl", "--user", "-M", "joshsymonds@", "show", "-p", "MainPID", "--value", "vada-gateway.service"]
+        }
+      ]
+    },
+    "gnomon": {
+      "reach": [
+        "/run/current-system/sw/bin/runuser", "-u", "joshsymonds", "--",
+        "/run/current-system/sw/bin/ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", "gnomon", "sudo", "-n"
+      ],
+      "package": "nixosConfigurations.gnomon.config.home-manager.users.joshsymonds.programs.vada.package",
+      "system": "nixosConfigurations.gnomon.config.system.build.toplevel",
+      "services": [
+        {
+          "name": "vada-node", "exe": "bin/vada",
+          "pid": ["/run/current-system/sw/bin/systemctl", "--user", "-M", "joshsymonds@", "show", "-p", "MainPID", "--value", "vada-node.service"]
+        }
+      ]
+    }
+  }
+}

@@ -12,7 +12,7 @@ import (
 
 	"github.com/joshsymonds/vada/internal/waittest"
 
-	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
+	v1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
 )
 
 // Scripted peers exercise handoffs and authority. Their judgments are fixture data.
@@ -38,14 +38,14 @@ func deliberate(t *testing.T, selected string, remoteDirector bool) {
 	p := newDeliveryProject(t)
 	stepReadoptWrite(
 		t,
-		filepath.Join(p.root, "config", "orrery", "role-definitions.toml"),
+		filepath.Join(p.root, "config", "vada", "role-definitions.toml"),
 		"[astra-high]\nharness = \"claude\"\n",
 	)
 	stepReadoptWrite(t, filepath.Join(p.repo, "README.md"), "Installation is per host.\n")
 	p.git(t, "add", "README.md")
 	p.git(t, "commit", "-qm", "Describe installation")
 	p.base = p.git(t, "rev-parse", "HEAD")
-	startDaemon := func() *orreryProcess { return p.startOrreryd(t, true) }
+	startDaemon := func() *vadaProcess { return p.startVadad(t, true) }
 	var addr, secret string
 	if fleet {
 		if selected == "destination" {
@@ -70,7 +70,7 @@ func deliberate(t *testing.T, selected string, remoteDirector bool) {
 		checkout := t.TempDir()
 		p.git(t, "clone", "--quiet", "--no-local", p.repo, checkout)
 		p.repo = checkout
-		p.git(t, "config", "--local", "orrery.environment", "host")
+		p.git(t, "config", "--local", "vada.environment", "host")
 		t.Logf("controller %s node root %s, checkout %s, initial host %s", testHost, p.root, p.repo, selected)
 	}
 	var d *deliveryPeer
@@ -87,7 +87,7 @@ func deliberate(t *testing.T, selected string, remoteDirector bool) {
 			return false
 		})
 		d = p.startedConversation(t, p.start(t, dir, request))
-		out := p.orrery(t, "session", "inspect", d.Session)
+		out := p.vada(t, "session", "inspect", d.Session)
 		wantExit(t, out, 0)
 		var place v1.Placement
 		if err := protojson.Unmarshal(
@@ -99,7 +99,7 @@ func deliberate(t *testing.T, selected string, remoteDirector bool) {
 		}
 	case fleet:
 		// An existing conversation stays on A when B is offline.
-		out := p.orrery(t, "session", "start", "--host", testHost, dir, request)
+		out := p.vada(t, "session", "start", "--host", testHost, dir, request)
 		wantExit(t, out, 0)
 		d = p.startedConversation(t, strings.TrimSpace(out.stdout))
 	default:
@@ -112,7 +112,7 @@ func deliberate(t *testing.T, selected string, remoteDirector bool) {
 	}
 	say := func(words string) {
 		t.Helper()
-		wantExit(t, p.orrery(t, "session", "say", d.Session, words), 0)
+		wantExit(t, p.vada(t, "session", "say", d.Session, words), 0)
 		if got := d.run(t, fields{"notice": true}, true); !strings.Contains(got, words) {
 			t.Fatal(got)
 		}
@@ -365,7 +365,7 @@ func (p *deliveryProject) recoverDiscovery(t *testing.T, addr, secret, selected 
 		if !strings.Contains(waiting.Placement.Status, p.repo) || !strings.Contains(waiting.Placement.Status, "roots") {
 			t.Fatal(waiting.Placement, waiting.Invocations[0].Fault)
 		}
-		wantExit(t, p.orrery(t, "delivery", "move", "list", "--host", "destination"), 0)
+		wantExit(t, p.vada(t, "delivery", "move", "list", "--host", "destination"), 0)
 		reason = "Owner move"
 	} else if !strings.Contains(waiting.Placement.Status, "Reconnect") {
 		t.Fatal(waiting.Placement)

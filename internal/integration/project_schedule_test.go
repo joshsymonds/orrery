@@ -17,17 +17,17 @@ import (
 
 	"github.com/joshsymonds/vada/internal/clock"
 	"github.com/joshsymonds/vada/internal/deskstream"
-	enginev1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
-	"github.com/joshsymonds/vada/internal/gen/orrery/engine/v1/enginev1connect"
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
-	"github.com/joshsymonds/vada/internal/gen/orrery/v1/orreryv1connect"
+	enginev1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
+	"github.com/joshsymonds/vada/internal/gen/vada/engine/v1/enginev1connect"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
+	"github.com/joshsymonds/vada/internal/gen/vada/v1/vadav1connect"
 	"github.com/joshsymonds/vada/internal/store/pgtest"
 	"github.com/joshsymonds/vada/internal/waittest"
 )
 
 const experimentPrompt = "Compare the control group with the cached one and recommend whether to keep the cache."
 
-// scheduledProject is a project whose orreryd reads a clock the test drives.
+// scheduledProject is a project whose vadad reads a clock the test drives.
 func scheduledProject(t *testing.T) (*deliveryProject, *clock.Driver) {
 	t.Helper()
 	t.Parallel()
@@ -79,11 +79,11 @@ func advance(t *testing.T, driver *clock.Driver, by time.Duration) {
 	}
 }
 
-// A conversation schedules an evaluation, is archived, and orreryd is away when the time comes. The report still reaches
+// A conversation schedules an evaluation, is archived, and vadad is away when the time comes. The report still reaches
 // the owner as an ordinary conversation, which the owner's page and tools show and which takes a reply.
 func TestProjectScheduleTenDays(t *testing.T) {
 	p, driver := scheduledProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	creator := p.conversation(t, "Set up the caching experiment")
 	made := creator.schedules(t, "schedule_create", fields{
@@ -93,9 +93,9 @@ func TestProjectScheduleTenDays(t *testing.T) {
 		t.Fatalf("resolved to %q", made.NextRun)
 	}
 	creator.send(t, fields{"prose": "Scheduled"})
-	engine := enginev1connect.NewEngineClient(p.client, "http://orrery")
+	engine := enginev1connect.NewEngineClient(p.client, "http://vada")
 	waittest.Until(t, nil, "the creator stops", func() bool {
-		return p.orrery(t, "session", "stop", creator.Session).code == 0
+		return p.vada(t, "session", "stop", creator.Session).code == 0
 	})
 	if _, err := engine.ArchiveRow(t.Context(), connect.NewRequest(&enginev1.ArchiveRowRequest{
 		Kind: "headless", Id: creator.Session,
@@ -105,7 +105,7 @@ func TestProjectScheduleTenDays(t *testing.T) {
 	wantExit(t, daemon.stop(t), 0)
 	advance(t, driver, 11*24*time.Hour)
 
-	daemon = p.startOrreryd(t, true)
+	daemon = p.startVadad(t, true)
 	run := p.goalPeer(t)
 	if run.Session == creator.Session || !strings.Contains(run.Prompt, experimentPrompt) || run.Cwd != p.repo {
 		t.Fatalf("run = %+v", run)
@@ -123,7 +123,7 @@ func TestProjectScheduleTenDays(t *testing.T) {
 	}
 
 	page := p.page(t)
-	list, err := page.List(t.Context(), withHeaders(&orreryv1.SchedulesListRequest{}, guardHeaders(exampleLogin)))
+	list, err := page.List(t.Context(), withHeaders(&vadav1.SchedulesListRequest{}, guardHeaders(exampleLogin)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -137,7 +137,7 @@ func TestProjectScheduleTenDays(t *testing.T) {
 		t.Fatalf("the page shows %v", shown)
 	}
 
-	wantExit(t, p.orrery(t, "session", "say", run.Session, "Now compare the error rates"), 0)
+	wantExit(t, p.vada(t, "session", "say", run.Session, "Now compare the error rates"), 0)
 	reply := p.goalPeer(t)
 	if reply.Session != run.Session || !strings.Contains(reply.Prompt, "error rates") {
 		t.Fatalf("reply reached %+v", reply)
@@ -150,7 +150,7 @@ func TestProjectScheduleTenDays(t *testing.T) {
 	}
 	wantExit(t, daemon.stop(t), 0)
 	advance(t, driver, 30*24*time.Hour)
-	daemon = p.startOrreryd(t, true)
+	daemon = p.startVadad(t, true)
 	p.probe(t, driver, page)
 	p.noOtherConversation(t, 2)
 }
@@ -159,7 +159,7 @@ func TestProjectScheduleTenDays(t *testing.T) {
 // each other. The agent and the page manage the same schedule.
 func TestProjectScheduleWeekly(t *testing.T) {
 	p, driver := scheduledProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	creator := p.conversation(t, "Look at the dashboard weekly")
 	made := creator.schedules(t, "schedule_create", fields{
@@ -185,7 +185,7 @@ func TestProjectScheduleWeekly(t *testing.T) {
 	page, headers := p.page(t), guardHeaders(exampleLogin)
 	if _, err := page.Pause(
 		t.Context(),
-		withHeaders(&orreryv1.SchedulesPauseRequest{Id: made.ID}, headers),
+		withHeaders(&vadav1.SchedulesPauseRequest{Id: made.ID}, headers),
 	); err != nil {
 		t.Fatal(err)
 	}
@@ -199,7 +199,7 @@ func TestProjectScheduleWeekly(t *testing.T) {
 	byHand := p.goalPeer(t)
 	byHand.send(t, fields{"prose": "Done by hand."})
 	creator.schedules(t, "schedule_control", fields{"id": made.ID, "action": "cancel"})
-	shown, err := page.Get(t.Context(), withHeaders(&orreryv1.SchedulesGetRequest{Id: made.ID}, headers))
+	shown, err := page.Get(t.Context(), withHeaders(&vadav1.SchedulesGetRequest{Id: made.ID}, headers))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -211,9 +211,9 @@ func TestProjectScheduleWeekly(t *testing.T) {
 	p.probe(t, driver, page)
 	p.noOtherConversation(t, 6)
 
-	_, err = page.Create(t.Context(), withHeaders(&orreryv1.SchedulesCreateRequest{
-		Project: &orreryv1.ScheduleProject{Dir: "/etc"}, Title: "Out of reach", Prompt: "x",
-		Timing: &orreryv1.ScheduleTiming{After: "1d"},
+	_, err = page.Create(t.Context(), withHeaders(&vadav1.SchedulesCreateRequest{
+		Project: &vadav1.ScheduleProject{Dir: "/etc"}, Title: "Out of reach", Prompt: "x",
+		Timing: &vadav1.ScheduleTiming{After: "1d"},
 	}, headers))
 	if connect.CodeOf(err) != connect.CodeInvalidArgument {
 		t.Fatalf("the page scheduled outside the home directory: %v", err)
@@ -221,11 +221,11 @@ func TestProjectScheduleWeekly(t *testing.T) {
 	creator.send(t, fields{"prose": "Done"})
 }
 
-// orreryd is killed with the run's write held open, and again as soon as the write is stored. Neither leaves the run
+// vadad is killed with the run's write held open, and again as soon as the write is stored. Neither leaves the run
 // undone or does it twice.
 func TestProjectScheduleKilledAroundTheLaunch(t *testing.T) {
 	p, driver := scheduledProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	creator := p.conversation(t, "Schedule two checks")
 	for _, after := range []string{"1h", "3h"} {
@@ -255,12 +255,12 @@ func TestProjectScheduleKilledAroundTheLaunch(t *testing.T) {
 		}
 		return waiting > 0
 	})
-	killOrreryd(t, daemon)
+	killVadad(t, daemon)
 	if err = held.Rollback(); err != nil {
 		t.Fatal(err)
 	}
 	p.noOtherConversation(t, 0)
-	daemon = p.startOrreryd(t, true)
+	daemon = p.startVadad(t, true)
 	first := p.goalPeer(t)
 	if !strings.Contains(first.Prompt, "Check after 1h") {
 		t.Fatalf("first run = %+v", first)
@@ -271,8 +271,8 @@ func TestProjectScheduleKilledAroundTheLaunch(t *testing.T) {
 	waittest.Until(t, nil, "the second run is stored", func() bool {
 		return rowCount(t, p.dbPath, "project_schedule_runs") == 2
 	})
-	killOrreryd(t, daemon)
-	daemon = p.startOrreryd(t, true)
+	killVadad(t, daemon)
+	daemon = p.startVadad(t, true)
 	second := p.goalPeer(t)
 	if !strings.Contains(second.Prompt, "Check after 3h") || second.Session == first.Session {
 		t.Fatalf("second run = %+v", second)
@@ -285,7 +285,7 @@ func TestProjectScheduleKilledAroundTheLaunch(t *testing.T) {
 // A run whose directory is gone tells the owner and starts nowhere until the owner points it elsewhere.
 func TestProjectScheduleUnavailable(t *testing.T) {
 	p, driver := scheduledProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	creator := p.conversation(t, "Schedule in a checkout")
 	desk := p.desk(t)
@@ -331,24 +331,24 @@ func (p *deliveryProject) desk(t *testing.T) *bufio.Reader {
 }
 
 // page starts serve and returns its Schedules client, which stands in for the project's page.
-func (p *deliveryProject) page(t *testing.T, extra ...string) orreryv1connect.SchedulesClient {
+func (p *deliveryProject) page(t *testing.T, extra ...string) vadav1connect.SchedulesClient {
 	t.Helper()
 	args := []string{"-L", p.server, "--socket", p.socket,
 		"serve", "--listen", loopbackListen(t), "--push-host", servePushHost, "--allow-login", exampleLogin}
-	serve := startBinary(t, "orrery", withoutEnv(p.env, clock.Env), slices.Concat(args, extra)...)
+	serve := startBinary(t, "vada", withoutEnv(p.env, clock.Env), slices.Concat(args, extra)...)
 	base := "http://" + serve.serveAddr(t)
 	registerServeDevices(t, base, exampleLogin)
-	return orreryv1connect.NewSchedulesClient(&http.Client{}, base)
+	return vadav1connect.NewSchedulesClient(&http.Client{}, base)
 }
 
 // probe schedules a run a minute ahead and takes it. The scheduler starts runs in the order they were due, so the next
 // conversation being the probe's shows that no earlier run was left to start.
-func (p *deliveryProject) probe(t *testing.T, driver *clock.Driver, page orreryv1connect.SchedulesClient) {
+func (p *deliveryProject) probe(t *testing.T, driver *clock.Driver, page vadav1connect.SchedulesClient) {
 	t.Helper()
 	const prompt = "Probe the scheduler."
-	_, err := page.Create(t.Context(), withHeaders(&orreryv1.SchedulesCreateRequest{
-		Project: &orreryv1.ScheduleProject{Dir: p.repo}, Title: "Probe", Prompt: prompt,
-		Timing: &orreryv1.ScheduleTiming{After: "1m"},
+	_, err := page.Create(t.Context(), withHeaders(&vadav1.SchedulesCreateRequest{
+		Project: &vadav1.ScheduleProject{Dir: p.repo}, Title: "Probe", Prompt: prompt,
+		Timing: &vadav1.ScheduleTiming{After: "1m"},
 	}, guardHeaders(exampleLogin)))
 	if err != nil {
 		t.Fatal(err)
@@ -401,7 +401,7 @@ func TestRemoteScheduleCheckout(t *testing.T) {
 	})
 	// An ordinary conversation in the selected checkout can read the saved
 	// schedule even before the owner retries.
-	out := p.orrery(t, "session", "start", "--host", "destination", linked, "Read the schedule")
+	out := p.vada(t, "session", "start", "--host", "destination", linked, "Read the schedule")
 	wantExit(t, out, 0)
 	reader := p.startedConversation(t, strings.TrimSpace(out.stdout))
 	if got := reader.schedules(t, "schedule_get", fields{"id": req.Id}); got.ID != req.Id || got.RunCount != 0 {
@@ -409,15 +409,15 @@ func TestRemoteScheduleCheckout(t *testing.T) {
 	}
 	reader.send(t, fields{"prose": "Read"})
 	childReq := checkoutSchedule(child)
-	for i, request := range []*orreryv1.SchedulesCreateRequest{req, checkoutSchedule(checkout), childReq} {
+	for i, request := range []*vadav1.SchedulesCreateRequest{req, checkoutSchedule(checkout), childReq} {
 		request.Id = p.scheduleCheckout(t, driver, page, request)
 		p.noOtherConversation(t, int64(i+1))
 	}
-	for dir, want := range map[string]*orreryv1.SchedulesCreateRequest{
+	for dir, want := range map[string]*vadav1.SchedulesCreateRequest{
 		main: req, linked: req, filepath.Join(main, "src"): childReq,
 	} {
-		project := &orreryv1.ScheduleProject{Host: "destination", Dir: dir}
-		listed, err := page.List(t.Context(), guardedRequest(&orreryv1.SchedulesListRequest{Project: project}))
+		project := &vadav1.ScheduleProject{Host: "destination", Dir: dir}
+		listed, err := page.List(t.Context(), guardedRequest(&vadav1.SchedulesListRequest{Project: project}))
 		if err != nil || !proto.Equal(listed.Msg.Project, project) || len(listed.Msg.Schedules) != 1 ||
 			listed.Msg.Schedules[0].Id != want.Id || !proto.Equal(listed.Msg.Schedules[0].Project, want.Project) {
 			t.Errorf("list of %s: %v, %v", dir, listed, err)
@@ -425,19 +425,19 @@ func TestRemoteScheduleCheckout(t *testing.T) {
 	}
 }
 
-func checkoutSchedule(dir string) *orreryv1.SchedulesCreateRequest {
-	return &orreryv1.SchedulesCreateRequest{
-		Project: &orreryv1.ScheduleProject{Host: "destination", Dir: dir},
+func checkoutSchedule(dir string) *vadav1.SchedulesCreateRequest {
+	return &vadav1.SchedulesCreateRequest{
+		Project: &vadav1.ScheduleProject{Host: "destination", Dir: dir},
 		Title:   "Inspect demo", Prompt: experimentPrompt,
-		Timing: &orreryv1.ScheduleTiming{After: "1h"},
+		Timing: &vadav1.ScheduleTiming{After: "1h"},
 	}
 }
 
 func (p *deliveryProject) scheduleCheckout(
 	t *testing.T,
 	driver *clock.Driver,
-	page orreryv1connect.SchedulesClient,
-	req *orreryv1.SchedulesCreateRequest,
+	page vadav1connect.SchedulesClient,
+	req *vadav1.SchedulesCreateRequest,
 ) string {
 	t.Helper()
 	ctx := t.Context()
@@ -452,7 +452,7 @@ func (p *deliveryProject) scheduleCheckout(
 	} else if id == "" {
 		id = made.Msg.Schedule.Id
 	}
-	got, err := page.Get(ctx, guardedRequest(&orreryv1.SchedulesGetRequest{Id: id}))
+	got, err := page.Get(ctx, guardedRequest(&vadav1.SchedulesGetRequest{Id: id}))
 	if err != nil {
 		t.Fatal(err)
 	}

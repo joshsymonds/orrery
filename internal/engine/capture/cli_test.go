@@ -23,7 +23,7 @@ const cliOtherSession = "00000000-0000-4000-8000-000000000001"
 // the session id a run that does not persist its session reports, persisted the session id a run that
 // persists its session and does not resume reports, resumed the session id a run with --resume reports, and
 // guard the text the Bash result of the guard prompt carries. loginGuard, when set, replaces guard in the
-// login form, which the shell wrapper announces through ORRERY_TEST_FORM.
+// login form, which the shell wrapper announces through VADA_TEST_FORM.
 type cliFake struct {
 	extra      string
 	guard      string
@@ -46,7 +46,7 @@ func cliExtra(extra string) cliFake {
 }
 
 // cliFakeClaude returns an sh script that stands in for claude. For each run it appends one line to
-// <script>.log: the working directory, the ORRERY_SUMMARIZER and TMUX values it sees, and its arguments.
+// <script>.log: the working directory, the VADA_SUMMARIZER and TMUX values it sees, and its arguments.
 // It answers the initialize, set_permission_mode and interrupt requests with the runner's fixed ids. It
 // prints one result for each user line. A run with a permission prompt tool first sends a can_use_tool
 // request for the tool its arguments name and reads the answer.
@@ -58,7 +58,7 @@ input='{"file_path":"/home/user/note.txt","content":"ok"}'
 session='` + f.source + `'
 guard='` + f.guard + `'
 loginGuard='` + f.loginGuard + `'
-printf '%s|%s|%s|%s\n' "$(pwd -P)" "${ORRERY_SUMMARIZER-unset}" "${TMUX-unset}" "$*" >> "$0.log"
+printf '%s|%s|%s|%s\n' "$(pwd -P)" "${VADA_SUMMARIZER-unset}" "${TMUX-unset}" "$*" >> "$0.log"
 case "$*" in
   *--permission-prompt-tool*) prompting=yes ;;
 esac
@@ -105,7 +105,7 @@ while IFS= read -r line; do
       case "$line" in
         *'empty scratch directory'*)
           refusal=$guard
-          if [ "${ORRERY_TEST_FORM-}" = login ] && [ -n "$loginGuard" ]; then refusal=$loginGuard; fi
+          if [ "${VADA_TEST_FORM-}" = login ] && [ -n "$loginGuard" ]; then refusal=$loginGuard; fi
           printf '%s\n' '{"type":"user","message":{"role":"user","content":"'"$refusal"'"}}'
           ;;
         *'git --version'*)
@@ -156,7 +156,7 @@ func cliShellLog(path string) string {
 
 // cliDaemon returns the daemon that starts path through the shell sh, with the directory of path as the
 // daemon's home and runtime directory. The shell is a wrapper that logs "login" or "plain" to cliShellLog
-// for each start, according to whether its first argument is -l. It exports that form as ORRERY_TEST_FORM
+// for each start, according to whether its first argument is -l. It exports that form as VADA_TEST_FORM
 // and then execs sh with the same arguments, so the fake claude can refuse per form.
 func cliDaemon(path string) (Daemon, error) {
 	shell, err := exec.LookPath("sh")
@@ -168,8 +168,8 @@ func cliDaemon(path string) (Daemon, error) {
 	script := `#!/bin/sh
 if [ "$1" = "-l" ]; then form=login; else form=plain; fi
 printf '%s\n' "$form" >> '` + cliShellLog(path) + `'
-ORRERY_TEST_FORM=$form
-export ORRERY_TEST_FORM
+VADA_TEST_FORM=$form
+export VADA_TEST_FORM
 exec '` + shell + `' "$@"
 `
 	// The wrapper is a program the daemon runs, so it is written under the fork lock (see exectest.WriteFile).
@@ -415,7 +415,7 @@ func TestCliAcceptSettingsRunInFreshScratchDirectoriesWithMarker(t *testing.T) {
 	}
 	for _, run := range runs {
 		if run.summarizer != "1" {
-			t.Errorf("run %q: ORRERY_SUMMARIZER = %q, want 1", run.args, run.summarizer)
+			t.Errorf("run %q: VADA_SUMMARIZER = %q, want 1", run.args, run.summarizer)
 		}
 		if run.tmux != "unset" {
 			t.Errorf("run %q: TMUX = %q, want unset", run.args, run.tmux)

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Run in scripts/in-devenv. No arguments uses the synthetic desktop service.
-# For the two-client test use early, ask, then lift with ORRERY_TEST_URL and
-# ORRERY_TEST_REPOSITORY_ID set to the isolated fixture.
+# For the two-client test use early, ask, then lift with VADA_TEST_URL and
+# VADA_TEST_REPOSITORY_ID set to the isolated fixture.
 set -euo pipefail
 umask 077
 cd "$(dirname "$0")/../.."
@@ -10,7 +10,7 @@ trap 'rm -rf "$root"' EXIT
 if [[ ${1-} == early || ${1-} == ask || ${1-} == lift || ${1-} == detach ]]; then
   # The assembler may supply a path in this journey's private temporary
   # directory to reuse the first build across fresh processes.
-  bundle=${ORRERY_TEST_SHIPPER_BUNDLE:-$root/shipper.cjs}
+  bundle=${VADA_TEST_SHIPPER_BUNDLE:-$root/shipper.cjs}
   if [[ $1 == early || ! -f $bundle ]]; then
     esbuild web/desktop-test/shipper.ts --bundle --platform=node --outfile="$bundle" --log-level=warning
   fi
@@ -33,5 +33,5 @@ export ELECTRON=${ELECTRON:-${electron[0]}}
 unset DISPLAY WAYLAND_DISPLAY WAYLAND_SOCKET NIRI_SOCKET DBUS_SESSION_BUS_ADDRESS XAUTHORITY SWAYSOCK TMUX
 unset ELECTRON_RUN_AS_NODE NODE_OPTIONS
 export HOME=$root XDG_RUNTIME_DIR=$root XDG_CONFIG_HOME=$root/config XDG_DATA_HOME=$root/data XDG_CACHE_HOME=$root/cache XDG_STATE_HOME=$root/state TMPDIR=$root
-export ORRERY_TEST_TAB_DIR=$root/tabs
+export VADA_TEST_TAB_DIR=$root/tabs
 "${xvfb[0]}" -a -s '-screen 0 1280x900x24 -nolisten tcp' dbus-run-session -- node "$root/roles.cjs" "$@"

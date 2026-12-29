@@ -144,11 +144,11 @@ func newFleetSiteWithTool(t *testing.T, tool, canary, controller string, other .
 			"launch":      []string{s.sim, "launch"},
 			"authority":   []string{s.sim, "authority"},
 			"storage":     []string{s.sim, "storage"},
-			"services":    []fields{{"name": "orreryd", "pid": []string{s.sim, "pid"}, "exe": "bin/orreryd"}},
+			"services":    []fields{{"name": "vadad", "pid": []string{s.sim, "pid"}, "exe": "bin/vadad"}},
 			"probes":      []fields{{"name": "remote", "argv": []string{s.sim, "probe"}, "baseline": true}},
-			"package":     host + ".orrery",
+			"package":     host + ".vada",
 			"system":      host + ".toplevel",
-			"expect":      []string{"orrery", "orreryd.service"},
+			"expect":      []string{"vada", "vadad.service"},
 			"controller":  host == controller,
 			"pollMillis":  fleetPoll.Milliseconds(),
 			"graceMillis": 200,
@@ -274,9 +274,9 @@ func fleetConfig(version string) string   { return "sim:config/" + fleetRevision
 // configuration revision evaluates to them. Nothing is valid on a host until it is built or fetched there.
 func (s *fleetSite) add(t *testing.T, version string) {
 	t.Helper()
-	pkg := s.path("store", "orrery-"+version)
-	for _, dir := range []string{"bin", "share/orrery"} {
-		s.mkdir(t, "store", "orrery-"+version, dir)
+	pkg := s.path("store", "vada-"+version)
+	for _, dir := range []string{"bin", "share/vada"} {
+		s.mkdir(t, "store", "vada-"+version, dir)
 	}
 	sleep, err := exec.LookPath("sleep")
 	if err != nil {
@@ -286,11 +286,11 @@ func (s *fleetSite) add(t *testing.T, version string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = os.WriteFile(filepath.Join(pkg, "bin/orreryd"), program, 0o700); err != nil {
+	if err = os.WriteFile(filepath.Join(pkg, "bin/vadad"), program, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	s.write(t, fleetRevision(version), "store", "orrery-"+version, "share/orrery/commit")
-	s.write(t, "sha256-orrery-"+version, "store", "orrery-"+version, "nar")
+	s.write(t, fleetRevision(version), "store", "vada-"+version, "share/vada/commit")
+	s.write(t, "sha256-vada-"+version, "store", "vada-"+version, "nar")
 	for host := range s.settings {
 		name := "nixos-" + host + "-" + version
 		s.mkdir(t, "store", name, "bin")
@@ -301,8 +301,8 @@ func (s *fleetSite) add(t *testing.T, version string) {
 		s.write(t, pkg, "store", name, "package")
 		s.write(t, pkg+"\n"+s.path("store", name), "store", name, "closure")
 		s.write(t, "sha256-"+name, "store", name, "nar")
-		s.write(t, "orrery: +1.0 KiB", "store", name, "diff")
-		s.write(t, "would restart the following units: orreryd.service", "store", name, "units")
+		s.write(t, "vada: +1.0 KiB", "store", name, "diff")
+		s.write(t, "would restart the following units: vadad.service", "store", name, "units")
 		s.evaluates(t, version, host, version)
 	}
 }
@@ -311,7 +311,7 @@ func (s *fleetSite) add(t *testing.T, version string) {
 func (s *fleetSite) evaluates(t *testing.T, config, host, version string) {
 	t.Helper()
 	base := strings.NewReplacer("/", "_", "#", "_", ":", "_").Replace(fleetConfig(config) + "#" + host)
-	s.write(t, s.path("store", "orrery-"+version), "flake", base+".orrery.outPath")
+	s.write(t, s.path("store", "vada-"+version), "flake", base+".vada.outPath")
 	s.write(t, s.path("store", "nixos-"+host+"-"+version), "flake", base+".toplevel.outPath")
 }
 
@@ -320,7 +320,7 @@ func (s *fleetSite) place(t *testing.T, version string) {
 	t.Helper()
 	for host := range s.settings {
 		system := s.path("store", "nixos-"+host+"-"+version)
-		for _, path := range []string{system, s.path("store", "orrery-"+version)} {
+		for _, path := range []string{system, s.path("store", "vada-"+version)} {
 			nar, err := os.ReadFile(filepath.Join(path, "nar"))
 			if err != nil {
 				t.Fatal(err)
@@ -340,7 +340,7 @@ func (s *fleetSite) install(t *testing.T, version string) {
 	t.Helper()
 	s.place(t, version)
 	for host := range s.settings {
-		cmd := s.command(t, host, s.sim, "start", s.path("store", "orrery-"+version))
+		cmd := s.command(t, host, s.sim, "start", s.path("store", "vada-"+version))
 		if out, err := cmd.CombinedOutput(); err != nil {
 			t.Fatalf("start the service on %s: %v\n%s", host, err, out)
 		}
@@ -351,7 +351,7 @@ func (s *fleetSite) install(t *testing.T, version string) {
 // restart replaces the canary's service process by hand with one of the given version.
 func (s *fleetSite) restart(t *testing.T, version string) {
 	t.Helper()
-	pkg := s.path("store", "orrery-"+version)
+	pkg := s.path("store", "vada-"+version)
 	if out, err := s.command(t, fleetCanary, s.sim, "start", pkg).CombinedOutput(); err != nil {
 		t.Fatalf("restart the service on the canary: %v\n%s", err, out)
 	}
@@ -588,7 +588,7 @@ func (s *fleetSite) kill(t *testing.T, host, command, id string) {
 //
 //nolint:gochecknoglobals // One build serves every parallel journey.
 var fleetTool = sync.OnceValues(func() (string, error) {
-	tool := filepath.Join(os.Getenv(binDirEnv), "orrery-fleet")
+	tool := filepath.Join(os.Getenv(binDirEnv), "vada-fleet")
 	out, err := exec.Command("go", "build", "-o", tool, "../../scripts/delivery/fleet").CombinedOutput()
 	if err != nil {
 		return "", fmt.Errorf("build the fleet helper: %w\n%s", err, out)
@@ -634,7 +634,7 @@ func TestDeliveryFleetSingleton(t *testing.T) {
 	s.run(t, fleetController, second, "switch").want(t, "healthy", 0)
 	s.run(t, fleetController, nil, "recover", "op-controller").want(t, "healthy", 0)
 	s.wantEffects(t, map[string]int{
-		"build canary orrery-2": 1, "build controller orrery-2": 0, "fetch controller orrery-2": 1, "push ": 1,
+		"build canary vada-2": 1, "build controller vada-2": 0, "fetch controller vada-2": 1, "push ": 1,
 		"build canary nixos": 1, "build controller nixos": 1,
 		"switch canary": 1, "switch controller": 1,
 	})
@@ -711,7 +711,7 @@ func TestDeliveryFleetDistribution(t *testing.T) {
 	s.add(t, "2")
 	s.install(t, "1")
 	pkg := s.publish(t).want(t, "ready", 0)
-	cached := []string{"cache", "orrery-2"}
+	cached := []string{"cache", "vada-2"}
 	s.remove(t, cached...)
 	s.prepare(t, fleetController, pkg.Package, nil).want(t, "pending", fleetWaits).because(t, "cache")
 	s.write(t, "sha256-tampered", cached...)
@@ -724,11 +724,11 @@ func TestDeliveryFleetDistribution(t *testing.T) {
 	// A revision that would give the host another package is refused before anything is built.
 	s.add(t, "3")
 	s.evaluates(t, "2", fleetController, "3")
-	s.prepare(t, fleetController, pkg.Package, nil).want(t, "stopped", fleetStops).because(t, "orrery-3")
+	s.prepare(t, fleetController, pkg.Package, nil).want(t, "stopped", fleetStops).because(t, "vada-3")
 	s.evaluates(t, "2", fleetController, "2")
 	s.wantEffects(t, map[string]int{"build controller": 0})
 
-	s.write(t, "orrery: +1.0 KiB\nopenssh: 10.1 -> 10.2", "store", "nixos-controller-2", "diff")
+	s.write(t, "vada: +1.0 KiB\nopenssh: 10.1 -> 10.2", "store", "nixos-controller-2", "diff")
 	diff := s.prepare(t, fleetController, pkg.Package, nil).want(t, "stopped", fleetStops).because(t, "openssh")
 	if !slices.Equal(diff.Diff.Unexpected, []string{"openssh"}) {
 		t.Errorf("unexpected changes %v", diff.Diff.Unexpected)
@@ -753,7 +753,7 @@ func TestDeliveryFleetDistribution(t *testing.T) {
 	s.run(t, fleetCanary, op, "on", fleetController, "switch")
 	s.settled(t, fleetController, "op-back").want(t, "healthy", 0)
 	s.wantEffects(t, map[string]int{
-		"build canary orrery": 1, "fetch controller orrery-2": 1, "build controller nixos": 1, "switch": 1,
+		"build canary vada": 1, "fetch controller vada-2": 1, "build controller nixos": 1, "switch": 1,
 	})
 }
 
@@ -763,7 +763,7 @@ func TestDeliveryFleetStaleCanary(t *testing.T) {
 	canary, controller := s.ready(t)
 	s.write(t, "", fleetCanary, "stale")
 	s.run(t, fleetCanary, s.operation(fleetCanary, "op-canary", canary, fleetExpires), "switch")
-	stale := s.settled(t, fleetCanary, "op-canary").want(t, "failed", fleetStops).because(t, "orrery-1")
+	stale := s.settled(t, fleetCanary, "op-canary").want(t, "failed", fleetStops).because(t, "vada-1")
 	if !stale.Switch.Published || stale.Switch.Health != "failed" {
 		t.Errorf("publication and health are not separate: %+v", stale.Switch)
 	}
@@ -859,7 +859,7 @@ func TestDeliveryFleetPermittedRestoration(t *testing.T) {
 	t.Parallel()
 	s := newFleetSite(t)
 	_, controller := s.ready(t)
-	s.write(t, "", fleetController, "broken-orrery-2")
+	s.write(t, "", fleetController, "broken-vada-2")
 	op := s.operation(fleetController, "op-broken", controller, fleetExpires)
 	op["restore"] = fleetRestores(op, "schema-1")
 	s.run(t, fleetController, op, "switch")
@@ -871,7 +871,7 @@ func TestDeliveryFleetPermittedRestoration(t *testing.T) {
 		t.Errorf("the previous system is not healthy: %+v %+v", got.Restoration, got.Now)
 	}
 	asked := s.questions(t, fleetController)
-	if last := asked[len(asked)-1]; last.Phase != "restored" || last.Package != s.path("store", "orrery-1") ||
+	if last := asked[len(asked)-1]; last.Phase != "restored" || last.Package != s.path("store", "vada-1") ||
 		last.Revision != fleetRevision("1") || last.Deadline != got.Restoration.Deadline {
 		t.Errorf("the restored host was asked about %+v", last)
 	}
@@ -892,7 +892,7 @@ func TestDeliveryFleetRestorationRefused(t *testing.T) {
 	t.Parallel()
 	s := newFleetSite(t)
 	_, controller := s.ready(t)
-	s.write(t, "", fleetController, "broken-orrery-2")
+	s.write(t, "", fleetController, "broken-vada-2")
 	op := s.operation(fleetController, "op-other", controller, fleetExpires)
 	// A permit for another pair of systems cannot travel with this switch.
 	op["restore"] = fleetRestores(fields{"desired": "/nix/store/other", "previous": op["previous"]}, "schema-1")
@@ -915,7 +915,7 @@ func TestDeliveryFleetRecoveryDecision(t *testing.T) {
 	t.Parallel()
 	s := newFleetSite(t)
 	_, controller := s.ready(t)
-	s.write(t, "", fleetController, "broken-orrery-2")
+	s.write(t, "", fleetController, "broken-vada-2")
 	op := s.operation(fleetController, "op-down", controller, fleetExpires)
 	s.run(t, fleetController, op, "switch")
 	got := s.settled(t, fleetController, "op-down").want(t, "failed", fleetStops)
@@ -1139,7 +1139,7 @@ func TestDeliveryFleetHandoff(t *testing.T) {
 	other = s.operation(fleetController, "op-newer", prepared, fleetHealthy)
 	other["after"] = []fields{{"host": fleetCanary, "operation": "op-canary"}}
 	s.run(t, fleetController, other, "switch")
-	s.settled(t, fleetController, "op-newer").want(t, "refused", fleetStops).because(t, "orrery-2")
+	s.settled(t, fleetController, "op-newer").want(t, "refused", fleetStops).because(t, "vada-2")
 	// Without a probe, nothing could show that this host's behavior survived.
 	probes := s.settings[fleetController]["probes"]
 	s.settings[fleetController]["probes"] = []fields{}
@@ -1445,7 +1445,7 @@ func TestDeliveryFleetOutage(t *testing.T) {
 	t.Parallel()
 	s := newFleetSite(t)
 	_, controller := s.ready(t)
-	s.write(t, "", fleetController, "broken-orrery-2")
+	s.write(t, "", fleetController, "broken-vada-2")
 	op := s.operation(fleetController, "op-down", controller, fleetExpires)
 	s.arm(t, op).want(t, "armed", 0)
 	if tests := s.received(t, "test"); len(tests) != 1 {
@@ -1462,7 +1462,7 @@ func TestDeliveryFleetOutage(t *testing.T) {
 	// Arming again is a repeated request. It neither tests nor alerts again.
 	s.arm(t, op)
 	// The controller is back. Its inbox takes the incident under the same ID, already delivered.
-	s.remove(t, fleetController, "broken-orrery-2")
+	s.remove(t, fleetController, "broken-vada-2")
 	s.run(t, fleetController, fields{
 		"id": "again", "action": "resume", "permit": fleetPermit("owner-finish"),
 		"deadline": time.Now().Add(fleetHealthy).UnixMilli(),

@@ -12,8 +12,8 @@ import (
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/proto"
 
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
-	"github.com/joshsymonds/vada/internal/gen/orrery/v1/orreryv1connect"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
+	"github.com/joshsymonds/vada/internal/gen/vada/v1/vadav1connect"
 	"github.com/joshsymonds/vada/internal/store"
 )
 
@@ -47,14 +47,14 @@ func insertRawEvent(t *testing.T, path, kind, payload string) {
 }
 
 // engineText is the unfinished block message of eventEngine with the given text, as Watch sends it at seq.
-func engineText(seq int64, text string) *orreryv1.WatchResponse {
-	return &orreryv1.WatchResponse{Seq: seq, SessionId: eventEngine, Event: &orreryv1.WatchResponse_EngineText{
-		EngineText: &orreryv1.EngineText{MessageId: "msg-1", Index: 0, Kind: "text", Text: text},
+func engineText(seq int64, text string) *vadav1.WatchResponse {
+	return &vadav1.WatchResponse{Seq: seq, SessionId: eventEngine, Event: &vadav1.WatchResponse_EngineText{
+		EngineText: &vadav1.EngineText{MessageId: "msg-1", Index: 0, Kind: "text", Text: text},
 	}}
 }
 
 // wantMessage fails the test unless got equals want.
-func wantMessage(t *testing.T, got, want *orreryv1.WatchResponse) {
+func wantMessage(t *testing.T, got, want *vadav1.WatchResponse) {
 	t.Helper()
 	if !proto.Equal(got, want) {
 		t.Fatalf("message: got %v, want %v", got, want)
@@ -63,7 +63,7 @@ func wantMessage(t *testing.T, got, want *orreryv1.WatchResponse) {
 
 func TestWatchSendsEachEngineKindTyped(t *testing.T) {
 	t.Parallel()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openEventStore(t, path)
 	applyEngineOps(t, s, store.EngineAdd{ID: eventEngine, Dir: "/a", State: "idle"})
 	applyEngineOps(t, s, store.EngineSet{ID: eventEngine, Changes: store.EngineChanges{
@@ -85,41 +85,41 @@ func TestWatchSendsEachEngineKindTyped(t *testing.T) {
 		ID: eventEngine, Subtype: "error_max_turns", IsError: true, TerminalReason: "max_turns",
 		Result: "stopped", Origin: "claude",
 	})
-	events := orreryv1connect.NewEventsClient(guardedHTTPClient(), startServer(t, path, nil))
+	events := vadav1connect.NewEventsClient(guardedHTTPClient(), startServer(t, path, nil))
 
 	at := int64(eventAt)
-	want := []*orreryv1.WatchResponse{
-		{Seq: 1, SessionId: eventEngine, At: at, Event: &orreryv1.WatchResponse_EngineAdded{
-			EngineAdded: &orreryv1.EngineAdded{Dir: "/a", State: "idle"},
+	want := []*vadav1.WatchResponse{
+		{Seq: 1, SessionId: eventEngine, At: at, Event: &vadav1.WatchResponse_EngineAdded{
+			EngineAdded: &vadav1.EngineAdded{Dir: "/a", State: "idle"},
 		}},
-		{Seq: 2, SessionId: eventEngine, At: at, Event: &orreryv1.WatchResponse_EngineChanged{
-			EngineChanged: &orreryv1.EngineChanged{
+		{Seq: 2, SessionId: eventEngine, At: at, Event: &vadav1.WatchResponse_EngineChanged{
+			EngineChanged: &vadav1.EngineChanged{
 				State: optional("working"), Changed: optional("1700000000"), Seen: optional("1700000100"),
 				Question: optional("Ok?"), ClaudeSession: optional("cs-1"), Reason: optional("resumed"),
 			},
 		}},
-		{Seq: 3, SessionId: eventEngine, At: at, Event: &orreryv1.WatchResponse_EnginePrompt{
-			EnginePrompt: &orreryv1.EnginePrompt{Text: "fix the bug", PromptId: "p-1"},
+		{Seq: 3, SessionId: eventEngine, At: at, Event: &vadav1.WatchResponse_EnginePrompt{
+			EnginePrompt: &vadav1.EnginePrompt{Text: "fix the bug", PromptId: "p-1"},
 		}},
-		{Seq: 4, SessionId: eventEngine, At: at, Event: &orreryv1.WatchResponse_EngineBlock{
-			EngineBlock: &orreryv1.EngineBlock{
+		{Seq: 4, SessionId: eventEngine, At: at, Event: &vadav1.WatchResponse_EngineBlock{
+			EngineBlock: &vadav1.EngineBlock{
 				Kind: "tool_result", Role: "user", MessageId: "msg-1", ParentToolUseId: "toolu-parent",
 				Text: strings.Repeat("t", store.EngineTextCap), ToolUseId: "toolu-1", Name: "Bash",
 				Input: `{"cmd":"ls"}`, Content: "listing", IsError: true, Truncated: true, Added: 2, Removed: 1,
 				ApiError: "rate_limit",
 			},
 		}},
-		{Seq: 5, SessionId: eventEngine, At: at, Event: &orreryv1.WatchResponse_EngineRequest{
-			EngineRequest: &orreryv1.EngineRequest{
+		{Seq: 5, SessionId: eventEngine, At: at, Event: &vadav1.WatchResponse_EngineRequest{
+			EngineRequest: &vadav1.EngineRequest{
 				Kind: "permission", RequestId: "req-1", ToolUseId: "toolu-2", ToolName: "Write",
 				Subtype: "can_use_tool", Input: `{"path":"/x"}`, Refused: true,
 			},
 		}},
-		{Seq: 6, SessionId: eventEngine, At: at, Event: &orreryv1.WatchResponse_EngineRequestCanceled{
-			EngineRequestCanceled: &orreryv1.EngineRequestCanceled{RequestId: "req-1", ToolUseId: "toolu-2"},
+		{Seq: 6, SessionId: eventEngine, At: at, Event: &vadav1.WatchResponse_EngineRequestCanceled{
+			EngineRequestCanceled: &vadav1.EngineRequestCanceled{RequestId: "req-1", ToolUseId: "toolu-2"},
 		}},
-		{Seq: 7, SessionId: eventEngine, At: at, Event: &orreryv1.WatchResponse_EngineTurnEnded{
-			EngineTurnEnded: &orreryv1.EngineTurnEnded{
+		{Seq: 7, SessionId: eventEngine, At: at, Event: &vadav1.WatchResponse_EngineTurnEnded{
+			EngineTurnEnded: &vadav1.EngineTurnEnded{
 				Subtype:        "error_max_turns",
 				IsError:        true,
 				TerminalReason: "max_turns",
@@ -136,7 +136,7 @@ func TestWatchSendsEachEngineKindTyped(t *testing.T) {
 
 func TestWatchNativeSessionChanges(t *testing.T) {
 	t.Parallel()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openEventStore(t, path)
 	applyEngineOps(t, s, store.EngineAdd{
 		ID: eventEngine, Dir: "/a", State: "working", Harness: "codex", Model: "requested",
@@ -147,9 +147,9 @@ func TestWatchNativeSessionChanges(t *testing.T) {
 		t.Helper()
 		session := engineSession("working")
 		session.Harness, session.Model = "codex", model
-		wantStreamMessage(t, stream.nextDelta(t), &orreryv1.SessionsWatchConversationResponse{
+		wantStreamMessage(t, stream.nextDelta(t), &vadav1.SessionsWatchConversationResponse{
 			Transcript: eventEngine, Seq: seq, Reset_: seq == 1,
-			State: &orreryv1.ConversationState{Session: session, TurnSince: eventAt},
+			State: &vadav1.ConversationState{Session: session, TurnSince: eventAt},
 		})
 	}
 	wantState(1, "requested")
@@ -161,32 +161,32 @@ func TestWatchNativeSessionChanges(t *testing.T) {
 	applyEngineOps(t, s, store.EngineSet{ID: eventEngine, Changes: store.EngineChanges{Model: optional("rerouted")}})
 	wantState(3, "rerouted")
 
-	events := orreryv1connect.NewEventsClient(guardedHTTPClient(), startServer(t, path, nil))
+	events := vadav1connect.NewEventsClient(guardedHTTPClient(), startServer(t, path, nil))
 	w := openWatch(t, events, 1)
-	wantMessage(t, w.next(t), &orreryv1.WatchResponse{
+	wantMessage(t, w.next(t), &vadav1.WatchResponse{
 		Seq: 2, SessionId: eventEngine, At: eventAt,
-		Event: &orreryv1.WatchResponse_EngineChanged{
-			EngineChanged: &orreryv1.EngineChanged{NativeThread: optional("thread-1"), Model: optional("gpt-5")},
+		Event: &vadav1.WatchResponse_EngineChanged{
+			EngineChanged: &vadav1.EngineChanged{NativeThread: optional("thread-1"), Model: optional("gpt-5")},
 		},
 	})
-	wantMessage(t, w.next(t), &orreryv1.WatchResponse{
+	wantMessage(t, w.next(t), &vadav1.WatchResponse{
 		Seq: 3, SessionId: eventEngine, At: eventAt,
-		Event: &orreryv1.WatchResponse_EngineChanged{
-			EngineChanged: &orreryv1.EngineChanged{Model: optional("rerouted")},
+		Event: &vadav1.WatchResponse_EngineChanged{
+			EngineChanged: &vadav1.EngineChanged{Model: optional("rerouted")},
 		},
 	})
 }
 
 func TestWatchSendsUnfinishedTextToLateJoiner(t *testing.T) {
 	t.Parallel()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openEventStore(t, path)
 	addEngine(t, s)
 	applyEngineOps(t, s, store.EngineText{
 		ID: eventEngine, MessageID: "msg-1", Index: 0, Kind: "text", Text: "partial",
 	})
 	_, changes := startChanges(t, s)
-	events := orreryv1connect.NewEventsClient(guardedHTTPClient(), startServer(t, path, changes))
+	events := vadav1connect.NewEventsClient(guardedHTTPClient(), startServer(t, path, changes))
 
 	w := openWatch(t, events, 0)
 	if got := w.next(t).GetSeq(); got != 1 {
@@ -213,14 +213,14 @@ func TestWatchSendsUnfinishedTextToLateJoiner(t *testing.T) {
 
 func TestWatchSendsUnfinishedTextOnlyWhenItChanges(t *testing.T) {
 	t.Parallel()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openEventStore(t, path)
 	addEngine(t, s)
 	applyEngineOps(t, s, store.EngineText{
 		ID: eventEngine, MessageID: "msg-1", Index: 0, Kind: "text", Text: "a",
 	})
 	_, changes := startChanges(t, s)
-	events := orreryv1connect.NewEventsClient(guardedHTTPClient(), startServer(t, path, changes))
+	events := vadav1connect.NewEventsClient(guardedHTTPClient(), startServer(t, path, changes))
 
 	w := openWatch(t, events, 0)
 	if got := w.next(t).GetSeq(); got != 1 {
@@ -254,14 +254,14 @@ func TestWatchSendsUnfinishedTextOnlyWhenItChanges(t *testing.T) {
 
 func TestWatchSendsBlockTextAgainAfterItLeavesUnfinished(t *testing.T) {
 	t.Parallel()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openEventStore(t, path)
 	addEngine(t, s)
 	applyEngineOps(t, s, store.EngineText{
 		ID: eventEngine, MessageID: "msg-1", Index: 0, Kind: "text", Text: "a",
 	})
 	_, changes := startChanges(t, s)
-	events := orreryv1connect.NewEventsClient(guardedHTTPClient(), startServer(t, path, changes))
+	events := vadav1connect.NewEventsClient(guardedHTTPClient(), startServer(t, path, changes))
 
 	w := openWatch(t, events, 0)
 	w.next(t)
@@ -285,14 +285,14 @@ func TestWatchSendsBlockTextAgainAfterItLeavesUnfinished(t *testing.T) {
 
 func TestWatchResumedSendsLaterEventsThenCurrentText(t *testing.T) {
 	t.Parallel()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openEventStore(t, path)
 	addEngine(t, s)
 	promptEngine(t, s, 1)
 	applyEngineOps(t, s, store.EngineText{
 		ID: eventEngine, MessageID: "msg-1", Index: 0, Kind: "text", Text: "resumed text",
 	})
-	events := orreryv1connect.NewEventsClient(guardedHTTPClient(), startServer(t, path, nil))
+	events := vadav1connect.NewEventsClient(guardedHTTPClient(), startServer(t, path, nil))
 
 	w := openWatch(t, events, 1)
 	if got := w.next(t).GetSeq(); got != 2 {
@@ -306,7 +306,7 @@ func TestWatchResumedSendsLaterEventsThenCurrentText(t *testing.T) {
 // round, and without the retired key.
 func TestWatchSendsPromptSenderAndRoundWithoutRetiredKey(t *testing.T) {
 	t.Parallel()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openEventStore(t, path)
 	addEngine(t, s)
 	insertRawEvent(
@@ -315,15 +315,15 @@ func TestWatchSendsPromptSenderAndRoundWithoutRetiredKey(t *testing.T) {
 		store.EventEnginePrompt,
 		`{"text":"fix the build","promptId":"p-1","sender":"engine","round":2,"retired":"x"}`,
 	)
-	events := orreryv1connect.NewEventsClient(guardedHTTPClient(), startServer(t, path, nil))
+	events := vadav1connect.NewEventsClient(guardedHTTPClient(), startServer(t, path, nil))
 
 	w := openWatch(t, events, 0)
 	if got := w.next(t).GetSeq(); got != 1 {
 		t.Fatalf("engine_added before the prompt: seq %d, want 1", got)
 	}
-	wantMessage(t, w.next(t), &orreryv1.WatchResponse{
-		Seq: 2, SessionId: eventEngine, At: eventAt, Event: &orreryv1.WatchResponse_EnginePrompt{
-			EnginePrompt: &orreryv1.EnginePrompt{Text: "fix the build", PromptId: "p-1", Sender: "engine", Round: 2},
+	wantMessage(t, w.next(t), &vadav1.WatchResponse{
+		Seq: 2, SessionId: eventEngine, At: eventAt, Event: &vadav1.WatchResponse_EnginePrompt{
+			EnginePrompt: &vadav1.EnginePrompt{Text: "fix the build", PromptId: "p-1", Sender: "engine", Round: 2},
 		},
 	})
 }
@@ -332,20 +332,20 @@ func TestWatchSendsPromptSenderAndRoundWithoutRetiredKey(t *testing.T) {
 // before its kind was removed is. Watch passes over it and sends the event after it.
 func TestWatchPassesOverRetiredKind(t *testing.T) {
 	t.Parallel()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openEventStore(t, path)
 	addEngine(t, s)
 	insertRawEvent(t, path, "engine_retired", `{"any":"payload"}`)
 	insertRawEvent(t, path, store.EventEnginePrompt, `{"text":"hi"}`)
-	events := orreryv1connect.NewEventsClient(guardedHTTPClient(), startServer(t, path, nil))
+	events := vadav1connect.NewEventsClient(guardedHTTPClient(), startServer(t, path, nil))
 
 	w := openWatch(t, events, 0)
 	if got := w.next(t).GetSeq(); got != 1 {
 		t.Fatalf("engine_added before the retired event: seq %d, want 1", got)
 	}
-	wantMessage(t, w.next(t), &orreryv1.WatchResponse{
+	wantMessage(t, w.next(t), &vadav1.WatchResponse{
 		Seq: 3, SessionId: eventEngine, At: eventAt,
-		Event: &orreryv1.WatchResponse_EnginePrompt{EnginePrompt: &orreryv1.EnginePrompt{Text: "hi"}},
+		Event: &vadav1.WatchResponse_EnginePrompt{EnginePrompt: &vadav1.EnginePrompt{Text: "hi"}},
 	})
 }
 
@@ -368,11 +368,11 @@ func TestWatchEndsInternalOnMalformedEnginePayload(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			path := filepath.Join(t.TempDir(), "orrery.db")
+			path := filepath.Join(t.TempDir(), "vada.db")
 			s := openEventStore(t, path)
 			addEngine(t, s)
 			insertRawEvent(t, path, tc.kind, tc.payload)
-			events := orreryv1connect.NewEventsClient(guardedHTTPClient(), startServer(t, path, nil))
+			events := vadav1connect.NewEventsClient(guardedHTTPClient(), startServer(t, path, nil))
 
 			w := openWatch(t, events, 0)
 			if got := w.next(t).GetSeq(); got != 1 {
@@ -394,7 +394,7 @@ func TestWatchGoalEstablishment(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			path := filepath.Join(t.TempDir(), "orrery.db")
+			path := filepath.Join(t.TempDir(), "vada.db")
 			s := openEventStore(t, path)
 			applyEngineOps(t, s,
 				store.EngineAdd{ID: eventEngine, Dir: "/a", State: "working", ManagedGoals: true},
@@ -413,7 +413,7 @@ func TestWatchGoalEstablishment(t *testing.T) {
 				t.Fatalf("conversation after setting goal: %v", got)
 			}
 
-			events := orreryv1connect.NewEventsClient(guardedHTTPClient(), startServer(t, path, nil))
+			events := vadav1connect.NewEventsClient(guardedHTTPClient(), startServer(t, path, nil))
 			w := openWatch(t, events, 2)
 			changed := w.next(t).GetEngineChanged()
 			if changed.GetGoalRevision() != "1" || changed.GetGoalLaunch() != strconv.FormatBool(tc.launch) {

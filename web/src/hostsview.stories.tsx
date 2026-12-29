@@ -3,7 +3,7 @@
 
 import { create } from "@bufbuild/protobuf";
 
-import { HostEntrySchema, HostStatusResponseSchema, type HostStatusResponse } from "./gen/orrery/v1/orrery_pb";
+import { HostEntrySchema, HostStatusResponseSchema, type HostStatusResponse } from "./gen/vada/v1/vada_pb";
 import type { Stories } from "./catalog/story";
 import * as hostsview from "./hostsview";
 

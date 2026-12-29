@@ -10,7 +10,7 @@ import { useEffect, useRef } from "preact/hooks";
 import type { Stories } from "./catalog/story";
 import { registry } from "./fixtures/accounts";
 import { createFixtureTransport } from "./fixtures/transport";
-import { type RouteRegistry, RouteRegistrySchema } from "./gen/orrery/v1/accounts_pb";
+import { type RouteRegistry, RouteRegistrySchema } from "./gen/vada/v1/accounts_pb";
 import { RouteContexts as RouteContextsView } from "./routecontexts";
 
 const clients = createFixtureTransport().clients;

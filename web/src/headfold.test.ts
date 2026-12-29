@@ -3,7 +3,7 @@ import { test } from "node:test";
 
 import { foldOf, localHeadStore, memoryHeadStore } from "./headfold";
 
-const headKey = "orrery.head.hidden";
+const headKey = "vada.head.hidden";
 
 // fakeStorage is an in-memory Storage with the three methods the store uses.
 function fakeStorage(): Pick<Storage, "getItem" | "setItem" | "removeItem"> & { values: Map<string, string> } {

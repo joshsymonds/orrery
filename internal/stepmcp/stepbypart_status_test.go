@@ -86,7 +86,7 @@ func TestStepByPartStatusToolIsStateOnly(t *testing.T) {
 }
 
 // TestStepByPartStartResultNamesNext checks that step_start's result is the started step's id and a next that says the
-// step runs in the background and that its end arrives as an orrery-event of kind step_end.
+// step runs in the background and that its end arrives as an vada-event of kind step_end.
 func TestStepByPartStartResultNamesNext(t *testing.T) {
 	t.Parallel()
 	fake := &fakeSteps{startID: "0123456789abcdef0123456789abcdef"}
@@ -103,7 +103,7 @@ func TestStepByPartStartResultNamesNext(t *testing.T) {
 	} else {
 		t.Logf("step_start id = %v; next = %s", got["id"], next)
 	}
-	for _, want := range []string{"orrery-event", "step_end"} {
+	for _, want := range []string{"vada-event", "step_end"} {
 		if !strings.Contains(next, want) {
 			t.Errorf("step_start next = %q, want it to name %s", next, want)
 		} else {

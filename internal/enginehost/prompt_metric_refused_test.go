@@ -14,7 +14,7 @@ import (
 	"github.com/joshsymonds/vada/internal/telemetry"
 )
 
-// promptRefusedCount returns the value of the orrery_prompt_refused_total series of p whose labels are exactly want. It
+// promptRefusedCount returns the value of the vada_prompt_refused_total series of p whose labels are exactly want. It
 // reads the series from p's /metrics handler, as a scrape does.
 func promptRefusedCount(t *testing.T, p *telemetry.Provider, want map[string]string) float64 {
 	t.Helper()
@@ -28,9 +28,9 @@ func promptRefusedCount(t *testing.T, p *telemetry.Provider, want map[string]str
 	if err != nil {
 		t.Fatalf("parse /metrics: %v", err)
 	}
-	family, ok := families["orrery_prompt_refused_total"]
+	family, ok := families["vada_prompt_refused_total"]
 	if !ok {
-		t.Fatal("scrape has no orrery_prompt_refused_total family")
+		t.Fatal("scrape has no vada_prompt_refused_total family")
 	}
 	for _, m := range family.GetMetric() {
 		labels := map[string]string{}
@@ -41,12 +41,12 @@ func promptRefusedCount(t *testing.T, p *telemetry.Provider, want map[string]str
 			return m.GetCounter().GetValue()
 		}
 	}
-	t.Fatalf("orrery_prompt_refused_total has no series with labels %v", want)
+	t.Fatalf("vada_prompt_refused_total has no series with labels %v", want)
 	return 0
 }
 
 // TestPromptMetricRefusedStepCountsItsRefusal covers a step refused as too long: its refusal increments
-// orrery_prompt_refused_total once, with an empty role, the folded name of its largest top-level heading as the section,
+// vada_prompt_refused_total once, with an empty role, the folded name of its largest top-level heading as the section,
 // and the terminal reason.
 func TestPromptMetricRefusedStepCountsItsRefusal(t *testing.T) {
 	t.Parallel()
@@ -70,6 +70,6 @@ func TestPromptMetricRefusedStepCountsItsRefusal(t *testing.T) {
 		"role": "", "section": "Watch", "reason": "blocking_limit",
 	})
 	if got != 1 {
-		t.Fatalf("orrery_prompt_refused_total = %v, want 1", got)
+		t.Fatalf("vada_prompt_refused_total = %v, want 1", got)
 	}
 }

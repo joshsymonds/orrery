@@ -7,7 +7,7 @@ import (
 
 func TestDeliveryJ9Consumed(t *testing.T) {
 	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	p.agree(t)
 	d := p.next(t, "Director", "agreement")
 	p.control(t, "signal", "signal", fields{"event": "demo", "detail": "available"})
@@ -27,7 +27,7 @@ func TestDeliveryJ9Consumed(t *testing.T) {
 
 func TestDeliveryJ9SeparateCauses(t *testing.T) {
 	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	p.agree(t)
 	d := p.next(t, "Director", "agreement")
 	d.act(
@@ -67,7 +67,7 @@ func TestDeliveryJ9SeparateCauses(t *testing.T) {
 
 func TestDeliveryJ9QuestionIdentity(t *testing.T) {
 	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	p.agree(t)
 	d := p.next(t, "Director", "agreement")
 	d.act(
@@ -94,7 +94,7 @@ func TestDeliveryJ9QuestionIdentity(t *testing.T) {
 
 func TestDeliveryJ1CurrentDirector(t *testing.T) {
 	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	p.agree(t)
 	d := p.next(t, "Director", "agreement")
 	d.act(
@@ -133,7 +133,7 @@ func TestDeliveryJ1CurrentDirector(t *testing.T) {
 
 func TestDeliveryJ8IntentHistory(t *testing.T) {
 	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	p.agree(t)
 	d := p.next(t, "Director", "agreement")
 	d.act(

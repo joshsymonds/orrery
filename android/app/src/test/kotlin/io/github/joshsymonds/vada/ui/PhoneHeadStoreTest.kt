@@ -25,7 +25,7 @@ class PhoneHeadStoreTest {
     @Before
     fun clearSettings() {
         context = ApplicationProvider.getApplicationContext()
-        context.getSharedPreferences("orrery-settings", Context.MODE_PRIVATE).edit().clear().commit()
+        context.getSharedPreferences("vada-settings", Context.MODE_PRIVATE).edit().clear().commit()
     }
 
     @Test

@@ -108,7 +108,7 @@ func (c noticesCall) wait(t *testing.T) error {
 // notices path and the listener, which is closed at cleanup.
 func listenNotices(t *testing.T) (string, net.Listener) {
 	t.Helper()
-	path := deskstream.SocketPath(filepath.Join(t.TempDir(), "orreryd.sock"))
+	path := deskstream.SocketPath(filepath.Join(t.TempDir(), "vadad.sock"))
 	ln, err := net.Listen("unix", path)
 	if err != nil {
 		t.Fatalf("listen on %s: %v", path, err)
@@ -240,7 +240,7 @@ func TestNoticesStdinLinesReachSocket(t *testing.T) {
 // naming that path.
 func TestNoticesDialFailureNamesSocket(t *testing.T) {
 	t.Parallel()
-	path := deskstream.SocketPath(filepath.Join(t.TempDir(), "orreryd.sock"))
+	path := deskstream.SocketPath(filepath.Join(t.TempDir(), "vadad.sock"))
 	err := startNotices(t, path, strings.NewReader(""), newNoticesOutput()).wait(t)
 	want := "notices: vadad serves no notices on " + path
 	if err == nil || err.Error() != want {

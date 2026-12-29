@@ -10,11 +10,11 @@ import (
 // nodeModuleFile is the home-manager module, relative to this package's directory, which go test runs in.
 const nodeModuleFile = "../../nix/home-manager.nix"
 
-// nodeModuleBranches matches the if of the orrery-node ExecStart: the text after its then, which lists the controller
+// nodeModuleBranches matches the if of the vada-node ExecStart: the text after its then, which lists the controller
 // form, and the text after its else, which lists the remote form and the flags both forms share.
 var nodeModuleBranches = regexp.MustCompile(`(?s)\bthen\b(.*)\belse\b(.*)`)
 
-// nodeModuleForms reads the ExecStart of the orrery-node unit of the home-manager module, and returns its controller
+// nodeModuleForms reads the ExecStart of the vada-node unit of the home-manager module, and returns its controller
 // form and its remote form, each with its whitespace collapsed to single spaces.
 func nodeModuleForms(t *testing.T) (controller, remote string) {
 	t.Helper()
@@ -24,7 +24,7 @@ func nodeModuleForms(t *testing.T) (controller, remote string) {
 	}
 	_, rest, ok := strings.Cut(string(raw), "ExecStart = lib.escapeShellArgs (")
 	if !ok {
-		t.Fatal("the module has no ExecStart of the orrery-node unit")
+		t.Fatal("the module has no ExecStart of the vada-node unit")
 	}
 	unit, _, ok := strings.Cut(rest, "Restart = ")
 	if !ok {
@@ -32,12 +32,12 @@ func nodeModuleForms(t *testing.T) (controller, remote string) {
 	}
 	branches := nodeModuleBranches.FindStringSubmatch(unit)
 	if branches == nil {
-		t.Fatal("the orrery-node ExecStart has no if between the controller form and the remote form")
+		t.Fatal("the vada-node ExecStart has no if between the controller form and the remote form")
 	}
 	return strings.Join(strings.Fields(branches[1]), " "), strings.Join(strings.Fields(branches[2]), " ")
 }
 
-// TestNodeModuleOnController reads the orrery-node ExecStart of the controller form. The controller's own node runs
+// TestNodeModuleOnController reads the vada-node ExecStart of the controller form. The controller's own node runs
 // vada node with its controller's name and --session-socket, the controller's sessions.sock. It takes neither --relay
 // nor --secret-file, since it is on the session socket's machine.
 func TestNodeModuleOnController(t *testing.T) {
@@ -56,7 +56,7 @@ func TestNodeModuleOnController(t *testing.T) {
 	}
 }
 
-// TestNodeModuleOnControllerRemoteUnchanged reads the orrery-node ExecStart of the remote form. A remote host's node
+// TestNodeModuleOnControllerRemoteUnchanged reads the vada-node ExecStart of the remote form. A remote host's node
 // still dials the controller's relay at the controller's address and relayPort, and it still passes the fleet secret
 // file. It passes no --session-socket.
 func TestNodeModuleOnControllerRemoteUnchanged(t *testing.T) {

@@ -8,7 +8,7 @@ import (
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/proto"
 
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
 	"github.com/joshsymonds/vada/internal/store"
 )
 
@@ -26,21 +26,21 @@ func setPromptState(writeID, state string) store.EnginePromptState {
 }
 
 // queuedMessage is the QueuedMessage of the prompt promptID with text, state and waits.
-func queuedMessage(promptID, text, state, waits string) *orreryv1.QueuedMessage {
-	return &orreryv1.QueuedMessage{PromptId: promptID, Text: text, State: state, Waits: waits}
+func queuedMessage(promptID, text, state, waits string) *vadav1.QueuedMessage {
+	return &vadav1.QueuedMessage{PromptId: promptID, Text: text, State: state, Waits: waits}
 }
 
 // ownerItem is the conversation item of the owner message promptID with text, as the stream shows it.
-func ownerItem(promptID, text string) *orreryv1.ConversationItem {
-	return &orreryv1.ConversationItem{
+func ownerItem(promptID, text string) *vadav1.ConversationItem {
+	return &vadav1.ConversationItem{
 		Kind: "prompt", Time: eventAt, Text: text, Sender: store.PromptSenderOwner, PromptId: promptID,
 	}
 }
 
 // wantQueued fails the test unless got holds the queued messages want, in order.
-func wantQueued(t *testing.T, got, want []*orreryv1.QueuedMessage) {
+func wantQueued(t *testing.T, got, want []*vadav1.QueuedMessage) {
 	t.Helper()
-	if !slices.EqualFunc(got, want, func(a, b *orreryv1.QueuedMessage) bool { return proto.Equal(a, b) }) {
+	if !slices.EqualFunc(got, want, func(a, b *vadav1.QueuedMessage) bool { return proto.Equal(a, b) }) {
 		t.Fatalf("queued = %v, want %v", got, want)
 	}
 }
@@ -49,7 +49,7 @@ func wantQueued(t *testing.T, got, want []*orreryv1.QueuedMessage) {
 // stream at seq 0, and its first message serves the message in queued with its state.
 func TestQueueLifecycleQueuedMessageIsServedOnReload(t *testing.T) {
 	t.Parallel()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openEventStore(t, path)
 	addEngine(t, s)
 	applyEngineOps(t, s,
@@ -59,7 +59,7 @@ func TestQueueLifecycleQueuedMessageIsServedOnReload(t *testing.T) {
 	client := sessionsWatchClient(t, sessionsHandler(t, store.NewReader(path), nil, nil, 0))
 
 	msg := openSessionStream(t, client, sessionReq(eventEngine, 0, 0)).next(t)
-	wantQueued(t, msg.GetQueued(), []*orreryv1.QueuedMessage{
+	wantQueued(t, msg.GetQueued(), []*vadav1.QueuedMessage{
 		queuedMessage("p-1", "fix the bug", store.PromptQueued, "start"),
 	})
 }
@@ -69,7 +69,7 @@ func TestQueueLifecycleQueuedMessageIsServedOnReload(t *testing.T) {
 // whatever follows it.
 func TestQueueLifecycleStartedAndCompletedAreNotServed(t *testing.T) {
 	t.Parallel()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openEventStore(t, path)
 	addEngine(t, s)
 	applyEngineOps(t, s,
@@ -85,7 +85,7 @@ func TestQueueLifecycleStartedAndCompletedAreNotServed(t *testing.T) {
 	client := sessionsWatchClient(t, sessionsHandler(t, store.NewReader(path), nil, nil, 0))
 
 	msg := openSessionStream(t, client, sessionReq(eventEngine, 0, 0)).next(t)
-	wantQueued(t, msg.GetQueued(), []*orreryv1.QueuedMessage{
+	wantQueued(t, msg.GetQueued(), []*vadav1.QueuedMessage{
 		queuedMessage("p-3", "waiting", store.PromptQueued, "start"),
 	})
 }
@@ -96,7 +96,7 @@ func TestQueueLifecycleStartedAndCompletedAreNotServed(t *testing.T) {
 // after them has started.
 func TestQueueLifecycleCanceledAndDiscardedServedUntilLaterStart(t *testing.T) {
 	t.Parallel()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openEventStore(t, path)
 	addEngine(t, s)
 	applyEngineOps(t, s,
@@ -112,7 +112,7 @@ func TestQueueLifecycleCanceledAndDiscardedServedUntilLaterStart(t *testing.T) {
 	client := sessionsWatchClient(t, sessionsHandler(t, store.NewReader(path), nil, nil, 0))
 
 	msg := openSessionStream(t, client, sessionReq(eventEngine, 0, 0)).next(t)
-	wantQueued(t, msg.GetQueued(), []*orreryv1.QueuedMessage{
+	wantQueued(t, msg.GetQueued(), []*vadav1.QueuedMessage{
 		queuedMessage("p-3", "dropped", store.PromptCancelled, "start"),
 		queuedMessage("p-4", "discarded", store.PromptDiscarded, "start"),
 	})
@@ -123,7 +123,7 @@ func TestQueueLifecycleCanceledAndDiscardedServedUntilLaterStart(t *testing.T) {
 // items and keep the queued one, which is not withheld.
 func TestQueueLifecycleCanceledAndDiscardedAbsentFromItems(t *testing.T) {
 	t.Parallel()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openEventStore(t, path)
 	addEngine(t, s)
 	applyEngineOps(t, s,
@@ -138,14 +138,14 @@ func TestQueueLifecycleCanceledAndDiscardedAbsentFromItems(t *testing.T) {
 		setPromptState("w-3", store.PromptQueued),
 	)
 	client := sessionsWatchClient(t, sessionsHandler(t, store.NewReader(path), nil, nil, 0))
-	want := []*orreryv1.ConversationItem{reply(1), reply(2), ownerItem("p-3", "third"), reply(3)}
+	want := []*vadav1.ConversationItem{reply(1), reply(2), ownerItem("p-3", "third"), reply(3)}
 
 	msg := openSessionStream(t, client, sessionReq(eventEngine, 0, 0)).next(t)
 	if !sameItems(msg.GetItems(), want) {
 		t.Fatalf("items = %v, want %v", msg.GetItems(), want)
 	}
 
-	resp, err := client.Older(t.Context(), connect.NewRequest(&orreryv1.SessionsOlderRequest{
+	resp, err := client.Older(t.Context(), connect.NewRequest(&vadav1.SessionsOlderRequest{
 		Id: eventEngine, Before: msg.GetSeq() + 1,
 	}))
 	if err != nil {
@@ -161,7 +161,7 @@ func TestQueueLifecycleCanceledAndDiscardedAbsentFromItems(t *testing.T) {
 // prompt is never served, and a caller's started state does not end the serving of an owner message.
 func TestQueueLifecycleCallerEventPromptNeverServed(t *testing.T) {
 	t.Parallel()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openEventStore(t, path)
 	addEngine(t, s)
 	applyEngineOps(t, s,
@@ -179,7 +179,7 @@ func TestQueueLifecycleCallerEventPromptNeverServed(t *testing.T) {
 	client := sessionsWatchClient(t, sessionsHandler(t, store.NewReader(path), nil, nil, 0))
 
 	msg := openSessionStream(t, client, sessionReq(eventEngine, 0, 0)).next(t)
-	wantQueued(t, msg.GetQueued(), []*orreryv1.QueuedMessage{
+	wantQueued(t, msg.GetQueued(), []*vadav1.QueuedMessage{
 		queuedMessage("p-1", "owner", store.PromptCancelled, "start"),
 	})
 }

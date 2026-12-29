@@ -10,11 +10,11 @@ import (
 	"github.com/joshsymonds/vada/internal/protocol"
 )
 
-// TestOrrerydWebPushHoldsBackgroundAgentTurnEnds drives one orreryd with a session per pane, each ending its turn as its
+// TestVadadWebPushHoldsBackgroundAgentTurnEnds drives one vadad with a session per pane, each ending its turn as its
 // background work leaves it. A subagent or workflow still running keeps the session's registry entry busy after its
 // turn's end, so its pane reads working and held and sends no Web Push. A shell task, a monitor task, or none leaves
 // the entry idle once the turn ends, so each pushes one done notification for its pane.
-func TestOrrerydWebPushHoldsBackgroundAgentTurnEnds(t *testing.T) {
+func TestVadadWebPushHoldsBackgroundAgentTurnEnds(t *testing.T) {
 	t.Parallel()
 	client, name := newServer(t)
 	cases := []struct {
@@ -55,7 +55,7 @@ func TestOrrerydWebPushHoldsBackgroundAgentTurnEnds(t *testing.T) {
 	}
 
 	// A pane reads done once its entry's idle status is applied, and reads working otherwise. A Stop that notifies is
-	// judged after its judge delay, so each notifying push is awaited before orreryd stops. orreryd awaits every
+	// judged after its judge delay, so each notifying push is awaited before vadad stops. vadad awaits every
 	// notification before it exits, so once it has exited, a push still queued is one a quiet pane sent.
 	for i, c := range cases {
 		state := protocol.StateWorking

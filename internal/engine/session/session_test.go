@@ -307,7 +307,7 @@ func requireUserEnvelope(t *testing.T, line, text string) string {
 	return envelope.UUID
 }
 
-const wantInitialize = `{"type":"control_request","request_id":"orrery-initialize",` +
+const wantInitialize = `{"type":"control_request","request_id":"vada-initialize",` +
 	`"request":{"subtype":"initialize","supportedDialogKinds":null,"hooks":{},"systemPrompt":[]}}`
 
 // replayFixtures returns the capture fixtures a session replays, one per recorded shape.

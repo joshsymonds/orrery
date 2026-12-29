@@ -16,10 +16,10 @@ const assertions = [
 // Exercise the server's device guard independently of the UI's error display.
 async function access(page: Page) {
   return page.evaluate(async () => {
-    const response = await fetch("/orrery.v1.Inbox/List", {
+    const response = await fetch("/vada.v1.Inbox/List", {
       method: "POST", body: "{}",
       headers: { "Content-Type": "application/json", "Connect-Protocol-Version": "1",
-        "X-Orrery-Client": "orrery web", "X-Orrery-Device": localStorage.getItem("orrery.device") ?? "" },
+        "X-Vada-Client": "vada web", "X-Vada-Device": localStorage.getItem("vada.device") ?? "" },
     });
     return response.status;
   });
@@ -39,14 +39,13 @@ const scenario: Scenario = {
     assert("clean flake build", /^[a-f0-9]{40}$/.test(revision) &&
       output.endsWith("-" + revision) && /^\/nix\/store\/[a-z0-9]{32}-vada-desktop-[.\w-]+$/.test(output));
     const executable = output + "/bin/vada-desktop";
-    const legacy = output + "/bin/orrery-desktop";
     const version = run(executable, "--version");
     const profile = join(process.env.HOME!, "profile");
     const entry = readFileSync(join(profile, "share/applications", appId + ".desktop"), "utf8");
-    assert("private installation", realpathSync(join(profile, "bin/orrery-desktop")) === executable &&
+    assert("private installation",
       realpathSync(join(profile, "bin/vada-desktop")) === executable &&
       entry.split("\n").includes("Name=Vada") && entry.split("\n").includes("Exec=" + executable) &&
-      version === "vada-desktop 1.0.0-" + revision && run(legacy, "--version") === "orrery-desktop 1.0.0-" + revision &&
+      version === "vada-desktop 1.0.0-" + revision &&
       existsSync(join(profile, "share/icons/hicolor/scalable/apps", appId + ".svg")));
     console.log(executable, version);
 
@@ -72,8 +71,8 @@ const scenario: Scenario = {
     const strip = page.locator(".dt-bar");
     await strip.waitFor();
     assert("desktop entry launch", new URL(page.url()).origin === service.origin &&
-      await page.evaluate(() => window.orreryDesktop?.scope.profile === "package" && !("require" in window)));
-    const device = await page.evaluate(() => localStorage.getItem("orrery.device"));
+      await page.evaluate(() => window.vadaDesktop?.scope.profile === "package" && !("require" in window)));
+    const device = await page.evaluate(() => localStorage.getItem("vada.device"));
     assert("authorized device", !!device && await access(page) === 200);
 
     await page.locator('[data-key="session:links"] .title').click();
@@ -140,18 +139,18 @@ const scenario: Scenario = {
     const reconnect = page.getByRole("link", { name: "Reconnect" });
     await reconnect.waitFor();
     assert("denied workspace hidden", !await strip.count() &&
-      await page.evaluate(() => !("orreryDesktop" in window) && !document.querySelector("#app")));
+      await page.evaluate(() => !("vadaDesktop" in window) && !document.querySelector("#app")));
     await service.authorize(device!, true);
     await reconnect.click();
     await strip.waitFor();
     assert("reconnected", await access(page) === 200 &&
-      await page.evaluate(() => localStorage.getItem("orrery.device")) === device);
+      await page.evaluate(() => localStorage.getItem("vada.device")) === device);
 
     const ordinary = await browser(service.origin);
     await ordinary.locator("main.app .list").waitFor();
-    assert("browser layout", await ordinary.evaluate(() => !("orreryDesktop" in window) &&
+    assert("browser layout", await ordinary.evaluate(() => !("vadaDesktop" in window) &&
       !document.querySelector(".dt-workspace") && document.querySelectorAll("#app main.app").length === 1));
-    const other = await ordinary.evaluate(() => localStorage.getItem("orrery.device"));
+    const other = await ordinary.evaluate(() => localStorage.getItem("vada.device"));
     const before = await access(ordinary);
     await service.authorize(other!, false);
     const denied = await access(ordinary);

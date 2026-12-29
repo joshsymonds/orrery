@@ -119,7 +119,7 @@ func within(root, path string) bool {
 
 func lookup(root, ext string) (server, error) {
 	var config map[string]server
-	file := filepath.Join(root, ".orrery", "languages.toml")
+	file := filepath.Join(root, ".vada", "languages.toml")
 	if _, err := toml.DecodeFile(file, &config); err != nil && !os.IsNotExist(err) {
 		return server{}, fmt.Errorf("language config: %w", err)
 	}

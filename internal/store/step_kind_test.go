@@ -79,7 +79,7 @@ func TestStepKindEngineSetChangesStepState(t *testing.T) {
 func TestStepKindReaderSnapshotListsNoStepRow(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openWriterAt(t, path)
 	now := time.Unix(1_700_000_000, 0)
 

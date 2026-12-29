@@ -4,7 +4,7 @@ import (
 	"testing"
 	"time"
 
-	orreryv1connect "github.com/joshsymonds/vada/internal/gen/orrery/v1/orreryv1connect"
+	vadav1connect "github.com/joshsymonds/vada/internal/gen/vada/v1/vadav1connect"
 	"github.com/joshsymonds/vada/internal/store"
 )
 
@@ -61,7 +61,7 @@ func closureVerdictOf(id string, changed time.Time, closed bool) store.ClosureVe
 // expectClosureArchived calls ListHeadless and Sessions.List over sessions and fails the test unless the headless
 // session and the pane have the archived flags wantHeadless and wantPane.
 func expectClosureArchived(
-	t *testing.T, sessions orreryv1connect.SessionsClient, step string, wantHeadless, wantPane bool,
+	t *testing.T, sessions vadav1connect.SessionsClient, step string, wantHeadless, wantPane bool,
 ) {
 	t.Helper()
 	expectArchived(t, step+" ListHeadless", archivedByID(listHeadlessRows(t, sessions)),

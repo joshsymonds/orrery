@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
+	v1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
 )
 
 func orderedChange(id, owned string) fields {
@@ -19,7 +19,7 @@ func orderedChange(id, owned string) fields {
 
 func TestDeliveryOrderNarrow(t *testing.T) {
 	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	p.agree(t)
 	d := p.next(t, "Director", "agreement")
@@ -36,7 +36,7 @@ func TestDeliveryOrderNarrow(t *testing.T) {
 
 func TestDeliveryOrderDiscussion(t *testing.T) {
 	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	a := p.agreement()
 	a["authorizeWork"] = false
@@ -74,7 +74,7 @@ func TestDeliveryOrderDiscussion(t *testing.T) {
 
 func TestDeliveryOrderObsolete(t *testing.T) {
 	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	p.agree(t)
 	d := p.next(t, "Director", "agreement")
@@ -101,7 +101,7 @@ func TestDeliveryOrderObsolete(t *testing.T) {
 
 func TestDeliveryOrderSpecialist(t *testing.T) {
 	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	p.repair(t)
 	r := p.next(t, "Reviewer", "candidate")
@@ -121,7 +121,7 @@ func TestDeliveryOrderSpecialist(t *testing.T) {
 
 func TestDeliveryOrderForwardIntegration(t *testing.T) {
 	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	p.agree(t)
 	d := p.next(t, "Director", "agreement")
@@ -150,7 +150,7 @@ func TestDeliveryOrderForwardIntegration(t *testing.T) {
 func TestDeliveryOrderNarrowGrant(t *testing.T) {
 	p := newDeliveryProject(t)
 	p.extra = p.target + "-retired"
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	p.repair(t)
 	p.accept(t)
@@ -208,7 +208,7 @@ func TestDeliveryOrderNarrowGrant(t *testing.T) {
 
 func TestDeliveryOrderEarlyResume(t *testing.T) {
 	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	e := p.direct(t, "")
 	p.control(t, "pause", "execution", "EXECUTION_INTENT_PAUSED")
@@ -239,7 +239,7 @@ func TestDeliveryOrderEarlyResume(t *testing.T) {
 
 func TestDeliveryOrderBlueprintDelta(t *testing.T) {
 	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	a := p.agreement()
 	bp := fields{"id": "empty", "expected": "Match the approved transcript", "references": []string{"transcript-one"}}
@@ -264,7 +264,7 @@ func TestDeliveryOrderBlueprintDelta(t *testing.T) {
 
 func TestDeliveryOrderPin(t *testing.T) {
 	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	p.base = p.git(t, "commit-tree", "HEAD^{tree}", "-p", "HEAD", "-m", "detached agreement base")
 	a := p.agreement()
@@ -279,7 +279,7 @@ func TestDeliveryOrderPin(t *testing.T) {
 
 func TestDeliveryOrderSecondPause(t *testing.T) {
 	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	e := p.direct(t, "")
 	p.control(t, "pause", "execution", "EXECUTION_INTENT_PAUSED")
@@ -298,7 +298,7 @@ func TestDeliveryOrderSecondPause(t *testing.T) {
 func TestDeliveryOrderGrantAfterPartial(t *testing.T) {
 	p := newDeliveryProject(t)
 	p.extra = p.target + "-retired"
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	p.repair(t)
 	p.accept(t)

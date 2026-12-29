@@ -30,7 +30,7 @@ func assertPaneSends(t *testing.T, path, host, pane string, from, to int64, want
 func TestPromptClientPaneSendsReadBackByPaneAndRangeInOrder(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openWriterAt(t, path)
 	record := func(text, client string, at int64) {
 		t.Helper()
@@ -54,7 +54,7 @@ func TestPromptClientPaneSendsReadBackByPaneAndRangeInOrder(t *testing.T) {
 func TestPromptClientPaneSendsLeaveOtherPanesAndOutsideRangeAbsent(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openWriterAt(t, path)
 	for _, send := range []struct {
 		pane, text string
@@ -80,7 +80,7 @@ func TestPromptClientPaneSendsLeaveOtherPanesAndOutsideRangeAbsent(t *testing.T)
 func TestPromptClientPaneSendsCutTextAndClientAtRuneStart(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openWriterAt(t, path)
 	at := time.Unix(10, 0)
 	for _, tc := range []struct {
@@ -109,7 +109,7 @@ func TestPromptClientPaneSendsCutTextAndClientAtRuneStart(t *testing.T) {
 func TestPromptClientPaneSendsRefuseEmptyPaneTextOrClient(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openWriterAt(t, path)
 	at := time.Unix(1700000000, 0)
 	for _, tc := range []struct {
@@ -137,7 +137,7 @@ func TestPromptClientPaneSendsRefuseEmptyPaneTextOrClient(t *testing.T) {
 func TestPromptClientPaneSendsMissingStoreIsUnavailable(t *testing.T) {
 	t.Parallel()
 	dir := filepath.Join(t.TempDir(), "missing")
-	path := filepath.Join(dir, "orrery.db")
+	path := filepath.Join(dir, "vada.db")
 
 	_, err := NewReader(path).PaneSends(context.Background(), paneSendHost, "vada-1", 0, 100)
 	if !errors.Is(err, ErrUnavailable) {

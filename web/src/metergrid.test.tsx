@@ -5,7 +5,7 @@ import { test } from "node:test";
 import { create } from "@bufbuild/protobuf";
 import { type JSX, render } from "preact";
 
-import { HostEntrySchema, HostStatusResponseSchema } from "./gen/orrery/v1/orrery_pb";
+import { HostEntrySchema, HostStatusResponseSchema } from "./gen/vada/v1/vada_pb";
 import { HostsView } from "./hostsview";
 import { Meter } from "./meter";
 import { installTestDom, removeTestDom } from "./testdom";

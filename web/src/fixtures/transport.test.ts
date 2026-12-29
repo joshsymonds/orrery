@@ -10,7 +10,7 @@ import { App, Page } from "../app.stories";
 import { PageStory } from "../catalog/pagestory";
 import { storyName } from "../catalog/story";
 import type { Address } from "../router";
-import { InboxAckResponseSchema, ReceiptState } from "../gen/orrery/v1/inbox_pb";
+import { InboxAckResponseSchema, ReceiptState } from "../gen/vada/v1/inbox_pb";
 import {
   AskResponseSchema,
   HostStatusResponseSchema,
@@ -18,7 +18,7 @@ import {
   SayRequestSchema,
   SessionsWatchConversationResponseSchema,
   WatchConversationResponseSchema,
-} from "../gen/orrery/v1/orrery_pb";
+} from "../gen/vada/v1/vada_pb";
 import type { OutboxBody } from "../outbox";
 import { mockTimers } from "../testclock";
 import { assertNone, installTestDom, removeTestDom, teardownOnce } from "../testdom";
@@ -249,11 +249,11 @@ test("FixtureTransport records an unserved Picker call, tells each listener unti
   const stop = fixture.onUnserved((procedure) => heard.push(procedure));
   const error = await refusal(fixture.clients.picker.ask({}));
   assert.equal(error.code, Code.Unimplemented);
-  assert.deepEqual([...fixture.unserved], ["orrery.v1.Picker/Ask"], "the call is recorded by its procedure");
-  assert.deepEqual(heard, ["orrery.v1.Picker/Ask"], "the listener is told of it");
+  assert.deepEqual([...fixture.unserved], ["vada.v1.Picker/Ask"], "the call is recorded by its procedure");
+  assert.deepEqual(heard, ["vada.v1.Picker/Ask"], "the listener is told of it");
   stop();
   await refusal(fixture.clients.picker.run({}));
-  assert.deepEqual(heard, ["orrery.v1.Picker/Ask"], "a listener that unregistered hears no more");
+  assert.deepEqual(heard, ["vada.v1.Picker/Ask"], "a listener that unregistered hears no more");
 });
 
 test("FixtureTransport answers Picker.Ask from its slice for the words, and refuses words with no slice", async () => {
@@ -264,7 +264,7 @@ test("FixtureTransport answers Picker.Ask from its slice for the words, and refu
   assert.deepEqual([...fixture.unserved], [], "the answered call is no refused call");
   const error = await refusal(fixture.clients.picker.ask({ text: "harbour pilot" }));
   assert.equal(error.code, Code.Unimplemented);
-  assert.deepEqual([...fixture.unserved], ["orrery.v1.Picker/Ask"], "words with no slice are refused and recorded");
+  assert.deepEqual([...fixture.unserved], ["vada.v1.Picker/Ask"], "words with no slice are refused and recorded");
 });
 
 test("FixtureTransport holds a Picker.Ask its slice holds open until the call aborts, and the abort ends it", async () => {
@@ -289,7 +289,7 @@ test("FixtureTransport fails a Picker.Ask its slice holds a failure for with tha
 });
 
 test("FixtureTransport fails a procedure its slices name with Unavailable, records no refusal, and serves the others", async () => {
-  const fixture = createFixtureTransport({ ...sampleSlices, fail: new Set(["orrery.v1.Panes/List"]) });
+  const fixture = createFixtureTransport({ ...sampleSlices, fail: new Set(["vada.v1.Panes/List"]) });
   const error = await refusal(fixture.clients.panes.list({}));
   assert.equal(error.code, Code.Unavailable);
   assert.deepEqual([...fixture.unserved], [], "a failure is no refused call");
@@ -298,7 +298,7 @@ test("FixtureTransport fails a procedure its slices name with Unavailable, recor
 });
 
 test("FixtureTransport holds a procedure its slices name until its call aborts, and the abort ends the call", async () => {
-  const fixture = createFixtureTransport({ ...sampleSlices, hold: new Set(["orrery.v1.Host/Status"]) });
+  const fixture = createFixtureTransport({ ...sampleSlices, hold: new Set(["vada.v1.Host/Status"]) });
   const controller = new AbortController();
   const call = fixture.clients.host.status({}, { signal: controller.signal });
   assert.equal(await Promise.race([call.then(() => "answered", () => "failed"), turn().then(() => "held")]), "held", "the call is not answered");

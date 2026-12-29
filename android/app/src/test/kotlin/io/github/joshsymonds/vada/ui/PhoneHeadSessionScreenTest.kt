@@ -24,13 +24,13 @@ import io.github.joshsymonds.vada.api.VadaClient
 import io.github.joshsymonds.vada.api.Reply
 import io.github.joshsymonds.vada.api.StreamEnd
 import io.github.joshsymonds.vada.awaitExactlyOne
-import io.github.joshsymonds.orrery.gen.orrery.v1.ConversationItem as ConversationItemProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.ConversationState
-import io.github.joshsymonds.orrery.gen.orrery.v1.HeadlessSession
-import io.github.joshsymonds.orrery.gen.orrery.v1.HostEntry as HostEntryProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.HostStat as HostStatProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.HostStatusResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.SessionsWatchConversationResponse
+import io.github.joshsymonds.vada.gen.vada.v1.ConversationItem as ConversationItemProto
+import io.github.joshsymonds.vada.gen.vada.v1.ConversationState
+import io.github.joshsymonds.vada.gen.vada.v1.HeadlessSession
+import io.github.joshsymonds.vada.gen.vada.v1.HostEntry as HostEntryProto
+import io.github.joshsymonds.vada.gen.vada.v1.HostStat as HostStatProto
+import io.github.joshsymonds.vada.gen.vada.v1.HostStatusResponse
+import io.github.joshsymonds.vada.gen.vada.v1.SessionsWatchConversationResponse
 import io.github.joshsymonds.vada.mainThreadAndroidComposeRule
 import java.util.concurrent.atomic.AtomicInteger
 import org.junit.Rule
@@ -40,7 +40,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 private const val SESSION_ID = "0123456789abcdef0123456789abcdef"
-private const val WATCH_PATH = "/orrery.v1.Sessions/WatchConversation"
+private const val WATCH_PATH = "/vada.v1.Sessions/WatchConversation"
 private const val FIXTURE_CHANGED = 4102444800L
 private const val FIXTURE_SEEN = 4102444900L
 private const val REPLY_COUNT = 40
@@ -50,7 +50,7 @@ private const val HEAD_MORE_TAG = "head-more"
 private const val MENU_HIDE_TAG = "head-menu-hide"
 private const val MENU_SHOW_TAG = "head-menu-show"
 private const val MACHINE_TAG = "machine-band"
-private const val HOST_PATH = "/orrery.v1.Host/Status"
+private const val HOST_PATH = "/vada.v1.Host/Status"
 private const val SERVING_HOST = "example-host"
 private const val TITLE_TAG = "head-title"
 private const val HOST_LABEL_TAG = "host-label"

@@ -12,7 +12,7 @@ import (
 )
 
 const (
-	// restartRowCount is how many engine rows the store holds when orreryd restarts.
+	// restartRowCount is how many engine rows the store holds when vadad restarts.
 	restartRowCount = 10_000
 	// restartTurnEvery makes every restartTurnEvery-th row a turn that was running, so 100 rows are working or waiting.
 	restartTurnEvery = 100
@@ -58,7 +58,7 @@ func seedRestartRows(t *testing.T, path string, count int) {
 		t.Fatalf("begin seed: %v", err)
 	}
 	defer tx.Rollback()
-	if _, err = tx.Exec("SELECT orrery_internal.begin_write()"); err != nil {
+	if _, err = tx.Exec("SELECT vada_internal.begin_write()"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err = tx.Exec(`
@@ -75,7 +75,7 @@ func seedRestartRows(t *testing.T, path string, count int) {
 			CASE
 				WHEN i % $4 = 0 THEN ''
 				WHEN i % 4 = 2 THEN 'spawn failed'
-				WHEN i % 4 = 3 THEN 'orreryd stopped during the turn'
+				WHEN i % 4 = 3 THEN 'vadad stopped during the turn'
 				ELSE ''
 			END
 		FROM n`, count, store.KindEngine, restartWorkingEvery, restartTurnEvery); err != nil {
@@ -95,7 +95,7 @@ func seedRestartRows(t *testing.T, path string, count int) {
 		count, restartTextEvery); err != nil {
 		t.Fatalf("seed unfinished text: %v", err)
 	}
-	if _, err = tx.Exec("SELECT orrery_internal.finish_write()"); err != nil {
+	if _, err = tx.Exec("SELECT vada_internal.finish_write()"); err != nil {
 		t.Fatal(err)
 	}
 	if err = tx.Commit(); err != nil {
@@ -106,7 +106,7 @@ func seedRestartRows(t *testing.T, path string, count int) {
 // waitForAccept polls the unix socket at path until a client connects. It fails the test if the daemon exits first. It
 // sets no deadline of its own: how long the restart takes under the machine's load is measured on demand by
 // TestMeasureRestartCost (restart_cost_measure_test.go), and the test binary's timeout ends a wait that never ends.
-func waitForAccept(t *testing.T, daemon *orreryProcess, path string) {
+func waitForAccept(t *testing.T, daemon *vadaProcess, path string) {
 	t.Helper()
 	ticker := time.NewTicker(pollEvery)
 	defer ticker.Stop()
@@ -127,12 +127,12 @@ func waitForAccept(t *testing.T, daemon *orreryProcess, path string) {
 	}
 }
 
-// startRestartDaemon seeds the fixture's store with restartRowCount engine rows and starts an orreryd with --sessions on
+// startRestartDaemon seeds the fixture's store with restartRowCount engine rows and starts an vadad with --sessions on
 // it, returning once the daemon has logged its store-open line.
-func startRestartDaemon(t *testing.T, f *engineFixture) *orreryProcess {
+func startRestartDaemon(t *testing.T, f *engineFixture) *vadaProcess {
 	t.Helper()
 	seedRestartRows(t, f.dbPath, restartRowCount)
-	daemon := startBinary(t, "orreryd", f.env,
+	daemon := startBinary(t, "vadad", f.env,
 		"-L", f.server, "--socket", f.socket, "--claude", f.fakeClaude,
 		"--sessions", "--session-shell", f.shell)
 	daemon.waitForStoreOpen(t)
@@ -146,7 +146,7 @@ func requireRestartSettled(t *testing.T, f *engineFixture) {
 	f.waitForHistory(t, restartRowID(0), func(h store.EngineHistory) bool { return h.State == "interrupted" })
 }
 
-// TestRestartServesSessionsOverALargeStore proves that an orreryd with --sessions restarting on a store of
+// TestRestartServesSessionsOverALargeStore proves that an vadad with --sessions restarting on a store of
 // restartRowCount engine rows serves sessions.sock, and that a working row the restart settles reads interrupted. How
 // soon it serves is the restart bound, which TestMeasureRestartCost measures on demand.
 func TestRestartServesSessionsOverALargeStore(t *testing.T) {

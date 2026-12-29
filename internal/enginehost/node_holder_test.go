@@ -18,7 +18,7 @@ import (
 
 	"github.com/joshsymonds/vada/internal/fleethost"
 	"github.com/joshsymonds/vada/internal/fleettest"
-	fleetv1 "github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1"
+	fleetv1 "github.com/joshsymonds/vada/internal/gen/vada/fleet/v1"
 	"github.com/joshsymonds/vada/internal/holder"
 	"github.com/joshsymonds/vada/internal/holderhost"
 	"github.com/joshsymonds/vada/internal/store"
@@ -29,7 +29,7 @@ const nodePrompt = "prompt for the agent of b"
 
 // nodeEnvB is the environment entry only the agent of b gives its sessions, so a child that runs under b's environment
 // has it, and one that runs under the controller's does not.
-const nodeEnvB = "ORRERY_TEST_NODE=b"
+const nodeEnvB = "VADA_TEST_NODE=b"
 
 // nodeRig is a controller whose host b is the fleet's host b. The agent runs b's holders, in b's own state directory,
 // under b's own environment and the fake claude, while the controller's claude does not exist.

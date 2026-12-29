@@ -10,8 +10,8 @@ import (
 
 	"golang.org/x/sys/unix"
 
-	enginev1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
+	enginev1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
 	"github.com/joshsymonds/vada/internal/inotify"
 	"github.com/joshsymonds/vada/internal/protocol"
 )
@@ -22,7 +22,7 @@ const inotifyHangGuard = 30 * time.Second
 
 // inotifyNext returns the next message of st, failing the test when the stream ends first or sends nothing within the
 // hang guard.
-func inotifyNext(t *testing.T, st *paneFeedStream) *orreryv1.WatchConversationResponse {
+func inotifyNext(t *testing.T, st *paneFeedStream) *vadav1.WatchConversationResponse {
 	t.Helper()
 	guard := time.NewTimer(inotifyHangGuard)
 	defer guard.Stop()
@@ -49,7 +49,7 @@ func inotifyWrite(t *testing.T, dir, name, text string) string {
 }
 
 // inotifyWantReset fails the test unless msg is a reset of the transcript with the base name id, with the items want.
-func inotifyWantReset(t *testing.T, msg *orreryv1.WatchConversationResponse, id string, want ...string) {
+func inotifyWantReset(t *testing.T, msg *vadav1.WatchConversationResponse, id string, want ...string) {
 	t.Helper()
 	if !msg.GetReset_() || msg.GetTranscript() != id {
 		t.Fatalf("delta reset=%v transcript=%q, want a reset of %q", msg.GetReset_(), msg.GetTranscript(), id)

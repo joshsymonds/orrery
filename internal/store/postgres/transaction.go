@@ -59,7 +59,7 @@ func (c Config) openPool(ctx context.Context, readOnly, controller bool) (*sql.D
 	cfg.Host, cfg.Database, cfg.User = c.Socket, c.Database, c.Role
 	cfg.Password, cfg.Fallbacks = "", nil
 	cfg.RuntimeParams = map[string]string{
-		"application_name":   "orrery",
+		"application_name":   "vada",
 		"search_path":        "public",
 		"synchronous_commit": "on",
 	}
@@ -211,11 +211,11 @@ func (w Writer) prepare(
 	if scope == "" {
 		scope = "all"
 	}
-	if _, err := tx.ExecContext(ctx, "SELECT orrery_internal.begin_write($1)", string(scope)); err != nil {
+	if _, err := tx.ExecContext(ctx, "SELECT vada_internal.begin_write($1)", string(scope)); err != nil {
 		return Changes{}, "", fmt.Errorf("arm change capture: %w", err)
 	}
 	if len(streams) > 1 {
-		if _, err := tx.ExecContext(ctx, "SELECT orrery_internal.lock_streams($1::text[])", streams); err != nil {
+		if _, err := tx.ExecContext(ctx, "SELECT vada_internal.lock_streams($1::text[])", streams); err != nil {
 			return Changes{}, "", fmt.Errorf("lock streams: %w", err)
 		}
 	}
@@ -225,10 +225,10 @@ func (w Writer) prepare(
 	var raw []byte
 	var token string
 	const finish = `WITH retired AS (
- DELETE FROM orrery_internal.commit_tokens WHERE token = ANY($1::text[])
+ DELETE FROM vada_internal.commit_tokens WHERE token = ANY($1::text[])
  )
- INSERT INTO orrery_internal.commit_tokens DEFAULT VALUES
- RETURNING token::text, orrery_internal.finish_write()`
+ INSERT INTO vada_internal.commit_tokens DEFAULT VALUES
+ RETURNING token::text, vada_internal.finish_write()`
 	err := tx.QueryRowContext(ctx, finish, prior).Scan(&token, &raw)
 	if err != nil {
 		return Changes{}, "", fmt.Errorf("finish write: %w", err)
@@ -265,7 +265,7 @@ func (w Writer) committed(ctx context.Context, token string) (committed bool, re
 		return false, fmt.Errorf("begin receipt probe: %w", err)
 	}
 	defer func() { retErr = errors.Join(retErr, tx.Rollback()) }()
-	result, err := tx.ExecContext(ctx, `INSERT INTO orrery_internal.commit_tokens(token)
+	result, err := tx.ExecContext(ctx, `INSERT INTO vada_internal.commit_tokens(token)
  VALUES($1::uuid::text) ON CONFLICT DO NOTHING`, token)
 	if err != nil {
 		return false, fmt.Errorf("probe receipt: %w", err)

@@ -33,10 +33,10 @@ import (
 	"github.com/joshsymonds/vada/internal/delivery"
 	"github.com/joshsymonds/vada/internal/desk"
 	"github.com/joshsymonds/vada/internal/deskstream"
-	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
-	"github.com/joshsymonds/vada/internal/gen/orrery/engine/v1/enginev1connect"
-	"github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1/fleetv1connect"
-	"github.com/joshsymonds/vada/internal/gen/orrery/v1/orreryv1connect"
+	v1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
+	"github.com/joshsymonds/vada/internal/gen/vada/engine/v1/enginev1connect"
+	"github.com/joshsymonds/vada/internal/gen/vada/fleet/v1/fleetv1connect"
+	"github.com/joshsymonds/vada/internal/gen/vada/v1/vadav1connect"
 	"github.com/joshsymonds/vada/internal/help"
 	"github.com/joshsymonds/vada/internal/hook"
 	"github.com/joshsymonds/vada/internal/language"
@@ -89,7 +89,7 @@ const usageText = `usage: vada [-L NAME | -S PATH] [--socket PATH] SUBCOMMAND [A
 global flags, before the subcommand:
   -L NAME         tmux server by name (tmux -L)
   -S PATH         tmux server by socket path (tmux -S); not together with -L
-  --socket PATH   vadad socket (default ORRERY_SOCKET, then $XDG_RUNTIME_DIR/orrery/orreryd.sock)
+  --socket PATH   vadad socket (default VADA_SOCKET, then $XDG_RUNTIME_DIR/vada/vadad.sock)
 
 subcommands:
   hook                                          no-op kept for one release; use hook cron
@@ -135,7 +135,7 @@ subcommands:
                                                 result; tool --help lists the tools and their descriptions, and
                                                 tool NAME --help the tool's input schema
   run [--host HOST] [--id ID] [--async] -- ARGV run on the current or named host and print a JSON receipt
-                                                add --schedule for .orrery.toml defaults or --cpus N --memory-mib N
+                                                add --schedule for .vada.toml defaults or --cpus N --memory-mib N
                                                 cite the conversation request with --owner-instruction TEXT on first use
                                                 add --reuse to accept equivalent scheduled work
                                                 for Director evidence add --design-id ID --generation N --revision ID
@@ -226,7 +226,7 @@ func main() {
 	os.Exit(run(os.Args[1:], os.Stdin, os.Stdout, os.Stderr, os.Getenv))
 }
 
-// run executes one vada command line and returns its exit code. Its retries wait on the clock ORRERY_CLOCK names, or on
+// run executes one vada command line and returns its exit code. Its retries wait on the clock VADA_CLOCK names, or on
 // the wall clock when it is unset.
 func run(args []string, stdin *os.File, stdout, stderr io.Writer, getenv func(string) string) int {
 	retryClock, err := clock.FromEnv(getenv)
@@ -310,7 +310,7 @@ func dispatch(ctx context.Context, opts globals, rest []string, stdin *os.File, 
 	name, args := rest[0], rest[1:]
 	switch name {
 	case "language-hook":
-		return errors.Join(language.Hook(ctx, getenv("ORRERY_LANGUAGE_ROOT"), stdin, stdout))
+		return errors.Join(language.Hook(ctx, getenv("VADA_LANGUAGE_ROOT"), stdin, stdout))
 	case "hook":
 		runHook(opts, args, stdin, stdout, stderr, getenv)
 		return nil
@@ -733,7 +733,7 @@ func serveSessionConfig(opts globals, getenv func(string) string) server.Config 
 		Steps:           enginev1connect.NewStepsClient(sessionClient, cli.SessionBaseURL),
 		Changes:         enginev1connect.NewChangesClient(sessionClient, cli.SessionBaseURL),
 		Fleet:           fleetv1connect.NewHostsClient(sessionClient, cli.SessionBaseURL),
-		Schedules:       orreryv1connect.NewSchedulesClient(sessionClient, cli.SessionBaseURL),
+		Schedules:       vadav1connect.NewSchedulesClient(sessionClient, cli.SessionBaseURL),
 		AccountCommands: enginev1connect.NewAccountsClient(sessionClient, cli.SessionBaseURL),
 		DeviceCommands:  enginev1connect.NewDevicesClient(sessionClient, cli.SessionBaseURL),
 		InboxCommands:   enginev1connect.NewInboxClient(sessionClient, cli.SessionBaseURL),

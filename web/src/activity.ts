@@ -1,5 +1,5 @@
 import { activityParts } from "./activity.gen.mjs";
-import type { ConversationItem } from "./gen/orrery/v1/orrery_pb";
+import type { ConversationItem } from "./gen/vada/v1/vada_pb";
 
 // Both harnesses can end a progress update with this Markdown paragraph.
 // Only the immediately following calls inherit it. Never interpret an owner's

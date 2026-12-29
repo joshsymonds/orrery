@@ -2,7 +2,7 @@ import { create, fromJson, toJson } from "@bufbuild/protobuf";
 import type { Client } from "@connectrpc/connect";
 import {
   SharedTabSchema, TabsSyncResponseSchema, type SharedTab, type Tabs, type TabTarget,
-} from "../gen/orrery/v1/tabs_pb";
+} from "../gen/vada/v1/tabs_pb";
 import type { Target, WindowState, Workspace } from "./contracts";
 import { closeTab, newTab, type Controls } from "./tabs";
 
@@ -56,7 +56,7 @@ export function applyStrip(win: WindowState, remote: SharedTab[]) {
 // never a close. Phone opens join the first window. The checkpoint survives
 // a restart offline, so edits are replayed against the last applied strip.
 export function syncTabs(client: Client<typeof Tabs>, id: string, controls: Controls, latest: () => Workspace | undefined) {
-  const key = "orrery.tabs." + id;
+  const key = "vada.tabs." + id;
   let running = false, again = false, stopped = false;
   const abort = new AbortController();
   let previous: SharedTab[] | undefined;

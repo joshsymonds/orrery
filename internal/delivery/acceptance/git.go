@@ -24,8 +24,8 @@ func gitEnvironment() []string {
 		"GIT_GRAFT_FILE="+os.DevNull,
 		"GIT_NO_LAZY_FETCH=1",
 		"GIT_OPTIONAL_LOCKS=0",
-		"GIT_AUTHOR_NAME=Orrery", "GIT_AUTHOR_EMAIL=orrery@localhost",
-		"GIT_COMMITTER_NAME=Orrery", "GIT_COMMITTER_EMAIL=orrery@localhost",
+		"GIT_AUTHOR_NAME=Vada", "GIT_AUTHOR_EMAIL=vada@localhost",
+		"GIT_COMMITTER_NAME=Vada", "GIT_COMMITTER_EMAIL=vada@localhost",
 	)
 	settings := [][2]string{
 		{"core.hooksPath", os.DevNull},

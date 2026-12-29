@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
 	"github.com/joshsymonds/vada/internal/server"
 	"github.com/joshsymonds/vada/internal/store"
 )
@@ -34,7 +34,7 @@ func saveHealth(t *testing.T, s *store.Store, host string, received time.Time, l
 // received at, and reads reachable.
 func TestHealthInboxHostsViewReadsNewestHealth(t *testing.T) {
 	t.Parallel()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openEventStore(t, path)
 	saveHealth(t, s, routingController, time.Unix(reportUnix, 0), statusLocalLoad, statusLocalMemory)
 	saveHealth(t, s, statusHostB, time.Unix(reportUnix-30, 0), healthOlderLoad, healthOlderMemory)
@@ -46,7 +46,7 @@ func TestHealthInboxHostsViewReadsNewestHealth(t *testing.T) {
 		Now:      reportNow,
 	})
 
-	requireHostEntries(t, []*orreryv1.HostEntry{
+	requireHostEntries(t, []*vadav1.HostEntry{
 		{Name: routingController, LoadPercent: statusLocalLoad, MemoryPercent: statusLocalMemory, Heard: reportUnix,
 			Reachable: true},
 		{Name: statusHostB, LoadPercent: statusBLoad, MemoryPercent: statusBMemory, Heard: reportUnix, Reachable: true},
@@ -57,7 +57,7 @@ func TestHealthInboxHostsViewReadsNewestHealth(t *testing.T) {
 // message. The entry reads heard 0, unreachable, with both percents 0, and no stats, since no health gave any.
 func TestHealthInboxHostsViewHostWithoutHealth(t *testing.T) {
 	t.Parallel()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openEventStore(t, path)
 	saveHealth(t, s, routingController, time.Unix(reportUnix, 0), statusLocalLoad, statusLocalMemory)
 	saveReport(t, s, storedReport{host: statusHostB, heard: time.Unix(reportUnix, 0), heartbeat: statusHeartbeat()})
@@ -68,7 +68,7 @@ func TestHealthInboxHostsViewHostWithoutHealth(t *testing.T) {
 		Now:      reportNow,
 	})
 
-	requireHostEntries(t, []*orreryv1.HostEntry{
+	requireHostEntries(t, []*vadav1.HostEntry{
 		{Name: routingController, LoadPercent: statusLocalLoad, MemoryPercent: statusLocalMemory, Heard: reportUnix,
 			Reachable: true},
 		{Name: statusHostB, StatsUnread: "no health received"},
@@ -83,7 +83,7 @@ func TestHealthInboxPickerReadsNewestHealth(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
 	claude, stdin := installProposeClaude(t, "b "+healthBFolder+"\n")
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openEventStore(t, path)
 	saveReport(t, s, storedReport{
 		host: routingHost, heard: time.Unix(reportUnix, 0), heartbeat: statusHeartbeat(healthBFolder),
@@ -108,7 +108,7 @@ func TestHealthInboxPickerReadsNewestHealth(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Picker.Propose: %v", err)
 	}
-	requireProposals(t, []*orreryv1.StartProposal{{Host: routingHost, Dir: healthBFolder}}, got)
+	requireProposals(t, []*vadav1.StartProposal{{Host: routingHost, Dir: healthBFolder}}, got)
 	lines := readStdin(t, stdin)
 	if !slices.Contains(lines, "host b load 150.5% memory 40.75%") {
 		t.Errorf("stdin has no line of host b's newest health readings in %q", lines)

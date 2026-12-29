@@ -8,22 +8,22 @@ import (
 	"connectrpc.com/connect"
 
 	"github.com/joshsymonds/vada/internal/fleetctl"
-	fleetv1 "github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1"
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
-	"github.com/joshsymonds/vada/internal/gen/orrery/v1/orreryv1connect"
+	fleetv1 "github.com/joshsymonds/vada/internal/gen/vada/fleet/v1"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
+	"github.com/joshsymonds/vada/internal/gen/vada/v1/vadav1connect"
 )
 
 // blockingSends is the Panes handler of the undelivered test. Its SendText counts each call, signals entered, and then
 // waits until its ctx ends, so a send is in progress on the agent when the agent stops.
 type blockingSends struct {
-	orreryv1connect.UnimplementedPanesHandler
+	vadav1connect.UnimplementedPanesHandler
 	calls   atomic.Int32
 	entered chan struct{}
 }
 
 // SendText counts the call, signals entered, and fails once its ctx ends.
-func (p *blockingSends) SendText(ctx context.Context, _ *connect.Request[orreryv1.SendTextRequest]) (
-	*connect.Response[orreryv1.SendTextResponse], error,
+func (p *blockingSends) SendText(ctx context.Context, _ *connect.Request[vadav1.SendTextRequest]) (
+	*connect.Response[vadav1.SendTextResponse], error,
 ) {
 	p.calls.Add(1)
 	p.entered <- struct{}{}
@@ -45,7 +45,7 @@ func TestNodeAnswersOnceInterruptedSendIsUndelivered(t *testing.T) {
 		err    error
 	}
 	answered := make(chan sent, 1)
-	work := &fleetv1.Work{Kind: &fleetv1.Work_SendText{SendText: &orreryv1.SendTextRequest{Pane: "%3", Text: "hello"}}}
+	work := &fleetv1.Work{Kind: &fleetv1.Work_SendText{SendText: &vadav1.SendTextRequest{Pane: "%3", Text: "hello"}}}
 	go func() {
 		_, queued, result, err := fleet.Keeper.Send(t.Context(), "a", work)
 		answered <- sent{queued: queued, result: result, err: err}

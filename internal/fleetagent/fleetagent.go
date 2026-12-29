@@ -7,15 +7,15 @@ import (
 	"log/slog"
 	"time"
 
-	fleetv1 "github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1"
-	"github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1/fleetv1connect"
+	fleetv1 "github.com/joshsymonds/vada/internal/gen/vada/fleet/v1"
+	"github.com/joshsymonds/vada/internal/gen/vada/fleet/v1/fleetv1connect"
 	"github.com/joshsymonds/vada/internal/holder"
 	"github.com/joshsymonds/vada/internal/hoststatus"
 	"github.com/joshsymonds/vada/internal/node"
 )
 
 // Config is what the host's agent works with. Host is the Vada name of the host, which the agent names on each call
-// through the Orrery-Host header, and Fleet is the client of the controller's Fleet service. Panes lists the host's
+// through the Vada-Host header, and Fleet is the client of the controller's Fleet service. Panes lists the host's
 // panes. Roots gives the allowed session roots. Folders lists folders for heartbeats and defaults to node.FoldersUnder.
 // Build is the running Vada's full commit, or empty when unknown. StateDir holds the agent's state.
 // Clock supplies the timers the agent waits on, and Logger receives what the agent logs. HostWork answers the host-work

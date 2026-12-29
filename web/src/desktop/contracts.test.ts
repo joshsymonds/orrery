@@ -17,7 +17,7 @@ const live = rowTarget({ kind: "pane", id: "%2", host: "one", archiveId: "sessio
 const saved = rowTarget({ kind: "session", id: "session-a", host: "", archiveId: "session-a" });
 const state: Workspace = {
   // An existing profile carries the installed desktop ID even when the display name changes.
-  ...profile, version: 1, appId: "io.github.joshsymonds.Orrery", revision: 3,
+  ...profile, version: 1, appId: "io.github.joshsymonds.Vada", revision: 3,
   windows: [{
     id: "w", selected: "t", pins: ["t"], recent: [],
     tabs: [{

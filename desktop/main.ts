@@ -16,8 +16,8 @@ export interface WindowHost {
 }
 
 function configuration(): Profile {
-  const input = process.env.VADA_URL ?? process.env.ORRERY_URL ?? readFileSync(join(app.getPath("appData"), appId, "service"), "utf8").trim();
-  const profile = process.env.VADA_PROFILE ?? process.env.ORRERY_PROFILE ?? "default";
+  const input = process.env.VADA_URL ?? readFileSync(join(app.getPath("appData"), appId, "service"), "utf8").trim();
+  const profile = process.env.VADA_PROFILE ?? "default";
   if (!profile.trim()) throw new Error("Missing profile");
   return { service: serviceOrigin(input), profile };
 }
@@ -84,7 +84,7 @@ async function run() {
     const allowed = !!view && (d.url === view.offline || allowedResource(service, d.url, d.resourceType));
     if (allowed && d.resourceType === "mainFrame") view?.navigating();
     if (allowed && view && d.method === "POST" && d.frame && d.frame === d.webContents?.mainFrame &&
-        new URL(d.url).pathname.startsWith("/orrery.v1.")) requests.set(d.id, view.access);
+        new URL(d.url).pathname.startsWith("/vada.v1.")) requests.set(d.id, view.access);
     answer({ cancel: !allowed });
   });
   ses.webRequest.onHeadersReceived((d, answer) => {
@@ -114,7 +114,7 @@ async function run() {
     if (!view || d.error === "net::ERR_ABORTED") return;
     if (d.resourceType === "mainFrame" || (!view.access.authorized && d.url === service + "/main.js")) {
       view.deny("network");
-    } else if (access && access === view.access && d.url === service + "/orrery.v1.Tabs/Sync") {
+    } else if (access && access === view.access && d.url === service + "/vada.v1.Tabs/Sync") {
       view.connection(false);
     }
   });
@@ -126,8 +126,8 @@ async function run() {
     const view = views.get(d.webContentsId ?? -1);
     if (!access || !view || access !== view.access) return;
     const path = new URL(d.url).pathname;
-    if (path === "/orrery.v1.Tabs/Sync") view.connection(d.statusCode === 200);
-    if (path !== "/orrery.v1.Inbox/List") return;
+    if (path === "/vada.v1.Tabs/Sync") view.connection(d.statusCode === 200);
+    if (path !== "/vada.v1.Inbox/List") return;
     // The page retries temporary inbox failures every second. Leave its
     // request queue waiting for the first guarded success, without reloading.
     if (d.statusCode >= 500 || d.statusCode === 429) return;
@@ -141,16 +141,16 @@ async function run() {
   function trusted(frame: WebFrameMain | null, web: Electron.WebContents) {
     return !!frame && frame === web.mainFrame && allowedResource(service, frame.url, "mainFrame");
   }
-  ipcMain.on("orrery:scope", event => {
+  ipcMain.on("vada:scope", event => {
     event.returnValue = trusted(event.senderFrame, event.sender) ? views.get(event.sender.id)?.scope ?? null : null;
   });
-  ipcMain.on("orrery:open-link", (event, href: unknown) => {
+  ipcMain.on("vada:open-link", (event, href: unknown) => {
     const web = event.sender;
     if (!views.get(web.id)?.access.authorized || !trusted(event.senderFrame, web)) return;
     const url = browserURL(href);
     if (url) void shell.openExternal(url).catch(() => console.warn("Cannot open the default browser."));
   });
-  ipcMain.handle("orrery:command", async (event, value) => {
+  ipcMain.handle("vada:command", async (event, value) => {
     const web = event.sender;
     const view = views.get(web.id);
     const frame = event.senderFrame;
@@ -232,7 +232,7 @@ async function run() {
       connection(next) {
         if (view.access.authorized && online !== next && !web.isDestroyed()) {
           online = next;
-          web.send("orrery:connected", next);
+          web.send("vada:connected", next);
         }
       },
       navigating() {
@@ -242,7 +242,7 @@ async function run() {
         initial = false;
       },
       native: {
-        send(event) { if (!web.isDestroyed() && view.access.authorized) web.send("orrery:event", event); },
+        send(event) { if (!web.isDestroyed() && view.access.authorized) web.send("vada:event", event); },
         title(value) { win.setTitle(value); },
         focus() { win.focus(); },
         focused() { return win.isFocused(); },
@@ -258,7 +258,7 @@ async function run() {
       if (!view.offline && event.isMainFrame && event.url === web.getURL() &&
           allowedResource(service, event.url, "mainFrame")) return;
       event.preventDefault();
-      if (!view.access.authorized && event.isMainFrame && event.url === "orrery:retry") connect();
+      if (!view.access.authorized && event.isMainFrame && event.url === "vada:retry") connect();
     });
     web.on("console-message", event => event.preventDefault());
     web.on("render-process-gone", () => deny());

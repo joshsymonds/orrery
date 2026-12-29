@@ -7,23 +7,23 @@ import (
 	"connectrpc.com/connect"
 
 	"github.com/joshsymonds/vada/internal/clientinbox"
-	v1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
-	orreryv1connect "github.com/joshsymonds/vada/internal/gen/orrery/v1/orreryv1connect"
+	v1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
+	vadav1connect "github.com/joshsymonds/vada/internal/gen/vada/v1/vadav1connect"
 	"github.com/joshsymonds/vada/internal/push"
 )
 
-// pushServer answers orrery.v1.Push from the subscription store.
+// pushServer answers vada.v1.Push from the subscription store.
 type pushServer struct {
 	store *push.Store
 }
 
 // newPushHandler returns the path and handler that serve Push over store.
 func newPushHandler(store *push.Store, opts ...connect.HandlerOption) (string, http.Handler) {
-	return orreryv1connect.NewPushHandler(pushServer{store: store}, opts...)
+	return vadav1connect.NewPushHandler(pushServer{store: store}, opts...)
 }
 
 // Register answers Push.Register by storing the subscription registerSubscription stores, for the device the request
-// names in X-Orrery-Device. The error codes follow registerSubscription's routeError.
+// names in X-Vada-Device. The error codes follow registerSubscription's routeError.
 func (s pushServer) Register(
 	_ context.Context,
 	req *connect.Request[v1.RegisterRequest],

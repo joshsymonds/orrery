@@ -6,8 +6,8 @@ import (
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/proto"
 
-	enginev1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
+	enginev1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
 )
 
 // synthPaneID and synthPaneHash name a synthetic pane and the question it asks, for the pane Decline tests.
@@ -23,7 +23,7 @@ func TestDeclinePaneControlForwards(t *testing.T) {
 	fake := &fakeEngine{}
 	control := controlClient(t, newControlHandler(t, newFakeDaemon(t, fake), 0))
 
-	if _, err := control.Decline(t.Context(), connect.NewRequest(&orreryv1.DeclineRequest{
+	if _, err := control.Decline(t.Context(), connect.NewRequest(&vadav1.DeclineRequest{
 		Kind: "pane", Id: synthPaneID, QuestionHash: synthPaneHash, Host: "vermissian",
 	})); err != nil {
 		t.Fatalf("Decline: %v", err)
@@ -43,7 +43,7 @@ func TestDeclinePaneControlSkipsStepCheck(t *testing.T) {
 	steps := &fakeSteps{known: synthStepID}
 	control := controlClient(t, newStepControlHandler(t, newFakeDaemon(t, fake), steps))
 
-	if _, err := control.Decline(t.Context(), connect.NewRequest(&orreryv1.DeclineRequest{
+	if _, err := control.Decline(t.Context(), connect.NewRequest(&vadav1.DeclineRequest{
 		Kind: "pane", Id: synthStepID, QuestionHash: synthPaneHash,
 	})); err != nil {
 		t.Fatalf("Decline pane: %v", err)

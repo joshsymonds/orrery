@@ -14,7 +14,7 @@ import {
   type BlockingCall,
   BlockingCallSchema,
   ConversationStateSchema,
-} from "./gen/orrery/v1/orrery_pb";
+} from "./gen/vada/v1/vada_pb";
 import { RunningCard, runningThingOf } from "./runningcard";
 import type { Row } from "./rows";
 import type { SeenClock, SeenWindow } from "./seen";

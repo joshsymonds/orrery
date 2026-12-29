@@ -687,8 +687,8 @@ func TestCronTakeoverSettingsHookShape(t *testing.T) {
 	}{
 		{
 			name: "env set",
-			env:  map[string]string{"ANTHROPIC_BASE_URL": urlOuter, "ORRERY_STAMP_TEST": "whole"},
-			want: `{"env":{"ANTHROPIC_BASE_URL":"` + urlOuter + `","ORRERY_STAMP_TEST":"whole"},` + hooks + `}`,
+			env:  map[string]string{"ANTHROPIC_BASE_URL": urlOuter, "VADA_STAMP_TEST": "whole"},
+			want: `{"env":{"ANTHROPIC_BASE_URL":"` + urlOuter + `","VADA_STAMP_TEST":"whole"},` + hooks + `}`,
 		},
 		{name: "env nil", want: `{` + hooks + `}`},
 		{name: "env empty", env: map[string]string{}, want: `{` + hooks + `}`},

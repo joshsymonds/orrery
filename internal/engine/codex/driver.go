@@ -62,7 +62,7 @@ type envelope struct {
 	Params json.RawMessage `json:"params"`
 	Result json.RawMessage `json:"result"`
 	Error  *rpcError       `json:"error"`
-	Scope  string          `json:"orreryQuota,omitempty"`
+	Scope  string          `json:"vadaQuota,omitempty"`
 }
 
 type rpcError struct {

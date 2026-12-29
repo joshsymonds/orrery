@@ -3,7 +3,7 @@ import { createRouterTransport } from "@connectrpc/connect";
 import { useState } from "preact/hooks";
 import type { Stories } from "./catalog/story";
 import { createClients } from "./client";
-import { Host } from "./gen/orrery/v1/orrery_pb";
+import { Host } from "./gen/vada/v1/vada_pb";
 import { Starter as StarterView } from "./starter";
 
 function Opened({ project = false, sheet = false, empty = false, failed = false, loading = false }) {

@@ -131,7 +131,7 @@ func sendCheckQuestion(ctx context.Context, client *tmuxctl.Client, pane, want s
 	return nil
 }
 
-// questionFragment returns the text a stored @orrery_question value shows on the pane: the question of
+// questionFragment returns the text a stored @vada_question value shows on the pane: the question of
 // an AskUserQuestion, else the first of command, file_path, or url in input, else the first string
 // field of input, else the tool. A value that is not a JSON object is its own fragment. It returns ""
 // when the value cannot be decoded or has no text.
@@ -296,7 +296,7 @@ func sendTypable(ctx context.Context, client *tmuxctl.Client, pane string) (bool
 }
 
 // paneInputReady reports whether pane is not in a tmux mode, accept takes its Vada state and whether its
-// @orrery_held is set, and its captured screen shows Claude Code's input box at the pane's width.
+// @vada_held is set, and its captured screen shows Claude Code's input box at the pane's width.
 func paneInputReady(
 	ctx context.Context, client *tmuxctl.Client, pane string, accept func(state protocol.State, held bool) bool,
 ) (bool, error) {
@@ -403,7 +403,7 @@ func sendPaste(ctx context.Context, client *tmuxctl.Client, pane, text string) e
 	if _, err := rand.Read(suffix[:]); err != nil {
 		return fmt.Errorf("send: buffer name: %w", err)
 	}
-	buffer := fmt.Sprintf("orrery-send-%x", suffix)
+	buffer := fmt.Sprintf("vada-send-%x", suffix)
 
 	if _, err := client.Run(ctx, "set-buffer", "-b", buffer, "--", text); err != nil {
 		return fmt.Errorf("send: %w", err)

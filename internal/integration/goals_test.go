@@ -12,8 +12,8 @@ import (
 	"connectrpc.com/connect"
 
 	"github.com/joshsymonds/vada/internal/cli"
-	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
-	"github.com/joshsymonds/vada/internal/gen/orrery/engine/v1/enginev1connect"
+	v1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
+	"github.com/joshsymonds/vada/internal/gen/vada/engine/v1/enginev1connect"
 	"github.com/joshsymonds/vada/internal/store"
 	"github.com/joshsymonds/vada/internal/waittest"
 )
@@ -21,7 +21,7 @@ import (
 func TestGoalConversation(t *testing.T) {
 	t.Parallel()
 	p := newPeerProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	const words = "Keep testing the parser for two hours"
 	d := p.conversation(t, words)
@@ -77,9 +77,9 @@ func TestGoalConversation(t *testing.T) {
 func TestGoalOwner(t *testing.T) {
 	t.Parallel()
 	p := newPeerProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
-	out := p.orrery(t, "session", "start", "--goal", "inspect parser", "--duration", "2h", p.repo, "start")
+	out := p.vada(t, "session", "start", "--goal", "inspect parser", "--duration", "2h", p.repo, "start")
 	wantExit(t, out, 0)
 	id := strings.TrimSpace(out.stdout)
 	d := p.goalPeer(t)
@@ -87,7 +87,7 @@ func TestGoalOwner(t *testing.T) {
 		t.Fatal(d.Session)
 	}
 	for _, verb := range []string{"pause", "get", "resume", "cancel"} {
-		out = p.orrery(t, "goal", verb, id)
+		out = p.vada(t, "goal", verb, id)
 		wantExit(t, out, 0)
 		if !strings.Contains(out.stdout, "inspect parser") {
 			t.Fatal(out)
@@ -116,7 +116,7 @@ func (p *deliveryProject) goalPeer(t *testing.T) *deliveryPeer {
 
 func TestGoalStep(t *testing.T) {
 	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	d := p.conversation(t, "commission")
 	p.goalChild(t, d)
@@ -144,20 +144,20 @@ func TestGoalStep(t *testing.T) {
 func TestGoalSlash(t *testing.T) {
 	t.Parallel()
 	p := newPeerProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	d := p.conversation(t, "investigate")
-	wantExit(t, p.orrery(t, "session", "say", d.Session, "/goal set test parsing"), 0)
-	view := p.orrery(t, "goal", "get", d.Session)
+	wantExit(t, p.vada(t, "session", "say", d.Session, "/goal set test parsing"), 0)
+	view := p.vada(t, "goal", "get", d.Session)
 	wantExit(t, view, 0)
 	if !strings.Contains(view.stdout, "test parsing") {
 		t.Fatal(view.stdout)
 	}
-	wantExit(t, p.orrery(t, "session", "say", d.Session, "/goal pause"), 0)
+	wantExit(t, p.vada(t, "session", "say", d.Session, "/goal pause"), 0)
 	d.send(t, fields{"prose": "stopped"})
 	wantExit(t, daemon.stop(t), 0)
-	daemon = p.startOrreryd(t, true)
-	view = p.orrery(t, "goal", "get", d.Session)
+	daemon = p.startVadad(t, true)
+	view = p.vada(t, "goal", "get", d.Session)
 	wantExit(t, view, 0)
 	if !strings.Contains(view.stdout, "paused") {
 		t.Fatal(view.stdout)
@@ -203,10 +203,10 @@ func (p *deliveryProject) assertGoalTurns(t *testing.T, want int) {
 
 func TestGoalWaitRestart(t *testing.T) {
 	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	d := p.conversation(t, "commission")
-	wantExit(t, p.orrery(t, "goal", "set", d.Session, "--duration", "2h", "parent objective"), 0)
+	wantExit(t, p.vada(t, "goal", "set", d.Session, "--duration", "2h", "parent objective"), 0)
 	p.goalChild(t, d)
 	child := p.goalPeer(t)
 	wait := fields{
@@ -218,8 +218,8 @@ func TestGoalWaitRestart(t *testing.T) {
 	}
 	d.send(t, fields{"prose": "waiting"})
 	wantExit(t, daemon.stop(t), 0)
-	daemon = p.startOrreryd(t, true)
-	view := p.orrery(t, "goal", "get", d.Session)
+	daemon = p.startVadad(t, true)
+	view := p.vada(t, "goal", "get", d.Session)
 	wantExit(t, view, 0)
 	if !strings.Contains(view.stdout, "waiting") {
 		t.Fatal(view.stdout)
@@ -253,10 +253,10 @@ func TestGoalWaitRestart(t *testing.T) {
 func TestGoalEmpty(t *testing.T) {
 	t.Parallel()
 	p := newPeerProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	d := p.conversation(t, "test")
-	wantExit(t, p.orrery(t, "goal", "set", d.Session, "objective"), 0)
+	wantExit(t, p.vada(t, "goal", "set", d.Session, "objective"), 0)
 	goals := enginev1connect.NewGoalsClient(p.client, cli.SessionBaseURL)
 	args, err := json.Marshal(fields{"session": d.Session})
 	if err != nil {
@@ -302,7 +302,7 @@ func TestGoalEmpty(t *testing.T) {
 	waittest.Until(t, nil, "goal stops on repeated empty turns", func() bool {
 		return decode(readGoal()).Status == "blocked"
 	})
-	out := p.orrery(t, "goal", "get", d.Session)
+	out := p.vada(t, "goal", "get", d.Session)
 	wantExit(t, out, 0)
 	g := decode(out.stdout)
 	if g.Status != "blocked" || g.Empty != 3 ||
@@ -315,10 +315,10 @@ func TestGoalEmpty(t *testing.T) {
 func TestGoalLimit(t *testing.T) {
 	t.Parallel()
 	p := newPeerProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	d := p.conversation(t, "investigate")
-	wantExit(t, p.orrery(t, "goal", "set", d.Session, "--token-budget", "100", "test"), 0)
+	wantExit(t, p.vada(t, "goal", "set", d.Session, "--token-budget", "100", "test"), 0)
 	d.run(
 		t,
 		fields{
@@ -340,7 +340,7 @@ func TestGoalLimit(t *testing.T) {
 		},
 	)
 	waittest.Until(t, nil, "goal token bound", func() bool {
-		out := p.orrery(t, "goal", "get", d.Session)
+		out := p.vada(t, "goal", "get", d.Session)
 		if len(p.requests) > 0 {
 			t.Fatalf("launched past limit: %s", out.stdout)
 		}
@@ -352,10 +352,10 @@ func TestGoalLimit(t *testing.T) {
 
 func TestGoalParentClosure(t *testing.T) {
 	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	parent := p.conversation(t, "commission")
-	wantExit(t, p.orrery(t, "goal", "set", parent.Session, "--duration", "2h", "parent"), 0)
+	wantExit(t, p.vada(t, "goal", "set", parent.Session, "--duration", "2h", "parent"), 0)
 	p.goalChild(t, parent)
 	child := p.goalPeer(t)
 	child.run(t, fields{"tool": "goal_control", "input": fields{"operationId": "self", "action": "cancel"}}, false)
@@ -367,9 +367,9 @@ func TestGoalParentClosure(t *testing.T) {
 		},
 		false,
 	)
-	wantExit(t, p.orrery(t, "goal", "cancel", parent.Session), 0)
+	wantExit(t, p.vada(t, "goal", "cancel", parent.Session), 0)
 	waittest.Until(t, nil, "delegated work retired", func() bool {
-		return strings.Contains(p.orrery(t, "goal", "get", child.Session).stdout, "cancelled")
+		return strings.Contains(p.vada(t, "goal", "get", child.Session).stdout, "cancelled")
 	})
 	p.assertGoalTurns(t, 2)
 }
@@ -377,13 +377,13 @@ func TestGoalParentClosure(t *testing.T) {
 func TestGoalUnguided(t *testing.T) {
 	t.Parallel()
 	p := newPeerProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	d := p.conversation(t, "ordinary")
 	d.send(t, fields{"prose": "done"})
 	wantExit(t, daemon.stop(t), 0)
-	daemon = p.startOrreryd(t, true)
-	out := p.orrery(t, "goal", "list")
+	daemon = p.startVadad(t, true)
+	out := p.vada(t, "goal", "list")
 	wantExit(t, out, 0)
 	if strings.TrimSpace(out.stdout) != "[]" {
 		t.Fatal(out.stdout)
@@ -394,14 +394,14 @@ func TestGoalUnguided(t *testing.T) {
 func TestGoalReopen(t *testing.T) {
 	t.Parallel()
 	p := newPeerProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	d := p.conversation(t, "test")
-	wantExit(t, p.orrery(t, "goal", "set", d.Session, "first"), 0)
-	wantExit(t, p.orrery(t, "goal", "cancel", d.Session), 0)
-	wantExit(t, p.orrery(t, "goal", "set", d.Session, "second"), 0)
-	wantExit(t, p.orrery(t, "session", "say", d.Session, "/goal set revised"), 0)
-	out := p.orrery(t, "goal", "get", d.Session)
+	wantExit(t, p.vada(t, "goal", "set", d.Session, "first"), 0)
+	wantExit(t, p.vada(t, "goal", "cancel", d.Session), 0)
+	wantExit(t, p.vada(t, "goal", "set", d.Session, "second"), 0)
+	wantExit(t, p.vada(t, "session", "say", d.Session, "/goal set revised"), 0)
+	out := p.vada(t, "goal", "get", d.Session)
 	for _, word := range []string{"first", "revised", "cancelled"} {
 		if !strings.Contains(out.stdout, word) {
 			t.Fatal(out.stdout)
@@ -411,7 +411,7 @@ func TestGoalReopen(t *testing.T) {
 
 func TestGoalBlockedHandoff(t *testing.T) {
 	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	d := p.conversation(t, "commission")
 	p.goalChild(t, d)
@@ -436,14 +436,14 @@ func TestGoalBlockedHandoff(t *testing.T) {
 func TestGoalDispatchRestart(t *testing.T) {
 	t.Parallel()
 	p := newPeerProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	d := p.conversation(t, "test")
-	wantExit(t, p.orrery(t, "goal", "set", d.Session, "objective"), 0)
+	wantExit(t, p.vada(t, "goal", "set", d.Session, "objective"), 0)
 	d.send(t, fields{"prose": "next"})
 	next := p.goalPeer(t)
 	wantExit(t, daemon.stop(t), 0)
-	daemon = p.startOrreryd(t, true)
+	daemon = p.startVadad(t, true)
 	next.run(
 		t,
 		fields{"tool": "goal_update", "input": fields{"operationId": "response", "progress": "investigating"}},
@@ -461,7 +461,7 @@ func TestGoalDispatchRestart(t *testing.T) {
 // that the owner started in that conversation.
 func TestGoalDirectorDelivered(t *testing.T) {
 	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	p.repair(t)
 	p.accept(t)
@@ -469,7 +469,7 @@ func TestGoalDirectorDelivered(t *testing.T) {
 	p.goalChild(t, d)
 	child := p.goalPeer(t)
 	p.fulfill(t, d)
-	out := p.orrery(t, "goal", "get", child.Session)
+	out := p.vada(t, "goal", "get", child.Session)
 	wantExit(t, out, 0)
 	if !strings.Contains(out.stdout, "active") {
 		t.Fatalf("lost unrelated goal after delivery: %s", out.stdout)
@@ -479,14 +479,14 @@ func TestGoalDirectorDelivered(t *testing.T) {
 
 func TestGoalReserve(t *testing.T) {
 	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	d := p.conversation(t, "commission")
-	wantExit(t, p.orrery(t, "goal", "set", d.Session, "--token-budget", "100", "investigate"), 0)
+	wantExit(t, p.vada(t, "goal", "set", d.Session, "--token-budget", "100", "investigate"), 0)
 	p.goalGrant(t, d, 60, true)
 	p.goalPeer(t)
 	p.goalGrant(t, d, 60, false)
-	if out := p.orrery(t, "goal", "get", d.Session); !strings.Contains(out.stdout, `"allocated":60`) {
+	if out := p.vada(t, "goal", "get", d.Session); !strings.Contains(out.stdout, `"allocated":60`) {
 		t.Fatal(out)
 	}
 	p.assertGoalTurns(t, 2)
@@ -495,18 +495,18 @@ func TestGoalReserve(t *testing.T) {
 func TestGoalResumeRestart(t *testing.T) {
 	t.Parallel()
 	p := newPeerProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	d := p.conversation(t, "start")
-	wantExit(t, p.orrery(t, "goal", "set", d.Session, "inspect"), 0)
-	wantExit(t, p.orrery(t, "goal", "pause", d.Session), 0)
+	wantExit(t, p.vada(t, "goal", "set", d.Session, "inspect"), 0)
+	wantExit(t, p.vada(t, "goal", "pause", d.Session), 0)
 	d.send(t, fields{"prose": "paused"})
 	p.waitForEvent(t, d.Session, store.EventEngineTurnEnded, "")
-	wantExit(t, p.orrery(t, "session", "interrupt", d.Session), 0)
-	wantExit(t, p.orrery(t, "goal", "resume", d.Session), 0)
+	wantExit(t, p.vada(t, "session", "interrupt", d.Session), 0)
+	wantExit(t, p.vada(t, "goal", "resume", d.Session), 0)
 	next := p.goalPeer(t)
 	wantExit(t, daemon.stop(t), 0)
-	daemon = p.startOrreryd(t, true)
+	daemon = p.startVadad(t, true)
 	next.run(t, fields{"tool": "goal_update", "input": fields{"operationId": "next", "progress": "first test"}}, true)
 	next.send(t, fields{"prose": "continue"})
 	if after := p.goalPeer(t); after.Session != d.Session {
@@ -517,10 +517,10 @@ func TestGoalResumeRestart(t *testing.T) {
 
 func TestGoalIndependentEnds(t *testing.T) {
 	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	d := p.conversation(t, "test")
-	wantExit(t, p.orrery(t, "goal", "set", d.Session, "--duration", "2h", "investigate"), 0)
+	wantExit(t, p.vada(t, "goal", "set", d.Session, "--duration", "2h", "investigate"), 0)
 	p.goalChild(t, d)
 	first := p.goalPeer(t)
 	p.goalChild(t, d)
@@ -577,7 +577,7 @@ func TestGoalIndependentEnds(t *testing.T) {
 
 func TestGoalStepLimit(t *testing.T) {
 	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	d := p.conversation(t, "commission")
 	p.goalGrant(t, d, 100, true)

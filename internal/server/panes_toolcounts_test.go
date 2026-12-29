@@ -8,7 +8,7 @@ import (
 
 	"connectrpc.com/connect"
 
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
 )
 
 // writeToolCountsConversation writes a transcript whose edit result carries an invented patch that adds four lines
@@ -38,11 +38,11 @@ func TestServePanesToolLineCountsResultItem(t *testing.T) {
 	pane := conversationPane(t, tmux, liveOptions(writeToolCountsConversation(t)))
 	client := hostPanesClient(t, tmux, "synthetic-host")
 
-	got, err := client.Conversation(t.Context(), connect.NewRequest(&orreryv1.ConversationRequest{Pane: pane}))
+	got, err := client.Conversation(t.Context(), connect.NewRequest(&vadav1.ConversationRequest{Pane: pane}))
 	if err != nil {
 		t.Fatalf("Panes.Conversation: %v", err)
 	}
-	var results []*orreryv1.ConversationItem
+	var results []*vadav1.ConversationItem
 	for _, item := range got.Msg.GetItems() {
 		if item.GetKind() == "result" {
 			results = append(results, item)

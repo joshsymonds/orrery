@@ -17,10 +17,10 @@ import (
 	"connectrpc.com/connect"
 
 	"github.com/joshsymonds/vada/internal/conversation"
-	enginev1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
-	enginev1connect "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1/enginev1connect"
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
-	"github.com/joshsymonds/vada/internal/gen/orrery/v1/orreryv1connect"
+	enginev1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
+	enginev1connect "github.com/joshsymonds/vada/internal/gen/vada/engine/v1/enginev1connect"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
+	"github.com/joshsymonds/vada/internal/gen/vada/v1/vadav1connect"
 	"github.com/joshsymonds/vada/internal/inotify"
 	"github.com/joshsymonds/vada/internal/protocol"
 	"github.com/joshsymonds/vada/internal/store"
@@ -34,7 +34,7 @@ const (
 	paneFeedAt = 1_700_000_000
 	// paneFeedKeepalive is the keepalive interval the feed tests inject. Their fake timers never wait for it.
 	paneFeedKeepalive = 5 * time.Second
-	// paneFeedSessionP and paneFeedSessionQ are the @orrery_id of the two panes the feed tests stream, P and Q.
+	// paneFeedSessionP and paneFeedSessionQ are the @vada_id of the two panes the feed tests stream, P and Q.
 	paneFeedSessionP = "vada-feed-p"
 	paneFeedSessionQ = "vada-feed-q"
 	// paneFeedCommand and paneFeedSeconds keep a pane's session alive until its test server is killed at cleanup. They
@@ -55,7 +55,7 @@ func paneFeedTmux(t *testing.T) *tmuxctl.Client {
 	if _, err := rand.Read(suffix[:]); err != nil {
 		t.Fatalf("random server name: %v", err)
 	}
-	name := fmt.Sprintf("orrery-feed-%d-%x", os.Getpid(), suffix)
+	name := fmt.Sprintf("vada-feed-%d-%x", os.Getpid(), suffix)
 	tmux, err := tmuxctl.New(tmuxctl.Server{Name: name})
 	if err != nil {
 		t.Fatalf("New(Name=%q): %v", name, err)
@@ -69,7 +69,7 @@ func paneFeedTmux(t *testing.T) *tmuxctl.Client {
 }
 
 // paneFeedPane starts a session named session on a pane running paneFeedCommand, sets the pane's state to working, its
-// transcript to the file at path and its @orrery_id to id, waits until the pane's command is paneFeedCommand, and returns
+// transcript to the file at path and its @vada_id to id, waits until the pane's command is paneFeedCommand, and returns
 // the pane's ID. A stream reads the pane's command as part of its state, so a pane still starting would change its state
 // between two reads, and a stream would rightly send that change: the wait keeps the panes the tests stream unchanged.
 func paneFeedPane(t *testing.T, tmux *tmuxctl.Client, session, path, id string) string {
@@ -171,7 +171,7 @@ type paneFeedRig struct {
 	reports    chan string // the pane of each read report
 	eventReads chan struct{}
 	panesSrv   *httptest.Server
-	panes      orreryv1connect.PanesClient
+	panes      vadav1connect.PanesClient
 	eventsURL  string
 }
 
@@ -199,7 +199,7 @@ func paneFeedSetupWith(t *testing.T, open func() (*inotify.Inotify, error)) *pan
 	t.Cleanup(changesSrv.Close)
 	hub := newChangeHub(enginev1connect.NewChangesClient(http.DefaultClient, changesSrv.URL), rig.retries.newTimer)
 
-	_, panesHandler := orreryv1connect.NewPanesHandler(panesServer{
+	_, panesHandler := vadav1connect.NewPanesHandler(panesServer{
 		tmux:                  rig.tmux,
 		newest:                conversation.NewNewest(),
 		queues:                conversation.NewQueues(),
@@ -214,9 +214,9 @@ func paneFeedSetupWith(t *testing.T, open func() (*inotify.Inotify, error)) *pan
 	})
 	rig.panesSrv = httptest.NewServer(withResponseWriter(panesHandler))
 	t.Cleanup(rig.panesSrv.Close)
-	rig.panes = orreryv1connect.NewPanesClient(http.DefaultClient, rig.panesSrv.URL)
+	rig.panes = vadav1connect.NewPanesClient(http.DefaultClient, rig.panesSrv.URL)
 
-	_, eventsHandler := orreryv1connect.NewEventsHandler(eventsServer{
+	_, eventsHandler := vadav1connect.NewEventsHandler(eventsServer{
 		reader: paneFeedEvents{reads: rig.eventReads}, changes: hub, sendTimeout: defaultEventSendTimeout,
 	})
 	eventsSrv := httptest.NewServer(withResponseWriter(eventsHandler))
@@ -228,7 +228,7 @@ func paneFeedSetupWith(t *testing.T, open func() (*inotify.Inotify, error)) *pan
 // paneFeedStream is one WatchConversation stream a feed test opens. msgs carries each message and is closed when the
 // stream ends, err is the reason it ended, and done closes once the goroutine that reads the stream has returned.
 type paneFeedStream struct {
-	msgs   chan *orreryv1.WatchConversationResponse
+	msgs   chan *vadav1.WatchConversationResponse
 	done   chan struct{}
 	cancel context.CancelFunc
 	err    error
@@ -239,11 +239,11 @@ func paneFeedOpen(t *testing.T, rig *paneFeedRig, pane string) *paneFeedStream {
 	t.Helper()
 	ctx, cancel := context.WithCancel(t.Context())
 	st := &paneFeedStream{
-		msgs:   make(chan *orreryv1.WatchConversationResponse),
+		msgs:   make(chan *vadav1.WatchConversationResponse),
 		done:   make(chan struct{}),
 		cancel: cancel,
 	}
-	go st.run(ctx, rig.panes, &orreryv1.WatchConversationRequest{Pane: pane})
+	go st.run(ctx, rig.panes, &vadav1.WatchConversationRequest{Pane: pane})
 	t.Cleanup(func() { paneFeedStop(st) })
 	return st
 }
@@ -251,8 +251,8 @@ func paneFeedOpen(t *testing.T, rig *paneFeedRig, pane string) *paneFeedStream {
 // run forwards the stream's messages to msgs, then closes msgs once err holds why the stream ended.
 func (st *paneFeedStream) run(
 	ctx context.Context,
-	client orreryv1connect.PanesClient,
-	req *orreryv1.WatchConversationRequest,
+	client vadav1connect.PanesClient,
+	req *vadav1.WatchConversationRequest,
 ) {
 	defer close(st.done)
 	st.err = st.forward(ctx, client, req)
@@ -262,8 +262,8 @@ func (st *paneFeedStream) run(
 // forward sends each message of the stream to msgs until the stream ends or ctx ends, and returns why it ended.
 func (st *paneFeedStream) forward(
 	ctx context.Context,
-	client orreryv1connect.PanesClient,
-	req *orreryv1.WatchConversationRequest,
+	client vadav1connect.PanesClient,
+	req *vadav1.WatchConversationRequest,
 ) error {
 	stream, err := client.WatchConversation(ctx, connect.NewRequest(req))
 	if err != nil {
@@ -287,7 +287,7 @@ func paneFeedStop(st *paneFeedStream) {
 }
 
 // paneFeedNext returns the next message of st, failing the test when the stream ends first.
-func paneFeedNext(t *testing.T, st *paneFeedStream) *orreryv1.WatchConversationResponse {
+func paneFeedNext(t *testing.T, st *paneFeedStream) *vadav1.WatchConversationResponse {
 	t.Helper()
 	msg, ok := <-st.msgs
 	if !ok {
@@ -307,12 +307,12 @@ func paneFeedAssertQuiet(t *testing.T, st *paneFeedStream) {
 }
 
 // paneFeedIsKeepalive reports whether msg is a keepalive: a message with no reset, items or state.
-func paneFeedIsKeepalive(msg *orreryv1.WatchConversationResponse) bool {
+func paneFeedIsKeepalive(msg *vadav1.WatchConversationResponse) bool {
 	return !msg.GetReset_() && len(msg.GetItems()) == 0 && msg.GetState() == nil
 }
 
 // paneFeedWantItems fails the test unless msg holds items with the texts want, in order.
-func paneFeedWantItems(t *testing.T, msg *orreryv1.WatchConversationResponse, want ...string) {
+func paneFeedWantItems(t *testing.T, msg *vadav1.WatchConversationResponse, want ...string) {
 	t.Helper()
 	got := make([]string, 0, len(msg.GetItems()))
 	for _, item := range msg.GetItems() {
@@ -378,7 +378,7 @@ func TestPaneWatchStreamFeedIdleReadsNothing(t *testing.T) {
 	paneFeedWantPanes(t, paneFeedDrain(rig.steps))
 }
 
-// TestPaneWatchStreamFeedWakesOnlyItsSession proves that a feed message naming a pane's @orrery_id wakes that pane's
+// TestPaneWatchStreamFeedWakesOnlyItsSession proves that a feed message naming a pane's @vada_id wakes that pane's
 // stream and no other: when a hook has changed the pane, the pane is read once and its stream sends the changed state
 // with no items, and the other pane is neither read nor sent to.
 func TestPaneWatchStreamFeedWakesOnlyItsSession(t *testing.T) {

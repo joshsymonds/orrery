@@ -10,9 +10,9 @@ import (
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/proto"
 
-	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
-	"github.com/joshsymonds/vada/internal/gen/orrery/engine/v1/enginev1connect"
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
+	v1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
+	"github.com/joshsymonds/vada/internal/gen/vada/engine/v1/enginev1connect"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
 	"github.com/joshsymonds/vada/internal/store"
 )
 
@@ -63,7 +63,7 @@ func TestAccountServiceAddRenameRemove(t *testing.T) {
 		t.Fatalf("minted id = %q, want 32 lowercase hex digits", account.GetId())
 	}
 	// The fingerprint is of the trimmed token, so the surrounding whitespace is gone.
-	want := &orreryv1.Account{
+	want := &vadav1.Account{
 		Id: account.GetId(), Name: "Synthetic account", Provider: "anthropic", Plan: "synthetic-plan",
 		Fingerprint: store.AccountFingerprint("sk-ant-oat01-synthetic-token"), Created: accountTestNow().Unix(),
 		Kind: store.KindSubscription,

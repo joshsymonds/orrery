@@ -11,8 +11,8 @@ import (
 
 	"github.com/joshsymonds/vada/internal/delivery/workspace"
 	"github.com/joshsymonds/vada/internal/fleetagent"
-	fleetv1 "github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1"
-	v1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
+	fleetv1 "github.com/joshsymonds/vada/internal/gen/vada/fleet/v1"
+	v1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
 	"github.com/joshsymonds/vada/internal/node"
 )
 
@@ -94,7 +94,7 @@ func testSlowDiscovery(t *testing.T, paneLookup bool) {
 		if err := os.Mkdir(src, 0700); err != nil {
 			t.Fatal(err)
 		}
-		panes.handler = panesHandler([]*v1.Pane{{OrreryId: "listed", Cwd: src}})
+		panes.handler = panesHandler([]*v1.Pane{{VadaId: "listed", Cwd: src}})
 		cfg.Fleet = directoryFleet{fleet, src}
 		cfg.Folders = func([]string) []string { return nil }
 		cfg.ProjectRoot = func(dir string) string {

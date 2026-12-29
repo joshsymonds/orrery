@@ -38,7 +38,7 @@ func systemMemoryCap() memoryCap {
 }
 
 // dir returns the directory of the holder's cgroup, and false when the holder runs in no holder scope: the file at
-// self names no cgroup v2 group, the group's name is not orrery-hold-*.scope, as Launch names a scope, or the holder's
+// self names no cgroup v2 group, the group's name is not vada-hold-*.scope, as Launch names a scope, or the holder's
 // parent process runs in that group too. A holder started plainly runs in its parent's group, whose events are not its
 // own, so it reads none. A holder launched in a fake scope inherits its parent's group the same way, and when the
 // parent is itself in a holder scope, that group is the parent's, not the holder's.

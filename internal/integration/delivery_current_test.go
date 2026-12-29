@@ -5,7 +5,7 @@ import (
 
 	"testing"
 
-	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
+	v1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
 )
 
 func TestDeliveryCurrentStop(t *testing.T) {
@@ -38,7 +38,7 @@ func TestDeliveryCurrentProfile(t *testing.T) {
 	a := p.agreement()
 	stepReadoptWrite(
 		t,
-		filepath.Join(p.root, "config", "orrery", "role-definitions.toml"),
+		filepath.Join(p.root, "config", "vada", "role-definitions.toml"),
 		"[example-peer]\nharness = \"claude\"\n\n[example-other]\nharness = \"claude\"\n",
 	)
 	a["operationId"], a["expectedGeneration"] = "settings", 1
@@ -56,7 +56,7 @@ func TestDeliveryCurrentProfile(t *testing.T) {
 
 func TestDeliveryCurrentArtifact(t *testing.T) {
 	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	a := p.agreement()
 	a["artifact"] = "./list"
@@ -174,7 +174,7 @@ func TestDeliveryCurrentHistory(t *testing.T) {
 
 func TestDeliveryCurrentCrossCorrection(t *testing.T) {
 	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	a := p.agreement()
 	delete(a, "checks")

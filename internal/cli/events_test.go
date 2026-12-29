@@ -16,9 +16,9 @@ import (
 
 	"github.com/joshsymonds/vada/internal/cli"
 	"github.com/joshsymonds/vada/internal/enginehost"
-	enginev1connect "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1/enginev1connect"
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
-	"github.com/joshsymonds/vada/internal/gen/orrery/v1/orreryv1connect"
+	enginev1connect "github.com/joshsymonds/vada/internal/gen/vada/engine/v1/enginev1connect"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
+	"github.com/joshsymonds/vada/internal/gen/vada/v1/vadav1connect"
 	"github.com/joshsymonds/vada/internal/push"
 	"github.com/joshsymonds/vada/internal/rpcretry"
 	"github.com/joshsymonds/vada/internal/server"
@@ -31,7 +31,7 @@ const (
 	// eventsLogin is the login the test serve admits. The test sets it on every request, playing tailscale serve.
 	eventsLogin = "events-test-login"
 	// eventsWatchPath is the Connect path of Events.Watch.
-	eventsWatchPath = "/" + orreryv1connect.EventsName + "/Watch"
+	eventsWatchPath = "/" + vadav1connect.EventsName + "/Watch"
 	// eventsAt is the unix second every test event is stored at.
 	eventsAt = 1_700_000_000
 	// eventsServer is the synthetic tmux server name the store rows belong to.
@@ -173,7 +173,7 @@ func eventsStored(t *testing.T, path string) []store.Event {
 // returned stop function ends every open stream, so the server never waits on one at cleanup.
 func serveEvents(t *testing.T, path string, s *store.Store, watched chan<- struct{}) (string, func()) {
 	t.Helper()
-	tmux, err := tmuxctl.New(tmuxctl.Server{Name: "orrery-events-test"})
+	tmux, err := tmuxctl.New(tmuxctl.Server{Name: "vada-events-test"})
 	if err != nil {
 		t.Fatalf("tmuxctl.New: %v", err)
 	}
@@ -220,7 +220,7 @@ func serveEvents(t *testing.T, path string, s *store.Store, watched chan<- struc
 // checkEventLine decodes line as a WatchResponse and checks it against the stored event want.
 func checkEventLine(t *testing.T, line string, want store.Event) {
 	t.Helper()
-	var msg orreryv1.WatchResponse
+	var msg vadav1.WatchResponse
 	if err := protojson.Unmarshal([]byte(line), &msg); err != nil {
 		t.Fatalf("decode line %q: %v", line, err)
 	}
@@ -246,7 +246,7 @@ func checkEventLine(t *testing.T, line string, want store.Event) {
 
 func TestEventsAfterWithoutFollowWritesThroughNewest(t *testing.T) {
 	t.Parallel()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	seedEvents(t, openEventsStore(t, path))
 	stored := eventsStored(t, path)
 	if len(stored) != 3 {
@@ -268,7 +268,7 @@ func TestEventsAfterWithoutFollowWritesThroughNewest(t *testing.T) {
 
 func TestEventsWithoutAfterOrFollowWritesNothing(t *testing.T) {
 	t.Parallel()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	seedEvents(t, openEventsStore(t, path))
 	url, _ := serveEvents(t, path, nil, nil)
 
@@ -284,7 +284,7 @@ func TestEventsWithoutAfterOrFollowWritesNothing(t *testing.T) {
 
 func TestEventsFollowWithoutAfterWritesOnlyEventsAfterList(t *testing.T) {
 	t.Parallel()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openEventsStore(t, path)
 	seedEvents(t, s)
 	watched := make(chan struct{}, 1)
@@ -319,7 +319,7 @@ func TestEventsFollowWithoutAfterWritesOnlyEventsAfterList(t *testing.T) {
 
 func TestEventsCursorPastEndIsAnError(t *testing.T) {
 	t.Parallel()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	seedEvents(t, openEventsStore(t, path))
 	url, _ := serveEvents(t, path, nil, nil)
 

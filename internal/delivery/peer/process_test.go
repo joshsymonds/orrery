@@ -47,14 +47,14 @@ func TestCallerIdentity(t *testing.T) {
 }
 
 func TestHolderScope(t *testing.T) {
-	const unit = "orrery-hold-step-1.a-0123456789abcdef.scope"
+	const unit = "vada-hold-step-1.a-0123456789abcdef.scope"
 	for _, tc := range []struct{ cgroup, scope, session string }{
 		{"0::/user.slice/app.slice/" + unit + "\n", unit, "step-1.a"},
 		{"1:cpu:/x\n0::/app.slice/" + unit + "/tool\n", unit, "step-1.a"},
-		{"0::/orrery-hold-outer-0123456789abcdef.scope/" + unit + "\n", unit, "step-1.a"},
+		{"0::/vada-hold-outer-0123456789abcdef.scope/" + unit + "\n", unit, "step-1.a"},
 		{"0::/user.slice/session-3.scope\n", "", ""},
 		{"1:name=x:/" + unit + "\n", "", ""},
-		{"0::/orrery-hold-.scope\n", "orrery-hold-.scope", ""},
+		{"0::/vada-hold-.scope\n", "vada-hold-.scope", ""},
 	} {
 		scope := holderScope(tc.cgroup)
 		if scope != tc.scope || scope != "" && sessionOf(scope) != tc.session {
@@ -76,10 +76,10 @@ func TestScopeDecides(t *testing.T) {
 	if err := holder.WritePids(filepath.Join(dir, holder.PidsName), pids); err != nil {
 		t.Fatal(err)
 	}
-	if err := authorizeRole(holders, "role", "orrery-hold-role-0123456789abcdef.scope", line); err != nil {
+	if err := authorizeRole(holders, "role", "vada-hold-role-0123456789abcdef.scope", line); err != nil {
 		t.Errorf("role in its own scope: %v", err)
 	}
-	other := "orrery-hold-other-0123456789abcdef.scope"
+	other := "vada-hold-other-0123456789abcdef.scope"
 	if err := authorizeRole(holders, "role", other, line); !errors.Is(err, errClaim) {
 		t.Errorf("role in another session's scope: %v", err)
 	}

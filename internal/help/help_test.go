@@ -191,7 +191,7 @@ func TestReadmeDailyUseMatchesCard(t *testing.T) {
 // newServerName returns a unique private server name for a test.
 func newServerName(t *testing.T) string {
 	t.Helper()
-	return fmt.Sprintf("orrery-help-%d-%d", os.Getpid(), time.Now().UnixNano())
+	return fmt.Sprintf("vada-help-%d-%d", os.Getpid(), time.Now().UnixNano())
 }
 
 // escapeText returns text as the page writes it. html/template escapes '+' as well as what html.EscapeString escapes.

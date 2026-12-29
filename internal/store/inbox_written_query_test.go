@@ -11,7 +11,7 @@ import (
 
 	"github.com/joshsymonds/vada/internal/store/pgtest"
 
-	fleetv1 "github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1"
+	fleetv1 "github.com/joshsymonds/vada/internal/gen/vada/fleet/v1"
 )
 
 // hostInboxFollowIndexName is the index host_inbox_follow, over each host's items by follow column and then id.
@@ -65,7 +65,7 @@ func idsOf(items []InboxItem) []int64 {
 func TestSettledInboxOfKindBeforePagesNewestFirst(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	f := writtenQueryFixture{s: openWriterAt(t, filepath.Join(t.TempDir(), "orrery.db")), ids: map[string]int64{}}
+	f := writtenQueryFixture{s: openWriterAt(t, filepath.Join(t.TempDir(), "vada.db")), ids: map[string]int64{}}
 	const launch = fleetv1.WorkKind_WORK_KIND_LAUNCH
 	f.queueNamed(t, "l1", "a", launch, "", true)
 	f.queueNamed(t, "w1", "a", fleetv1.WorkKind_WORK_KIND_WRITE, "", true)
@@ -106,7 +106,7 @@ func TestSettledInboxOfKindBeforePlanSearchesHostKindAndID(t *testing.T) {
 	if !ok {
 		t.Fatalf("query ListSettledInboxOfKindBefore is not defined in %s", queryPlanSource)
 	}
-	s := openWriterAt(t, filepath.Join(t.TempDir(), "orrery.db"))
+	s := openWriterAt(t, filepath.Join(t.TempDir(), "vada.db"))
 	details := planDetails(t, s.read.DB, "ListSettledInboxOfKindBefore", text)
 	t.Logf("EXPLAIN of ListSettledInboxOfKindBefore:\n%s", strings.Join(details, "\n"))
 
@@ -126,7 +126,7 @@ func TestSettledInboxOfKindBeforePlanSearchesHostKindAndID(t *testing.T) {
 func TestInboxItemsOfKindBetweenReturnsTheRangeInIDOrder(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	f := writtenQueryFixture{s: openWriterAt(t, filepath.Join(t.TempDir(), "orrery.db")), ids: map[string]int64{}}
+	f := writtenQueryFixture{s: openWriterAt(t, filepath.Join(t.TempDir(), "vada.db")), ids: map[string]int64{}}
 	const follow = fleetv1.WorkKind_WORK_KIND_FOLLOW
 	f.queueNamed(t, "before", "a", follow, "", false)
 	f.queueNamed(t, "lo", "a", follow, "", true)
@@ -175,7 +175,7 @@ func TestInboxItemsOfKindBetweenReturnsTheRangeInIDOrder(t *testing.T) {
 func TestInboxItemsOfFollowsReturnsEveryKindOfTheNamedFollows(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	f := writtenQueryFixture{s: openWriterAt(t, filepath.Join(t.TempDir(), "orrery.db")), ids: map[string]int64{}}
+	f := writtenQueryFixture{s: openWriterAt(t, filepath.Join(t.TempDir(), "vada.db")), ids: map[string]int64{}}
 	f.queueNamed(t, "f1", "a", fleetv1.WorkKind_WORK_KIND_FOLLOW, "", true)
 	f.queueNamed(t, "f2", "a", fleetv1.WorkKind_WORK_KIND_FOLLOW, "", false)
 	f.queueNamed(t, "f3", "a", fleetv1.WorkKind_WORK_KIND_FOLLOW, "", false)

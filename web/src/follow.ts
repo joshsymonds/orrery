@@ -11,7 +11,7 @@ import {
   type SessionsOlderResponse,
   type SessionsWatchConversationResponse,
   type WatchConversationResponse,
-} from "./gen/orrery/v1/orrery_pb";
+} from "./gen/vada/v1/vada_pb";
 
 // Followed names the conversation follow streams. host is the host a pane runs on, which every pane call names; a
 // session's is unused, since serve routes a session by its id.

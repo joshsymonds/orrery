@@ -136,11 +136,11 @@ func TestCommitWaitIsRecordedAsWriterWait(t *testing.T) {
 	if err := receive(t, doneResult); err != nil {
 		t.Fatalf("Commit: %v", err)
 	}
-	if got := scrapeSample(t, provider, "orrery_session_persistence_seconds"); got != 3 {
+	if got := scrapeSample(t, provider, "vada_session_persistence_seconds"); got != 3 {
 		t.Fatalf("persistence = %v seconds, want 3", got)
 	}
-	if got := scrapeSample(t, provider, "orrery_writer_wait_seconds_total"); got != 3 {
-		t.Fatalf("orrery_writer_wait_seconds_total = %v, want 3 (the clock advanced 3 s while Commit waited)", got)
+	if got := scrapeSample(t, provider, "vada_writer_wait_seconds_total"); got != 3 {
+		t.Fatalf("vada_writer_wait_seconds_total = %v, want 3 (the clock advanced 3 s while Commit waited)", got)
 	}
 }
 
@@ -168,8 +168,8 @@ func TestPutBlockedAtLimitIsRecordedAsWriterWait(t *testing.T) {
 	if err := receive(t, blockedResult); err != nil {
 		t.Fatalf("blocked Put after a1 was stored: %v", err)
 	}
-	if got := scrapeSample(t, provider, "orrery_writer_wait_seconds_total"); got != 2 {
-		t.Fatalf("orrery_writer_wait_seconds_total = %v, want 2 (the clock advanced 2 s while Put was blocked)", got)
+	if got := scrapeSample(t, provider, "vada_writer_wait_seconds_total"); got != 2 {
+		t.Fatalf("vada_writer_wait_seconds_total = %v, want 2 (the clock advanced 2 s while Put was blocked)", got)
 	}
 }
 
@@ -184,8 +184,8 @@ func TestBacklogAgeRisesWhileTheApplierFailsAndReturnsToZero(t *testing.T) {
 	ctx := t.Context()
 	checkBacklog := func(want float64) {
 		t.Helper()
-		if got := scrapeSample(t, provider, "orrery_writer_backlog_age_seconds"); got != want {
-			t.Fatalf("orrery_writer_backlog_age_seconds = %v, want %v", got, want)
+		if got := scrapeSample(t, provider, "vada_writer_backlog_age_seconds"); got != want {
+			t.Fatalf("vada_writer_backlog_age_seconds = %v, want %v", got, want)
 		}
 	}
 

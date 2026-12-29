@@ -15,15 +15,15 @@ import (
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/proto"
 
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
-	"github.com/joshsymonds/vada/internal/gen/orrery/v1/orreryv1connect"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
+	"github.com/joshsymonds/vada/internal/gen/vada/v1/vadav1connect"
 	"github.com/joshsymonds/vada/internal/protocol"
 	"github.com/joshsymonds/vada/internal/server"
 	"github.com/joshsymonds/vada/internal/tmuxctl"
 )
 
 // hostPanesList returns the panes that the node of tmux lists, through HostPanesHandler.
-func hostPanesList(t *testing.T, tmux *tmuxctl.Client) []*orreryv1.Pane {
+func hostPanesList(t *testing.T, tmux *tmuxctl.Client) []*vadav1.Pane {
 	t.Helper()
 	return listPanes(t, hostPanesMux(server.HostPanesConfig{Tmux: tmux, Host: "synthetic-host", NewTimer: neverTimer}))
 }
@@ -43,18 +43,18 @@ const (
 
 // panesClient serves handler on an httptest server and returns a generated Panes client whose requests carry
 // allowedLogin and the client header.
-func panesClient(t *testing.T, handler http.Handler) orreryv1connect.PanesClient {
+func panesClient(t *testing.T, handler http.Handler) vadav1connect.PanesClient {
 	t.Helper()
 	srv := httptest.NewServer(handler)
 	t.Cleanup(srv.Close)
 	httpClient := &http.Client{Transport: headerTransport{base: http.DefaultTransport, login: allowedLogin}}
-	return orreryv1connect.NewPanesClient(httpClient, srv.URL)
+	return vadav1connect.NewPanesClient(httpClient, srv.URL)
 }
 
 // listPanes returns the panes Panes.List answers through handler.
-func listPanes(t *testing.T, handler http.Handler) []*orreryv1.Pane {
+func listPanes(t *testing.T, handler http.Handler) []*vadav1.Pane {
 	t.Helper()
-	got, err := panesClient(t, handler).List(t.Context(), connect.NewRequest(&orreryv1.PanesListRequest{}))
+	got, err := panesClient(t, handler).List(t.Context(), connect.NewRequest(&vadav1.PanesListRequest{}))
 	if err != nil {
 		t.Fatalf("Panes.List: %v", err)
 	}
@@ -133,7 +133,7 @@ func TestPanesListErrorParity(t *testing.T) {
 	}
 
 	handler := hostPanesMux(server.HostPanesConfig{Tmux: tmux, Host: "synthetic-host", NewTimer: neverTimer})
-	_, err = panesClient(t, handler).List(t.Context(), connect.NewRequest(&orreryv1.PanesListRequest{}))
+	_, err = panesClient(t, handler).List(t.Context(), connect.NewRequest(&vadav1.PanesListRequest{}))
 	var connectErr *connect.Error
 	if !errors.As(err, &connectErr) {
 		t.Fatalf("Panes.List error = %v, want a *connect.Error", err)
@@ -163,15 +163,15 @@ func TestPanesScreenParity(t *testing.T) {
 
 	cases := []struct {
 		name     string
-		req      *orreryv1.ScreenRequest
+		req      *vadav1.ScreenRequest
 		contains []string
 	}{
-		{"plain", &orreryv1.ScreenRequest{Pane: pane}, []string{synthColor}},
-		{"ansi", &orreryv1.ScreenRequest{Pane: pane, Ansi: true}, []string{synthRed + synthColor}},
-		{"history", &orreryv1.ScreenRequest{Pane: pane, History: historyCount}, []string{historyLine(1), synthColor}},
-		{"ansi and history", &orreryv1.ScreenRequest{Pane: pane, Ansi: true, History: historyCount},
+		{"plain", &vadav1.ScreenRequest{Pane: pane}, []string{synthColor}},
+		{"ansi", &vadav1.ScreenRequest{Pane: pane, Ansi: true}, []string{synthRed + synthColor}},
+		{"history", &vadav1.ScreenRequest{Pane: pane, History: historyCount}, []string{historyLine(1), synthColor}},
+		{"ansi and history", &vadav1.ScreenRequest{Pane: pane, Ansi: true, History: historyCount},
 			[]string{historyLine(1), synthRed + synthColor}},
-		{"history zero", &orreryv1.ScreenRequest{Pane: pane, History: 0}, []string{synthColor}},
+		{"history zero", &vadav1.ScreenRequest{Pane: pane, History: 0}, []string{synthColor}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -199,13 +199,13 @@ func TestPanesScreenErrorParity(t *testing.T) {
 
 	cases := []struct {
 		name    string
-		req     *orreryv1.ScreenRequest
+		req     *vadav1.ScreenRequest
 		code    connect.Code
 		message string
 	}{
-		{"malformed pane id", &orreryv1.ScreenRequest{Pane: "abc"}, connect.CodeInvalidArgument, "malformed pane id"},
-		{"absent pane", &orreryv1.ScreenRequest{Pane: "%999999"}, connect.CodeNotFound, "pane not found"},
-		{"history above 2000", &orreryv1.ScreenRequest{Pane: pane, History: 2001}, connect.CodeInvalidArgument,
+		{"malformed pane id", &vadav1.ScreenRequest{Pane: "abc"}, connect.CodeInvalidArgument, "malformed pane id"},
+		{"absent pane", &vadav1.ScreenRequest{Pane: "%999999"}, connect.CodeNotFound, "pane not found"},
+		{"history above 2000", &vadav1.ScreenRequest{Pane: pane, History: 2001}, connect.CodeInvalidArgument,
 			"bad request query"},
 	}
 	for _, c := range cases {
@@ -249,7 +249,7 @@ func TestPanesScreenInternalErrorParity(t *testing.T) {
 	}
 
 	_, err = hostPanesClient(t, tmux, "synthetic-host").Screen(t.Context(),
-		connect.NewRequest(&orreryv1.ScreenRequest{Pane: "%1"}))
+		connect.NewRequest(&vadav1.ScreenRequest{Pane: "%1"}))
 	var connectErr *connect.Error
 	if !errors.As(err, &connectErr) {
 		t.Fatalf("Panes.Screen error = %v, want a *connect.Error", err)
@@ -278,8 +278,8 @@ const (
 // parityItems returns the items of the conversation writeParityConversation writes, oldest first. Each time is the
 // unix second of its line's stamp: 2026-01-02T03:04:01Z for the first line through 03:04:07Z for the last. A
 // compaction takes the time of its summary line and the trigger and pre-compaction tokens of its boundary.
-func parityItems() []*orreryv1.ConversationItem {
-	return []*orreryv1.ConversationItem{
+func parityItems() []*vadav1.ConversationItem {
+	return []*vadav1.ConversationItem{
 		{Kind: "prompt", Time: 1767323041, Text: synthOrigin},
 		{Kind: "tool", Time: 1767323042, Tool: conversationParityTool, Input: "echo synthetic",
 			Id: conversationParityToolID},
@@ -293,15 +293,15 @@ func parityItems() []*orreryv1.ConversationItem {
 
 // parityConversation returns the conversation answer of writeParityConversation holding items: its opening prompt, its
 // two waiting messages and the context its last usage line sets.
-func parityConversation(items []*orreryv1.ConversationItem) *orreryv1.ConversationResponse {
-	return &orreryv1.ConversationResponse{
+func parityConversation(items []*vadav1.ConversationItem) *vadav1.ConversationResponse {
+	return &vadav1.ConversationResponse{
 		Origin: synthOrigin,
 		Items:  items,
-		Waiting: []*orreryv1.WaitingMessage{
+		Waiting: []*vadav1.WaitingMessage{
 			{Text: synthQueued, Time: 1767323048},
 			{Text: synthCanceled, Time: 1767323049, Canceled: true},
 		},
-		Context: &orreryv1.ConversationContext{Tokens: 4000, Window: 1000000},
+		Context: &vadav1.ConversationContext{Tokens: 4000, Window: 1000000},
 	}
 }
 
@@ -347,11 +347,11 @@ func TestPanesConversationParity(t *testing.T) {
 
 	cases := []struct {
 		name string
-		req  *orreryv1.ConversationRequest
-		want *orreryv1.ConversationResponse
+		req  *vadav1.ConversationRequest
+		want *vadav1.ConversationResponse
 	}{
-		{"limit absent", &orreryv1.ConversationRequest{Pane: pane}, parityConversation(parityItems())},
-		{"limit explicit", &orreryv1.ConversationRequest{Pane: pane, Limit: 3},
+		{"limit absent", &vadav1.ConversationRequest{Pane: pane}, parityConversation(parityItems())},
+		{"limit explicit", &vadav1.ConversationRequest{Pane: pane, Limit: 3},
 			parityConversation(parityItems()[3:])},
 	}
 	for _, c := range cases {
@@ -392,18 +392,18 @@ func TestPanesConversationErrorParity(t *testing.T) {
 
 	cases := []struct {
 		name    string
-		req     *orreryv1.ConversationRequest
+		req     *vadav1.ConversationRequest
 		code    connect.Code
 		message string
 	}{
-		{"limit above 100", &orreryv1.ConversationRequest{Pane: ids["live"], Limit: 101}, connect.CodeInvalidArgument,
+		{"limit above 100", &vadav1.ConversationRequest{Pane: ids["live"], Limit: 101}, connect.CodeInvalidArgument,
 			"bad request query"},
-		{"malformed pane id", &orreryv1.ConversationRequest{Pane: "abc"}, connect.CodeInvalidArgument,
+		{"malformed pane id", &vadav1.ConversationRequest{Pane: "abc"}, connect.CodeInvalidArgument,
 			"malformed pane id"},
-		{"absent pane", &orreryv1.ConversationRequest{Pane: "%999999"}, connect.CodeNotFound, "pane not found"},
-		{"no live session", &orreryv1.ConversationRequest{Pane: ids["unlive"]}, connect.CodeNotFound,
+		{"absent pane", &vadav1.ConversationRequest{Pane: "%999999"}, connect.CodeNotFound, "pane not found"},
+		{"no live session", &vadav1.ConversationRequest{Pane: ids["unlive"]}, connect.CodeNotFound,
 			"no live session"},
-		{"no transcript", &orreryv1.ConversationRequest{Pane: ids["untranscribed"]}, connect.CodeNotFound,
+		{"no transcript", &vadav1.ConversationRequest{Pane: ids["untranscribed"]}, connect.CodeNotFound,
 			"no transcript"},
 	}
 	for _, c := range cases {
@@ -431,7 +431,7 @@ func TestPanesSendTextParity(t *testing.T) {
 	pane, file := startInputPane(t, tmux, "connect", synthScreen)
 	client := hostPanesClient(t, tmux, "synthetic-host")
 
-	_, err := client.SendText(t.Context(), connect.NewRequest(&orreryv1.SendTextRequest{Pane: pane, Text: synthText}))
+	_, err := client.SendText(t.Context(), connect.NewRequest(&vadav1.SendTextRequest{Pane: pane, Text: synthText}))
 	if err != nil {
 		t.Fatalf("Panes.SendText: %v", err)
 	}
@@ -460,7 +460,7 @@ func TestPanesSendTextErrorParity(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
 			_, err := client.SendText(t.Context(),
-				connect.NewRequest(&orreryv1.SendTextRequest{Pane: c.pane, Text: synthText}))
+				connect.NewRequest(&vadav1.SendTextRequest{Pane: c.pane, Text: synthText}))
 			var connectErr *connect.Error
 			if !errors.As(err, &connectErr) {
 				t.Fatalf("Panes.SendText error = %v, want a *connect.Error", err)
@@ -487,13 +487,13 @@ func TestPanesSendKeysParity(t *testing.T) {
 
 	// With expect_question absent, the key reaches the pane.
 	if _, err := client.SendKeys(t.Context(),
-		connect.NewRequest(&orreryv1.SendKeysRequest{Pane: pane, Keys: []string{"a"}})); err != nil {
+		connect.NewRequest(&vadav1.SendKeysRequest{Pane: pane, Keys: []string{"a"}})); err != nil {
 		t.Fatalf("Panes.SendKeys unguarded: %v", err)
 	}
 
 	// With a matching expect_question, the key reaches the pane.
 	hash := protocol.QuestionHash(synthQuestion)
-	guarded := &orreryv1.SendKeysRequest{Pane: pane, Keys: []string{"b"}, ExpectQuestion: &hash}
+	guarded := &vadav1.SendKeysRequest{Pane: pane, Keys: []string{"b"}, ExpectQuestion: &hash}
 	if _, err := client.SendKeys(t.Context(), connect.NewRequest(guarded)); err != nil {
 		t.Fatalf("Panes.SendKeys guarded: %v", err)
 	}
@@ -527,7 +527,7 @@ func TestPanesSendKeysErrorParity(t *testing.T) {
 	}
 	for _, c := range cases {
 		_, err := client.SendKeys(t.Context(),
-			connect.NewRequest(&orreryv1.SendKeysRequest{Pane: c.pane, Keys: c.keys, ExpectQuestion: c.expect}))
+			connect.NewRequest(&vadav1.SendKeysRequest{Pane: c.pane, Keys: c.keys, ExpectQuestion: c.expect}))
 		var connectErr *connect.Error
 		if !errors.As(err, &connectErr) {
 			t.Fatalf("%s: Panes.SendKeys error = %v, want a *connect.Error", c.name, err)
@@ -542,7 +542,7 @@ func TestPanesSendKeysErrorParity(t *testing.T) {
 
 	// Nothing from the refused sends reached the pane, so the next delivery is exactly its own key.
 	if _, err := client.SendKeys(t.Context(),
-		connect.NewRequest(&orreryv1.SendKeysRequest{Pane: pane, Keys: []string{"ok"}})); err != nil {
+		connect.NewRequest(&vadav1.SendKeysRequest{Pane: pane, Keys: []string{"ok"}})); err != nil {
 		t.Fatalf("Panes.SendKeys after refusals: %v", err)
 	}
 	awaitInput(t, paneExited(t, tmux, pane), file, "ok")
@@ -567,7 +567,7 @@ func TestPanesMarkSeenParity(t *testing.T) {
 	before := time.Now().Unix()
 	if _, err := client.MarkSeen(
 		t.Context(),
-		connect.NewRequest(&orreryv1.MarkSeenRequest{Pane: nowPane}),
+		connect.NewRequest(&vadav1.MarkSeenRequest{Pane: nowPane}),
 	); err != nil {
 		t.Fatalf("Panes.MarkSeen absent read_up_to: %v", err)
 	}
@@ -590,7 +590,7 @@ func TestPanesMarkSeenParity(t *testing.T) {
 	for _, step := range steps {
 		readUpTo := step.readUpTo
 		if _, err := client.MarkSeen(t.Context(),
-			connect.NewRequest(&orreryv1.MarkSeenRequest{Pane: pane, ReadUpTo: &readUpTo})); err != nil {
+			connect.NewRequest(&vadav1.MarkSeenRequest{Pane: pane, ReadUpTo: &readUpTo})); err != nil {
 			t.Fatalf("%s: Panes.MarkSeen: %v", step.name, err)
 		}
 		if got := seenOption(t, tmux, pane); got != step.want {
@@ -620,7 +620,7 @@ func TestPanesMarkSeenErrorParity(t *testing.T) {
 	}
 	for _, c := range cases {
 		_, err := client.MarkSeen(t.Context(),
-			connect.NewRequest(&orreryv1.MarkSeenRequest{Pane: c.pane, ReadUpTo: c.readUpTo}))
+			connect.NewRequest(&vadav1.MarkSeenRequest{Pane: c.pane, ReadUpTo: c.readUpTo}))
 		var connectErr *connect.Error
 		if !errors.As(err, &connectErr) {
 			t.Fatalf("%s: Panes.MarkSeen error = %v, want a *connect.Error", c.name, err)
@@ -653,7 +653,7 @@ func TestPanesMarkSeenReportsStoredTime(t *testing.T) {
 	})
 
 	if _, err := client.MarkSeen(t.Context(),
-		connect.NewRequest(&orreryv1.MarkSeenRequest{Pane: nowPane})); err != nil {
+		connect.NewRequest(&vadav1.MarkSeenRequest{Pane: nowPane})); err != nil {
 		t.Fatalf("Panes.MarkSeen absent read_up_to: %v", err)
 	}
 	want := seenOption(t, tmux, nowPane)
@@ -674,7 +674,7 @@ func TestPanesMarkSeenReportsStoredTime(t *testing.T) {
 	for i, step := range steps {
 		readUpTo := step.readUpTo
 		if _, err := client.MarkSeen(t.Context(),
-			connect.NewRequest(&orreryv1.MarkSeenRequest{Pane: pane, ReadUpTo: &readUpTo})); err != nil {
+			connect.NewRequest(&vadav1.MarkSeenRequest{Pane: pane, ReadUpTo: &readUpTo})); err != nil {
 			t.Fatalf("%s: Panes.MarkSeen: %v", step.name, err)
 		}
 		// Each call adds one report, after the absent read_up_to call's.
@@ -697,7 +697,7 @@ func TestPanesMarkSeenReporterErrorAnswersInternal(t *testing.T) {
 	})
 
 	_, err := client.MarkSeen(t.Context(),
-		connect.NewRequest(&orreryv1.MarkSeenRequest{Pane: pane, ReadUpTo: &reported}))
+		connect.NewRequest(&vadav1.MarkSeenRequest{Pane: pane, ReadUpTo: &reported}))
 	var connectErr *connect.Error
 	if !errors.As(err, &connectErr) {
 		t.Fatalf("Panes.MarkSeen error = %v, want a *connect.Error", err)

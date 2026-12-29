@@ -5,7 +5,7 @@ import runpy
 import unittest
 from unittest.mock import Mock
 
-Look = runpy.run_path(str(Path(__file__).with_name("orrery-probe")))["Look"]
+Look = runpy.run_path(str(Path(__file__).with_name("vada-probe")))["Look"]
 
 
 class ReceiptTest(unittest.TestCase):

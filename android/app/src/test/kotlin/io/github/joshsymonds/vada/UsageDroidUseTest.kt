@@ -13,19 +13,19 @@ import io.github.joshsymonds.vada.api.FakeVadaServer
 import io.github.joshsymonds.vada.api.VadaClient
 import io.github.joshsymonds.vada.api.RecordedRequest
 import io.github.joshsymonds.vada.api.Reply
-import io.github.joshsymonds.orrery.gen.orrery.v1.Account
-import io.github.joshsymonds.orrery.gen.orrery.v1.AccountsListResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.AccountsSetDefaultRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.AccountsSetDefaultResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.HostStatusResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.ListHeadlessResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.PanesListResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.RouteContext
-import io.github.joshsymonds.orrery.gen.orrery.v1.RouteRegistry
-import io.github.joshsymonds.orrery.gen.orrery.v1.RouteSeat
-import io.github.joshsymonds.orrery.gen.orrery.v1.RoutesGetResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.UsageReadingsResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.UsageSpendResponse
+import io.github.joshsymonds.vada.gen.vada.v1.Account
+import io.github.joshsymonds.vada.gen.vada.v1.AccountsListResponse
+import io.github.joshsymonds.vada.gen.vada.v1.AccountsSetDefaultRequest
+import io.github.joshsymonds.vada.gen.vada.v1.AccountsSetDefaultResponse
+import io.github.joshsymonds.vada.gen.vada.v1.HostStatusResponse
+import io.github.joshsymonds.vada.gen.vada.v1.ListHeadlessResponse
+import io.github.joshsymonds.vada.gen.vada.v1.PanesListResponse
+import io.github.joshsymonds.vada.gen.vada.v1.RouteContext
+import io.github.joshsymonds.vada.gen.vada.v1.RouteRegistry
+import io.github.joshsymonds.vada.gen.vada.v1.RouteSeat
+import io.github.joshsymonds.vada.gen.vada.v1.RoutesGetResponse
+import io.github.joshsymonds.vada.gen.vada.v1.UsageReadingsResponse
+import io.github.joshsymonds.vada.gen.vada.v1.UsageSpendResponse
 import io.github.joshsymonds.vada.ui.PaneListScreen
 import io.github.joshsymonds.vada.ui.USAGE_BAND_TAG
 import io.github.joshsymonds.vada.ui.USAGE_CONFIRM_CANCEL_TAG
@@ -48,14 +48,14 @@ import org.robolectric.annotation.Config
 /** The fake clock the inbox reads at, in unix seconds. */
 private const val NOW = 1_700_000_000L
 
-private const val PANES_PATH = "/orrery.v1.Panes/List"
-private const val LIST_HEADLESS_PATH = "/orrery.v1.Sessions/ListHeadless"
-private const val HOST_STATUS_PATH = "/orrery.v1.Host/Status"
-private const val ACCOUNTS_LIST_PATH = "/orrery.v1.Accounts/List"
-private const val ACCOUNTS_SET_DEFAULT_PATH = "/orrery.v1.Accounts/SetDefault"
-private const val ROUTES_GET_PATH = "/orrery.v1.Routes/Get"
-private const val USAGE_READINGS_PATH = "/orrery.v1.Usage/Readings"
-private const val USAGE_SPEND_PATH = "/orrery.v1.Usage/Spend"
+private const val PANES_PATH = "/vada.v1.Panes/List"
+private const val LIST_HEADLESS_PATH = "/vada.v1.Sessions/ListHeadless"
+private const val HOST_STATUS_PATH = "/vada.v1.Host/Status"
+private const val ACCOUNTS_LIST_PATH = "/vada.v1.Accounts/List"
+private const val ACCOUNTS_SET_DEFAULT_PATH = "/vada.v1.Accounts/SetDefault"
+private const val ROUTES_GET_PATH = "/vada.v1.Routes/Get"
+private const val USAGE_READINGS_PATH = "/vada.v1.Usage/Readings"
+private const val USAGE_SPEND_PATH = "/vada.v1.Usage/Spend"
 private const val HOST = "example-host"
 
 /** The invented accounts' ids, as the server holds them. The tests name them max-1, pro-1, max-2 and max-3. */
@@ -79,7 +79,7 @@ class UsageDroidUseTest {
     @Before
     fun pointSettingsAtFakeServer() {
         context = ApplicationProvider.getApplicationContext()
-        context.getSharedPreferences("orrery-settings", Context.MODE_PRIVATE).edit().clear().commit()
+        context.getSharedPreferences("vada-settings", Context.MODE_PRIVATE).edit().clear().commit()
         server = FakeVadaServer()
         ServerSettings(context).saveServerUrl(server.baseUrl)
     }

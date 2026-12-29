@@ -1,9 +1,9 @@
 package io.github.joshsymonds.vada.api
 
 import com.connectrpc.Code
-import io.github.joshsymonds.orrery.gen.orrery.v1.UsageSessionTotal as UsageSessionTotalProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.UsageSessionTotalsRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.UsageSessionTotalsResponse
+import io.github.joshsymonds.vada.gen.vada.v1.UsageSessionTotal as UsageSessionTotalProto
+import io.github.joshsymonds.vada.gen.vada.v1.UsageSessionTotalsRequest
+import io.github.joshsymonds.vada.gen.vada.v1.UsageSessionTotalsResponse
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
 import org.junit.Test
@@ -47,11 +47,11 @@ class VadaClientUsageTest {
         assertEquals("POST", request.method)
         assertEquals(procedure, request.rawPath)
         assertEquals("application/proto", request.headers["content-type"])
-        assertEquals("orrery-android", request.headers["x-orrery-client"])
+        assertEquals("vada-android", request.headers["x-vada-client"])
     }
 
     private companion object {
-        const val SESSION_TOTALS = "/orrery.v1.Usage/SessionTotals"
+        const val SESSION_TOTALS = "/vada.v1.Usage/SessionTotals"
 
         /** A total with every kind's list cost set. */
         val SUMMED_PROTO: UsageSessionTotalProto = UsageSessionTotalProto.newBuilder()

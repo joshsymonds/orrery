@@ -10,7 +10,7 @@ import (
 
 	"google.golang.org/protobuf/proto"
 
-	fleetv1 "github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1"
+	fleetv1 "github.com/joshsymonds/vada/internal/gen/vada/fleet/v1"
 )
 
 // followCursor is a cursor item of a host's inbox, as the store reads it back: its follow, its Work and whether a Take has
@@ -49,7 +49,7 @@ func cursorItemsOf(t *testing.T, s *Store, host string) ([]followCursor, []int64
 func TestSessionOutputPushedStoreCursorReplaced(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	s := openWriterAt(t, filepath.Join(t.TempDir(), "orrery.db"))
+	s := openWriterAt(t, filepath.Join(t.TempDir(), "vada.db"))
 	queued := time.Unix(1700005000, 0)
 	const host = "b"
 
@@ -133,7 +133,7 @@ func followFromOf(t *testing.T, s *Store, id string) int64 {
 func TestSessionOutputPushedStoreCursorRaisesFollow(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	s := openWriterAt(t, filepath.Join(t.TempDir(), "orrery.db"))
+	s := openWriterAt(t, filepath.Join(t.TempDir(), "vada.db"))
 	queued := time.Unix(1700005000, 0)
 	const host = "b"
 	follow := queueFollowAt(t, s, host, "s1", 0, queued)

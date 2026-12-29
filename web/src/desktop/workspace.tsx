@@ -40,7 +40,7 @@ function addressOf(row?: AppInputs["rows"][number]): Address {
 
 // Electron partitions local storage by profile and service. Share this
 // preference across its windows without writing any tab or draft state.
-const sizeKey = "orrery.desktop.textSize";
+const sizeKey = "vada.desktop.textSize";
 function readSize(): number {
   try {
     const value = Number(window.localStorage.getItem(sizeKey));

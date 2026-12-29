@@ -19,7 +19,7 @@ const (
 	wakeController = "ctl"
 	wakeHostB      = "b"
 	// wakeColumn is the server column of the pane rows that the tests' tmux socket's panes have.
-	wakeColumn = "-S /tmp/tmux-1000/orrery"
+	wakeColumn = "-S /tmp/tmux-1000/vada"
 	// wakeEvent is the id of the caller event the tests send, and wakeText its text.
 	wakeEvent = "step:synthetic-step"
 	wakeText  = "synthetic text"
@@ -61,7 +61,7 @@ func (p *paneSpy) recorded() []wakeCall {
 // wakeStore opens a migrated store file at a temporary path. The store closes at cleanup.
 func wakeStore(t *testing.T) *store.Store {
 	t.Helper()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	storetest.Seed(t, path)
 	st, err := store.Open(t.Context(), path, storetest.NoSync())
 	if err != nil {

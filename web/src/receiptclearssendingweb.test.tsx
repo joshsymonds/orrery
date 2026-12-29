@@ -21,8 +21,8 @@ import { turn, until as waitUntil } from "./testwait";
 
 const now = 1000;
 const origin = "https://vada.test";
-const sessionWatchPath = "/orrery.v1.Sessions/WatchConversation";
-const paneWatchPath = "/orrery.v1.Panes/WatchConversation";
+const sessionWatchPath = "/vada.v1.Sessions/WatchConversation";
+const paneWatchPath = "/vada.v1.Panes/WatchConversation";
 const sentText = "keep going";
 
 type Clients = ReturnType<typeof createClients>;

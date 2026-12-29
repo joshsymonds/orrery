@@ -262,9 +262,9 @@ async function run(argv: readonly string[]): Promise<number> {
     console.log(parsed.error);
     return 1;
   }
-  const executablePath = process.env.ORRERY_VISUAL_CHROMIUM ?? "";
+  const executablePath = process.env.VADA_VISUAL_CHROMIUM ?? "";
   if (executablePath === "") {
-    console.log("shoot: ORRERY_VISUAL_CHROMIUM is not set: run shoot under the visual devenv profile, as just shoot does");
+    console.log("shoot: VADA_VISUAL_CHROMIUM is not set: run shoot under the visual devenv profile, as just shoot does");
     return 1;
   }
 

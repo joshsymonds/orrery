@@ -4,8 +4,8 @@
 
 import { create } from "@bufbuild/protobuf";
 
-import { type Alert, AlertSchema } from "../gen/orrery/v1/inbox_pb";
-import { type ListedNotice, ListedNoticeSchema, type NoticeKey } from "../gen/orrery/v1/notice_pb";
+import { type Alert, AlertSchema } from "../gen/vada/v1/inbox_pb";
+import { type ListedNotice, ListedNoticeSchema, type NoticeKey } from "../gen/vada/v1/notice_pb";
 import { at } from "./clock";
 
 // noticeHistory is the notice history, newest first, that the notice centre draws and the inbox's alerts are made from.

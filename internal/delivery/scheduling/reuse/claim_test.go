@@ -236,7 +236,7 @@ func TestIncompleteGrantDoesNotShare(t *testing.T) {
 	f := newFixture(t)
 	for name, grant := range map[string]reuse.Grant{
 		"boundary": {Approved: true, Version: "p1"},
-		"version":  {Approved: true, Boundary: "orrery"},
+		"version":  {Approved: true, Boundary: "vada"},
 	} {
 		f.policy.set(func(p *policy) { p.grant = grant })
 		empty(t, f.claim(request(name)).Key)

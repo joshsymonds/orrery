@@ -9,19 +9,19 @@ import (
 
 	"connectrpc.com/connect"
 
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
-	"github.com/joshsymonds/vada/internal/gen/orrery/v1/orreryv1connect"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
+	"github.com/joshsymonds/vada/internal/gen/vada/v1/vadav1connect"
 	"github.com/joshsymonds/vada/internal/push"
 )
 
 // pushConnectClient serves handler on an httptest server and returns a generated Push client whose requests
 // carry the login and client headers the guard requires.
-func pushConnectClient(t *testing.T, handler http.Handler) orreryv1connect.PushClient {
+func pushConnectClient(t *testing.T, handler http.Handler) vadav1connect.PushClient {
 	t.Helper()
 	srv := httptest.NewServer(handler)
 	t.Cleanup(srv.Close)
 	httpClient := &http.Client{Transport: headerTransport{base: http.DefaultTransport, login: allowedLogin}}
-	return orreryv1connect.NewPushClient(httpClient, srv.URL)
+	return vadav1connect.NewPushClient(httpClient, srv.URL)
 }
 
 // storedSubscription returns the stored subscription for endpoint, failing the test when none is stored.
@@ -41,10 +41,10 @@ func storedSubscription(t *testing.T, store *push.Store, endpoint string) push.S
 }
 
 // connectRegister registers endpoint with fresh keys through Push.Register and fails the test on error.
-func connectRegister(t *testing.T, client orreryv1connect.PushClient, endpoint string) {
+func connectRegister(t *testing.T, client vadav1connect.PushClient, endpoint string) {
 	t.Helper()
 	p256dh, auth := pushKeys(t)
-	if _, err := client.Register(t.Context(), connect.NewRequest(&orreryv1.RegisterRequest{
+	if _, err := client.Register(t.Context(), connect.NewRequest(&vadav1.RegisterRequest{
 		Endpoint: endpoint, P256Dh: p256dh, Auth: auth,
 	})); err != nil {
 		t.Fatalf("Push.Register %q: %v", endpoint, err)
@@ -61,7 +61,7 @@ func TestPushRegisterParity(t *testing.T) {
 	endpoint := "https://" + pushHost + "/synthetic-topic-parity-connect"
 	p256dh, auth := pushKeys(t)
 
-	if _, err := client.Register(t.Context(), connect.NewRequest(&orreryv1.RegisterRequest{
+	if _, err := client.Register(t.Context(), connect.NewRequest(&vadav1.RegisterRequest{
 		Endpoint: endpoint, P256Dh: p256dh, Auth: auth,
 	})); err != nil {
 		t.Fatalf("Push.Register: %v", err)
@@ -72,7 +72,7 @@ func TestPushRegisterParity(t *testing.T) {
 		t.Fatalf("Push.Register stored keys %q and %q, want %q and %q", stored.P256dh, stored.Auth, p256dh, auth)
 	}
 
-	if _, err := client.Unregister(t.Context(), connect.NewRequest(&orreryv1.UnregisterRequest{
+	if _, err := client.Unregister(t.Context(), connect.NewRequest(&vadav1.UnregisterRequest{
 		Endpoint: endpoint,
 	})); err != nil {
 		t.Fatalf("Push.Unregister: %v", err)
@@ -93,14 +93,14 @@ func TestPushUnregisterParity(t *testing.T) {
 	connectRegister(t, client, kept)
 	assertStored(t, store, removed, kept)
 
-	if _, err := client.Unregister(t.Context(), connect.NewRequest(&orreryv1.UnregisterRequest{
+	if _, err := client.Unregister(t.Context(), connect.NewRequest(&vadav1.UnregisterRequest{
 		Endpoint: removed,
 	})); err != nil {
 		t.Fatalf("Push.Unregister: %v", err)
 	}
 	assertStored(t, store, kept)
 
-	if _, err := client.Unregister(t.Context(), connect.NewRequest(&orreryv1.UnregisterRequest{
+	if _, err := client.Unregister(t.Context(), connect.NewRequest(&vadav1.UnregisterRequest{
 		Endpoint: kept,
 	})); err != nil {
 		t.Fatalf("Push.Unregister: %v", err)
@@ -173,7 +173,7 @@ func TestPushRegisterErrorParity(t *testing.T) {
 
 			store := newPushStore(t)
 			client := pushConnectClient(t, newHandlerWithStore(t, newTmuxClient(t), store))
-			_, err := client.Register(t.Context(), connect.NewRequest(&orreryv1.RegisterRequest{
+			_, err := client.Register(t.Context(), connect.NewRequest(&vadav1.RegisterRequest{
 				Endpoint: tc.endpoint, P256Dh: tc.p256dh, Auth: tc.auth,
 			}))
 			assertRPCError(t, "Push.Register", err, tc.code, tc.message)
@@ -203,7 +203,7 @@ func TestPushUnregisterErrorParity(t *testing.T) {
 			kept := "https://" + pushHost + "/synthetic-topic-parity-kept"
 			connectRegister(t, client, kept)
 
-			_, err := client.Unregister(t.Context(), connect.NewRequest(&orreryv1.UnregisterRequest{
+			_, err := client.Unregister(t.Context(), connect.NewRequest(&vadav1.UnregisterRequest{
 				Endpoint: tc.endpoint,
 			}))
 			assertRPCError(t, "Push.Unregister", err, connect.CodeNotFound, "endpoint not registered")

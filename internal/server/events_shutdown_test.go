@@ -11,8 +11,8 @@ import (
 
 	"connectrpc.com/connect"
 
-	enginev1connect "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1/enginev1connect"
-	"github.com/joshsymonds/vada/internal/gen/orrery/v1/orreryv1connect"
+	enginev1connect "github.com/joshsymonds/vada/internal/gen/vada/engine/v1/enginev1connect"
+	"github.com/joshsymonds/vada/internal/gen/vada/v1/vadav1connect"
 	"github.com/joshsymonds/vada/internal/server"
 	"github.com/joshsymonds/vada/internal/store"
 )
@@ -116,12 +116,12 @@ func countUntilEnd(t *testing.T, w *watch) (int, error) {
 
 func TestShutdownEndsEveryOpenStream(t *testing.T) {
 	t.Parallel()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openFilledEventStore(t, path, "big", shutdownReplayCount, writeBigEvents)
 	shutdown := make(chan struct{})
 	_, changes := startChanges(t, s)
 	srv := startShutdownServer(t, path, changes, shutdown)
-	events := orreryv1connect.NewEventsClient(guardedHTTPClient(), srv.URL)
+	events := vadav1connect.NewEventsClient(guardedHTTPClient(), srv.URL)
 
 	replaying := openWatch(t, events, 0)
 	if got := replaying.next(t).GetSeq(); got != 1 {
@@ -148,7 +148,7 @@ func TestShutdownEndsEveryOpenStream(t *testing.T) {
 // replay once the client drains it, and the stream would deliver every event before the end.
 func TestShutdownEndsReplayBetweenSends(t *testing.T) {
 	t.Parallel()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	openFilledEventStore(t, path, "big", shutdownReplayCount, writeBigEvents)
 	shutdown := make(chan struct{})
 	srv := startStalledShutdownServer(t, path, nil, shutdown)
@@ -156,7 +156,7 @@ func TestShutdownEndsReplayBetweenSends(t *testing.T) {
 		base:  stalledTransport(make(chan net.Conn, deadlineConnCapacity)),
 		login: allowedLogin,
 	}}
-	replaying := openWatch(t, orreryv1connect.NewEventsClient(stalledHTTP, srv.URL), 0)
+	replaying := openWatch(t, vadav1connect.NewEventsClient(stalledHTTP, srv.URL), 0)
 	if got := replaying.next(t).GetSeq(); got != 1 {
 		t.Fatalf("replayed message: seq %d, want 1", got)
 	}
@@ -174,11 +174,11 @@ func TestShutdownEndsReplayBetweenSends(t *testing.T) {
 
 func TestNilShutdownKeepsFollowing(t *testing.T) {
 	t.Parallel()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openEventStore(t, path)
 	seedEvents(t, s, 2)
 	_, changes := startChanges(t, s)
-	events := orreryv1connect.NewEventsClient(guardedHTTPClient(), startServer(t, path, changes))
+	events := vadav1connect.NewEventsClient(guardedHTTPClient(), startServer(t, path, changes))
 
 	w := openWatch(t, events, 3)
 	w.wantRefresh(t, 3)

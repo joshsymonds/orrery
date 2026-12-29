@@ -17,7 +17,7 @@ let
 in
 
 {
-  env.ORRERY_REVIEW_TYPESCRIPT = "${pkgs.typescript_5}/lib/node_modules/typescript/lib/typescript.js";
+  env.VADA_REVIEW_TYPESCRIPT = "${pkgs.typescript_5}/lib/node_modules/typescript/lib/typescript.js";
   packages = [
     pkgs.buf
     pkgs.esbuild
@@ -48,8 +48,8 @@ in
 
   # Go's module and build caches are shared across worktrees under a common
   # path, so a new worktree does not redownload modules or rebuild the cache.
-  env.GOMODCACHE = "${builtins.getEnv "HOME"}/.cache/orrery/mod";
-  env.GOCACHE = "${builtins.getEnv "HOME"}/.cache/orrery/build";
+  env.GOMODCACHE = "${builtins.getEnv "HOME"}/.cache/vada/mod";
+  env.GOCACHE = "${builtins.getEnv "HOME"}/.cache/vada/build";
 
   # The store's SQLite driver, mattn/go-sqlite3, builds its pre-update hook, which records the rows each write moves,
   # only under sqlite_preupdate_hook; without it the hook is a no-op, and internal/store refuses to compile (see
@@ -67,7 +67,7 @@ in
   # line of its own (internal/store/sqlitestats.go). CONTRIBUTING.md has the reason. scripts/lint.sh drops -trimpath
   # for golangci-lint alone: lint reads a cgo package's source through this cache, whose //line directives name the
   # checkout that built it.
-  env.ORRERY_MERMAID = import ./mermaid.nix pkgs;
+  env.VADA_MERMAID = import ./mermaid.nix pkgs;
   env.GOFLAGS = "-trimpath -tags=sqlite_preupdate_hook,libsqlite3";
   env.CGO_CFLAGS = "-O2 -g -I${pkgs.sqlite.dev}/include";
   env.CGO_LDFLAGS = "-L${pkgs.sqlite.out}/lib -Wl,-rpath,${pkgs.sqlite.out}/lib";
@@ -78,7 +78,7 @@ in
   # golangci-lint v2.15.0: a second copy linted with the first copy's cache took 7 CPU s against 571 cold, and still
   # reported an unused function added in the second copy. A cgo package names its directory (its `#cgo CFLAGS:
   # -I${SRCDIR}` line), so it is analysed again in each checkout. CONTRIBUTING.md has the reason.
-  env.GOLANGCI_LINT_CACHE = "${builtins.getEnv "HOME"}/.cache/orrery/golangci-lint";
+  env.GOLANGCI_LINT_CACHE = "${builtins.getEnv "HOME"}/.cache/vada/golangci-lint";
 
   # `nix develop` exported SHELL as bash. Tests that attach tmux clients through
   # script(1) run their command with $SHELL, so keep it bash rather than the

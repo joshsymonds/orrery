@@ -11,8 +11,8 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.drawable.Icon
 import android.os.Bundle
-import io.github.joshsymonds.orrery.MainActivity
-import io.github.joshsymonds.orrery.push.AlertSeenReceiver
+import io.github.joshsymonds.vada.MainActivity
+import io.github.joshsymonds.vada.push.AlertSeenReceiver
 import io.github.joshsymonds.vada.R
 import io.github.joshsymonds.vada.api.AlertShade
 import io.github.joshsymonds.vada.push.PushNotifier.Companion.ACTION_KEY
@@ -365,19 +365,19 @@ class PushNotifier(private val context: Context) : AlertShade {
         const val QUESTIONS_CHANNEL_NAME = "Questions and failures"
         const val REST_CHANNEL_NAME = "Everything else"
         private const val UNREADABLE_ASK = "asks you a question"
-        const val ACTION_KEY = "io.github.joshsymonds.orrery.action.KEY"
-        const val ACTION_REPLY = "io.github.joshsymonds.orrery.action.REPLY"
-        const val EXTRA_PANE = "io.github.joshsymonds.orrery.extra.PANE"
-        const val EXTRA_SESSION = "io.github.joshsymonds.orrery.extra.SESSION"
-        const val EXTRA_KEY = "io.github.joshsymonds.orrery.extra.KEY"
-        const val EXTRA_QUESTION_HASH = "io.github.joshsymonds.orrery.extra.QUESTION_HASH"
-        const val EXTRA_NOTIFICATION_ID = "io.github.joshsymonds.orrery.extra.NOTIFICATION_ID"
-        const val EXTRA_TIME = "io.github.joshsymonds.orrery.extra.TIME"
-        const val EXTRA_ALERT_ID = "io.github.joshsymonds.orrery.extra.ALERT_ID"
-        const val EXTRA_DIR = "io.github.joshsymonds.orrery.extra.DIR"
-        const val EXTRA_HOST = "io.github.joshsymonds.orrery.extra.HOST"
-        const val EXTRA_REQUEST = "io.github.joshsymonds.orrery.extra.REQUEST"
-        const val EXTRA_ANSWER = "io.github.joshsymonds.orrery.extra.ANSWER"
+        const val ACTION_KEY = "io.github.joshsymonds.vada.action.KEY"
+        const val ACTION_REPLY = "io.github.joshsymonds.vada.action.REPLY"
+        const val EXTRA_PANE = "io.github.joshsymonds.vada.extra.PANE"
+        const val EXTRA_SESSION = "io.github.joshsymonds.vada.extra.SESSION"
+        const val EXTRA_KEY = "io.github.joshsymonds.vada.extra.KEY"
+        const val EXTRA_QUESTION_HASH = "io.github.joshsymonds.vada.extra.QUESTION_HASH"
+        const val EXTRA_NOTIFICATION_ID = "io.github.joshsymonds.vada.extra.NOTIFICATION_ID"
+        const val EXTRA_TIME = "io.github.joshsymonds.vada.extra.TIME"
+        const val EXTRA_ALERT_ID = "io.github.joshsymonds.vada.extra.ALERT_ID"
+        const val EXTRA_DIR = "io.github.joshsymonds.vada.extra.DIR"
+        const val EXTRA_HOST = "io.github.joshsymonds.vada.extra.HOST"
+        const val EXTRA_REQUEST = "io.github.joshsymonds.vada.extra.REQUEST"
+        const val EXTRA_ANSWER = "io.github.joshsymonds.vada.extra.ANSWER"
         const val REMOTE_INPUT_KEY = "reply"
         private const val ALERT_TAG_PREFIX = "alert:"
         private const val ACCOUNT_TAG_PREFIX = "account:"

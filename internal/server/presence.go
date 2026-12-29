@@ -9,17 +9,17 @@ import (
 	"connectrpc.com/connect"
 
 	"github.com/joshsymonds/vada/internal/clientinbox"
-	enginev1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
-	"github.com/joshsymonds/vada/internal/gen/orrery/engine/v1/enginev1connect"
-	v1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
-	orreryv1connect "github.com/joshsymonds/vada/internal/gen/orrery/v1/orreryv1connect"
+	enginev1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
+	"github.com/joshsymonds/vada/internal/gen/vada/engine/v1/enginev1connect"
+	v1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
+	vadav1connect "github.com/joshsymonds/vada/internal/gen/vada/v1/vadav1connect"
 	"github.com/joshsymonds/vada/internal/protocol"
 )
 
 // presenceNegativeAge is the message Presence.Report answers an age below zero with.
 const presenceNegativeAge = "input age is negative"
 
-// presenceServer answers orrery.v1.Presence by dating each input at the clock's time less its age. A report that
+// presenceServer answers vada.v1.Presence by dating each input at the clock's time less its age. A report that
 // carries a device is also forwarded to devices, under timeout.
 type presenceServer struct {
 	report  InputReporter
@@ -29,7 +29,7 @@ type presenceServer struct {
 	logger  *slog.Logger
 }
 
-// registerPresence routes orrery.v1.Presence on mux, reporting each input to cfg.ReportInput, dating it by now, and
+// registerPresence routes vada.v1.Presence on mux, reporting each input to cfg.ReportInput, dating it by now, and
 // forwarding each device's report to cfg.DeviceCommands. It returns the path it routes.
 func registerPresence(mux *http.ServeMux, cfg Config, now func() time.Time) string {
 	timeout := cfg.ControlTimeout
@@ -43,7 +43,7 @@ func registerPresence(mux *http.ServeMux, cfg Config, now func() time.Time) stri
 	service := presenceServer{
 		report: cfg.ReportInput, now: now, devices: cfg.DeviceCommands, timeout: timeout, logger: logger,
 	}
-	path, handler := orreryv1connect.NewPresenceHandler(service, cfg.HandlerOptions...)
+	path, handler := vadav1connect.NewPresenceHandler(service, cfg.HandlerOptions...)
 	mux.Handle(path, handler)
 	return path
 }
@@ -51,7 +51,7 @@ func registerPresence(mux *http.ServeMux, cfg Config, now func() time.Time) stri
 // Report answers Presence.Report. A negative age is refused with invalid_argument and reports nothing. Otherwise the
 // input is dated at the clock's time less the age, in unix seconds, and reported with the viewing key the request
 // names, unless that time is not after the unix epoch. The subtraction runs in milliseconds and only when the age is
-// below the clock's time, so no age overflows. A request that carries X-Orrery-Device also forwards the report to the
+// below the clock's time, so no age overflows. A request that carries X-Vada-Device also forwards the report to the
 // engine's Devices.Report, and a failed forward is logged while the report still answers ok.
 func (s presenceServer) Report(
 	ctx context.Context,

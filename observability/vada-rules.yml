@@ -1,0 +1,126 @@
+# Prometheus alert rules for Vada (vadad and vada serve). Series names are
+# frozen by the telemetry package. Each alert's labels are the scrape's job and
+# instance plus severity, and host on the host inbox alert, which names the host
+# whose inbox is behind, and role, section and reason on the refused prompt alert,
+# and role and section on the heavy prompt alert. Each summary is a fixed string,
+# except the CPU summary, which names the job and the rate from the alert's value,
+# the host inbox summary, which names the host, and the two prompt summaries, which
+# name the prompt's role and section, and the refusal's reason, from the labels.
+# The heavy prompt summary also lists, through a query, every role and section over
+# the line in the last hour.
+groups:
+  - name: vada
+    rules:
+      # More than 5 push failures, all classes, in the last 10 minutes.
+      - alert: VadaPushFailing
+        expr: sum by (job, instance) (increase(vada_push_failures_total[10m])) > 5
+        labels:
+          severity: warning
+        annotations:
+          summary: "More than 5 Vada push failures in 10 minutes."
+
+      # Fires once per start. Ready after more than 10 s, and within 10 minutes of READY, or not READY
+      # more than 10 s after start. The 10-minute bound keeps a slow start from alerting for the life of
+      # the process. The lower bound drops a ready timestamp ahead of the evaluation time.
+      - alert: VadaStartSlow
+        expr: |
+          (
+            ((vada_ready_timestamp_seconds - vada_start_timestamp_seconds) > 10)
+            and ((time() - vada_ready_timestamp_seconds) >= 0)
+            and ((time() - vada_ready_timestamp_seconds) < 600)
+          )
+          or
+          (
+            ((time() - vada_start_timestamp_seconds) > 10)
+            and (vada_ready_timestamp_seconds == 0)
+          )
+        labels:
+          severity: warning
+        annotations:
+          summary: "Vada took over 10 seconds to become ready, or has not become ready 10 seconds after start."
+
+      # Any holder loss in the last 15 minutes.
+      - alert: VadaHolderLost
+        expr: sum by (job, instance) (increase(vada_holder_losses_total[15m])) > 0
+        labels:
+          severity: warning
+        annotations:
+          summary: "Vada lost its holder within the last 15 minutes."
+
+      # Callers waiting more than half of wall time over 5 minutes, or the oldest unstored op older than 10 s.
+      - alert: VadaWriterStalled
+        expr: |
+          sum by (job, instance) (rate(vada_writer_wait_seconds_total[5m])) > 0.5
+          or
+          max by (job, instance) (vada_writer_backlog_age_seconds) > 10
+        labels:
+          severity: warning
+        annotations:
+          summary: "Vada writer is stalled: callers wait over half of wall time, or the oldest unstored op is over 10 seconds old."
+
+      # A process above 0.3 of a core, averaged over 10 minutes, for 15 minutes.
+      - alert: VadaCPUHigh
+        expr: sum by (job, instance) (rate(process_cpu_seconds_total[10m])) > 0.3
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: 'A Vada process ({{ $labels.job }}) has used {{ $value | printf "%.2f" }} CPU cores for 15 minutes.'
+
+      # An online host's oldest untaken inbox item has waited over 5 minutes. The host label names the host whose
+      # inbox is behind, and the summary names it too.
+      - alert: VadaHostInboxBehind
+        expr: max by (job, instance, host) (vada_host_inbox_oldest_age_seconds) > 300
+        labels:
+          severity: warning
+        annotations:
+          summary: "Host {{ $labels.host }} has had work waiting in its inbox for over 5 minutes."
+
+      # A prompt Claude refused, by role, section and terminal reason: a refusal in the last 15 minutes, or a series
+      # whose first appearance holds one, since increase has no value over a range that holds only one sample.
+      - alert: VadaPromptRefused
+        expr: |
+          sum by (job, instance, role, section, reason) (increase(vada_prompt_refused_total[15m])) > 0
+          or
+          (
+            sum by (job, instance, role, section, reason) (vada_prompt_refused_total)
+            unless
+            sum by (job, instance, role, section, reason) (vada_prompt_refused_total offset 15m)
+          ) > 0
+        labels:
+          severity: warning
+        annotations:
+          summary: "Vada prompt was refused: role {{ $labels.role }}, section {{ $labels.section }}, terminal reason {{ $labels.reason }}."
+
+      # A prompt over 256 KiB in the last hour, by role and section: the prompts counted in vada_prompt_bytes_count
+      # less those in its le="262144" bucket, which rises in the window, or a series whose first appearance holds one.
+      # The summary names this series' role and section, and lists every role and section over the line in the last
+      # hour, so the notice names them all whichever alert is kept.
+      - alert: VadaPromptHeavy
+        expr: |
+          (
+            sum by (job, instance, role, section) (increase(vada_prompt_bytes_count[1h]))
+            - sum by (job, instance, role, section) (increase(vada_prompt_bytes_bucket{le="262144"}[1h]))
+          ) > 0
+          or
+          (
+            (
+              sum by (job, instance, role, section) (vada_prompt_bytes_count)
+              - sum by (job, instance, role, section) (vada_prompt_bytes_bucket{le="262144"})
+            ) > 0
+            unless
+            sum by (job, instance, role, section) (vada_prompt_bytes_count offset 1h)
+          )
+        labels:
+          severity: warning
+        annotations:
+          summary: >-
+            Vada prompt over 256 KiB: role {{ $labels.role }}, section {{ $labels.section }}.
+            Over 256 KiB in the last hour: {{ range $i, $s := query `
+            (sum by (job, instance, role, section) (increase(vada_prompt_bytes_count[1h]))
+            - sum by (job, instance, role, section) (increase(vada_prompt_bytes_bucket{le="262144"}[1h]))) > 0
+            or
+            ((sum by (job, instance, role, section) (vada_prompt_bytes_count)
+            - sum by (job, instance, role, section) (vada_prompt_bytes_bucket{le="262144"})) > 0
+            unless sum by (job, instance, role, section) (vada_prompt_bytes_count offset 1h))
+            ` }}{{ if $i }}, {{ end }}{{ $s.Labels.role }}/{{ $s.Labels.section }}{{ end }}.

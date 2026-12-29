@@ -9,7 +9,7 @@ import (
 
 // TestMain gives the package's tests private provider settings, and builds Vada once for the package when a run
 // selects a test whose session runs under vada holder: the speak-label test and the two waits-label tests start a
-// session, which finds `orrery` beside the test binary or on PATH. A run that selects none of them skips the build.
+// session, which finds `vada` beside the test binary or on PATH. A run that selects none of them skips the build.
 func TestMain(m *testing.M) {
 	os.Exit(holdertest.Main(m,
 		"TestInferenceUsageJourney",

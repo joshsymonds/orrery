@@ -27,7 +27,7 @@ type Pane struct {
 // exactly when the state changes, a handled update reads the pane's state in one tmux invocation and writes its own
 // options, then extra, then runs then, all in one more, and its stdout is what then printed. A dialog-open update and
 // an idle or shell update to a pane that is neither working nor waiting make no transition and write none of the
-// pane's state options. Every update that binds the pane also records its foreground command in @orrery_command: the
+// pane's state options. Every update that binds the pane also records its foreground command in @vada_command: the
 // registry binds a pane only while its Claude's process lives, and a Claude in a pane holds its foreground, so tmux
 // reads Claude's own name there (see protocol.ClaudeGone).
 func ApplyPane(
@@ -153,7 +153,7 @@ func held(pane Pane) bool {
 	return !pane.Unbound && pane.Status == paneregistry.StatusBusy && pane.Turn.TurnEnd != 0
 }
 
-// heldOption returns the write of the @orrery_held option: the unix seconds of the turn's end while pane is held (see
+// heldOption returns the write of the @vada_held option: the unix seconds of the turn's end while pane is held (see
 // held), and unset otherwise.
 func heldOption(pane Pane) tmuxctl.OptionWrite {
 	if !held(pane) {
@@ -162,7 +162,7 @@ func heldOption(pane Pane) tmuxctl.OptionWrite {
 	return tmuxctl.Set(protocol.OptionHeld, strconv.FormatInt(pane.Turn.TurnEnd, 10))
 }
 
-// toolOption returns the write of the @orrery_tool option for the turn's open call tool, which is unset when there is no
+// toolOption returns the write of the @vada_tool option for the turn's open call tool, which is unset when there is no
 // call or the pane is done.
 func toolOption(tool *panetranscript.Tool, to protocol.State) (tmuxctl.OptionWrite, error) {
 	if tool == nil || to == protocol.StateDone {
@@ -175,7 +175,7 @@ func toolOption(tool *panetranscript.Tool, to protocol.State) (tmuxctl.OptionWri
 	return tmuxctl.Set(protocol.OptionTool, string(data)), nil
 }
 
-// questionOption returns the write of the @orrery_question option: the question of questionCall, or unset when there is
+// questionOption returns the write of the @vada_question option: the question of questionCall, or unset when there is
 // none.
 func questionOption(pane Pane) (tmuxctl.OptionWrite, error) {
 	call, ok := questionCall(pane)

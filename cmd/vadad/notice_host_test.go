@@ -204,7 +204,7 @@ func wantLines(t *testing.T, sinks *paneSinks, want ...route.Line) {
 func TestNoticeHostTwoPanes(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	f := subscribedInbox(t, openPaneStore(t, filepath.Join(t.TempDir(), "orrery.db")))
+	f := subscribedInbox(t, openPaneStore(t, filepath.Join(t.TempDir(), "vada.db")))
 	sinks := f.clock
 	hub := newInboxHostRelay(t, f)
 
@@ -256,7 +256,7 @@ func TestNoticeHostTwoPanes(t *testing.T) {
 func TestNoticeHostPaneOnlyReports(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	f := subscribedInbox(t, openPaneStore(t, filepath.Join(t.TempDir(), "orrery.db")))
+	f := subscribedInbox(t, openPaneStore(t, filepath.Join(t.TempDir(), "vada.db")))
 	sinks := f.clock
 	hub := newInboxHostRelay(t, f)
 	controller := notice.Key{Pane: noticeHostPane, Host: noticeHostController}

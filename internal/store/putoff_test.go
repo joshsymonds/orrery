@@ -24,7 +24,7 @@ func assertPutOffMarks(t *testing.T, path string, want []PutOffMark) {
 func TestNotNowStorePutOffAndBringBack(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openWriterAt(t, path)
 	headlessAt := time.Unix(1700000100, 0)
 	paneAt := time.Unix(1700000200, 0)
@@ -53,7 +53,7 @@ func TestNotNowStorePutOffAndBringBack(t *testing.T) {
 func TestNotNowStoreKeepsOneMarkPerHost(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openWriterAt(t, path)
 	at := time.Unix(1700000200, 0)
 	key := PaneQuestionKey("abc", 1700000000)
@@ -75,7 +75,7 @@ func TestNotNowStoreKeepsOneMarkPerHost(t *testing.T) {
 func TestNotNowStoreRefusesBadKindOrEmptyID(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openWriterAt(t, path)
 	at := time.Unix(1700000000, 0)
 	for _, tc := range []struct {
@@ -99,7 +99,7 @@ func TestNotNowStoreRefusesBadKindOrEmptyID(t *testing.T) {
 func TestNotNowHeadlessRequestID(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openWriterAt(t, path)
 	at := time.Unix(1700000000, 0)
 	if err := s.ApplyEngine(ctx, []EngineOp{

@@ -11,7 +11,7 @@ import (
 func TestEngineStateWithoutReasonClearsTheReason(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	s := openWriterAt(t, filepath.Join(t.TempDir(), "orrery.db"))
+	s := openWriterAt(t, filepath.Join(t.TempDir(), "vada.db"))
 	apply := func(ops ...EngineOp) {
 		t.Helper()
 		if err := s.ApplyEngine(ctx, ops, engineNowAt()); err != nil {

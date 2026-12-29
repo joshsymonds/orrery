@@ -4,12 +4,12 @@ import (
 	"strings"
 	"testing"
 
-	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
+	v1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
 )
 
 func TestDeliveryClosureStaleDirector(t *testing.T) {
 	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	p.repair(t)
 	p.accept(t)
@@ -50,7 +50,7 @@ func TestDeliveryClosureStaleDirector(t *testing.T) {
 	d.send(t, fields{"prose": "Delivered"})
 	p.returned(t, d.Session)
 	wantExit(t, daemon.stop(t), 0)
-	daemon = p.startOrreryd(t, true)
+	daemon = p.startVadad(t, true)
 	p.returned(t, first.Session)
 	code, list := p.request(t, "Inspect", fields{})
 	if code != 200 || strings.Contains(list, `"list"`) {
@@ -60,7 +60,7 @@ func TestDeliveryClosureStaleDirector(t *testing.T) {
 
 func TestDeliveryClosureStopRoute(t *testing.T) {
 	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	p.repair(t)
 	r := p.next(t, "Reviewer", "candidate")
@@ -168,7 +168,7 @@ func TestDeliveryClosureRetainedCorrection(t *testing.T) {
 
 func TestDeliveryClosureSummaryOnly(t *testing.T) {
 	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	p.repair(t)
 	r := p.next(t, "Reviewer", "candidate")

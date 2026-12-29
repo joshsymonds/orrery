@@ -14,14 +14,14 @@ import io.github.joshsymonds.vada.api.FakeVadaServer
 import io.github.joshsymonds.vada.api.VadaClient
 import io.github.joshsymonds.vada.awaitExactlyOne
 import io.github.joshsymonds.vada.awaitUntil
-import io.github.joshsymonds.orrery.gen.orrery.v1.HostEntry as HostEntryProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.HostStat as HostStatProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.HostStatusResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.ListHeadlessResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.ListResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.NoticesListResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.Pane as PaneProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.PanesListResponse
+import io.github.joshsymonds.vada.gen.vada.v1.HostEntry as HostEntryProto
+import io.github.joshsymonds.vada.gen.vada.v1.HostStat as HostStatProto
+import io.github.joshsymonds.vada.gen.vada.v1.HostStatusResponse
+import io.github.joshsymonds.vada.gen.vada.v1.ListHeadlessResponse
+import io.github.joshsymonds.vada.gen.vada.v1.ListResponse
+import io.github.joshsymonds.vada.gen.vada.v1.NoticesListResponse
+import io.github.joshsymonds.vada.gen.vada.v1.Pane as PaneProto
+import io.github.joshsymonds.vada.gen.vada.v1.PanesListResponse
 import io.github.joshsymonds.vada.mainThreadAndroidComposeRule
 import io.github.joshsymonds.vada.ui.theme.VadaTokens
 import org.junit.Assert.assertEquals
@@ -45,11 +45,11 @@ import org.robolectric.annotation.GraphicsMode
 class HostsDroidOfflineRowsTest {
     private companion object {
         const val NOW = 1_700_000_000L
-        const val HOST_STATUS = "/orrery.v1.Host/Status"
-        const val PANES_LIST = "/orrery.v1.Panes/List"
-        const val LIST_HEADLESS = "/orrery.v1.Sessions/ListHeadless"
-        const val SESSIONS_LIST = "/orrery.v1.Sessions/List"
-        const val NOTICES_LIST = "/orrery.v1.Notices/List"
+        const val HOST_STATUS = "/vada.v1.Host/Status"
+        const val PANES_LIST = "/vada.v1.Panes/List"
+        const val LIST_HEADLESS = "/vada.v1.Sessions/ListHeadless"
+        const val SESSIONS_LIST = "/vada.v1.Sessions/List"
+        const val NOTICES_LIST = "/vada.v1.Notices/List"
         const val CONVO_ID = "synthetic-convo"
         const val PANE_ID = "%7"
 
@@ -184,7 +184,7 @@ class HostsDroidOfflineRowsTest {
             .setCwd("/home/user/lighthouse")
             .setCommand("claude")
             .setClaudeSession("synthetic-claude")
-            .setOrreryId(CONVO_ID)
+            .setVadaId(CONVO_ID)
             .setState("working")
             .setLabel("Lamp dimmer")
             .setChanged(NOW - 120)

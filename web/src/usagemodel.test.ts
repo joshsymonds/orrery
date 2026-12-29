@@ -10,8 +10,8 @@ import {
   type Account,
   type RouteRegistry,
   type RouteSeat,
-} from "./gen/orrery/v1/accounts_pb";
-import { UsageReadingSchema, UsageSeatSpendSchema, type UsageReading, type UsageSeatSpend } from "./gen/orrery/v1/usage_pb";
+} from "./gen/vada/v1/accounts_pb";
+import { UsageReadingSchema, UsageSeatSpendSchema, type UsageReading, type UsageSeatSpend } from "./gen/vada/v1/usage_pb";
 import { bandRows, defaultRow, isCurrent, levelOf, spendTotals } from "./usagemodel";
 import { noUsage, type UsageData } from "./usagedata";
 

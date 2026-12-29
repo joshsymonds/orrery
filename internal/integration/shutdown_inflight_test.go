@@ -25,7 +25,7 @@ const (
 
 // printHeldScript is a claude whose done judge and summary runs, one-shot runs that save no session, append
 // a line with their pid and argv, its newlines made spaces, to print.pids beside it and then become a sleep that
-// only a signal ends, as a slow real run is when systemd stops orreryd. Every other run, a session's, a session
+// only a signal ends, as a slow real run is when systemd stops vadad. Every other run, a session's, a session
 // title's or headline's, and the step's purpose run among them, is the engine's fake claude, which the script's one
 // argument names: haiku's runs hold --system-prompt too, so matching that flag would hold them all.
 const printHeldScript = `#!/bin/sh
@@ -44,19 +44,19 @@ esac
 exec %s "$@"
 `
 
-// TestOrrerydStopEndsWithJudgeAndSummaryInFlight stops orreryd as systemd does, with a pane's summary run and that
-// pane's done judge in flight: SIGTERM to orreryd and to every process of its unit, which takes the runs, while a step's
+// TestVadadStopEndsWithJudgeAndSummaryInFlight stops vadad as systemd does, with a pane's summary run and that
+// pane's done judge in flight: SIGTERM to vadad and to every process of its unit, which takes the runs, while a step's
 // session runs its turn on under its holder's scope. The forced order: the step's turn holds; a prompt starts the pane's
-// summary run, which holds; the pane's Stop routes a done notice whose judge holds; only then does the stop come. orreryd
+// summary run, which holds; the pane's Stop routes a done notice whose judge holds; only then does the stop come. vadad
 // must exit 0, having logged every shutdown phase it started done.
-func TestOrrerydStopEndsWithJudgeAndSummaryInFlight(t *testing.T) {
+func TestVadadStopEndsWithJudgeAndSummaryInFlight(t *testing.T) {
 	t.Parallel()
 	r := newStepReadoptRig(t)
 	claude := filepath.Join(r.f.root, "claude-held")
 	writeFile(t, claude, fmt.Sprintf(printHeldScript, shellQuote(r.f.fakeClaude)), 0o700)
 	r.f.fakeClaude = claude
 	pids := filepath.Join(r.f.root, "print.pids")
-	daemon := r.f.startOrreryd(t, true, "--holder-scope", r.scope, "--judge-delay", judgeDelay)
+	daemon := r.f.startVadad(t, true, "--holder-scope", r.scope, "--judge-delay", judgeDelay)
 
 	id := r.startStep(t, stepReadoptPrompt)
 	t.Cleanup(func() { clearHolder(t, filepath.Join(r.stateDir, "holders", id)) })
@@ -94,7 +94,7 @@ func TestOrrerydStopEndsWithJudgeAndSummaryInFlight(t *testing.T) {
 
 	daemon.asked.Store(true)
 	if err = daemon.cmd.Process.Signal(syscall.SIGTERM); err != nil {
-		t.Fatalf("SIGTERM orreryd: %v", err)
+		t.Fatalf("SIGTERM vadad: %v", err)
 	}
 	// systemd signals every process of the unit that still runs; a one-shot run may have ended on its own by now.
 	for _, run := range heldRuns(t, pids) {
@@ -151,7 +151,7 @@ func heldRun(t *testing.T, path, mark string) bool {
 
 // signalHeldRun waits until print.pids at path records the n-th held run whose argv holds mark, then sends that run
 // SIGTERM. A run ended this way fails, and its request settles, as a run that ends on its own does.
-func signalHeldRun(t *testing.T, daemon *orreryProcess, path, mark string, n int) {
+func signalHeldRun(t *testing.T, daemon *vadaProcess, path, mark string, n int) {
 	t.Helper()
 	var run int
 	waittest.Until(t, daemon.done, fmt.Sprintf("held run %d with %s", n, mark), func() bool {

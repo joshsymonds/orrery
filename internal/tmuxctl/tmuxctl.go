@@ -84,11 +84,11 @@ const listFormat = "#{pane_id}" + listFieldSeparator +
 // Listed is one pane from List: its Pane, plus the per-pane options serve reads with it.
 type Listed struct {
 	protocol.Pane
-	// VadaID is the pane's @orrery_id, or "" when unset.
+	// VadaID is the pane's @vada_id, or "" when unset.
 	VadaID string
-	// Transcript is the pane's @orrery_transcript, or "" when unset.
+	// Transcript is the pane's @vada_transcript, or "" when unset.
 	Transcript string
-	// TurnStart is the unix seconds in the pane's @orrery_turn_start, or 0 when unset.
+	// TurnStart is the unix seconds in the pane's @vada_turn_start, or 0 when unset.
 	TurnStart int64
 }
 

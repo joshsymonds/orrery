@@ -9,10 +9,10 @@ default:
     @just --list
 
 # Run golangci-lint through scripts/lint.sh, which runs it without -trimpath, over the packages named, or over the whole
-# module when none is named. ORRERY_LINT_GOCACHE and ORRERY_LINT_CACHE, when set, replace the build cache and the lint
+# module when none is named. VADA_LINT_GOCACHE and VADA_LINT_CACHE, when set, replace the build cache and the lint
 # cache, because the devenv shell that runs a recipe reloads GOCACHE and GOLANGCI_LINT_CACHE from its snapshot.
 lint *pkgs:
-    GOCACHE="${ORRERY_LINT_GOCACHE:-$GOCACHE}" GOLANGCI_LINT_CACHE="${ORRERY_LINT_CACHE:-$GOLANGCI_LINT_CACHE}" scripts/lint.sh {{pkgs}}
+    GOCACHE="${VADA_LINT_GOCACHE:-$GOCACHE}" GOLANGCI_LINT_CACHE="${VADA_LINT_CACHE:-$GOLANGCI_LINT_CACHE}" scripts/lint.sh {{pkgs}}
 
 # Lint and vet a fixture module in copies that share the Go build cache and the lint cache, with the repository's
 # GOFLAGS, so no copy reads another checkout's cgo output. scripts/lint-cache-test.sh holds the cases.
@@ -31,7 +31,7 @@ holder-scope-test:
 
 # Replay the Vada alert rules against their promtool unit tests.
 alert-check:
-    promtool test rules observability/orrery-rules.test.yml
+    promtool test rules observability/vada-rules.test.yml
 
 # Run tests with race and coverage, and enforce at least 80% total coverage
 # excluding cmd/ entry points and the generated code in internal/gen.
@@ -73,22 +73,22 @@ proto-breaking:
 
     # buf reads the previous tag's module from a directory, so the check does not depend on a .git path, which is a
     # file in a linked worktree.
-    dir=$(mktemp -d /tmp/orrery-breaking.XXXXXX)
+    dir=$(mktemp -d /tmp/vada-breaking.XXXXXX)
     trap 'rm -rf "$dir"' EXIT
     git archive "$previous" proto | tar -x -C "$dir"
     cd proto && buf breaking --against "$dir/proto"
 
 # Regenerate the store's typed queries (internal/store/sqlcgen) from its SQL, and from proto/ the typed API (internal/gen)
-# and the typed clients of the app (android/app/src/main/java) and the web page (web/src/gen), both orrery.v1 only. Each buf
+# and the typed clients of the app (android/app/src/main/java) and the web page (web/src/gen), both vada.v1 only. Each buf
 # output is removed first, so the code of a deleted proto goes with it. internal/gen keeps its hand-written doc.go files.
 generate:
     sqlc generate
     find internal/gen -type f \( -name '*.pb.go' -o -name '*.connect.go' \) -delete
     cd proto && buf generate
-    rm -rf android/app/src/main/java/io/github/joshsymonds/orrery/gen
-    cd proto && buf generate --template buf.gen.android.yaml --path orrery/v1
+    rm -rf android/app/src/main/java/io/github/joshsymonds/vada/gen
+    cd proto && buf generate --template buf.gen.android.yaml --path vada/v1
     rm -rf web/src/gen
-    cd proto && buf generate --template buf.gen.web.yaml --path orrery/v1
+    cd proto && buf generate --template buf.gen.web.yaml --path vada/v1
 
 # Fail when the generated store code drifts from its SQL.
 sqlc-diff:
@@ -197,7 +197,7 @@ _catalog-build:
     rm -rf web/build/catalog
     mkdir -p web/build/catalog
     cp web/src/catalog/index.html web/build/catalog/index.html
-    cp web/diagram/* "$ORRERY_MERMAID"/* web/build/catalog/
+    cp web/diagram/* "$VADA_MERMAID"/* web/build/catalog/
     esbuild web/src/catalog/main.tsx web/src/style.css --bundle --format=esm --outdir=web/build/catalog "--entry-names=[name]" "--loader:.ttf=file" "--asset-names=[name]" --log-level=warning
 
 # Serve the story catalog at HOST:PORT and rebuild it on each edit. The index lists every story and frames the one the hash
@@ -234,7 +234,7 @@ check-resume: check-setup check-lint check-generated cover-resume check-web chec
     cat test-artifacts/test-budget.lines
 
 # Stop the tmux servers tests started and outlived: a test binary that is killed, times out or panics runs no cleanup,
-# and its -L server runs on as a daemon. Only a server named orrery-<word>(-<word>)*-<pid>-<hex>, as tests name theirs,
+# and its -L server runs on as a daemon. Only a server named vada-<word>(-<word>)*-<pid>-<hex>, as tests name theirs,
 # whose test binary <pid> is gone is stopped, with SIGTERM and then SIGKILL (internal/tmuxtest.Reaper). check and
 # check-changed run it first.
 reap-test-tmux:
@@ -242,7 +242,7 @@ reap-test-tmux:
 
 # Kill the Vada holders tests started and outlived: a test binary that is killed, times out or panics runs neither
 # its cleanup nor holdertest.Main's leak check, and a holder detaches and runs on until its idle timeout. Only a holder
-# run from orrery in a test scratch directory orrery-holder-bin-<pid>-<digits> whose test binary <pid> is gone is killed
+# run from vada in a test scratch directory vada-holder-bin-<pid>-<digits> whose test binary <pid> is gone is killed
 # (internal/holdertest.Reaper). check and check-changed run it first.
 reap-test-holders:
     go run ./internal/holdertest/cmd/holderreap
@@ -261,7 +261,7 @@ check-changed BASE="": reap-test-tmux reap-test-holders
 lint-test:
     scripts/lint-test.sh
 
-# Test scripts/test-deadline.sh, the go test -exec program that, with ORRERY_TEST_CPU_FILE set, records each test
+# Test scripts/test-deadline.sh, the go test -exec program that, with VADA_TEST_CPU_FILE set, records each test
 # binary's CPU seconds.
 test-deadline-test:
     scripts/test-deadline-test.sh
@@ -286,14 +286,14 @@ lint-moved-checkout-test:
 [script]
 test-budget-update: reap-test-tmux reap-test-holders
     # Keep the per-run directory short enough for tmux Unix socket names.
-    dir=$(mktemp -d /var/tmp/orrery.XXXXXX)
+    dir=$(mktemp -d /var/tmp/vada.XXXXXX)
     trap 'rm -rf "$dir"' EXIT
     inputs=$(scripts/test-budget.sh inputs)
     for run in 1 2; do
         mkdir "$dir/$run"
         : >"$dir/run$run"
         rc=0
-        env -u TMUX -u TMUX_PANE TMPDIR=/var/tmp TMUX_TMPDIR="$dir/$run" ORRERY_TEST_HOLDER_DIR="$dir/$run" ORRERY_TEST_CPU_FILE="$dir/run$run" scripts/test-deadline.sh go test -exec "$PWD/scripts/test-deadline.sh" -timeout=8m -count=1 -race -covermode=atomic -coverpkg=./... -coverprofile="$dir/cover$run.out" ./... || rc=$?
+        env -u TMUX -u TMUX_PANE TMPDIR=/var/tmp TMUX_TMPDIR="$dir/$run" VADA_TEST_HOLDER_DIR="$dir/$run" VADA_TEST_CPU_FILE="$dir/run$run" scripts/test-deadline.sh go test -exec "$PWD/scripts/test-deadline.sh" -timeout=8m -count=1 -race -covermode=atomic -coverpkg=./... -coverprofile="$dir/cover$run.out" ./... || rc=$?
         if [ "$rc" -ne 0 ]; then
             echo "test-budget-update: run $run failed (exit $rc); testdata/test-budget.json is unchanged" >&2
             exit "$rc"
@@ -309,12 +309,12 @@ android-test:
     nix develop .#android -c gradle -p android assembleDebug lintDebug test
 
 # Build the debug APK and install it on the connected device. A fresh install
-# starts with $VADA_DEFAULT_SERVER (legacy $ORRERY_DEFAULT_SERVER) as its server address (an install that
+# starts with $VADA_DEFAULT_SERVER as its server address (an install that
 # saved one in settings keeps it); unset, the app asks for the server. The
 # build names itself by the newest tag, which Settings shows as the version.
 android-install:
     nix develop .#android -c bash -ceu '\
-        gradle -p android assembleDebug -Pvada.defaultServer="${VADA_DEFAULT_SERVER-${ORRERY_DEFAULT_SERVER:-}}" -Pvada.version="$(git describe --tags --abbrev=0)"; \
+        gradle -p android assembleDebug -Pvada.defaultServer="${VADA_DEFAULT_SERVER:-}" -Pvada.version="$(git describe --tags --abbrev=0)"; \
         adb install -r android/app/build/outputs/apk/debug/app-debug.apk'
 
 # Regenerate the Vada Mono subsets (Regular, Bold, Italic) of Maple Mono NF from the flake's pinned nixpkgs, renamed
@@ -371,7 +371,7 @@ tui-shots:
     <?xml version="1.0"?>
     <!DOCTYPE fontconfig SYSTEM "fonts.dtd">
     <fontconfig>
-      <dir>$ORRERY_TUI_FONT_DIR</dir>
+      <dir>$VADA_TUI_FONT_DIR</dir>
       <cachedir>$tmp/fontcache</cachedir>
       <selectfont>
         <acceptfont>
@@ -386,7 +386,7 @@ tui-shots:
     family="$(fc-match -f '%{family}' 'Maple Mono NF')"
     case "$family" in
         "Maple Mono NF" | "Maple Mono NF,"*) ;;
-        *) echo "tui-shots: fc-match resolves 'Maple Mono NF' to '$family'; ORRERY_TUI_FONT_DIR must hold Maple Mono NF" >&2; exit 1 ;;
+        *) echo "tui-shots: fc-match resolves 'Maple Mono NF' to '$family'; VADA_TUI_FONT_DIR must hold Maple Mono NF" >&2; exit 1 ;;
     esac
 
     # ttyd (VHS's terminal) needs its libwebsockets plugin directory on the library path.
@@ -394,19 +394,19 @@ tui-shots:
     export LD_LIBRARY_PATH="$lwsdir${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 
     # The tape's shell and VHS's browser keep their temporary files in $tmp.
-    export TMPDIR="$tmp" COLORTERM=truecolor XDG_STATE_HOME=/tmp/orrery-tui-shots/state
+    export TMPDIR="$tmp" COLORTERM=truecolor XDG_STATE_HOME=/tmp/vada-tui-shots/state
     unset TMUX TMUX_PANE
 
     mkdir "$tmp/bin"
-    go build -o "$tmp/bin/orrery" ./cmd/vada
+    go build -o "$tmp/bin/vada" ./cmd/vada
     export PATH="$tmp/bin:$PATH"
 
     bash docs/tui/fixture.sh start
 
     # Read the expected rows from the private server before VHS runs, so the
     # fixture and this check cannot drift apart.
-    tmux -S /tmp/orrery-tui-shots/tmux.sock list-panes -a -F '#{pane_current_path}' | sort -u > "$tmp/projects.txt"
-    tmux -S /tmp/orrery-tui-shots/tmux.sock list-panes -a -F '#{@orrery_label}' | sort -u > "$tmp/labels.txt"
+    tmux -S /tmp/vada-tui-shots/tmux.sock list-panes -a -F '#{pane_current_path}' | sort -u > "$tmp/projects.txt"
+    tmux -S /tmp/vada-tui-shots/tmux.sock list-panes -a -F '#{@vada_label}' | sort -u > "$tmp/labels.txt"
     if [ ! -s "$tmp/projects.txt" ] || [ ! -s "$tmp/labels.txt" ]; then
         echo "tui-shots: the fixture server reports no panes; docs/img/tree.png is unchanged" >&2
         exit 1

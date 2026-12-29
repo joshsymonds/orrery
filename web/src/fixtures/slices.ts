@@ -1,13 +1,13 @@
 // The fixture slices: the data the in-memory fixture transport answers with, one field per answer. sampleSlices is the
 // set the transport serves when it is given none.
 
-import type { Schedule, ScheduleRun } from "../gen/orrery/v1/schedules_pb";
+import type { Schedule, ScheduleRun } from "../gen/vada/v1/schedules_pb";
 import { create, type MessageInitShape } from "@bufbuild/protobuf";
 import type { Code } from "@connectrpc/connect";
 
-import type { Account, RouteRegistry } from "../gen/orrery/v1/accounts_pb";
-import type { Alert } from "../gen/orrery/v1/inbox_pb";
-import type { UsageReading, UsageSeatSpend } from "../gen/orrery/v1/usage_pb";
+import type { Account, RouteRegistry } from "../gen/vada/v1/accounts_pb";
+import type { Alert } from "../gen/vada/v1/inbox_pb";
+import type { UsageReading, UsageSeatSpend } from "../gen/vada/v1/usage_pb";
 import {
   type HostStatusResponse,
   type ListHeadlessResponse,
@@ -18,7 +18,7 @@ import {
   type PickerRowSchema,
   type SessionsWatchConversationResponse,
   type WatchConversationResponse,
-} from "../gen/orrery/v1/orrery_pb";
+} from "../gen/vada/v1/vada_pb";
 import { accounts, registry } from "./accounts";
 import { host } from "./host";
 import { inboxAlerts, stackAlerts } from "./notices";
@@ -38,7 +38,7 @@ export type AskAnswer =
 
 // Slices is the data a fixture transport answers with. asks holds the answer Picker.Ask gives for each words, and words with
 // no entry are refused. fail holds the procedures that answer Unavailable, and hold the procedures that stay unanswered until
-// their call aborts, each named as "orrery.v1.Panes/List".
+// their call aborts, each named as "vada.v1.Panes/List".
 export interface Slices {
   readonly panes: PanesListResponse;
   readonly sessions: ListResponse;

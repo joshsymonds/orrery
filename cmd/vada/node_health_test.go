@@ -16,8 +16,8 @@ import (
 
 	"github.com/joshsymonds/vada/internal/exectest"
 	"github.com/joshsymonds/vada/internal/fleetctl"
-	fleetv1 "github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1"
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
+	fleetv1 "github.com/joshsymonds/vada/internal/gen/vada/fleet/v1"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
 )
 
 // nodeHealthStatsOutput is what the fake host status command prints: two stats, the second with no percent.
@@ -108,7 +108,7 @@ func TestHealthInboxNodeSendsHealth(t *testing.T) {
 
 	want := &fleetv1.Health{
 		Time: timestamppb.New(at),
-		Stats: []*orreryv1.HostStat{
+		Stats: []*vadav1.HostStat{
 			{Label: "cpu", Value: "42%", Percent: proto.Float64(42), Level: "ok"},
 			{Label: "net", Value: "1.2 MB/s", Level: "ok"},
 		},

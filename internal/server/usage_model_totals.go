@@ -8,7 +8,7 @@ import (
 
 	"connectrpc.com/connect"
 
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
 	"github.com/joshsymonds/vada/internal/ledger"
 	"github.com/joshsymonds/vada/internal/store"
 )
@@ -33,8 +33,8 @@ type modelUse struct {
 // invalid argument.
 func (u usageServer) ModelTotals(
 	ctx context.Context,
-	req *connect.Request[orreryv1.UsageModelTotalsRequest],
-) (*connect.Response[orreryv1.UsageModelTotalsResponse], error) {
+	req *connect.Request[vadav1.UsageModelTotalsRequest],
+) (*connect.Response[vadav1.UsageModelTotalsResponse], error) {
 	if u.ledger == nil || u.sessions == nil {
 		return nil, listError(connect.CodeUnavailable, usageUnavailable)
 	}
@@ -57,7 +57,7 @@ func (u usageServer) ModelTotals(
 	if err != nil {
 		return nil, listError(connect.CodeInternal, "read session uses")
 	}
-	return connect.NewResponse(&orreryv1.UsageModelTotalsResponse{Totals: mergeModelTotals(totals, uses)}), nil
+	return connect.NewResponse(&vadav1.UsageModelTotalsResponse{Totals: mergeModelTotals(totals, uses)}), nil
 }
 
 // mergeModelTotals sums totals by model and by the use uses gives each total's Claude session, and returns the sums as
@@ -65,7 +65,7 @@ func (u usageServer) ModelTotals(
 func mergeModelTotals(
 	totals []ledger.ModelSessionTotal,
 	uses map[string]store.SessionUse,
-) []*orreryv1.UsageModelTotal {
+) []*vadav1.UsageModelTotal {
 	merged := map[modelUse]*ledger.ModelTotal{}
 	for _, total := range totals {
 		key := modelUseOf(total.Model, total.ClaudeSession, uses)
@@ -89,7 +89,7 @@ func mergeModelTotals(
 	slices.SortFunc(keys, func(a, b modelUse) int {
 		return cmp.Or(cmp.Compare(a.model, b.model), cmp.Compare(a.kind, b.kind), cmp.Compare(a.role, b.role))
 	})
-	answered := make([]*orreryv1.UsageModelTotal, 0, len(keys))
+	answered := make([]*vadav1.UsageModelTotal, 0, len(keys))
 	for _, key := range keys {
 		answered = append(answered, modelTotalMessage(key, merged[key]))
 	}
@@ -114,8 +114,8 @@ func modelUseOf(model, claudeSession string, uses map[string]store.SessionUse) m
 }
 
 // modelTotalMessage returns the message of the total of key's requests.
-func modelTotalMessage(key modelUse, total *ledger.ModelTotal) *orreryv1.UsageModelTotal {
-	return &orreryv1.UsageModelTotal{
+func modelTotalMessage(key modelUse, total *ledger.ModelTotal) *vadav1.UsageModelTotal {
+	return &vadav1.UsageModelTotal{
 		Model:                 key.model,
 		ReasoningTokens:       total.ReasoningTokens,
 		ReasoningReports:      total.ReasoningReports,

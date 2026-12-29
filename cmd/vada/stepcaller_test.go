@@ -48,7 +48,7 @@ func (stepCallerSessions) Stop(context.Context, string) error { return nil }
 // server, then the steps, then the writer, then the store.
 func startStepCallerSteps(t *testing.T) (string, *store.Store) {
 	t.Helper()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	storetest.Seed(t, path)
 	s, err := store.Open(t.Context(), path, storetest.NoSync())
 	if err != nil {
@@ -79,7 +79,7 @@ func startStepCallerSteps(t *testing.T) (string, *store.Store) {
 		Worktrees: t.TempDir(),
 	})
 	t.Cleanup(steps.Close)
-	daemon := filepath.Join(t.TempDir(), "orreryd.sock")
+	daemon := filepath.Join(t.TempDir(), "vadad.sock")
 	serveSessionServices(t, daemon, enginehost.ServeConfig{Steps: steps})
 	return daemon, s
 }
@@ -185,11 +185,11 @@ func TestStepCallerMCPStepStartRecordsTheRowOfItsCaller(t *testing.T) {
 			name: "tmux pane names its pane row",
 			setup: func(t *testing.T, s *store.Store) (map[string]string, string) {
 				t.Helper()
-				pane := store.Pane{ID: "orrery-1", Pane: "%3"}
-				if err := s.SyncPane(t.Context(), "-S /tmp/tmux-1000/orrery-test", pane, stepCallerAt()); err != nil {
+				pane := store.Pane{ID: "vada-1", Pane: "%3"}
+				if err := s.SyncPane(t.Context(), "-S /tmp/tmux-1000/vada-test", pane, stepCallerAt()); err != nil {
 					t.Fatalf("SyncPane: %v", err)
 				}
-				return map[string]string{"TMUX": "/tmp/tmux-1000/orrery-test,4242,0", "TMUX_PANE": "%3"}, "orrery-1"
+				return map[string]string{"TMUX": "/tmp/tmux-1000/vada-test,4242,0", "TMUX_PANE": "%3"}, "vada-1"
 			},
 		},
 	}

@@ -46,7 +46,7 @@ func TestGradleEnvironThroughHost(t *testing.T) {
 	want := []string{
 		"MkdirAll " + home,
 		"ReadFile " + filepath.Join(machine, "gradle.properties"),
-		"WriteFile " + filepath.Join(home, "gradle.properties.orrery-writing"),
+		"WriteFile " + filepath.Join(home, "gradle.properties.vada-writing"),
 		"Rename " + filepath.Join(home, "gradle.properties"),
 		"ReadDir " + filepath.Join(machine, "init.d"),
 		"ReadDir " + filepath.Join(home, "init.d"),

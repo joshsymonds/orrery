@@ -16,8 +16,8 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"github.com/joshsymonds/vada/internal/conversation"
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
-	"github.com/joshsymonds/vada/internal/gen/orrery/v1/orreryv1connect"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
+	"github.com/joshsymonds/vada/internal/gen/vada/v1/vadav1connect"
 	"github.com/joshsymonds/vada/internal/store"
 	"github.com/joshsymonds/vada/internal/storetest"
 )
@@ -51,8 +51,8 @@ func rowContextLine(input int) string {
 }
 
 // rowContextFigure is the figure of a row whose newest assistant line counts tokens.
-func rowContextFigure(tokens int64) *orreryv1.ConversationContext {
-	return &orreryv1.ConversationContext{Tokens: tokens, Window: rowContextWindow}
+func rowContextFigure(tokens int64) *vadav1.ConversationContext {
+	return &vadav1.ConversationContext{Tokens: tokens, Window: rowContextWindow}
 }
 
 // countReads returns a read seam that counts its calls in count and reads through read.
@@ -73,17 +73,17 @@ func rowContextClient(
 	reader *store.Reader,
 	home string,
 	read func(string) (conversation.Context, error),
-) orreryv1connect.SessionsClient {
+) vadav1connect.SessionsClient {
 	t.Helper()
 	now := func() time.Time { return time.Unix(rowContextAt, 0) }
-	path, handler := orreryv1connect.NewSessionsHandler(sessionsServer{
+	path, handler := vadav1connect.NewSessionsHandler(sessionsServer{
 		reader: reader, home: home, now: now, contexts: newContextCache(read),
 	})
 	mux := http.NewServeMux()
 	mux.Handle(path, handler)
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
-	return orreryv1connect.NewSessionsClient(srv.Client(), srv.URL)
+	return vadav1connect.NewSessionsClient(srv.Client(), srv.URL)
 }
 
 // rowContextStore writes the store at path with a pane row whose transcript is panePath, and a headless session
@@ -155,24 +155,24 @@ func appendRowContextLine(t *testing.T, path, line string) {
 // fails the test when either call fails or either row is missing.
 func listRowContexts(
 	t *testing.T,
-	client orreryv1connect.SessionsClient,
-) (*orreryv1.Session, *orreryv1.HeadlessSession) {
+	client vadav1connect.SessionsClient,
+) (*vadav1.Session, *vadav1.HeadlessSession) {
 	t.Helper()
-	list, err := client.List(t.Context(), connect.NewRequest(&orreryv1.ListRequest{}))
+	list, err := client.List(t.Context(), connect.NewRequest(&vadav1.ListRequest{}))
 	if err != nil {
 		t.Fatalf("List: %v", err)
 	}
-	headless, err := client.ListHeadless(t.Context(), connect.NewRequest(&orreryv1.ListHeadlessRequest{}))
+	headless, err := client.ListHeadless(t.Context(), connect.NewRequest(&vadav1.ListHeadlessRequest{}))
 	if err != nil {
 		t.Fatalf("ListHeadless: %v", err)
 	}
-	var pane *orreryv1.Session
+	var pane *vadav1.Session
 	for _, row := range list.Msg.GetSessions() {
 		if row.GetId() == rowContextPaneID {
 			pane = row
 		}
 	}
-	var session *orreryv1.HeadlessSession
+	var session *vadav1.HeadlessSession
 	for _, row := range headless.Msg.GetSessions() {
 		if row.GetId() == rowContextHeadless {
 			session = row
@@ -190,7 +190,7 @@ func TestRowContextBothListsServeTheFigure(t *testing.T) {
 	panePath := filepath.Join(t.TempDir(), "pane.jsonl")
 	writeRowContextTranscript(t, panePath, rowContextLine(1234))
 	writeRowContextTranscript(t, rowContextHeadlessPath(home), rowContextLine(2468))
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	rowContextStore(t, path, panePath)
 
 	var reads atomic.Int64
@@ -211,7 +211,7 @@ func TestRowContextUnchangedTranscriptIsNotReadAgain(t *testing.T) {
 	panePath := filepath.Join(t.TempDir(), "pane.jsonl")
 	writeRowContextTranscript(t, panePath, rowContextLine(1234))
 	writeRowContextTranscript(t, rowContextHeadlessPath(home), rowContextLine(2468))
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	rowContextStore(t, path, panePath)
 
 	var reads atomic.Int64
@@ -248,7 +248,7 @@ func TestRowContextAppendedTranscriptIsReadOnce(t *testing.T) {
 	panePath := filepath.Join(t.TempDir(), "pane.jsonl")
 	writeRowContextTranscript(t, panePath, rowContextLine(1234))
 	writeRowContextTranscript(t, rowContextHeadlessPath(home), rowContextLine(2468))
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	rowContextStore(t, path, panePath)
 
 	var reads atomic.Int64
@@ -281,7 +281,7 @@ func TestRowContextRewrittenSameSizeTranscriptIsReadAgain(t *testing.T) {
 	panePath := filepath.Join(t.TempDir(), "pane.jsonl")
 	writeRowContextTranscript(t, panePath, rowContextLine(1111))
 	writeRowContextTranscript(t, rowContextHeadlessPath(home), rowContextLine(2468))
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	rowContextStore(t, path, panePath)
 
 	var reads atomic.Int64
@@ -309,7 +309,7 @@ func TestRowContextMissingTranscriptCarriesNoFigure(t *testing.T) {
 	t.Parallel()
 	// The pane's transcript is absent on this host, and the headless session's transcript was never written.
 	panePath := filepath.Join(t.TempDir(), "absent", "pane.jsonl")
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	rowContextStore(t, path, panePath)
 
 	var reads atomic.Int64
@@ -333,7 +333,7 @@ func TestRowContextFailedReadIsNotReportedOrRepeated(t *testing.T) {
 	panePath := filepath.Join(t.TempDir(), "pane.jsonl")
 	writeRowContextTranscript(t, panePath, rowContextLine(1234))
 	writeRowContextTranscript(t, rowContextHeadlessPath(home), rowContextLine(2468))
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	rowContextStore(t, path, panePath)
 
 	var reads atomic.Int64

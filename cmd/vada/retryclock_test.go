@@ -39,7 +39,7 @@ func (c *retryClock) After(d time.Duration) <-chan time.Time {
 // passed on the clock, then exits 1. The waits the clock counted cover exactly rpcretry.Window.
 func TestRetryClockWaitsOutTheWindowOnAMissingDaemon(t *testing.T) {
 	t.Parallel()
-	daemon := filepath.Join(t.TempDir(), "orreryd.sock")
+	daemon := filepath.Join(t.TempDir(), "vadad.sock")
 	clock := newRetryClock()
 	var stdout, stderr bytes.Buffer
 	code := runWithClock([]string{"--socket", daemon, "session", "say", "some-session", "hello"}, nil, &stdout, &stderr,

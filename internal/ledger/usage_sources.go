@@ -88,7 +88,7 @@ type UsageSource struct {
 // Membership binds a claim to its reporting path. Never apply one provider's key to another
 // provider's claim, or promote stored billing evidence alone to a verified provider login.
 func (a Attribution) Membership(provider Provider, at int64) UsageSource {
-	path := fmt.Sprintf("orrery:source:v1:%q:%q:%q:%q:%q:%q", provider, a.Kind, a.Host, a.Seat,
+	path := fmt.Sprintf("vada:source:v1:%q:%q:%q:%q:%q:%q", provider, a.Kind, a.Host, a.Seat,
 		a.StoredKind, a.StoredAccountID)
 	sourceKey := fmt.Sprintf("source:%x", sha256.Sum256([]byte(path)))
 	scope := UsageScope{Provider: provider, Key: sourceKey}
@@ -359,7 +359,7 @@ func observationSource(
 	// is only a reporting path, even when its owner is known.
 	if src.Key == src.SourceKey && pathInfo.Kind == SourceGateway && pathInfo.StoredKind == StoredSubscription &&
 		provider == ProviderClaude && (pathInfo.Provider == "" || pathInfo.Provider == provider) {
-		path := fmt.Sprintf("orrery:stored:v1:%q:%q", provider, pathInfo.StoredAccountID)
+		path := fmt.Sprintf("vada:stored:v1:%q:%q", provider, pathInfo.StoredAccountID)
 		src.Key = fmt.Sprintf("stored:%x", sha256.Sum256([]byte(path)))
 	}
 	return src, nil

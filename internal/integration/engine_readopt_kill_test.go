@@ -14,22 +14,22 @@ import (
 	"testing"
 
 	"github.com/joshsymonds/vada/internal/clock"
-	fleetv1 "github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1"
+	fleetv1 "github.com/joshsymonds/vada/internal/gen/vada/fleet/v1"
 	"github.com/joshsymonds/vada/internal/holder"
 	"github.com/joshsymonds/vada/internal/store"
 	"github.com/joshsymonds/vada/internal/storetest"
 )
 
-// The tests in this file kill orreryd with SIGKILL while a turn's lines are not yet stored, or while a prompt is sent or
+// The tests in this file kill vadad with SIGKILL while a turn's lines are not yet stored, or while a prompt is sent or
 // still unread by claude, then restart it on the same store and state directory. Each line and each prompt must reach
 // the store and the fake claude exactly once, and each turn must complete.
 
 // TestEngineHolderScopeSigkillReplaysFloodOnce proves that a FLOOD turn whose lines the store has not all taken when
-// orreryd is killed ends after the restart with each of its 50 blocks stored once, in order, and the turn done.
+// vadad is killed ends after the restart with each of its 50 blocks stored once, in order, and the turn done.
 func TestEngineHolderScopeSigkillReplaysFloodOnce(t *testing.T) {
 	t.Parallel()
 	f, scope, _ := scopedFixture(t)
-	daemon := f.startOrreryd(t, true, "--holder-scope", scope)
+	daemon := f.startVadad(t, true, "--holder-scope", scope)
 	stateDir := filepath.Dir(f.dbPath)
 	dir := f.sessionDir(t, "readopt-flood")
 	id := f.start(t, dir, "hello")
@@ -41,11 +41,11 @@ func TestEngineHolderScopeSigkillReplaysFloodOnce(t *testing.T) {
 	// The fake numbers its replies by prompt, and FLOOD is the second prompt of the session.
 	driver := newClockDriver(t)
 	say, release := startUnstoredTurn(t, f, driver, id, holderDir, "FLOOD", "fake flood 2.", "fake flood 2.50")
-	killOrreryd(t, daemon)
+	killVadad(t, daemon)
 	exitOnClock(t, driver, say)
 	release()
 
-	restarted := f.startOrreryd(t, true, "--holder-scope", scope)
+	restarted := f.startVadad(t, true, "--holder-scope", scope)
 	f.waitForHistory(t, id, turnDone)
 	var want []string
 	for k := 1; k <= 50; k++ {
@@ -66,7 +66,7 @@ func TestEngineHolderScopeSigkillReplaysFloodOnce(t *testing.T) {
 func TestEngineHolderScopeSigkillReplaysPairOnce(t *testing.T) {
 	t.Parallel()
 	f, scope, _ := scopedFixture(t)
-	daemon := f.startOrreryd(t, true, "--holder-scope", scope)
+	daemon := f.startVadad(t, true, "--holder-scope", scope)
 	stateDir := filepath.Dir(f.dbPath)
 	dir := f.sessionDir(t, "readopt-pair")
 	id := f.start(t, dir, "hello")
@@ -77,11 +77,11 @@ func TestEngineHolderScopeSigkillReplaysPairOnce(t *testing.T) {
 
 	driver := newClockDriver(t)
 	say, release := startUnstoredTurn(t, f, driver, id, holderDir, "PAIR", "fake pair 2.", "fake pair 2.2")
-	killOrreryd(t, daemon)
+	killVadad(t, daemon)
 	exitOnClock(t, driver, say)
 	release()
 
-	restarted := f.startOrreryd(t, true, "--holder-scope", scope)
+	restarted := f.startVadad(t, true, "--holder-scope", scope)
 	f.waitForHistory(t, id, turnDone)
 	want := []string{"fake pair 2.1", "fake pair 2.2"}
 	if got := assistantTexts(t, f.historyOf(t, id), "fake pair 2."); !slices.Equal(got, want) {
@@ -94,12 +94,12 @@ func TestEngineHolderScopeSigkillReplaysPairOnce(t *testing.T) {
 	wantExit(t, restarted.stop(t), 0)
 }
 
-// TestEngineHolderScopeSigkillKeepsSentPromptOnce proves that a prompt sent with session say just before orreryd is
+// TestEngineHolderScopeSigkillKeepsSentPromptOnce proves that a prompt sent with session say just before vadad is
 // killed, stored and written to the holder, reaches the fake claude once after the restart, and its turn completes once.
 func TestEngineHolderScopeSigkillKeepsSentPromptOnce(t *testing.T) {
 	t.Parallel()
 	f, scope, _ := scopedFixture(t)
-	daemon := f.startOrreryd(t, true, "--holder-scope", scope)
+	daemon := f.startVadad(t, true, "--holder-scope", scope)
 	stateDir := filepath.Dir(f.dbPath)
 	dir := f.sessionDir(t, "readopt-say")
 	id := f.start(t, dir, "hello")
@@ -107,9 +107,9 @@ func TestEngineHolderScopeSigkillKeepsSentPromptOnce(t *testing.T) {
 	f.waitForBlock(t, id, "fake reply 1")
 	f.waitForHistory(t, id, turnDone)
 
-	wantExit(t, f.orrery(t, "session", "say", id, "again"), 0)
-	killOrreryd(t, daemon)
-	restarted := f.startOrreryd(t, true, "--holder-scope", scope)
+	wantExit(t, f.vada(t, "session", "say", id, "again"), 0)
+	killVadad(t, daemon)
+	restarted := f.startVadad(t, true, "--holder-scope", scope)
 
 	f.waitForHistory(t, id, turnDone)
 	want := []string{"fake reply 1", "fake reply 2"}
@@ -124,13 +124,13 @@ func TestEngineHolderScopeSigkillKeepsSentPromptOnce(t *testing.T) {
 }
 
 // TestEngineHolderScopeSigkillKeepsHeldPromptOnce proves that a prompt sent while a TRICKLEHELD turn runs, and killed with
-// orreryd before the fake claude reads it, is stored once as an engine_prompt, reaches the fake claude once after the
+// vadad before the fake claude reads it, is stored once as an engine_prompt, reaches the fake claude once after the
 // restart, and that each turn completes once. The fake holds the turn's last block until the test releases it after the
 // restart, so the turn runs across the kill, and the prompt waits in the holder until that turn ends.
 func TestEngineHolderScopeSigkillKeepsHeldPromptOnce(t *testing.T) {
 	t.Parallel()
 	f, scope, _ := scopedFixture(t)
-	daemon := f.startOrreryd(t, true, "--holder-scope", scope)
+	daemon := f.startVadad(t, true, "--holder-scope", scope)
 	stateDir := filepath.Dir(f.dbPath)
 	dir := f.sessionDir(t, "readopt-held")
 	id := f.start(t, dir, "hello")
@@ -141,11 +141,11 @@ func TestEngineHolderScopeSigkillKeepsHeldPromptOnce(t *testing.T) {
 	// The fake numbers its replies by prompt, and TRICKLEHELD is the second prompt of the session. The prompt after it is
 	// 96 KiB, under the 128 KiB a single exec argument may hold. A Say during the turn is written at once: it is stored as
 	// an engine_prompt, and the holder queues it for the fake. The fake reads nothing of it until the turn ends, and 96 KiB
-	// is more than the pipe to the fake holds, so the say command does not return until then. The test kills orreryd
+	// is more than the pipe to the fake holds, so the say command does not return until then. The test kills vadad
 	// while that say is pending, as startUnstoredTurn does.
-	wantExit(t, f.orrery(t, "session", "say", id, "TRICKLEHELD"), 0)
+	wantExit(t, f.vada(t, "session", "say", id, "TRICKLEHELD"), 0)
 	f.waitForBlock(t, id, "fake trickle 2.1")
-	say := startBinary(t, "orrery", f.env, "session", "say", id, "BIG "+strings.Repeat("x", 96<<10))
+	say := startBinary(t, "vada", f.env, "session", "say", id, "BIG "+strings.Repeat("x", 96<<10))
 	f.waitForEvent(t, id, store.EventEnginePrompt, `"text":"BIG `)
 	if n := promptsStoredWith(t, f.historyOf(t, id), "BIG "); n != 1 {
 		t.Fatalf("engine_prompt events of the BIG prompt in %s before the kill = %d, want 1", id, n)
@@ -153,14 +153,14 @@ func TestEngineHolderScopeSigkillKeepsHeldPromptOnce(t *testing.T) {
 	if n := promptsWritten(t, dir, "BIG"); n != 0 {
 		t.Fatalf("fake claude read the BIG prompt %d times before the kill, want none", n)
 	}
-	killOrreryd(t, daemon)
+	killVadad(t, daemon)
 
-	restarted := f.startOrreryd(t, true, "--holder-scope", scope)
-	// The say command retries on the restarted orreryd with the prompt id it sent first. The store holds that prompt, so the
+	restarted := f.startVadad(t, true, "--holder-scope", scope)
+	// The say command retries on the restarted vadad with the prompt id it sent first. The store holds that prompt, so the
 	// retry sends nothing more and the command returns.
 	wantExit(t, say.exitOutcome(t), 0)
 	// The turn ran across the kill. Releasing its last block lets the turn end, and the holder, which already has the BIG
-	// prompt, writes it as the turn after it. The restarted orreryd does not write it again.
+	// prompt, writes it as the turn after it. The restarted vadad does not write it again.
 	writeFile(t, filepath.Join(dir, "fakeclaude.release"), "", 0o600)
 	// The BIG prompt is written as the turn after TRICKLEHELD, so that turn's end is followed and records no done state of
 	// its own. Only the BIG turn's own end shows it finished.
@@ -219,7 +219,7 @@ func promptsStoredWith(t *testing.T, history store.EngineHistory, prefix string)
 // run.
 func startUnstoredTurn(
 	t *testing.T, f *engineFixture, driver *clock.Driver, id, holderDir, prompt, prefix, marker string,
-) (*orreryProcess, func()) {
+) (*vadaProcess, func()) {
 	t.Helper()
 	inbox, err := store.Open(t.Context(), f.dbPath, storetest.NoSync())
 	if err != nil {
@@ -229,7 +229,7 @@ func startUnstoredTurn(
 	before := newestWriteID(t, inbox)
 	resume := pauseHolder(t, holderPID(t, holderDir))
 	// The say reads driver's clock, so the retry window it waits out after the kill passes once the test advances the clock.
-	say := startBinary(t, "orrery", clockEnv(f.env, driver), "session", "say", id, prompt)
+	say := startBinary(t, "vada", clockEnv(f.env, driver), "session", "say", id, prompt)
 	f.waitForEvent(t, id, store.EventEnginePrompt, fmt.Sprintf(`"text":"%s"`, prompt))
 	waitUntil(t, func() bool { return writeTakenAfter(t, inbox, before) })
 	release := holdWriteLock(t, f.dbPath)
@@ -529,7 +529,7 @@ func (f *engineFixture) historyOf(t *testing.T, id string) store.EngineHistory {
 // claude it started in dir has ended.
 func (f *engineFixture) stopScoped(t *testing.T, id, dir string) {
 	t.Helper()
-	wantExit(t, f.orrery(t, "session", "stop", id), 0)
+	wantExit(t, f.vada(t, "session", "stop", id), 0)
 	f.waitForHistory(t, id, func(h store.EngineHistory) bool { return h.State == "stopped" })
 	waitProcessExited(t, fakeClaudePID(t, dir))
 }

@@ -5,7 +5,7 @@ import (
 	"time"
 
 	"github.com/joshsymonds/vada/internal/delivery/selection"
-	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
+	v1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
 )
 
 // at points a line and its Designs at the disposable site.

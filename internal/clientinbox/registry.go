@@ -12,7 +12,7 @@ import (
 
 	"connectrpc.com/connect"
 
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
 	"github.com/joshsymonds/vada/internal/store"
 )
 
@@ -66,12 +66,12 @@ func NewRegistry(st Store, clock Clock) *DeviceRegistry {
 }
 
 // Devices returns the devices of user, as the store keeps them.
-func (r *DeviceRegistry) Devices(ctx context.Context, user string) ([]*orreryv1.Device, error) {
+func (r *DeviceRegistry) Devices(ctx context.Context, user string) ([]*vadav1.Device, error) {
 	rows, err := r.st.DevicesOf(ctx, user)
 	if err != nil {
 		return nil, fmt.Errorf("list devices of %s: %w", user, err)
 	}
-	devices := make([]*orreryv1.Device, 0, len(rows))
+	devices := make([]*vadav1.Device, 0, len(rows))
 	for _, row := range rows {
 		devices = append(devices, deviceProto(row))
 	}
@@ -136,8 +136,8 @@ func (r *DeviceRegistry) StreamOpened(ctx context.Context, device string) (ended
 func (r *DeviceRegistry) Register(
 	ctx context.Context,
 	caller Caller,
-	req *orreryv1.DevicesRegisterRequest,
-) (*orreryv1.DevicesRegisterResponse, error) {
+	req *vadav1.DevicesRegisterRequest,
+) (*vadav1.DevicesRegisterResponse, error) {
 	if req.GetId() == "" {
 		return nil, refused(connect.CodeInvalidArgument, errors.New("device id is empty"))
 	}
@@ -154,13 +154,13 @@ func (r *DeviceRegistry) Register(
 	case err != nil:
 		return nil, fmt.Errorf("register device %s: %w", req.GetId(), err)
 	}
-	return &orreryv1.DevicesRegisterResponse{Device: deviceProto(row)}, nil
+	return &vadav1.DevicesRegisterResponse{Device: deviceProto(row)}, nil
 }
 
 // Report records a device's presence report for its caller. A report that says the device is in the foreground keeps
 // it there for PresenceWindow after the report, and a newer report replaces the older one. Report writes nothing to the
 // store.
-func (r *DeviceRegistry) Report(ctx context.Context, caller Caller, req *orreryv1.PresenceReportRequest) error {
+func (r *DeviceRegistry) Report(ctx context.Context, caller Caller, req *vadav1.PresenceReportRequest) error {
 	if err := r.checkOwner(ctx, caller); err != nil {
 		return err
 	}
@@ -362,31 +362,31 @@ func (p *presence) settle(device string) []RegistryEvent {
 }
 
 // kindName returns the name devices.kind stores for kind, and false when kind is not a kind of device the inbox takes.
-func kindName(kind orreryv1.DeviceKind) (string, bool) {
+func kindName(kind vadav1.DeviceKind) (string, bool) {
 	switch kind {
-	case orreryv1.DeviceKind_DEVICE_KIND_WEB:
+	case vadav1.DeviceKind_DEVICE_KIND_WEB:
 		return "web", true
-	case orreryv1.DeviceKind_DEVICE_KIND_ANDROID:
+	case vadav1.DeviceKind_DEVICE_KIND_ANDROID:
 		return "android", true
-	case orreryv1.DeviceKind_DEVICE_KIND_UNSPECIFIED:
+	case vadav1.DeviceKind_DEVICE_KIND_UNSPECIFIED:
 	}
 	return "", false
 }
 
 // kindOf returns the DeviceKind that devices.kind stores as name, or DEVICE_KIND_UNSPECIFIED for a name it does not.
-func kindOf(name string) orreryv1.DeviceKind {
+func kindOf(name string) vadav1.DeviceKind {
 	switch name {
 	case "web":
-		return orreryv1.DeviceKind_DEVICE_KIND_WEB
+		return vadav1.DeviceKind_DEVICE_KIND_WEB
 	case "android":
-		return orreryv1.DeviceKind_DEVICE_KIND_ANDROID
+		return vadav1.DeviceKind_DEVICE_KIND_ANDROID
 	}
-	return orreryv1.DeviceKind_DEVICE_KIND_UNSPECIFIED
+	return vadav1.DeviceKind_DEVICE_KIND_UNSPECIFIED
 }
 
 // deviceProto returns device as the Device message holds it. The store keeps no push subscription, so it is not set.
-func deviceProto(device store.Device) *orreryv1.Device {
-	return &orreryv1.Device{
+func deviceProto(device store.Device) *vadav1.Device {
+	return &vadav1.Device{
 		Id:       device.ID,
 		User:     device.User,
 		Kind:     kindOf(device.Kind),

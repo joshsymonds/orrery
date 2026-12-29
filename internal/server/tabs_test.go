@@ -8,8 +8,8 @@ import (
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/proto"
 
-	v1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
-	"github.com/joshsymonds/vada/internal/gen/orrery/v1/orreryv1connect"
+	v1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
+	"github.com/joshsymonds/vada/internal/gen/vada/v1/vadav1connect"
 	"github.com/joshsymonds/vada/internal/server"
 )
 
@@ -33,7 +33,7 @@ func TestTabsSharedStrip(t *testing.T) {
 	url := start()
 	layout := func(login string, before, after, want []*v1.SharedTab) {
 		t.Helper()
-		client := orreryv1connect.NewTabsClient(
+		client := vadav1connect.NewTabsClient(
 			&http.Client{Transport: headerTransport{base: http.DefaultTransport, login: login}},
 			url,
 		)
@@ -53,7 +53,7 @@ func TestTabsSharedStrip(t *testing.T) {
 	combined := []*v1.SharedTab{second, first, phone}
 	final := []*v1.SharedTab{second, phone}
 	layout(allowedLogin, nil, initial, initial)
-	client := orreryv1connect.NewTabsClient(
+	client := vadav1connect.NewTabsClient(
 		&http.Client{Transport: headerTransport{base: http.DefaultTransport, login: allowedLogin}},
 		url,
 	)

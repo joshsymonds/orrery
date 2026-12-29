@@ -3,8 +3,8 @@ package io.github.joshsymonds.vada.api
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import com.connectrpc.Code
-import io.github.joshsymonds.orrery.gen.orrery.v1.AlertAckState as AlertAckStateProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.InboxAckResponse
+import io.github.joshsymonds.vada.gen.vada.v1.AlertAckState as AlertAckStateProto
+import io.github.joshsymonds.vada.gen.vada.v1.InboxAckResponse
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -14,7 +14,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-private const val ALERTS_PREFERENCES = "orrery-alerts"
+private const val ALERTS_PREFERENCES = "vada-alerts"
 private const val NOW = 1_700_000_000L
 private const val DAY = 86_400L
 

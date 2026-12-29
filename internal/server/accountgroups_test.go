@@ -18,9 +18,9 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"github.com/joshsymonds/vada/internal/enginehost"
-	"github.com/joshsymonds/vada/internal/gen/orrery/engine/v1/enginev1connect"
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
-	"github.com/joshsymonds/vada/internal/gen/orrery/v1/orreryv1connect"
+	"github.com/joshsymonds/vada/internal/gen/vada/engine/v1/enginev1connect"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
+	"github.com/joshsymonds/vada/internal/gen/vada/v1/vadav1connect"
 	"github.com/joshsymonds/vada/internal/server"
 	"github.com/joshsymonds/vada/internal/store"
 	"github.com/joshsymonds/vada/internal/storetest"
@@ -36,7 +36,7 @@ const groupOrderRefusal = "ids: want every group once and no other"
 // directory pins and the default account, which have no writer yet. It returns the clients, and the path of the store.
 func newAccountGroupsHarness(t *testing.T) (accountsHarness, string) {
 	t.Helper()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	storetest.Seed(t, path)
 	st, err := store.Open(t.Context(), path, storetest.NoSync())
 	if err != nil {
@@ -81,8 +81,8 @@ func newAccountGroupsHarness(t *testing.T) (accountsHarness, string) {
 	t.Cleanup(srv.Close)
 	httpClient := &http.Client{Transport: headerTransport{base: http.DefaultTransport, login: allowedLogin}}
 	return accountsHarness{
-		Accounts: orreryv1connect.NewAccountsClient(httpClient, srv.URL),
-		Routes:   orreryv1connect.NewRoutesClient(httpClient, srv.URL),
+		Accounts: vadav1connect.NewAccountsClient(httpClient, srv.URL),
+		Routes:   vadav1connect.NewRoutesClient(httpClient, srv.URL),
 		Engine:   engine,
 		Store:    st,
 	}, path
@@ -154,9 +154,9 @@ func pinAccounts(t *testing.T, path string) map[string]string {
 }
 
 // addGroupOf adds a group named name with colour through h's Accounts client and returns the group it answers.
-func addGroupOf(t *testing.T, h accountsHarness, name, colour string) *orreryv1.AccountGroup {
+func addGroupOf(t *testing.T, h accountsHarness, name, colour string) *vadav1.AccountGroup {
 	t.Helper()
-	added, err := h.Accounts.AddGroup(t.Context(), connect.NewRequest(&orreryv1.AccountsAddGroupRequest{
+	added, err := h.Accounts.AddGroup(t.Context(), connect.NewRequest(&vadav1.AccountsAddGroupRequest{
 		Name: name, Colour: colour,
 	}))
 	if err != nil {
@@ -172,7 +172,7 @@ func addGroupOf(t *testing.T, h accountsHarness, name, colour string) *orreryv1.
 // addAccountOf adds the subscription account named by the lower-case word, and returns its id.
 func addAccountOf(t *testing.T, h accountsHarness, word string) string {
 	t.Helper()
-	added, err := h.Accounts.Add(t.Context(), connect.NewRequest(&orreryv1.AccountsAddRequest{
+	added, err := h.Accounts.Add(t.Context(), connect.NewRequest(&vadav1.AccountsAddRequest{
 		Name: "Synthetic " + word, Provider: "anthropic", Plan: "synthetic-plan",
 		Token: "sk-ant-oat01-synthetic-" + word,
 	}))
@@ -183,7 +183,7 @@ func addAccountOf(t *testing.T, h accountsHarness, word string) string {
 }
 
 // wantGroups fails t unless got holds exactly the groups want, in order.
-func wantGroups(t *testing.T, where string, got []*orreryv1.AccountGroup, want ...*orreryv1.AccountGroup) {
+func wantGroups(t *testing.T, where string, got []*vadav1.AccountGroup, want ...*vadav1.AccountGroup) {
 	t.Helper()
 	if len(got) != len(want) {
 		t.Fatalf("%s = %v, want %v", where, got, want)
@@ -196,13 +196,13 @@ func wantGroups(t *testing.T, where string, got []*orreryv1.AccountGroup, want .
 }
 
 // accountsByID returns the accounts the List answers, keyed by id, and fails t unless there are want of them.
-func accountsByID(t *testing.T, h accountsHarness, want int) map[string]*orreryv1.Account {
+func accountsByID(t *testing.T, h accountsHarness, want int) map[string]*vadav1.Account {
 	t.Helper()
 	listed := listAccountsOf(t, h).GetAccounts()
 	if len(listed) != want {
 		t.Fatalf("List answered %d accounts, want %d", len(listed), want)
 	}
-	byID := make(map[string]*orreryv1.Account, len(listed))
+	byID := make(map[string]*vadav1.Account, len(listed))
 	for _, account := range listed {
 		byID[account.GetId()] = account
 	}
@@ -223,7 +223,7 @@ func wantGroupRefusal(t *testing.T, where string, err error, code connect.Code, 
 
 // sameListing fails t unless the List answers now what it answered as before, so a refused call left the store as it
 // was.
-func sameListing(t *testing.T, h accountsHarness, before *orreryv1.AccountsListResponse) {
+func sameListing(t *testing.T, h accountsHarness, before *vadav1.AccountsListResponse) {
 	t.Helper()
 	if now := listAccountsOf(t, h); !proto.Equal(now, before) {
 		t.Fatalf("a refused call changed the store: List answers %v, was %v", now, before)
@@ -238,7 +238,7 @@ func TestAccountGroupAddThroughServe(t *testing.T) {
 	lab := addGroupOf(t, h, "Synthetic lab", "blue")
 	wantGroups(t, "List groups", listAccountsOf(t, h).GetGroups(), work, home, lab)
 
-	padded, err := h.Accounts.AddGroup(t.Context(), connect.NewRequest(&orreryv1.AccountsAddGroupRequest{
+	padded, err := h.Accounts.AddGroup(t.Context(), connect.NewRequest(&vadav1.AccountsAddGroupRequest{
 		Name: "  Synthetic padded  ", Colour: "maroon",
 	}))
 	if err != nil {
@@ -249,27 +249,27 @@ func TestAccountGroupAddThroughServe(t *testing.T) {
 	}
 
 	before := listAccountsOf(t, h)
-	_, err = h.Accounts.AddGroup(t.Context(), connect.NewRequest(&orreryv1.AccountsAddGroupRequest{
+	_, err = h.Accounts.AddGroup(t.Context(), connect.NewRequest(&vadav1.AccountsAddGroupRequest{
 		Name: "", Colour: "green",
 	}))
 	wantGroupRefusal(t, "AddGroup without a name", err, connect.CodeInvalidArgument, "name: empty")
 	sameListing(t, h, before)
 
-	_, err = h.Accounts.AddGroup(t.Context(), connect.NewRequest(&orreryv1.AccountsAddGroupRequest{
+	_, err = h.Accounts.AddGroup(t.Context(), connect.NewRequest(&vadav1.AccountsAddGroupRequest{
 		Name: "Synthetic work", Colour: "rosewater",
 	}))
 	wantGroupRefusal(t, "AddGroup with a name another group has", err, connect.CodeInvalidArgument,
 		`name: group "Synthetic work" has it`)
 	sameListing(t, h, before)
 
-	_, err = h.Accounts.AddGroup(t.Context(), connect.NewRequest(&orreryv1.AccountsAddGroupRequest{
+	_, err = h.Accounts.AddGroup(t.Context(), connect.NewRequest(&vadav1.AccountsAddGroupRequest{
 		Name: "synthetic WORK", Colour: "rosewater",
 	}))
 	wantGroupRefusal(t, "AddGroup with a name another group has in other case", err, connect.CodeInvalidArgument,
 		`name: group "Synthetic work" has it`)
 	sameListing(t, h, before)
 
-	_, err = h.Accounts.AddGroup(t.Context(), connect.NewRequest(&orreryv1.AccountsAddGroupRequest{
+	_, err = h.Accounts.AddGroup(t.Context(), connect.NewRequest(&vadav1.AccountsAddGroupRequest{
 		Name: "Synthetic other", Colour: "crimson",
 	}))
 	wantGroupRefusal(t, "AddGroup with a colour outside the palette", err, connect.CodeInvalidArgument,
@@ -283,60 +283,60 @@ func TestAccountGroupRenameAndRecolourThroughServe(t *testing.T) {
 	work := addGroupOf(t, h, "Synthetic work", "blue")
 	home := addGroupOf(t, h, "Synthetic home", "teal")
 
-	renamed, err := h.Accounts.RenameGroup(t.Context(), connect.NewRequest(&orreryv1.AccountsRenameGroupRequest{
+	renamed, err := h.Accounts.RenameGroup(t.Context(), connect.NewRequest(&vadav1.AccountsRenameGroupRequest{
 		Id: work.GetId(), Name: "Synthetic office",
 	}))
 	if err != nil {
 		t.Fatalf("RenameGroup: %v", err)
 	}
-	office := &orreryv1.AccountGroup{Id: work.GetId(), Name: "Synthetic office", Colour: "blue"}
-	wantGroups(t, "RenameGroup answer", []*orreryv1.AccountGroup{renamed.Msg.GetGroup()}, office)
+	office := &vadav1.AccountGroup{Id: work.GetId(), Name: "Synthetic office", Colour: "blue"}
+	wantGroups(t, "RenameGroup answer", []*vadav1.AccountGroup{renamed.Msg.GetGroup()}, office)
 
-	recoloured, err := h.Accounts.RecolourGroup(t.Context(), connect.NewRequest(&orreryv1.AccountsRecolourGroupRequest{
+	recoloured, err := h.Accounts.RecolourGroup(t.Context(), connect.NewRequest(&vadav1.AccountsRecolourGroupRequest{
 		Id: work.GetId(), Colour: "lavender",
 	}))
 	if err != nil {
 		t.Fatalf("RecolourGroup: %v", err)
 	}
 	office.Colour = "lavender"
-	wantGroups(t, "RecolourGroup answer", []*orreryv1.AccountGroup{recoloured.Msg.GetGroup()}, office)
+	wantGroups(t, "RecolourGroup answer", []*vadav1.AccountGroup{recoloured.Msg.GetGroup()}, office)
 	wantGroups(t, "List groups", listAccountsOf(t, h).GetGroups(), office, home)
 
 	before := listAccountsOf(t, h)
-	_, err = h.Accounts.RenameGroup(t.Context(), connect.NewRequest(&orreryv1.AccountsRenameGroupRequest{
+	_, err = h.Accounts.RenameGroup(t.Context(), connect.NewRequest(&vadav1.AccountsRenameGroupRequest{
 		Id: work.GetId(), Name: "",
 	}))
 	wantGroupRefusal(t, "RenameGroup to an empty name", err, connect.CodeInvalidArgument, "name: empty")
 	sameListing(t, h, before)
 
-	_, err = h.Accounts.RenameGroup(t.Context(), connect.NewRequest(&orreryv1.AccountsRenameGroupRequest{
+	_, err = h.Accounts.RenameGroup(t.Context(), connect.NewRequest(&vadav1.AccountsRenameGroupRequest{
 		Id: work.GetId(), Name: "Synthetic home",
 	}))
 	wantGroupRefusal(t, "RenameGroup to a name another group has", err, connect.CodeInvalidArgument,
 		`name: group "Synthetic home" has it`)
 	sameListing(t, h, before)
 
-	_, err = h.Accounts.RenameGroup(t.Context(), connect.NewRequest(&orreryv1.AccountsRenameGroupRequest{
+	_, err = h.Accounts.RenameGroup(t.Context(), connect.NewRequest(&vadav1.AccountsRenameGroupRequest{
 		Id: home.GetId(), Name: "synthetic OFFICE",
 	}))
 	wantGroupRefusal(t, "RenameGroup to a name another group has in other case", err, connect.CodeInvalidArgument,
 		`name: group "Synthetic office" has it`)
 	sameListing(t, h, before)
 
-	_, err = h.Accounts.RenameGroup(t.Context(), connect.NewRequest(&orreryv1.AccountsRenameGroupRequest{
+	_, err = h.Accounts.RenameGroup(t.Context(), connect.NewRequest(&vadav1.AccountsRenameGroupRequest{
 		Id: "grp-unknown", Name: "Synthetic rest",
 	}))
 	wantGroupRefusal(t, "RenameGroup of an unknown group", err, connect.CodeNotFound, "group: unknown id")
 	sameListing(t, h, before)
 
-	_, err = h.Accounts.RecolourGroup(t.Context(), connect.NewRequest(&orreryv1.AccountsRecolourGroupRequest{
+	_, err = h.Accounts.RecolourGroup(t.Context(), connect.NewRequest(&vadav1.AccountsRecolourGroupRequest{
 		Id: work.GetId(), Colour: "crimson",
 	}))
 	wantGroupRefusal(t, "RecolourGroup to a colour outside the palette", err, connect.CodeInvalidArgument,
 		groupColourRefusal)
 	sameListing(t, h, before)
 
-	_, err = h.Accounts.RecolourGroup(t.Context(), connect.NewRequest(&orreryv1.AccountsRecolourGroupRequest{
+	_, err = h.Accounts.RecolourGroup(t.Context(), connect.NewRequest(&vadav1.AccountsRecolourGroupRequest{
 		Id: "grp-unknown", Colour: "teal",
 	}))
 	wantGroupRefusal(t, "RecolourGroup of an unknown group", err, connect.CodeNotFound, "group: unknown id")
@@ -350,7 +350,7 @@ func TestAccountGroupOrderThroughServe(t *testing.T) {
 	home := addGroupOf(t, h, "Synthetic home", "teal")
 	lab := addGroupOf(t, h, "Synthetic lab", "green")
 
-	ordered, err := h.Accounts.OrderGroups(t.Context(), connect.NewRequest(&orreryv1.AccountsOrderGroupsRequest{
+	ordered, err := h.Accounts.OrderGroups(t.Context(), connect.NewRequest(&vadav1.AccountsOrderGroupsRequest{
 		Ids: []string{lab.GetId(), work.GetId(), home.GetId()},
 	}))
 	if err != nil {
@@ -371,7 +371,7 @@ func TestAccountGroupOrderThroughServe(t *testing.T) {
 		{"OrderGroups with no ids", nil},
 	}
 	for _, tc := range refusals {
-		_, err = h.Accounts.OrderGroups(t.Context(), connect.NewRequest(&orreryv1.AccountsOrderGroupsRequest{
+		_, err = h.Accounts.OrderGroups(t.Context(), connect.NewRequest(&vadav1.AccountsOrderGroupsRequest{
 			Ids: tc.ids,
 		}))
 		wantGroupRefusal(t, tc.where, err, connect.CodeInvalidArgument, groupOrderRefusal)
@@ -386,7 +386,7 @@ func TestAccountGroupSetThroughServe(t *testing.T) {
 	beta := addAccountOf(t, h, "beta")
 	work := addGroupOf(t, h, "Synthetic work", "blue")
 
-	set, err := h.Accounts.SetGroup(t.Context(), connect.NewRequest(&orreryv1.AccountsSetGroupRequest{
+	set, err := h.Accounts.SetGroup(t.Context(), connect.NewRequest(&vadav1.AccountsSetGroupRequest{
 		Account: alpha, Group: work.GetId(),
 	}))
 	if err != nil {
@@ -401,7 +401,7 @@ func TestAccountGroupSetThroughServe(t *testing.T) {
 			byID[alpha].GetGroup(), byID[beta].GetGroup())
 	}
 
-	cleared, err := h.Accounts.SetGroup(t.Context(), connect.NewRequest(&orreryv1.AccountsSetGroupRequest{
+	cleared, err := h.Accounts.SetGroup(t.Context(), connect.NewRequest(&vadav1.AccountsSetGroupRequest{
 		Account: alpha, Group: "",
 	}))
 	if err != nil {
@@ -414,19 +414,19 @@ func TestAccountGroupSetThroughServe(t *testing.T) {
 		t.Fatalf("List after clearing answered alpha in %q, want none", got)
 	}
 
-	if _, err = h.Accounts.SetGroup(t.Context(), connect.NewRequest(&orreryv1.AccountsSetGroupRequest{
+	if _, err = h.Accounts.SetGroup(t.Context(), connect.NewRequest(&vadav1.AccountsSetGroupRequest{
 		Account: alpha, Group: work.GetId(),
 	})); err != nil {
 		t.Fatalf("SetGroup again: %v", err)
 	}
 	before := listAccountsOf(t, h)
-	_, err = h.Accounts.SetGroup(t.Context(), connect.NewRequest(&orreryv1.AccountsSetGroupRequest{
+	_, err = h.Accounts.SetGroup(t.Context(), connect.NewRequest(&vadav1.AccountsSetGroupRequest{
 		Account: "acct-unknown", Group: work.GetId(),
 	}))
 	wantGroupRefusal(t, "SetGroup of an unknown account", err, connect.CodeNotFound, "account: unknown id")
 	sameListing(t, h, before)
 
-	_, err = h.Accounts.SetGroup(t.Context(), connect.NewRequest(&orreryv1.AccountsSetGroupRequest{
+	_, err = h.Accounts.SetGroup(t.Context(), connect.NewRequest(&vadav1.AccountsSetGroupRequest{
 		Account: beta, Group: "grp-unknown",
 	}))
 	wantGroupRefusal(t, "SetGroup into an unknown group", err, connect.CodeNotFound, "group: unknown id")
@@ -442,7 +442,7 @@ func TestAccountGroupRemoveThroughServe(t *testing.T) {
 	work := addGroupOf(t, h, "Synthetic work", "blue")
 	home := addGroupOf(t, h, "Synthetic home", "teal")
 	for _, move := range []struct{ account, group string }{{alpha, work.GetId()}, {beta, home.GetId()}} {
-		if _, err := h.Accounts.SetGroup(t.Context(), connect.NewRequest(&orreryv1.AccountsSetGroupRequest{
+		if _, err := h.Accounts.SetGroup(t.Context(), connect.NewRequest(&vadav1.AccountsSetGroupRequest{
 			Account: move.account, Group: move.group,
 		})); err != nil {
 			t.Fatalf("SetGroup %s: %v", move.account, err)
@@ -452,7 +452,7 @@ func TestAccountGroupRemoveThroughServe(t *testing.T) {
 	putPinRow(t, path, "/synthetic/beta", beta)
 	setDefaultRow(t, path, gamma)
 
-	if _, err := h.Accounts.RemoveGroup(t.Context(), connect.NewRequest(&orreryv1.AccountsRemoveGroupRequest{
+	if _, err := h.Accounts.RemoveGroup(t.Context(), connect.NewRequest(&vadav1.AccountsRemoveGroupRequest{
 		Id: work.GetId(),
 	})); err != nil {
 		t.Fatalf("RemoveGroup: %v", err)
@@ -472,7 +472,7 @@ func TestAccountGroupRemoveThroughServe(t *testing.T) {
 	}
 
 	before := listAccountsOf(t, h)
-	_, err := h.Accounts.RemoveGroup(t.Context(), connect.NewRequest(&orreryv1.AccountsRemoveGroupRequest{
+	_, err := h.Accounts.RemoveGroup(t.Context(), connect.NewRequest(&vadav1.AccountsRemoveGroupRequest{
 		Id: work.GetId(),
 	}))
 	wantGroupRefusal(t, "RemoveGroup of a group already removed", err, connect.CodeNotFound, "group: unknown id")
@@ -488,13 +488,13 @@ func TestAccountGroupListThroughServe(t *testing.T) {
 	work := addGroupOf(t, h, "Synthetic work", "blue")
 	home := addGroupOf(t, h, "Synthetic home", "teal")
 	lab := addGroupOf(t, h, "Synthetic lab", "blue")
-	if _, err := h.Accounts.OrderGroups(t.Context(), connect.NewRequest(&orreryv1.AccountsOrderGroupsRequest{
+	if _, err := h.Accounts.OrderGroups(t.Context(), connect.NewRequest(&vadav1.AccountsOrderGroupsRequest{
 		Ids: []string{lab.GetId(), work.GetId(), home.GetId()},
 	})); err != nil {
 		t.Fatalf("OrderGroups: %v", err)
 	}
 	for _, move := range []struct{ account, group string }{{alpha, work.GetId()}, {beta, lab.GetId()}} {
-		if _, err := h.Accounts.SetGroup(t.Context(), connect.NewRequest(&orreryv1.AccountsSetGroupRequest{
+		if _, err := h.Accounts.SetGroup(t.Context(), connect.NewRequest(&vadav1.AccountsSetGroupRequest{
 			Account: move.account, Group: move.group,
 		})); err != nil {
 			t.Fatalf("SetGroup %s: %v", move.account, err)

@@ -15,7 +15,7 @@ import (
 func titleStore(t *testing.T) (*Store, string) {
 	t.Helper()
 	ctx := context.Background()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openWriterAt(t, path)
 	at := engineNowAt()
 	if err := s.SyncServer(ctx, "", "-L a", []Pane{

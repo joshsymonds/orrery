@@ -17,7 +17,7 @@ import {
   type ConversationItem,
   ConversationItemSchema,
   ConversationStateSchema,
-} from "./gen/orrery/v1/orrery_pb";
+} from "./gen/vada/v1/vada_pb";
 import { Icon, type IconName } from "./glyphs";
 import { Reader } from "./reader";
 import { installTestDom, removeTestDom } from "./testdom";
@@ -29,7 +29,7 @@ import { turn, until } from "./testwait";
 // them. Each test's name carries the token BackgroundTaskRow or Shapes. Round 8 (D1, section 4): what runs is a line above
 // the composer, and when it ends it is a line in the conversation where it ended, so the reader draws no row at its foot.
 
-const watchPath = "/orrery.v1.Sessions/WatchConversation";
+const watchPath = "/vada.v1.Sessions/WatchConversation";
 const sessionId = "s1";
 // seenAt is past every item's time, so the reader draws no since-you-looked rule among the rows the tests count.
 const seenAt = Number.POSITIVE_INFINITY;

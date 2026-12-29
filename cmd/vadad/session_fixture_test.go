@@ -152,7 +152,7 @@ func wiringStateDir(t *testing.T) string {
 func wiringOptions(t *testing.T) options {
 	t.Helper()
 	return options{
-		socket: filepath.Join(t.TempDir(), "orreryd.sock"),
+		socket: filepath.Join(t.TempDir(), "vadad.sock"),
 	}
 }
 
@@ -166,7 +166,7 @@ func startSessionsHost(
 ) (*sessionHost, string) {
 	t.Helper()
 	opts := options{
-		socket: filepath.Join(t.TempDir(), "orreryd.sock"),
+		socket: filepath.Join(t.TempDir(), "vadad.sock"),
 	}
 	opts.fleet = controllerNodeFleet(t, st, wiringHost, opts, getenv)
 	host, err := startSessions(
@@ -181,7 +181,7 @@ func startSessionsHost(
 // openTempStore opens a store of the test's own, which closes when the test ends.
 func openTempStore(t *testing.T) *store.Store {
 	t.Helper()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	storetest.Seed(t, path)
 	st, err := store.Open(t.Context(), path, storetest.NoSync())
 	if err != nil {

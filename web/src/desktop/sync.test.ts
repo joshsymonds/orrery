@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { create } from "@bufbuild/protobuf";
 import { createClient, createRouterTransport } from "@connectrpc/connect";
-import { SharedTabSchema, Tabs, type SharedTab, type TabsSyncRequest } from "../gen/orrery/v1/tabs_pb";
+import { SharedTabSchema, Tabs, type SharedTab, type TabsSyncRequest } from "../gen/vada/v1/tabs_pb";
 import { fixture } from "./fixture";
 import { applyStrip, strip, syncTabs } from "./sync";
 import { closeTab, connectTabs, reopen } from "./tabs";

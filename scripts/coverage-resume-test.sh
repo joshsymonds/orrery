@@ -58,7 +58,7 @@ run all 0 "$all"
 sort coverage.out | cmp - "$work/resumed"
 # Corruption cannot stand in for measured coverage or a passing test.
 slot=$(printf 'internal/delivery' | sha256sum | cut -d' ' -f1)
-truncate -s 15 ".git/orrery-coverage/$slot.gz"
+truncate -s 15 ".git/vada-coverage/$slot.gz"
 # A new assertion must run even after a complete pass.
 sed -i 's/!= 42/!= 0/' internal/enginehost/value_test.go
 run resume 1 'delivery enginehost'

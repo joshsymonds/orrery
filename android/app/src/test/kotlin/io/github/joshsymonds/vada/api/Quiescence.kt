@@ -251,7 +251,7 @@ object Quiescence {
     private const val SLEEP_FRAMES = 4
     private const val APP_PACKAGE = "io.github.joshsymonds.vada."
     // Generated clients and the installed Android entrypoints keep their original package.
-    private const val LEGACY_PACKAGE = "io.github.joshsymonds.orrery."
+    private const val LEGACY_PACKAGE = "io.github.joshsymonds.vada."
     private const val DISPATCHED_TASK = "kotlinx.coroutines.DispatchedTask"
     private val CLIENT_PACKAGES = listOf("com.connectrpc.", "okhttp3.", "okio.", "com.google.protobuf.")
     private val SOCKET_READS = setOf("read", "implRead", "timedRead", "socketRead", "socketRead0")

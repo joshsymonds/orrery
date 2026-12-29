@@ -6,8 +6,8 @@ import (
 	"testing"
 
 	"github.com/joshsymonds/vada/internal/deskstream"
-	fleetv1 "github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1"
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
+	fleetv1 "github.com/joshsymonds/vada/internal/gen/vada/fleet/v1"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
 	"github.com/joshsymonds/vada/internal/notice"
 	"github.com/joshsymonds/vada/internal/protocol"
 	"github.com/joshsymonds/vada/internal/route"
@@ -21,9 +21,9 @@ func waitingPaneReport(host string) *fleetv1.ReportRequest {
 	return &fleetv1.ReportRequest{Body: &fleetv1.ReportRequest_Pane{Pane: &fleetv1.PaneReport{
 		Pane: &fleetv1.HostPane{
 			Server: "-L synthetic-server",
-			Pane: &orreryv1.Pane{
+			Pane: &vadav1.Pane{
 				Id:       noticeHostPane,
-				OrreryId: "synthetic-id-" + host,
+				VadaId: "synthetic-id-" + host,
 				Session:  "synthetic-session-" + host,
 				Window:   2,
 				State:    string(protocol.StateWaiting),
@@ -46,7 +46,7 @@ func waitingPaneReport(host string) *fleetv1.ReportRequest {
 func TestHostReportsTransitionReachesHub(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	f := newInboxFixtureAt(t, openPaneStore(t, filepath.Join(t.TempDir(), "orrery.db")), noticeHostStart)
+	f := newInboxFixtureAt(t, openPaneStore(t, filepath.Join(t.TempDir(), "vada.db")), noticeHostStart)
 	f.subscribe()
 	hub := noticeHostRelay(f)
 	noHosts := func(string) string { return "" }
@@ -78,7 +78,7 @@ func TestHostReportsTransitionReachesHub(t *testing.T) {
 func TestHostReportsTransitionReachesHubWhenStoreFails(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	storetest.Seed(t, path)
 	st, err := store.Open(ctx, path, storetest.NoSync())
 	if err != nil {

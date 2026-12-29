@@ -47,7 +47,7 @@ func Main(m *testing.M, needing ...string) int {
 	if len(needing) > 0 && !selectsAny(needing) {
 		return guard.Check(m.Run())
 	}
-	if err = installHolder(dir, os.Getenv("ORRERY_TEST_HOLDER_DIR")); err != nil {
+	if err = installHolder(dir, os.Getenv("VADA_TEST_HOLDER_DIR")); err != nil {
 		fmt.Fprintf(os.Stderr, "install cmd/vada: %v\n", err)
 		return 1
 	}
@@ -55,7 +55,7 @@ func Main(m *testing.M, needing ...string) int {
 		fmt.Fprintf(os.Stderr, "set PATH: %v\n", err)
 		return 1
 	}
-	return guard.Check(reportLeaks(m.Run(), filepath.Join(dir, "orrery")))
+	return guard.Check(reportLeaks(m.Run(), filepath.Join(dir, "vada")))
 }
 
 // selectsAny reports whether the run's -run pattern selects a top-level test named in names. No pattern selects every
@@ -95,7 +95,7 @@ func installHolder(dir, shared string) error {
 	if err = syscall.Flock(int(lock.Fd()), syscall.LOCK_EX); err != nil {
 		return fmt.Errorf("lock holder directory: %w", err)
 	}
-	binary, private := filepath.Join(shared, "orrery"), filepath.Join(dir, "orrery")
+	binary, private := filepath.Join(shared, "vada"), filepath.Join(dir, "vada")
 	if err = os.Link(binary, private); err == nil {
 		return nil
 	} else if !errors.Is(err, os.ErrNotExist) {

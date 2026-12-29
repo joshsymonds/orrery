@@ -7,7 +7,7 @@ import (
 	"time"
 
 	"github.com/joshsymonds/vada/internal/fleetctl"
-	fleetv1 "github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1"
+	fleetv1 "github.com/joshsymonds/vada/internal/gen/vada/fleet/v1"
 	"github.com/joshsymonds/vada/internal/store"
 	"github.com/joshsymonds/vada/internal/storetest"
 )
@@ -23,7 +23,7 @@ func TestPruneOnlyFromTidyHeartbeatMakesNoPrune(t *testing.T) {
 	pruneStatements := []string{
 		"PruneEvents", "PruneSettledInbox", "DeleteStaleEngineText", "DeleteStaleEngineSessions",
 	}
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	storetest.Seed(t, path)
 	opt, counter := storetest.Counting()
 	st, err := store.Open(ctx, path, storetest.NoSync(), opt)

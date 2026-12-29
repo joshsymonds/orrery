@@ -8,7 +8,7 @@ import (
 
 	"connectrpc.com/connect"
 
-	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
+	v1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
 )
 
 // recordedSend is one send a fakeSendRecorder was asked to record.
@@ -36,19 +36,19 @@ func TestPaneSendsByHostRecordCarriesHost(t *testing.T) {
 	svc := paneSendService{sends: recorder, now: fixedClock}
 
 	if _, err := svc.Record(t.Context(), connect.NewRequest(&v1.PaneSendsRecordRequest{
-		Host: "synthetic-desk", Pane: "%7", Text: "hello", Client: "orrery-android",
+		Host: "synthetic-desk", Pane: "%7", Text: "hello", Client: "vada-android",
 	})); err != nil {
 		t.Fatalf("Record with a host: %v", err)
 	}
 	want := []recordedSend{{
-		host: "synthetic-desk", pane: "%7", text: "hello", client: "orrery-android", at: fixedClock(),
+		host: "synthetic-desk", pane: "%7", text: "hello", client: "vada-android", at: fixedClock(),
 	}}
 	if !reflect.DeepEqual(recorder.sends, want) {
 		t.Fatalf("recorded sends = %+v, want %+v", recorder.sends, want)
 	}
 
 	_, err := svc.Record(t.Context(), connect.NewRequest(&v1.PaneSendsRecordRequest{
-		Pane: "%7", Text: "hello", Client: "orrery-android",
+		Pane: "%7", Text: "hello", Client: "vada-android",
 	}))
 	if got := connect.CodeOf(err); got != connect.CodeInvalidArgument {
 		t.Fatalf("Record with no host code = %v, want %v (err %v)", got, connect.CodeInvalidArgument, err)

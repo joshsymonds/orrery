@@ -8,17 +8,17 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.test.core.app.ApplicationProvider
 import com.connectrpc.Code
 import io.github.joshsymonds.vada.awaitUntil
-import io.github.joshsymonds.orrery.gen.orrery.v1.Alert
-import io.github.joshsymonds.orrery.gen.orrery.v1.AlertAckState as AlertAckStateProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.AlertCleared
-import io.github.joshsymonds.orrery.gen.orrery.v1.EngineText
-import io.github.joshsymonds.orrery.gen.orrery.v1.InboxAckRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.InboxAckResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.InboxTakeRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.PresenceReportRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.SessionChanged
-import io.github.joshsymonds.orrery.gen.orrery.v1.WatchRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.WatchResponse
+import io.github.joshsymonds.vada.gen.vada.v1.Alert
+import io.github.joshsymonds.vada.gen.vada.v1.AlertAckState as AlertAckStateProto
+import io.github.joshsymonds.vada.gen.vada.v1.AlertCleared
+import io.github.joshsymonds.vada.gen.vada.v1.EngineText
+import io.github.joshsymonds.vada.gen.vada.v1.InboxAckRequest
+import io.github.joshsymonds.vada.gen.vada.v1.InboxAckResponse
+import io.github.joshsymonds.vada.gen.vada.v1.InboxTakeRequest
+import io.github.joshsymonds.vada.gen.vada.v1.PresenceReportRequest
+import io.github.joshsymonds.vada.gen.vada.v1.SessionChanged
+import io.github.joshsymonds.vada.gen.vada.v1.WatchRequest
+import io.github.joshsymonds.vada.gen.vada.v1.WatchResponse
 import io.github.joshsymonds.vada.mainThreadAndroidComposeRule
 import java.nio.ByteBuffer
 import java.util.concurrent.CopyOnWriteArrayList
@@ -32,11 +32,11 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-private const val TAKE_PATH = "/orrery.v1.Inbox/Take"
-private const val LIST_PATH = "/orrery.v1.Inbox/List"
-private const val WATCH_PATH = "/orrery.v1.Events/Watch"
-private const val DEVICE_PREFERENCES = "orrery-device"
-private const val ALERT_PREFERENCES = "orrery-alerts"
+private const val TAKE_PATH = "/vada.v1.Inbox/Take"
+private const val LIST_PATH = "/vada.v1.Inbox/List"
+private const val WATCH_PATH = "/vada.v1.Events/Watch"
+private const val DEVICE_PREFERENCES = "vada-device"
+private const val ALERT_PREFERENCES = "vada-alerts"
 private const val SESSION_ID = "fedcba9876543210fedcba9876543210"
 private const val PANE_KEY = "%3"
 private const val NOW = 1_700_000_000L

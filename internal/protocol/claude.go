@@ -4,7 +4,7 @@ package protocol
 // pane's last session registry update. The registry binds a pane only while its Claude lives, and Claude holds its
 // pane's foreground, so the value is the name Claude runs under, whatever its install calls it. It is a per-pane option
 // like the others, and an unbound update unsets it.
-const OptionCommand = "@orrery_command"
+const OptionCommand = "@vada_command"
 
 // IsShell reports whether command, a pane's #{pane_current_command}, is the base name of a shell a pane's Claude Code
 // is started from. A pane whose foreground is one is at its shell's prompt, where typed text runs as a command.

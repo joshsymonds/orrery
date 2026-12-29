@@ -1,17 +1,17 @@
 package io.github.joshsymonds.vada.ui
 
 import android.content.Context
-import io.github.joshsymonds.orrery.gen.orrery.v1.HeadlessSession
-import io.github.joshsymonds.orrery.gen.orrery.v1.ConversationState
-import io.github.joshsymonds.orrery.gen.orrery.v1.ConversationItem
-import io.github.joshsymonds.orrery.gen.orrery.v1.SessionsWatchConversationResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.SchedulerHostStatus
-import io.github.joshsymonds.orrery.gen.orrery.v1.PanesListResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.ListHeadlessResponse
+import io.github.joshsymonds.vada.gen.vada.v1.HeadlessSession
+import io.github.joshsymonds.vada.gen.vada.v1.ConversationState
+import io.github.joshsymonds.vada.gen.vada.v1.ConversationItem
+import io.github.joshsymonds.vada.gen.vada.v1.SessionsWatchConversationResponse
+import io.github.joshsymonds.vada.gen.vada.v1.SchedulerHostStatus
+import io.github.joshsymonds.vada.gen.vada.v1.PanesListResponse
+import io.github.joshsymonds.vada.gen.vada.v1.ListHeadlessResponse
 import io.github.joshsymonds.vada.awaitUntil
 import io.github.joshsymonds.vada.api.FakeVadaServer
-import io.github.joshsymonds.orrery.gen.orrery.v1.HostEntry
-import io.github.joshsymonds.orrery.gen.orrery.v1.HostStatusResponse
+import io.github.joshsymonds.vada.gen.vada.v1.HostEntry
+import io.github.joshsymonds.vada.gen.vada.v1.HostStatusResponse
 import android.graphics.Bitmap
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.background
@@ -68,12 +68,12 @@ class WorkspaceCaptureTest {
             for ((name, policy) in listOf("Vermissian" to "Available", "Gnomon" to "Available", "Ultraviolet" to "Light work")) {
                 fleet.addSchedulerHosts(SchedulerHostStatus.newBuilder().setName(name).setStatus(policy))
             }
-            server.respond("/orrery.v1.Panes/List", PanesListResponse.getDefaultInstance())
-            server.respond("/orrery.v1.Sessions/ListHeadless", ListHeadlessResponse.newBuilder()
+            server.respond("/vada.v1.Panes/List", PanesListResponse.getDefaultInstance())
+            server.respond("/vada.v1.Sessions/ListHeadless", ListHeadlessResponse.newBuilder()
                 .addSessions(fleet).addSessions(shipper).addSessions(row("b", second, "two", "Service", "shipper", "Release queue idle"))
                 .addSessions(row("c", first, "one", "Fleet scheduling"))
                 .addSessions(row("d", second, "two", "Research tools")).build())
-            val watch = server.live("/orrery.v1.Sessions/WatchConversation")
+            val watch = server.live("/vada.v1.Sessions/WatchConversation")
             fun delta(seq: Long, status: String, dir: String = first) = SessionsWatchConversationResponse.newBuilder()
                 .setTranscript("a").setSeq(seq).setState(ConversationState.newBuilder()
                     .setSession(shipper.toBuilder().setDir(dir).setRoleStatus(status)))
@@ -135,7 +135,7 @@ class WorkspaceCaptureTest {
             }
             button("head-back").performClick()
             rule.awaitUntil { rule.onAllNodesWithTag("convo:session:s").fetchSemanticsNodes().isNotEmpty() }
-            val policy = server.live("/orrery.v1.Sessions/WatchConversation")
+            val policy = server.live("/vada.v1.Sessions/WatchConversation")
             button("convo:session:s").performClick()
             policy.push(SessionsWatchConversationResponse.newBuilder().setTranscript("s").setSeq(1)
                 .setState(ConversationState.newBuilder().setSession(fleet)).build())
@@ -170,7 +170,7 @@ class WorkspaceCaptureTest {
     @Test fun picker() {
         FakeVadaServer().use { server ->
             val folders = listOf("/home/josh/Personal/vada", "/home/josh/Work/vada", "/home/josh/Personal/vada-android")
-            server.respond("/orrery.v1.Host/Status", HostStatusResponse.newBuilder().setHost("vermissian")
+            server.respond("/vada.v1.Host/Status", HostStatusResponse.newBuilder().setHost("vermissian")
                 .addHosts(HostEntry.newBuilder().setName("vermissian").setReachable(true).addAllFolders(folders)).build())
             val client = VadaClient(server.baseUrl)
             rule.setContent { VadaTheme { PickerPanel(client, {}, {}) } }

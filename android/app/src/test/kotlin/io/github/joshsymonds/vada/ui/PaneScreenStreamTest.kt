@@ -14,14 +14,14 @@ import io.github.joshsymonds.vada.api.Reply
 import io.github.joshsymonds.vada.api.StreamEnd
 import io.github.joshsymonds.vada.awaitExactlyOne
 import io.github.joshsymonds.vada.awaitUntil
-import io.github.joshsymonds.orrery.gen.orrery.v1.ConversationItem as ConversationItemProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.ConversationRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.ConversationResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.ConversationState as ConversationStateProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.Pane as PaneProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.PanesListResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.WatchConversationRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.WatchConversationResponse
+import io.github.joshsymonds.vada.gen.vada.v1.ConversationItem as ConversationItemProto
+import io.github.joshsymonds.vada.gen.vada.v1.ConversationRequest
+import io.github.joshsymonds.vada.gen.vada.v1.ConversationResponse
+import io.github.joshsymonds.vada.gen.vada.v1.ConversationState as ConversationStateProto
+import io.github.joshsymonds.vada.gen.vada.v1.Pane as PaneProto
+import io.github.joshsymonds.vada.gen.vada.v1.PanesListResponse
+import io.github.joshsymonds.vada.gen.vada.v1.WatchConversationRequest
+import io.github.joshsymonds.vada.gen.vada.v1.WatchConversationResponse
 import io.github.joshsymonds.vada.mainThreadAndroidComposeRule
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -35,10 +35,10 @@ import java.util.concurrent.atomic.AtomicInteger
 private const val PANE_ID = "%3"
 private const val TRANSCRIPT = "synthetic-transcript"
 private const val STREAMED_SEQ = 10L
-private const val STREAM_PATH = "/orrery.v1.Panes/WatchConversation"
-private const val PANES_PATH = "/orrery.v1.Panes/List"
-private const val CONVERSATION_PATH = "/orrery.v1.Panes/Conversation"
-private const val HOST_PATH = "/orrery.v1.Host/Status"
+private const val STREAM_PATH = "/vada.v1.Panes/WatchConversation"
+private const val PANES_PATH = "/vada.v1.Panes/List"
+private const val CONVERSATION_PATH = "/vada.v1.Panes/Conversation"
+private const val HOST_PATH = "/vada.v1.Host/Status"
 private const val NO_CONVERSATION_TAG = "no-conversation"
 private const val STREAMED_REPLY = "synthetic streamed reply"
 private const val POLLED_REPLY = "synthetic polled reply"

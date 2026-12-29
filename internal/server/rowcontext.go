@@ -7,7 +7,7 @@ import (
 	"time"
 
 	"github.com/joshsymonds/vada/internal/conversation"
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
 )
 
 // contextCache serves the context figure of a row's transcript to the Sessions lists. A transcript is read once per
@@ -51,7 +51,7 @@ func readTranscriptContext(path string) (conversation.Context, error) {
 // figure returns the context figure of the transcript at path, as a row serves it. It returns nil when path is empty,
 // or when the transcript is missing or unreadable on this host. A failed read is not reported: the row carries no
 // figure, and the list still answers.
-func (c *contextCache) figure(path string) *orreryv1.ConversationContext {
+func (c *contextCache) figure(path string) *vadav1.ConversationContext {
 	if path == "" {
 		return nil
 	}
@@ -72,5 +72,5 @@ func (c *contextCache) figure(path string) *orreryv1.ConversationContext {
 	if !entry.readable {
 		return nil
 	}
-	return &orreryv1.ConversationContext{Tokens: entry.figure.Tokens, Window: entry.figure.Window}
+	return &vadav1.ConversationContext{Tokens: entry.figure.Tokens, Window: entry.figure.Window}
 }

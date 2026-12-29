@@ -1,7 +1,7 @@
 #!/bin/sh
 # fakesystemctl stands in for systemctl; FakeScope writes it as systemctl beside its systemd-run. It takes only --user
 # stop UNIT. It appends its arguments, on one line, to $FAKE_SYSTEMCTL_ARGS when that is set. UNIT is either one scope's
-# name or a glob of one session's scopes, orrery-hold-S-????????????????.scope, which names every scope of S whatever its
+# name or a glob of one session's scopes, vada-hold-S-????????????????.scope, which names every scope of S whatever its
 # nonce. A scope is loaded while a live process carries the FAKE_SCOPE_UNIT the systemd-run beside it gives the scope and
 # everything that scope's holder starts. A loaded scope is stopped as systemd stops a scope: each process in it gets
 # SIGTERM, one still running once the TERM wait is over gets SIGKILL, and the stop returns once none is left. A literal

@@ -20,7 +20,7 @@ const hookNoopSentinel = "sentinel"
 // listenHookNoop listens on a fresh unix socket in the test's temp directory, the daemon socket that `--socket` names.
 func listenHookNoop(t *testing.T) (string, net.Listener) {
 	t.Helper()
-	path := filepath.Join(t.TempDir(), "orreryd.sock")
+	path := filepath.Join(t.TempDir(), "vadad.sock")
 	var lc net.ListenConfig
 	ln, err := lc.Listen(context.Background(), "unix", path)
 	if err != nil {

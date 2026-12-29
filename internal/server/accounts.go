@@ -10,10 +10,10 @@ import (
 	"connectrpc.com/connect"
 
 	"github.com/joshsymonds/vada/internal/accountroute"
-	enginev1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
-	enginev1connect "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1/enginev1connect"
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
-	orreryv1connect "github.com/joshsymonds/vada/internal/gen/orrery/v1/orreryv1connect"
+	enginev1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
+	enginev1connect "github.com/joshsymonds/vada/internal/gen/vada/engine/v1/enginev1connect"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
+	vadav1connect "github.com/joshsymonds/vada/internal/gen/vada/v1/vadav1connect"
 	"github.com/joshsymonds/vada/internal/ledger"
 	"github.com/joshsymonds/vada/internal/llmroutes"
 	"github.com/joshsymonds/vada/internal/rpcretry"
@@ -32,7 +32,7 @@ const accountCommandsUnavailable = "account command service unavailable"
 // accountsReadMessage is the internal message of an account listing the store or the ledger fails to read.
 const accountsReadMessage = "read accounts"
 
-// accountsServer answers orrery.v1.Accounts. List reads the store reader, and a nil reader answers it unavailable. A
+// accountsServer answers vada.v1.Accounts. List reads the store reader, and a nil reader answers it unavailable. A
 // billed account's fingerprint is the key fingerprint the ledger reader holds for its seat, so List reads the ledger
 // too, and a nil ledger answers a listing of billed accounts unavailable. Add, Rename, Remove, SetDefault and the group
 // rpcs forward to commands with no caller headers, so vadad records the owner as the one who made each change. A nil
@@ -41,7 +41,7 @@ const accountsReadMessage = "read accounts"
 // conversations raise, from the store, the ledger's readings and the same rules vadad raises them by, and AnswerLimit
 // forwards the answer to commands. host is the serving host, whose conversations the questions are judged for.
 type accountsServer struct {
-	orreryv1connect.UnimplementedAccountsHandler
+	vadav1connect.UnimplementedAccountsHandler
 	reader   *store.Reader
 	host     string
 	ledger   *ledger.Reader
@@ -55,8 +55,8 @@ type accountsServer struct {
 // by fillFingerprints.
 func (a accountsServer) List(
 	ctx context.Context,
-	_ *connect.Request[orreryv1.AccountsListRequest],
-) (*connect.Response[orreryv1.AccountsListResponse], error) {
+	_ *connect.Request[vadav1.AccountsListRequest],
+) (*connect.Response[vadav1.AccountsListResponse], error) {
 	if a.reader == nil {
 		return nil, listError(connect.CodeUnavailable, accountStoreUnavailable)
 	}
@@ -64,7 +64,7 @@ func (a accountsServer) List(
 	if err != nil {
 		return nil, accountReadError(err, accountsReadMessage)
 	}
-	accounts := make([]*orreryv1.Account, 0, len(listing.Accounts))
+	accounts := make([]*vadav1.Account, 0, len(listing.Accounts))
 	for _, account := range listing.Accounts {
 		accounts = append(accounts, accountMessage(account))
 	}
@@ -83,11 +83,11 @@ func (a accountsServer) List(
 			}
 		}
 	}
-	groups := make([]*orreryv1.AccountGroup, 0, len(listing.Groups))
+	groups := make([]*vadav1.AccountGroup, 0, len(listing.Groups))
 	for _, group := range listing.Groups {
 		groups = append(groups, accountGroupMessage(group))
 	}
-	return connect.NewResponse(&orreryv1.AccountsListResponse{
+	return connect.NewResponse(&vadav1.AccountsListResponse{
 		Accounts: accounts, Groups: groups, DefaultAccount: listing.Default,
 	}), nil
 }
@@ -96,7 +96,7 @@ func (a accountsServer) List(
 // its seat. It is empty for a seat that is not an inject seat, since only an inject seat's key is read and recorded,
 // and empty for an inject seat the gateway has not read a key for. A subscription account keeps the fingerprint of its
 // token. It reads the route registry and the ledger only when accounts holds a billed account.
-func (a accountsServer) fillFingerprints(ctx context.Context, accounts []*orreryv1.Account) error {
+func (a accountsServer) fillFingerprints(ctx context.Context, accounts []*vadav1.Account) error {
 	if !slices.ContainsFunc(accounts, isBilled) {
 		return nil
 	}
@@ -128,7 +128,7 @@ func (a accountsServer) fillFingerprints(ctx context.Context, accounts []*orrery
 }
 
 // isBilled reports whether account is a billed account.
-func isBilled(account *orreryv1.Account) bool {
+func isBilled(account *vadav1.Account) bool {
 	return account.GetKind() == store.KindBilled
 }
 
@@ -136,8 +136,8 @@ func isBilled(account *orreryv1.Account) bool {
 // stored it, which holds no token.
 func (a accountsServer) Add(
 	ctx context.Context,
-	req *connect.Request[orreryv1.AccountsAddRequest],
-) (*connect.Response[orreryv1.AccountsAddResponse], error) {
+	req *connect.Request[vadav1.AccountsAddRequest],
+) (*connect.Response[vadav1.AccountsAddResponse], error) {
 	reply, err := forwardAccount(
 		ctx,
 		a.commands,
@@ -157,14 +157,14 @@ func (a accountsServer) Add(
 	if err != nil {
 		return nil, err
 	}
-	return connect.NewResponse(&orreryv1.AccountsAddResponse{Account: reply.Msg.GetAccount()}), nil
+	return connect.NewResponse(&vadav1.AccountsAddResponse{Account: reply.Msg.GetAccount()}), nil
 }
 
 // Rename forwards the rename of the named account to vadad, and answers the account as vadad stored it.
 func (a accountsServer) Rename(
 	ctx context.Context,
-	req *connect.Request[orreryv1.AccountsRenameRequest],
-) (*connect.Response[orreryv1.AccountsRenameResponse], error) {
+	req *connect.Request[vadav1.AccountsRenameRequest],
+) (*connect.Response[vadav1.AccountsRenameResponse], error) {
 	reply, err := forwardAccount(
 		ctx,
 		a.commands,
@@ -180,14 +180,14 @@ func (a accountsServer) Rename(
 	if err != nil {
 		return nil, err
 	}
-	return connect.NewResponse(&orreryv1.AccountsRenameResponse{Account: reply.Msg.GetAccount()}), nil
+	return connect.NewResponse(&vadav1.AccountsRenameResponse{Account: reply.Msg.GetAccount()}), nil
 }
 
 // Remove forwards the removal of the named account to vadad.
 func (a accountsServer) Remove(
 	ctx context.Context,
-	req *connect.Request[orreryv1.AccountsRemoveRequest],
-) (*connect.Response[orreryv1.AccountsRemoveResponse], error) {
+	req *connect.Request[vadav1.AccountsRemoveRequest],
+) (*connect.Response[vadav1.AccountsRemoveResponse], error) {
 	_, err := forwardAccount(
 		ctx,
 		a.commands,
@@ -201,14 +201,14 @@ func (a accountsServer) Remove(
 	if err != nil {
 		return nil, err
 	}
-	return connect.NewResponse(&orreryv1.AccountsRemoveResponse{}), nil
+	return connect.NewResponse(&vadav1.AccountsRemoveResponse{}), nil
 }
 
 // AddGroup forwards the new group's name and colour to vadad, and answers the group as vadad stored it.
 func (a accountsServer) AddGroup(
 	ctx context.Context,
-	req *connect.Request[orreryv1.AccountsAddGroupRequest],
-) (*connect.Response[orreryv1.AccountsAddGroupResponse], error) {
+	req *connect.Request[vadav1.AccountsAddGroupRequest],
+) (*connect.Response[vadav1.AccountsAddGroupResponse], error) {
 	reply, err := forwardAccount(
 		ctx,
 		a.commands,
@@ -224,14 +224,14 @@ func (a accountsServer) AddGroup(
 	if err != nil {
 		return nil, err
 	}
-	return connect.NewResponse(&orreryv1.AccountsAddGroupResponse{Group: reply.Msg.GetGroup()}), nil
+	return connect.NewResponse(&vadav1.AccountsAddGroupResponse{Group: reply.Msg.GetGroup()}), nil
 }
 
 // RenameGroup forwards the rename of the named group to vadad, and answers the group as vadad stored it.
 func (a accountsServer) RenameGroup(
 	ctx context.Context,
-	req *connect.Request[orreryv1.AccountsRenameGroupRequest],
-) (*connect.Response[orreryv1.AccountsRenameGroupResponse], error) {
+	req *connect.Request[vadav1.AccountsRenameGroupRequest],
+) (*connect.Response[vadav1.AccountsRenameGroupResponse], error) {
 	reply, err := forwardAccount(
 		ctx,
 		a.commands,
@@ -247,14 +247,14 @@ func (a accountsServer) RenameGroup(
 	if err != nil {
 		return nil, err
 	}
-	return connect.NewResponse(&orreryv1.AccountsRenameGroupResponse{Group: reply.Msg.GetGroup()}), nil
+	return connect.NewResponse(&vadav1.AccountsRenameGroupResponse{Group: reply.Msg.GetGroup()}), nil
 }
 
 // RecolourGroup forwards the recolour of the named group to vadad, and answers the group as vadad stored it.
 func (a accountsServer) RecolourGroup(
 	ctx context.Context,
-	req *connect.Request[orreryv1.AccountsRecolourGroupRequest],
-) (*connect.Response[orreryv1.AccountsRecolourGroupResponse], error) {
+	req *connect.Request[vadav1.AccountsRecolourGroupRequest],
+) (*connect.Response[vadav1.AccountsRecolourGroupResponse], error) {
 	reply, err := forwardAccount(
 		ctx,
 		a.commands,
@@ -270,14 +270,14 @@ func (a accountsServer) RecolourGroup(
 	if err != nil {
 		return nil, err
 	}
-	return connect.NewResponse(&orreryv1.AccountsRecolourGroupResponse{Group: reply.Msg.GetGroup()}), nil
+	return connect.NewResponse(&vadav1.AccountsRecolourGroupResponse{Group: reply.Msg.GetGroup()}), nil
 }
 
 // OrderGroups forwards the order of the groups to vadad, and answers the groups in the order vadad stored them.
 func (a accountsServer) OrderGroups(
 	ctx context.Context,
-	req *connect.Request[orreryv1.AccountsOrderGroupsRequest],
-) (*connect.Response[orreryv1.AccountsOrderGroupsResponse], error) {
+	req *connect.Request[vadav1.AccountsOrderGroupsRequest],
+) (*connect.Response[vadav1.AccountsOrderGroupsResponse], error) {
 	reply, err := forwardAccount(
 		ctx,
 		a.commands,
@@ -291,14 +291,14 @@ func (a accountsServer) OrderGroups(
 	if err != nil {
 		return nil, err
 	}
-	return connect.NewResponse(&orreryv1.AccountsOrderGroupsResponse{Groups: reply.Msg.GetGroups()}), nil
+	return connect.NewResponse(&vadav1.AccountsOrderGroupsResponse{Groups: reply.Msg.GetGroups()}), nil
 }
 
 // RemoveGroup forwards the removal of the named group to vadad.
 func (a accountsServer) RemoveGroup(
 	ctx context.Context,
-	req *connect.Request[orreryv1.AccountsRemoveGroupRequest],
-) (*connect.Response[orreryv1.AccountsRemoveGroupResponse], error) {
+	req *connect.Request[vadav1.AccountsRemoveGroupRequest],
+) (*connect.Response[vadav1.AccountsRemoveGroupResponse], error) {
 	_, err := forwardAccount(
 		ctx,
 		a.commands,
@@ -312,15 +312,15 @@ func (a accountsServer) RemoveGroup(
 	if err != nil {
 		return nil, err
 	}
-	return connect.NewResponse(&orreryv1.AccountsRemoveGroupResponse{}), nil
+	return connect.NewResponse(&vadav1.AccountsRemoveGroupResponse{}), nil
 }
 
 // SetGroup forwards the move of the named account into the named group to vadad, and answers the account as vadad
 // stored it.
 func (a accountsServer) SetGroup(
 	ctx context.Context,
-	req *connect.Request[orreryv1.AccountsSetGroupRequest],
-) (*connect.Response[orreryv1.AccountsSetGroupResponse], error) {
+	req *connect.Request[vadav1.AccountsSetGroupRequest],
+) (*connect.Response[vadav1.AccountsSetGroupResponse], error) {
 	reply, err := forwardAccount(
 		ctx,
 		a.commands,
@@ -336,14 +336,14 @@ func (a accountsServer) SetGroup(
 	if err != nil {
 		return nil, err
 	}
-	return connect.NewResponse(&orreryv1.AccountsSetGroupResponse{Account: reply.Msg.GetAccount()}), nil
+	return connect.NewResponse(&vadav1.AccountsSetGroupResponse{Account: reply.Msg.GetAccount()}), nil
 }
 
 // SetDefault forwards the default account to vadad, which stores it or, for an empty account, unsets the default.
 func (a accountsServer) SetDefault(
 	ctx context.Context,
-	req *connect.Request[orreryv1.AccountsSetDefaultRequest],
-) (*connect.Response[orreryv1.AccountsSetDefaultResponse], error) {
+	req *connect.Request[vadav1.AccountsSetDefaultRequest],
+) (*connect.Response[vadav1.AccountsSetDefaultResponse], error) {
 	_, err := forwardAccount(
 		ctx,
 		a.commands,
@@ -357,7 +357,7 @@ func (a accountsServer) SetDefault(
 	if err != nil {
 		return nil, err
 	}
-	return connect.NewResponse(&orreryv1.AccountsSetDefaultResponse{}), nil
+	return connect.NewResponse(&vadav1.AccountsSetDefaultResponse{}), nil
 }
 
 // limitQuestionsReadMessage is the internal message of a limit question read the store fails to answer.
@@ -370,8 +370,8 @@ const limitQuestionsLedgerMessage = "read the ledger"
 // raises them by.
 func (a accountsServer) LimitQuestions(
 	ctx context.Context,
-	_ *connect.Request[orreryv1.AccountsLimitQuestionsRequest],
-) (*connect.Response[orreryv1.AccountsLimitQuestionsResponse], error) {
+	_ *connect.Request[vadav1.AccountsLimitQuestionsRequest],
+) (*connect.Response[vadav1.AccountsLimitQuestionsResponse], error) {
 	if a.reader == nil {
 		return nil, listError(connect.CodeUnavailable, accountStoreUnavailable)
 	}
@@ -379,11 +379,11 @@ func (a accountsServer) LimitQuestions(
 	if err != nil {
 		return nil, err
 	}
-	questions := make([]*orreryv1.LimitQuestion, 0)
+	questions := make([]*vadav1.LimitQuestion, 0)
 	for _, question := range accountroute.Questions(state) {
 		questions = append(questions, limitQuestionMessage(question))
 	}
-	return connect.NewResponse(&orreryv1.AccountsLimitQuestionsResponse{Questions: questions}), nil
+	return connect.NewResponse(&vadav1.AccountsLimitQuestionsResponse{Questions: questions}), nil
 }
 
 // limitState reads what the limit questions are judged from: the pins, the default account and the conversations of the
@@ -423,14 +423,14 @@ func (a accountsServer) limitState(ctx context.Context) (accountroute.LimitState
 
 // limitQuestionMessage converts question to its LimitQuestion, each choice with the id and name of its account, whether
 // it is billed, and whether it waits.
-func limitQuestionMessage(question accountroute.Question) *orreryv1.LimitQuestion {
-	choices := make([]*orreryv1.LimitChoice, 0, len(question.Choices))
+func limitQuestionMessage(question accountroute.Question) *vadav1.LimitQuestion {
+	choices := make([]*vadav1.LimitChoice, 0, len(question.Choices))
 	for _, choice := range question.Choices {
-		choices = append(choices, &orreryv1.LimitChoice{
+		choices = append(choices, &vadav1.LimitChoice{
 			Id: choice.Account, Account: choice.Name, Billed: choice.Billed, Wait: choice.Wait,
 		})
 	}
-	return &orreryv1.LimitQuestion{
+	return &vadav1.LimitQuestion{
 		Account: question.Account, Claim: question.Claim, Reset_: question.Until, Choices: choices,
 	}
 }
@@ -438,8 +438,8 @@ func limitQuestionMessage(question accountroute.Question) *orreryv1.LimitQuestio
 // AnswerLimit forwards the answer to a limit question to vadad, which stores it or refuses it, and answers as vadad does.
 func (a accountsServer) AnswerLimit(
 	ctx context.Context,
-	req *connect.Request[orreryv1.AccountsAnswerLimitRequest],
-) (*connect.Response[orreryv1.AccountsAnswerLimitResponse], error) {
+	req *connect.Request[vadav1.AccountsAnswerLimitRequest],
+) (*connect.Response[vadav1.AccountsAnswerLimitResponse], error) {
 	_, err := forwardAccount(
 		ctx,
 		a.commands,
@@ -455,7 +455,7 @@ func (a accountsServer) AnswerLimit(
 	if err != nil {
 		return nil, err
 	}
-	return connect.NewResponse(&orreryv1.AccountsAnswerLimitResponse{}), nil
+	return connect.NewResponse(&vadav1.AccountsAnswerLimitResponse{}), nil
 }
 
 // forwardAccount runs call against the accounts command client and returns vadad's reply. A nil client answers
@@ -518,8 +518,8 @@ func accountReadError(err error, message string) error {
 
 // accountMessage converts a stored account to its Account, which holds no token. A billed account's fingerprint is
 // empty until fillFingerprints sets it.
-func accountMessage(account store.Account) *orreryv1.Account {
-	return &orreryv1.Account{
+func accountMessage(account store.Account) *vadav1.Account {
+	return &vadav1.Account{
 		Id:          account.ID,
 		Name:        account.Name,
 		Provider:    account.Provider,
@@ -533,8 +533,8 @@ func accountMessage(account store.Account) *orreryv1.Account {
 }
 
 // accountGroupMessage converts a stored group to its AccountGroup.
-func accountGroupMessage(group store.AccountGroup) *orreryv1.AccountGroup {
-	return &orreryv1.AccountGroup{Id: group.ID, Name: group.Name, Colour: group.Colour}
+func accountGroupMessage(group store.AccountGroup) *vadav1.AccountGroup {
+	return &vadav1.AccountGroup{Id: group.ID, Name: group.Name, Colour: group.Colour}
 }
 
 // newAccountsHandler returns the path and handler of the Accounts service, reading accounts from reader, the billed
@@ -554,7 +554,7 @@ func newAccountsHandler(
 		timeout = defaultControlTimeout
 	}
 	options := append([]connect.HandlerOption{connect.WithReadMaxBytes(maxControlBody)}, opts...)
-	return orreryv1connect.NewAccountsHandler(
+	return vadav1connect.NewAccountsHandler(
 		accountsServer{reader: reader, host: host, ledger: ledger, commands: commands, timeout: timeout, clock: clock},
 		options...,
 	)

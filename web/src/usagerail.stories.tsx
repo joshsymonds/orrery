@@ -5,8 +5,8 @@
 import { create } from "@bufbuild/protobuf";
 
 import type { Stories } from "./catalog/story";
-import { AccountSchema, type Account } from "./gen/orrery/v1/accounts_pb";
-import { UsageReadingSchema } from "./gen/orrery/v1/usage_pb";
+import { AccountSchema, type Account } from "./gen/vada/v1/accounts_pb";
+import { UsageReadingSchema } from "./gen/vada/v1/usage_pb";
 import type { UsageData } from "./usagedata";
 import { type BandRow, bandRows, defaultRow } from "./usagemodel";
 import { UsageRailTile as Tile } from "./usagerail";

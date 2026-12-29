@@ -61,7 +61,7 @@ func Launch(ctx context.Context, cfg LaunchConfig) (*Process, error) {
 	}
 	stateDir, private := cfg.StateDir, cfg.StateDir == ""
 	if private {
-		if stateDir, err = os.MkdirTemp("", "orrery-hold-"); err != nil {
+		if stateDir, err = os.MkdirTemp("", "vada-hold-"); err != nil {
 			return nil, fmt.Errorf("holder: make state dir: %w", err)
 		}
 	}
@@ -141,7 +141,7 @@ func launchIn(ctx context.Context, cfg LaunchConfig, binary, stateDir string, pr
 // holderCommand returns the program and argument vector that start the holder: vada holder, with the session and the
 // state directory, and the child's path and arguments after the separator. When cfg.Scope is set, the program is the
 // scope, named unit, and the holder's argv follows the scope's arguments. The scope's memory cap is the host's: a systemd
-// drop-in for orrery-hold-*.scope units sets it, as it does for terminal scopes. OOMPolicy=continue keeps the scope, and
+// drop-in for vada-hold-*.scope units sets it, as it does for terminal scopes. OOMPolicy=continue keeps the scope, and
 // with it the holder, running past a kill at that cap, so the holder records it in the exit record. The scope's
 // arguments are ScopeFlags's.
 func holderCommand(cfg LaunchConfig, binary, stateDir, unit string) (string, []string) {
@@ -166,7 +166,7 @@ func ScopeFlags(unit string) []string {
 }
 
 // Binary returns the absolute path of the Vada executable. An empty path searches beside the running
-// executable first, then each directory on PATH, preferring vada over the legacy orrery in each directory.
+// executable first, then each directory on PATH, preferring vada over the legacy vada in each directory.
 func Binary(path string) (string, error) {
 	if path == "" {
 		if exe, err := os.Executable(); err == nil {
@@ -191,7 +191,7 @@ func defaultBinary(exe string) (string, error) {
 		if dir == "" {
 			dir = "."
 		}
-		for _, name := range []string{"vada", "orrery"} {
+		for _, name := range []string{"vada", "vada"} {
 			// Keep the slash even for "." so LookPath only checks this directory.
 			path, err := exec.LookPath(dir + string(filepath.Separator) + name)
 			if err != nil {
@@ -203,7 +203,7 @@ func defaultBinary(exe string) (string, error) {
 			return filepath.Clean(path), nil
 		}
 	}
-	return "", fmt.Errorf("holder: find vada or orrery: %w", exec.ErrNotFound)
+	return "", fmt.Errorf("holder: find vada or vada: %w", exec.ErrNotFound)
 }
 
 // dialServing dials sock every launchDialEvery on clock until the holder serves it. It fails when held ends first, when

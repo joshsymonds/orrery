@@ -8,7 +8,7 @@ import { act } from "preact/test-utils";
 import { createClients } from "./client";
 import { fixture } from "./desktop/fixture";
 import { newTab } from "./desktop/tabs";
-import { Inbox } from "./gen/orrery/v1/inbox_pb";
+import { Inbox } from "./gen/vada/v1/inbox_pb";
 import {
   Control,
   Events,
@@ -20,7 +20,7 @@ import {
   SessionsWatchConversationResponseSchema,
   type WatchResponse,
   WatchResponseSchema,
-} from "./gen/orrery/v1/orrery_pb";
+} from "./gen/vada/v1/vada_pb";
 import { start } from "./main";
 import type { SeenWindow } from "./seen";
 import { mockTimers } from "./testclock";

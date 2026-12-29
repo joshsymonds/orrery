@@ -16,15 +16,15 @@ import io.github.joshsymonds.vada.api.VadaClient
 import io.github.joshsymonds.vada.api.Quiescence
 import io.github.joshsymonds.vada.api.Reply
 import io.github.joshsymonds.vada.awaitUntil
-import io.github.joshsymonds.orrery.gen.orrery.v1.HeadlessSession
-import io.github.joshsymonds.orrery.gen.orrery.v1.HostStatusResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.ListHeadlessResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.Pane as PaneProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.PanesListResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.PanesRenameRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.PanesRenameResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.RenameRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.RenameResponse
+import io.github.joshsymonds.vada.gen.vada.v1.HeadlessSession
+import io.github.joshsymonds.vada.gen.vada.v1.HostStatusResponse
+import io.github.joshsymonds.vada.gen.vada.v1.ListHeadlessResponse
+import io.github.joshsymonds.vada.gen.vada.v1.Pane as PaneProto
+import io.github.joshsymonds.vada.gen.vada.v1.PanesListResponse
+import io.github.joshsymonds.vada.gen.vada.v1.PanesRenameRequest
+import io.github.joshsymonds.vada.gen.vada.v1.PanesRenameResponse
+import io.github.joshsymonds.vada.gen.vada.v1.RenameRequest
+import io.github.joshsymonds.vada.gen.vada.v1.RenameResponse
 import io.github.joshsymonds.vada.mainThreadComposeRule
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -50,11 +50,11 @@ class RenameConversationTest {
         const val TITLE = "First title"
         const val NEW_TITLE = "Second title"
         const val RENAME_FAILED = "could not rename"
-        const val PANES_LIST = "/orrery.v1.Panes/List"
-        const val PANES_RENAME = "/orrery.v1.Panes/Rename"
-        const val LIST_HEADLESS = "/orrery.v1.Sessions/ListHeadless"
-        const val CONTROL_RENAME = "/orrery.v1.Control/Rename"
-        const val HOST_STATUS = "/orrery.v1.Host/Status"
+        const val PANES_LIST = "/vada.v1.Panes/List"
+        const val PANES_RENAME = "/vada.v1.Panes/Rename"
+        const val LIST_HEADLESS = "/vada.v1.Sessions/ListHeadless"
+        const val CONTROL_RENAME = "/vada.v1.Control/Rename"
+        const val HOST_STATUS = "/vada.v1.Host/Status"
     }
 
     @get:Rule
@@ -82,7 +82,7 @@ class RenameConversationTest {
         .setQuestion("")
         .setQuestionHash("")
         .setNewestReply(NOW - 60)
-        .setOrreryId(vadaId)
+        .setVadaId(vadaId)
         .build()
 
     private fun headlessProto(label: String): HeadlessSession = HeadlessSession.newBuilder()

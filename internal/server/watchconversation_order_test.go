@@ -6,7 +6,7 @@ import (
 	"testing"
 
 	"github.com/joshsymonds/vada/internal/conversation"
-	v1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
+	v1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
 	"github.com/joshsymonds/vada/internal/protocol"
 )
 

@@ -15,8 +15,8 @@ import (
 	"github.com/joshsymonds/vada/internal/alertinbox/alertinboxtest"
 	"github.com/joshsymonds/vada/internal/clientinbox"
 	"github.com/joshsymonds/vada/internal/clientinbox/clientinboxtest"
-	enginev1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
+	enginev1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
 	"github.com/joshsymonds/vada/internal/store"
 )
 
@@ -30,7 +30,7 @@ const inappPackage = "github.com/joshsymonds/vada/internal/inapp"
 func TestOldNoticeCallsGoneInbox(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	st := openPaneStore(t, filepath.Join(t.TempDir(), "orrery.db"))
+	st := openPaneStore(t, filepath.Join(t.TempDir(), "vada.db"))
 	sinks := newPaneSinks(paneClock)
 	renderers := make(clientinbox.Renderers)
 	clients := newClientInbox(st, clientinboxtest.NewClock(inboxStart()), renderers)
@@ -38,7 +38,7 @@ func TestOldNoticeCallsGoneInbox(t *testing.T) {
 		Host: inboxHost, Registry: clients.devices, Queue: clients.queue, Users: st, Store: st,
 		Relay: alertinboxtest.NewRelay(), Now: sinks.Now, After: sinks.After, Logger: slog.New(slog.DiscardHandler),
 	})
-	renderAlert := func(ctx context.Context, item clientinbox.Item) (*orreryv1.InboxTakeResponse, error) {
+	renderAlert := func(ctx context.Context, item clientinbox.Item) (*vadav1.InboxTakeResponse, error) {
 		return inbox.Item(ctx, item.Kind, item.Item)
 	}
 	renderers[clientinbox.ItemAlert] = renderAlert
@@ -72,7 +72,7 @@ func TestOldNoticeCallsGoneInbox(t *testing.T) {
 	takeCtx, endTake := context.WithCancel(ctx)
 	defer endTake()
 	take, err := items.Take(takeCtx, connect.NewRequest(&enginev1.InboxTakeRequest{
-		Login: inboxUser, Device: inboxDeviceA, Request: &orreryv1.InboxTakeRequest{},
+		Login: inboxUser, Device: inboxDeviceA, Request: &vadav1.InboxTakeRequest{},
 	}))
 	if err != nil {
 		t.Fatalf("Take for %s: %v", inboxDeviceA, err)

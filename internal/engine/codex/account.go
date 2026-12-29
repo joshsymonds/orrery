@@ -15,7 +15,7 @@ const (
 	// A normal client version is harmless on a host without the sanitizer. Only
 	// the opted-in holder recognizes the offer and can issue an account RPC.
 	metadataVersion = "1.0.0+quota.1"
-	accountPrefix   = "orrery:account:"
+	accountPrefix   = "vada:account:"
 	accountChanged  = "account/updated"
 	limitUpdate     = "account/rateLimits/updated"
 	tokenUpdate     = "thread/tokenUsage/updated"
@@ -44,7 +44,7 @@ type AccountMetadata struct {
 }
 
 func clientParams() object {
-	return object{"clientInfo": object{"name": "orrery", "version": metadataVersion}}
+	return object{"clientInfo": object{"name": "vada", "version": metadataVersion}}
 }
 
 // Initialize negotiates experimental response fields only for an opted-in
@@ -199,6 +199,6 @@ func (a *AccountMetadata) observation(msg envelope) []byte {
 	return append(encode(struct {
 		Method string           `json:"method"`
 		Params any              `json:"params"`
-		Scope  session.QuotaKey `json:"orreryQuota,omitempty"`
+		Scope  session.QuotaKey `json:"vadaQuota,omitempty"`
 	}{msg.Method, params, a.key}), '\n')
 }

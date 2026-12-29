@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
+	v1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
 )
 
 // quick publishes one tracked executable to a target, which a Design whose own
@@ -286,7 +286,7 @@ func TestStopDuringALanePassIsKept(t *testing.T) {
 	}
 }
 
-// Orrery stops after the lane has frozen two Designs and before their
+// Vada stops after the lane has frozen two Designs and before their
 // combination has a record. They are combined when they have the target again.
 func TestCombinationStartsAfterItsBatchReturns(t *testing.T) {
 	y := newYard(t)

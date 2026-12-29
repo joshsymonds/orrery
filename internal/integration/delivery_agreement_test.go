@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
+	v1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
 )
 
 func withdrawDestinations(t *testing.T, p *deliveryProject) *deliveryPeer {
@@ -108,7 +108,7 @@ func TestDeliveryAgreementSingleSubmission(t *testing.T) {
 
 func TestDeliveryAgreementNewGrant(t *testing.T) {
 	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	a := p.agreement()
 	delete(a, "destinations")
@@ -187,7 +187,7 @@ func TestDeliveryAgreementRedaction(t *testing.T) {
 
 func TestDeliveryAgreementExistingFinding(t *testing.T) {
 	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	p.repair(t)
 	r := p.next(t, "Reviewer", "candidate")
@@ -204,7 +204,7 @@ func TestDeliveryAgreementExistingFinding(t *testing.T) {
 
 func TestDeliveryAgreementWaitAfterAmendment(t *testing.T) {
 	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	e := p.direct(t, "")
 	e.act(
@@ -238,7 +238,7 @@ func TestDeliveryAgreementWaitAfterAmendment(t *testing.T) {
 	d.send(t, fields{"prose": "Waiting for render"})
 	p.returned(t, d.Session)
 	wantExit(t, daemon.stop(t), 0)
-	daemon = p.startOrreryd(t, true)
+	daemon = p.startVadad(t, true)
 	s := p.inspect(t, 0).Design
 	if s.Changes[0].Engineer == e.Session {
 		t.Errorf("still no recipient after restart, outcome=%v phase=%s", s.Assignments[0].Outcome, s.Changes[0].Phase)
@@ -250,7 +250,7 @@ func TestDeliveryAgreementAdoptBase(t *testing.T) {
 	stepReadoptWrite(t, filepath.Join(p.repo, "list"), "#!"+p.shell+"\necho \"[$1]\"\n")
 	p.git(t, "commit", "-qam", "Supplied repair")
 	revision := p.git(t, "rev-parse", "HEAD")
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	e := p.direct(t, revision)
 	if strings.Contains(e.Prompt, "Base: "+revision) && strings.Contains(e.Prompt, "Existing work: "+revision) &&
@@ -269,7 +269,7 @@ func TestDeliveryAgreementAdoptBase(t *testing.T) {
 
 func TestDeliveryAgreementOmittedReview(t *testing.T) {
 	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	a := p.agreement()
 	a["intent"] = "Acceptance only. Any implementation that preserves populated output and prints [] on empty suffices."
@@ -310,7 +310,7 @@ func TestDeliveryAgreementOmittedReview(t *testing.T) {
 
 func TestDeliveryAgreementProse(t *testing.T) {
 	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	a := p.agreement()
 	const intent = "Usage view shows token: counts per model"

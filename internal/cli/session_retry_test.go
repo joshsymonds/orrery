@@ -17,8 +17,8 @@ import (
 
 	"connectrpc.com/connect"
 
-	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
-	"github.com/joshsymonds/vada/internal/gen/orrery/engine/v1/enginev1connect"
+	v1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
+	"github.com/joshsymonds/vada/internal/gen/vada/engine/v1/enginev1connect"
 	"github.com/joshsymonds/vada/internal/protocol"
 	"github.com/joshsymonds/vada/internal/rpcretry"
 )
@@ -143,7 +143,7 @@ func cutFirst(t *testing.T, next http.Handler, procedure string, n int) http.Han
 // socket's path. The first cuts requests to procedure lose their responses.
 func retryServe(t *testing.T, engine *retryEngine, procedure string, cuts int) string {
 	t.Helper()
-	daemon := filepath.Join(t.TempDir(), "orreryd.sock")
+	daemon := filepath.Join(t.TempDir(), "vadad.sock")
 	serveSessions(t, daemon, engine, procedure, cuts)
 	return daemon
 }
@@ -288,7 +288,7 @@ func TestSessionOffRefusesAtOnce(t *testing.T) {
 	for _, tc := range retryingVerbs() {
 		t.Run(tc.verb, func(t *testing.T) {
 			t.Parallel()
-			daemon := filepath.Join(t.TempDir(), "orreryd.sock")
+			daemon := filepath.Join(t.TempDir(), "vadad.sock")
 			fake := serveDaemon(t, daemon, daemonOff)
 			clock := newRetryClock()
 			begin := clock.Now()
@@ -332,7 +332,7 @@ func TestSessionRetriesUntilSessionsSocketListens(t *testing.T) {
 // Engine call.
 func runRetryUntilListen(t *testing.T, args []string, procedure string, mode daemonMode) {
 	t.Helper()
-	daemon := filepath.Join(t.TempDir(), "orreryd.sock")
+	daemon := filepath.Join(t.TempDir(), "vadad.sock")
 	var fake *fakeDaemon
 	if mode != daemonAbsent {
 		fake = serveDaemon(t, daemon, mode)

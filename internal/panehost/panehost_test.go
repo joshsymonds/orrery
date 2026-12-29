@@ -51,7 +51,7 @@ func startServer(t *testing.T) (tmuxctl.Server, string) {
 	if _, err := rand.Read(suffix[:]); err != nil {
 		t.Fatalf("random server name: %v", err)
 	}
-	named := tmuxctl.Server{Name: fmt.Sprintf("orrery-panehost-test-%d-%x", os.Getpid(), suffix)}
+	named := tmuxctl.Server{Name: fmt.Sprintf("vada-panehost-test-%d-%x", os.Getpid(), suffix)}
 	client, err := tmuxctl.New(named)
 	if err != nil {
 		t.Fatalf("New(%+v): %v", named, err)
@@ -148,7 +148,7 @@ func hasPane(listing []node.PaneSnapshot, pane string) bool {
 }
 
 // TestPaneHostListsWithIDs checks that the first event of a watch is a full listing of the host's panes, and that each
-// listed pane carries an @orrery_id, which tmux holds too: one minted for a pane that had none.
+// listed pane carries an @vada_id, which tmux holds too: one minted for a pane that had none.
 func TestPaneHostListsWithIDs(t *testing.T) {
 	server, pane := startServer(t)
 	host := runHost(t, panehost.Config{

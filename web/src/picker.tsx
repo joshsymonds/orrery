@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 
 import * as actions from "./actions";
 import type { Clients } from "./actions";
-import type { PickerRow } from "./gen/orrery/v1/orrery_pb";
+import type { PickerRow } from "./gen/vada/v1/vada_pb";
 import type { Row } from "./rows";
 import { listedTitle, TitleParts } from "./titleparts";
 

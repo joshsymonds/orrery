@@ -9,14 +9,14 @@ import (
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/proto"
 
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
-	"github.com/joshsymonds/vada/internal/gen/orrery/v1/orreryv1connect"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
+	"github.com/joshsymonds/vada/internal/gen/vada/v1/vadav1connect"
 	"github.com/joshsymonds/vada/internal/protocol"
 	"github.com/joshsymonds/vada/internal/server"
 	"github.com/joshsymonds/vada/internal/store"
 )
 
-// TestConversationSummaryServedPane serves one pane whose @orrery_conversation_summary option is set, and whose stored
+// TestConversationSummaryServedPane serves one pane whose @vada_conversation_summary option is set, and whose stored
 // row holds the same summary. Panes.List, Sessions.List and an Events.Watch session_changed each carry the summary.
 func TestConversationSummaryServedPane(t *testing.T) {
 	t.Parallel()
@@ -28,7 +28,7 @@ func TestConversationSummaryServedPane(t *testing.T) {
 		t.Fatalf("SetPaneOption(%s): %v", protocol.OptionConversationSummary, err)
 	}
 
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openEventStore(t, path)
 	if err := s.SyncPane(t.Context(), "-L a", store.Pane{
 		ID: eventPane, Pane: "%1", Fields: store.Fields{State: "waiting", ConversationSummary: summary},
@@ -46,8 +46,8 @@ func TestConversationSummaryServedPane(t *testing.T) {
 	}
 	srv := httptest.NewServer(handler)
 	t.Cleanup(srv.Close)
-	sessions := orreryv1connect.NewSessionsClient(guardedHTTPClient(), srv.URL)
-	events := orreryv1connect.NewEventsClient(guardedHTTPClient(), srv.URL)
+	sessions := vadav1connect.NewSessionsClient(guardedHTTPClient(), srv.URL)
+	events := vadav1connect.NewEventsClient(guardedHTTPClient(), srv.URL)
 
 	// The pane's summary is its own option, which the node that serves the pane lists.
 	if got := listedSummary(t, hostPanesClient(t, tmux, "synthetic-host"), full); got != summary {
@@ -61,8 +61,8 @@ func TestConversationSummaryServedPane(t *testing.T) {
 	if got := w.next(t); got.GetSessionAdded() == nil {
 		t.Fatalf("first event = %v, want session_added", got)
 	}
-	want := &orreryv1.WatchResponse{Seq: 2, SessionId: eventPane, At: eventAt,
-		Event: &orreryv1.WatchResponse_SessionChanged{SessionChanged: &orreryv1.SessionChanged{
+	want := &vadav1.WatchResponse{Seq: 2, SessionId: eventPane, At: eventAt,
+		Event: &vadav1.WatchResponse_SessionChanged{SessionChanged: &vadav1.SessionChanged{
 			State: optional("waiting"), ConversationSummary: optional(summary),
 		}}}
 	if got := w.next(t); !proto.Equal(got, want) {
@@ -71,9 +71,9 @@ func TestConversationSummaryServedPane(t *testing.T) {
 }
 
 // listedSummary returns the conversation summary Panes.List serves for pane id, or "" when it lists no such pane.
-func listedSummary(t *testing.T, panes orreryv1connect.PanesClient, id string) string {
+func listedSummary(t *testing.T, panes vadav1connect.PanesClient, id string) string {
 	t.Helper()
-	resp, err := panes.List(t.Context(), connect.NewRequest(&orreryv1.PanesListRequest{}))
+	resp, err := panes.List(t.Context(), connect.NewRequest(&vadav1.PanesListRequest{}))
 	if err != nil {
 		t.Fatalf("Panes.List: %v", err)
 	}
@@ -86,9 +86,9 @@ func listedSummary(t *testing.T, panes orreryv1connect.PanesClient, id string) s
 }
 
 // sessionSummary returns the conversation summary Sessions.List serves for row id, or "" when it lists no such row.
-func sessionSummary(t *testing.T, sessions orreryv1connect.SessionsClient, id string) string {
+func sessionSummary(t *testing.T, sessions vadav1connect.SessionsClient, id string) string {
 	t.Helper()
-	resp, err := sessions.List(t.Context(), connect.NewRequest(&orreryv1.ListRequest{}))
+	resp, err := sessions.List(t.Context(), connect.NewRequest(&vadav1.ListRequest{}))
 	if err != nil {
 		t.Fatalf("Sessions.List: %v", err)
 	}

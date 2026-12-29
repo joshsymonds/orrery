@@ -52,7 +52,7 @@
           # nixpkgs' buildGoModule takes its toolchain from the `go` it was called with, so the per-call `go` alone
           # leaves the build on the default Go; the override makes the toolchain go_1_27 as well.
           package = (pkgs.buildGoModule.override { go = pkgs.go_1_27; }) {
-            pname = "orrery";
+            pname = "vada";
             meta.mainProgram = "vada";
             version = "0.0.0";
             # Fleet builds install this package. The package check below runs the suite in CI.
@@ -70,7 +70,7 @@
             tags = ["libsqlite3"];
             buildInputs = [ pkgs.sqlite ];
             nativeBuildInputs = [ pkgs.esbuild ];
-            ORRERY_MERMAID = import ./mermaid.nix pkgs;
+            VADA_MERMAID = import ./mermaid.nix pkgs;
             preBuild = ''
               ln -s ${webNodeModules}/node_modules web/node_modules
               bash scripts/build-web.sh web/build/page
@@ -83,21 +83,15 @@
                 commit = if self ? rev then self.rev + "\n" else "";
               in
               ''
-                # Installed fleet supervisors compare /proc/PID/exe to the old paths.
-                # Retain the physical names until all supervisors can identify either.
-                mv "$out/bin/vada" "$out/bin/orrery"
-                mv "$out/bin/vadad" "$out/bin/orreryd"
-                ln -s orrery "$out/bin/vada"
-                ln -s orreryd "$out/bin/vadad"
-                mkdir -p "$out/share/orrery" "$out/libexec/orrery"
-                ln -s ${pkgs.nodejs}/bin/node "$out/libexec/orrery/node"
-                ln -s ${pkgs.typescript_5}/lib/node_modules/typescript/lib/typescript.js "$out/libexec/orrery/typescript.js"
-                printf '%s' ${pkgs.lib.escapeShellArg commit} > "$out/share/orrery/commit"
+                mkdir -p "$out/share/vada" "$out/libexec/vada"
+                ln -s ${pkgs.nodejs}/bin/node "$out/libexec/vada/node"
+                ln -s ${pkgs.typescript_5}/lib/node_modules/typescript/lib/typescript.js "$out/libexec/vada/typescript.js"
+                printf '%s' ${pkgs.lib.escapeShellArg commit} > "$out/share/vada/commit"
               '';
           };
           # The installed binaries and the test sandbox have separate writable
           # caches. Seed both from the same compiler and vendored dependencies.
-          goCache = pkgs.runCommandCC "orrery-go-dependencies" {
+          goCache = pkgs.runCommandCC "vada-go-dependencies" {
             nativeBuildInputs = [ pkgs.go_1_27 ];
             buildInputs = [ pkgs.sqlite ];
           } ''
@@ -138,7 +132,6 @@
           });
         }
         // pkgs.lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {
-          orrery-desktop = self.packages.${pkgs.stdenv.hostPlatform.system}.vada-desktop;
           vada-desktop = import ./nix/desktop.nix { inherit pkgs; rev = self.rev or "dirty"; };
         }
       );
@@ -149,12 +142,9 @@
         pkgs:
         let
           system = pkgs.stdenv.hostPlatform.system;
-          orrery = self.packages.${system}.default;
+          vada = self.packages.${system}.default;
           # Stands in for the package where `open` is observed. It prints its own path, then its argv.
-          argvStub = pkgs.writeShellScriptBin "orrery" ''
-            printf '%s\n' "$0" "$@"
-          '';
-          vadaStub = pkgs.writeShellScriptBin "vada" ''
+          argvStub = pkgs.writeShellScriptBin "vada" ''
             printf '%s\n' "$0" "$@"
           '';
           homeFor =
@@ -175,14 +165,14 @@
                 }
               ];
             };
-          local = homeFor { package = orrery; };
+          local = homeFor { package = vada; };
           stubLocal = homeFor { package = argvStub; };
           stubRemote = homeFor {
             package = argvStub;
             remoteHost = "example-host";
           };
           withRoots = homeFor {
-            package = orrery;
+            package = vada;
             roots = [
               {
                 path = "Work";
@@ -195,7 +185,7 @@
             ];
           };
           withRoles = homeFor {
-            package = orrery;
+            package = vada;
             roles = {
               native = {
                 harness = "codex";
@@ -222,17 +212,17 @@
               };
             };
           };
-          localRootsFile = local.config.xdg.configFile."orrery/roots".source or "";
-          localRoleDefinitionsFile = local.config.xdg.configFile."orrery/role-definitions.toml".source or "";
-          localRolesFile = local.config.xdg.configFile."orrery/roles.toml".source or "";
-          withRolesFile = withRoles.config.xdg.configFile."orrery/roles.toml".source or "";
+          localRootsFile = local.config.xdg.configFile."vada/roots".source or "";
+          localRoleDefinitionsFile = local.config.xdg.configFile."vada/role-definitions.toml".source or "";
+          localRolesFile = local.config.xdg.configFile."vada/roles.toml".source or "";
+          withRolesFile = withRoles.config.xdg.configFile."vada/roles.toml".source or "";
         in
         {
           # Keep deployment builds free of tests. Home Manager and the embedded-page
           # check still exercise the default package that the fleet installs.
           package =
-            assert !orrery.doCheck;
-            orrery.overrideAttrs {
+            assert !vada.doCheck;
+            vada.overrideAttrs {
               outputs = [ "out" ];
               doCheck = true;
               nativeCheckInputs = [
@@ -248,7 +238,7 @@
               # Prepare the same embedded page, then compile and run the tests once.
               buildPhase = ''
                 runHook preBuild
-                tar -xf ${orrery.compiled} -C "$GOCACHE"
+                tar -xf ${vada.compiled} -C "$GOCACHE"
               '';
               checkPhase = ''
                 export TMUX_TMPDIR="$TMPDIR"
@@ -256,10 +246,10 @@
                 # fixtures and binaries together because tests hard-link them.
                 if [[ -w /dev/shm && $(stat -f -c %T /dev/shm) == tmpfs ]] &&
                    (( $(df -k --output=avail /dev/shm | tail -1) >= 5 * 1024 * 1024 )); then
-                  probe=$(mktemp /dev/shm/orrery.XXXXXXXX)
+                  probe=$(mktemp /dev/shm/vada.XXXXXXXX)
                   chmod +x "$probe"
                   if [[ -x "$probe" ]]; then
-                    export TMPDIR=/dev/shm ORRERY_TEST_PG_TMPDIR=/dev/shm
+                    export TMPDIR=/dev/shm VADA_TEST_PG_TMPDIR=/dev/shm
                   fi
                   rm "$probe"
                 fi
@@ -267,9 +257,9 @@
                 source internal/store/pgtest/scratch.sh
                 # Test the packaged holder. Each daemon fixture hard-links its
                 # own copy, so stage it on the same filesystem as the tests.
-                ORRERY_TEST_HOLDER_DIR=$(mktemp -d)
-                export ORRERY_TEST_HOLDER_DIR
-                cp ${orrery}/bin/orrery "$ORRERY_TEST_HOLDER_DIR/"
+                VADA_TEST_HOLDER_DIR=$(mktemp -d)
+                export VADA_TEST_HOLDER_DIR
+                cp ${vada}/bin/vada "$VADA_TEST_HOLDER_DIR/"
                 export GOFLAGS="$GOFLAGS -tags=libsqlite3 -parallel=$(pgtest_parallelism "$NIX_BUILD_CORES")"
                 go test -p "$NIX_BUILD_CORES" -count=1 \
                   ./cmd/vada ./cmd/vadad ./internal/webui ./internal/store/postgres
@@ -278,23 +268,23 @@
               installPhase = "touch $out";
             };
 
-          home-manager = pkgs.runCommand "orrery-home-manager-check" { } ''
+          home-manager = pkgs.runCommand "vada-home-manager-check" { } ''
             set -eu
             fail() { echo "Vada home-manager check: $*" >&2; exit 1; }
 
             tmuxConf=${local.config.xdg.configFile."tmux/tmux.conf".source}
             sourced=$(sed -n 's/^source-file //p' "$tmuxConf")
             [ -n "$sourced" ] || fail "generated tmux.conf sources no file"
-            grep -qF "${local.config.home.profileDirectory}/bin/orrery tree --client" "$sourced" \
-              || fail "sourced file $sourced lacks ${local.config.home.profileDirectory}/bin/orrery tree --client"
+            grep -qF "${local.config.home.profileDirectory}/bin/vada tree --client" "$sourced" \
+              || fail "sourced file $sourced lacks ${local.config.home.profileDirectory}/bin/vada tree --client"
 
-            for command in vada vadad orrery orreryd; do
+            for command in vada vadad; do
               [ -x "${local.config.home.path}/bin/$command" ] || fail "profile lacks $command"
             done
             [ -x ${local.config.home.path}/bin/p ] || fail "profile lacks p"
 
             localOut=$(${stubLocal.config.home.path}/bin/p two words "a b")
-            expected=$(printf '%s\n' "${argvStub}/bin/orrery" open two words "a b")
+            expected=$(printf '%s\n' "${argvStub}/bin/vada" open two words "a b")
             [ "$localOut" = "$expected" ] || fail "local p printed [$localOut], want [$expected]"
 
             fakebin=$PWD/fakebin
@@ -313,27 +303,24 @@
             [ "$(sed -n 1p "$SSH_LOG")" = -t ] || fail "ssh first argument is not -t"
             [ "$(sed -n 2p "$SSH_LOG")" = example-host ] || fail "ssh host is not example-host"
             remoteCmd=$(sed -n 3p "$SSH_LOG")
-            remoteOut=$(PATH=${vadaStub}/bin:${argvStub}/bin:$PATH sh -c "$remoteCmd")
-            expected=$(printf '%s\n' "${vadaStub}/bin/vada" open --remote two words "a b")
-            [ "$remoteOut" = "$expected" ] || fail "remote Vada printed [$remoteOut], want [$expected]"
             remoteOut=$(PATH=${argvStub}/bin:$PATH sh -c "$remoteCmd")
-            expected=$(printf '%s\n' "${argvStub}/bin/orrery" open --remote two words "a b")
+            expected=$(printf '%s\n' "${argvStub}/bin/vada" open --remote two words "a b")
             [ "$remoteOut" = "$expected" ] || fail "remote command printed [$remoteOut], want [$expected]"
 
             rm -f "$SSH_LOG"
 
-            [ -z "${localRootsFile}" ] || fail "configuration without roots writes an orrery/roots file"
+            [ -z "${localRootsFile}" ] || fail "configuration without roots writes an vada/roots file"
             printf '%s\n' '2 Work' '1 Shared Projects' > expectedRoots
-            rootsFile=${withRoots.config.xdg.configFile."orrery/roots".source}
+            rootsFile=${withRoots.config.xdg.configFile."vada/roots".source}
             cmp -s "$rootsFile" expectedRoots || fail "roots file is [$(cat "$rootsFile")], want [2 Work, 1 Shared Projects]"
 
-            [ -z "${localRoleDefinitionsFile}" ] || fail "configuration without roles writes an orrery/role-definitions.toml file"
-            [ -z "${localRolesFile}" ] || fail "configuration without roles writes an orrery/roles.toml file"
-            [ -z "${withRolesFile}" ] || fail "configuration with roles writes an orrery/roles.toml file"
+            [ -z "${localRoleDefinitionsFile}" ] || fail "configuration without roles writes an vada/role-definitions.toml file"
+            [ -z "${localRolesFile}" ] || fail "configuration without roles writes an vada/roles.toml file"
+            [ -z "${withRolesFile}" ] || fail "configuration with roles writes an vada/roles.toml file"
 
-            roleDefinitions=${withRoles.config.xdg.configFile."orrery/role-definitions.toml".source}
+            roleDefinitions=${withRoles.config.xdg.configFile."vada/role-definitions.toml".source}
             status=0
-            ${orrery}/bin/vada roles --file "$roleDefinitions" > roles.out || status=$?
+            ${vada}/bin/vada roles --file "$roleDefinitions" > roles.out || status=$?
             [ "$status" -eq 0 ] || fail "vada roles --file $roleDefinitions exited $status"
             grep -qxF "role reviewer" roles.out || fail "vada roles prints no role reviewer"
             grep -qxF "role engineer" roles.out || fail "vada roles prints no role engineer"
@@ -364,9 +351,9 @@
 
           # The binary must carry the built page's markers and not the committed stub, which go:embed would
           # otherwise ship when the preBuild copy into internal/webui/dist is missing.
-          embeds-web-page = pkgs.runCommand "orrery-embeds-web-page-check" { } ''
+          embeds-web-page = pkgs.runCommand "vada-embeds-web-page-check" { } ''
             set -eu
-            bin=${orrery}/bin/vada
+            bin=${vada}/bin/vada
             fail() { echo "Vada embed check: $*" >&2; exit 1; }
 
             if grep -qF 'built without the web page' "$bin"; then
@@ -388,7 +375,7 @@
           androidPkgs.gradle_9
           androidPkgs.jdk17
         ];
-        ORRERY_MERMAID = import ./mermaid.nix androidPkgs;
+        VADA_MERMAID = import ./mermaid.nix androidPkgs;
         ANDROID_HOME = androidSdk;
         ANDROID_SDK_ROOT = androidSdk;
         JAVA_HOME = "${androidPkgs.jdk17}";

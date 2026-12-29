@@ -9,14 +9,14 @@ import (
 	"testing"
 
 	"github.com/joshsymonds/vada/internal/delivery/rollout"
-	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
+	v1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
 	"github.com/joshsymonds/vada/internal/store"
 	"github.com/joshsymonds/vada/internal/storetest"
 )
 
 const definedDestination = `{"stages":[{"name":"local","destinations":[{"path":"/srv/app","publisher":"local-executable"}]}]`
 
-// A policy that says something Orrery would not do is refused as a whole.
+// A policy that says something Vada would not do is refused as a whole.
 func TestPolicyRefusals(t *testing.T) {
 	for name, c := range map[string]struct{ policy, want string }{
 		"empty command":    {`{"local":[" "]}`, "give each local check a command"},
@@ -74,7 +74,7 @@ func TestProjectPolicy(t *testing.T) {
 	}
 }
 
-// The example in the guide is a policy that Orrery accepts and can plan.
+// The example in the guide is a policy that Vada accepts and can plan.
 func TestDocumentedPolicy(t *testing.T) {
 	guide, err := os.ReadFile("../../docs/delivery/shipping.md")
 	if err != nil {

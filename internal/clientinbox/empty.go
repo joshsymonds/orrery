@@ -3,7 +3,7 @@ package clientinbox
 import (
 	"context"
 
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
 )
 
 // EmptyRegistry is the Registry of a vadad with no client inbox. It knows no device.
@@ -12,7 +12,7 @@ type EmptyRegistry struct{}
 var _ Registry = EmptyRegistry{}
 
 // Devices returns no device for any user.
-func (EmptyRegistry) Devices(context.Context, string) ([]*orreryv1.Device, error) {
+func (EmptyRegistry) Devices(context.Context, string) ([]*vadav1.Device, error) {
 	return nil, nil
 }
 

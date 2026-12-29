@@ -24,30 +24,30 @@ func newLedgerMetrics(r *ledger.Reader) *ledgerMetrics {
 	return &ledgerMetrics{
 		reader: r,
 		counts: prometheus.NewDesc(
-			"orrery_llm_observations_total",
+			"vada_llm_observations_total",
 			"Finalized observations by boundary, outcome and usage evidence.",
 			labels,
 			nil,
 		),
 		duration: prometheus.NewDesc(
-			"orrery_llm_interval_seconds_total",
+			"vada_llm_interval_seconds_total",
 			"Sum of observed intervals, including overlaps.",
 			labels,
 			nil,
 		),
 		errors: prometheus.NewDesc(
-			"orrery_llm_write_failures_total",
+			"vada_llm_write_failures_total",
 			"Ledger write errors retained after rollback.",
 			[]string{"operation"},
 			nil,
 		),
 		open: prometheus.NewDesc(
-			"orrery_llm_open",
+			"vada_llm_open",
 			"Observations without a terminal result.",
 			[]string{"kind"},
 			nil,
 		),
-		up: prometheus.NewDesc("orrery_llm_ledger_readable", "Whether the observations could be read.", nil, nil),
+		up: prometheus.NewDesc("vada_llm_ledger_readable", "Whether the observations could be read.", nil, nil),
 	}
 }
 

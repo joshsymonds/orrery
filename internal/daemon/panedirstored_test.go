@@ -8,7 +8,7 @@ import (
 	"github.com/joshsymonds/vada/internal/protocol"
 )
 
-// Synthetic working directories of registry updates, as the pane keeps them in its @orrery_cwd option.
+// Synthetic working directories of registry updates, as the pane keeps them in its @vada_cwd option.
 const (
 	paneDirAlpha = "/synthetic/alpha"
 	paneDirBeta  = "/synthetic/beta"

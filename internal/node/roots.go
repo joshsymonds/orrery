@@ -10,7 +10,7 @@ import (
 	"strings"
 	"syscall"
 
-	fleetv1 "github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1"
+	fleetv1 "github.com/joshsymonds/vada/internal/gen/vada/fleet/v1"
 )
 
 // maxSymlinks bounds how many symlinks resolvePath follows in one path, so that a symlink loop is an error and not a hang.

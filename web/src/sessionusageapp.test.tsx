@@ -8,8 +8,8 @@ import { act } from "preact/test-utils";
 import { App } from "./app";
 import { createClients, createTransport } from "./client";
 import { sessionTotals, subscriptionTotals } from "./fixtures/usage";
-import { HostStatusResponseSchema } from "./gen/orrery/v1/orrery_pb";
-import { type UsageSessionTotal, UsageSessionTotalsResponseSchema } from "./gen/orrery/v1/usage_pb";
+import { HostStatusResponseSchema } from "./gen/vada/v1/vada_pb";
+import { type UsageSessionTotal, UsageSessionTotalsResponseSchema } from "./gen/vada/v1/usage_pb";
 import type { Row } from "./rows";
 import { assertNone, installTestDom, removeTestDom, teardownOnce } from "./testdom";
 import { turn, until as waitUntil } from "./testwait";
@@ -17,7 +17,7 @@ import { turn, until as waitUntil } from "./testwait";
 const now = 1000;
 const wideWidth = 1024;
 const phoneWidth = 400;
-const sessionTotalsPath = "/orrery.v1.Usage/SessionTotals";
+const sessionTotalsPath = "/vada.v1.Usage/SessionTotals";
 const denHost = create(HostStatusResponseSchema, { host: "den", stats: [] });
 
 // Answer is what the server answers one SessionTotals read with: the totals of the session, or the code of the error that

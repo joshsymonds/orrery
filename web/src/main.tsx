@@ -8,8 +8,8 @@ import { desktopRowReads, restoreConversation } from "./desktop/restore";
 import { renderWorkspace } from "./desktop/workspace";
 import { createClients, createTransport } from "./client";
 import { pageDevice, register } from "./device";
-import { Tabs } from "./gen/orrery/v1/tabs_pb";
-import type { HostStatusResponse, Pane } from "./gen/orrery/v1/orrery_pb";
+import { Tabs } from "./gen/vada/v1/tabs_pb";
+import type { HostStatusResponse, Pane } from "./gen/vada/v1/vada_pb";
 import { localHeadStore } from "./headfold";
 import { watchInbox } from "./inboxtake";
 import { listHolds } from "./listholds";
@@ -280,15 +280,15 @@ export function start(
   // implicit choice on this history entry, independently of any other tab.
   const onWindow = (label: string, shown: Address) => {
     document.title = label ? `${label} · Vada` : "Vada";
-    if (window.location.hash || holding || window.history.state?.orrery) return;
+    if (window.location.hash || holding || window.history.state?.vada) return;
     if (shown.entry?.kind === "session" || shown.entry?.kind === "pane") {
-      window.history.replaceState({ ...window.history.state, orrery: formatAddress(shown) }, "", window.location.href);
+      window.history.replaceState({ ...window.history.state, vada: formatAddress(shown) }, "", window.location.href);
     }
   };
 
   // An explicit link takes precedence over a choice saved on the bare entry.
   const windowHash = () => {
-    const remembered = window.history.state?.orrery;
+    const remembered = window.history.state?.vada;
     return window.location.hash || (typeof remembered === "string" ? remembered : "");
   };
 
@@ -503,7 +503,7 @@ export function start(
   // conversations the page follows.
   const device = desktop ? {
     locks: navigator.locks,
-    channel: new BroadcastChannel("orrery.device.inbox"),
+    channel: new BroadcastChannel("vada.device.inbox"),
   } : undefined;
   if (device) clients.outbox.coordinate(device.locks);
   const reader = watchInbox(clients.inbox, pageStorage(), clients.places, (response) => {
@@ -598,7 +598,7 @@ if (mount) {
   void register(clients.devices, device)
     .catch(() => undefined)
     .then(() => {
-      const bridge = (window as Window & { orreryDesktop?: DesktopSession["bridge"] }).orreryDesktop;
+      const bridge = (window as Window & { vadaDesktop?: DesktopSession["bridge"] }).vadaDesktop;
       start(mount, clients, undefined, undefined, window, bundledPage, bridge ? { bridge, tabs: createClient(Tabs, transport) } : undefined);
     });
 }

@@ -8,7 +8,7 @@ import { act } from "preact/test-utils";
 import { ActivityLines } from "./activitylines";
 import { App } from "./app";
 import { createClients, createTransport } from "./client";
-import { type BackgroundTask, BackgroundTaskSchema } from "./gen/orrery/v1/orrery_pb";
+import { type BackgroundTask, BackgroundTaskSchema } from "./gen/vada/v1/vada_pb";
 import type { Row } from "./rows";
 import type { SeenClock, SeenWindow } from "./seen";
 import { assertNone, assertSame, installTestDom, removeTestDom, teardownOnce } from "./testdom";

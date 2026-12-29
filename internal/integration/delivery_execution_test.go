@@ -13,14 +13,14 @@ import (
 
 	"github.com/joshsymonds/vada/internal/inotify"
 
-	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
+	v1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
 	"github.com/joshsymonds/vada/internal/waittest"
 )
 
 func TestDeliveryMissingEnvironment(t *testing.T) {
 	p := newDeliveryProject(t)
-	p.git(t, "config", "--local", "--unset", "orrery.environment")
-	daemon := p.startOrreryd(t, true)
+	p.git(t, "config", "--local", "--unset", "vada.environment")
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	p.agree(t)
 	_, body := p.request(t, "Inspect", fields{"designId": "list"})
@@ -75,7 +75,7 @@ func TestDeliveryPrivateProfile(t *testing.T) {
 		stepReadoptWrite(t, filepath.Join(p.repo, ".env.local"), localFile)
 		got := runCommand(
 			t,
-			"orrery",
+			"vada",
 			string(raw),
 			append(p.env, "SELECTED="+selected, "EXTRA=unrelated"),
 			"delivery",
@@ -146,7 +146,7 @@ echo "$SELECTED $NAMED"`,
 	)
 	// Reuse the Engineer's open MCP connection for both denials.
 	// The destination creates its command spool before any binding transfer.
-	spool := filepath.Join(p.root, "destination", "orrery", "delivery", "commands")
+	spool := filepath.Join(p.root, "destination", "vada", "delivery", "commands")
 	for _, id := range []string{"without-project", "without-grant"} {
 		approve("profile-"+id, "destination", id != "without-project", id != "without-grant")
 		e.runMCPCommand(t, fields{"operationId": id, "argv": p.launching(id, cmd), "schedule": need})
@@ -205,7 +205,7 @@ echo "$SELECTED $NAMED"`,
 
 func TestDeliveryUnsafeInput(t *testing.T) {
 	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	p.agree(t)
 	if err := os.Symlink("list", filepath.Join(p.repo, "link")); err != nil {
@@ -230,7 +230,7 @@ func TestDeliveryUnsafeInput(t *testing.T) {
 
 func TestDeliveryCaptureReceipt(t *testing.T) {
 	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	e := p.direct(t, "")
 	a := fields{"argv": []string{"sh", "-c", "echo once >>" + p.root + "/effects; echo failure; exit 1"}, "async": true}
@@ -256,7 +256,7 @@ func TestDeliveryCaptureReceipt(t *testing.T) {
 func TestDeliverySampleIdentity(t *testing.T) {
 	p := newDeliveryProject(t)
 	held := p.holdFirstCheck(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	e := p.direct(t, "")
 	p.control(t, "enable", "environment", fields{"activate": "host", "share": true})
@@ -273,9 +273,9 @@ func TestDeliverySampleIdentity(t *testing.T) {
 		if first.Attempt.Id != second.Attempt.Id || first.Attempt.Id == third.Attempt.Id {
 			t.Fatal(first, second, third)
 		}
-		killOrreryd(t, daemon)
+		killVadad(t, daemon)
 		conn.Close()
-		daemon = p.startOrreryd(t, true)
+		daemon = p.startVadad(t, true)
 		s := p.until(t, func(s *v1.Design) bool { return len(s.Observations) >= 2 })
 		if len(s.Attempts) != 2 || s.Attempts[0].Manifest.Identity == "" ||
 			s.Attempts[0].Manifest.Identity != s.Attempts[1].Manifest.Identity ||
@@ -296,7 +296,7 @@ func TestDeliveryPreparationResume(t *testing.T) {
 	p.git(t, "add", ".gitignore")
 	p.git(t, "commit", "-qm", "Ignore private installation")
 	p.base = p.git(t, "rev-parse", "HEAD")
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	p.agree(t)
 	path := p.root + "/preparations"
@@ -323,7 +323,7 @@ func TestDeliveryPreparationResume(t *testing.T) {
 		t.Fatal("unnecessary work", s.Notices)
 	}
 	wantExit(t, daemon.stop(t), 0)
-	daemon = p.startOrreryd(t, true)
+	daemon = p.startVadad(t, true)
 	stepReadoptWrite(t, p.root+"/fixed", "ready")
 	p.control(t, "resume", "environment", recipe)
 	recovered := p.until(t, func(s *v1.Design) bool {
@@ -345,7 +345,7 @@ func TestDeliveryTrustChange(t *testing.T) {
 	p.git(t, "add", ".envrc")
 	p.git(t, "commit", "-qm", "Approve recipe input")
 	p.base = p.git(t, "rev-parse", "HEAD")
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	agreement := p.agreement()
 
@@ -400,7 +400,7 @@ func TestDeliveryHostLoss(t *testing.T) {
 		t.Run(variant, func(t *testing.T) {
 			p := newDeliveryProject(t)
 			held := p.holdFirstCheck(t)
-			daemon := p.startOrreryd(t, true)
+			daemon := p.startVadad(t, true)
 			defer func() { wantExit(t, daemon.stop(t), 0) }()
 			e := p.direct(t, "")
 			request := fields{"async": true, "argv": []string{"sh", "-ec", "echo partial; ./check"}}
@@ -419,13 +419,13 @@ func TestDeliveryHostLoss(t *testing.T) {
 				want := "stopped"
 				switch variant {
 				case "uncertain":
-					killOrreryd(t, daemon)
+					killVadad(t, daemon)
 					dir := filepath.Join(filepath.Dir(p.dbPath), "delivery", "commands", a.Execution)
 					if err := os.Rename(dir, dir+"-unavailable"); err != nil {
 						t.Fatal(err)
 					}
 					conn.Close()
-					daemon = p.startOrreryd(t, true)
+					daemon = p.startVadad(t, true)
 					want = "uncertain"
 				case "withdraw":
 					p.control(t, "revoke", "execution", "EXECUTION_INTENT_WITHDRAWN")
@@ -481,7 +481,7 @@ func TestDeliveryActivation(t *testing.T) {
 			} else {
 				stepReadoptWrite(t, p.root+"/allowed", "yes")
 			}
-			daemon := p.startOrreryd(t, true)
+			daemon := p.startVadad(t, true)
 			defer func() { wantExit(t, daemon.stop(t), 0) }()
 			p.agree(t)
 			p.control(t, "activate", "environment", fields{"activate": mode, "shell": "tests"})
@@ -519,7 +519,7 @@ func TestDeliveryInputCollision(t *testing.T) {
 	p.git(t, "commit", "-qm", "Ignore private input")
 	p.base = p.git(t, "rev-parse", "HEAD")
 	stepReadoptWrite(t, filepath.Join(p.repo, ".env"), "example-private")
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	p.agree(t)
 	p.control(t, "activate", "environment", fields{"activate": "host", "files": []fields{{"source": ".env"}}})
@@ -592,7 +592,7 @@ func TestDeliveryAsyncExit(t *testing.T) {
 	p.git(t, "commit", "-qm", "Ignore fixture input")
 	p.base = p.git(t, "rev-parse", "HEAD")
 	stepReadoptWrite(t, filepath.Join(p.repo, ".env"), "private-example")
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	p.agree(t)
 	p.control(t, "approve", "environment", fields{"activate": "host", "files": []fields{{"source": ".env"}}})
@@ -617,7 +617,7 @@ func TestDeliveryAsyncExit(t *testing.T) {
 		p.returned(t, e.Session)
 		wantExit(t, daemon.stop(t), 0)
 		conn.Close()
-		daemon = p.startOrreryd(t, true)
+		daemon = p.startVadad(t, true)
 		code, b := p.request(t, "Inspect", fields{"designId": "list", "part": "attempt", "id": "proof", "await": true})
 		if code != 200 || !strings.Contains(b, "passed") || !strings.Contains(b, "redacted") ||
 			strings.Contains(b, "private-example") {
@@ -630,22 +630,22 @@ func TestDeliveryAsyncExit(t *testing.T) {
 
 func TestDeliveryRecipe(t *testing.T) {
 	p := newDeliveryProject(t)
-	p.git(t, "config", "--local", "--unset", "orrery.environment")
-	file := filepath.Join(p.repo, ".orrery.json")
+	p.git(t, "config", "--local", "--unset", "vada.environment")
+	file := filepath.Join(p.repo, ".vada.json")
 	recipe := `{"activate":"host","export":["PROJECT_REGION"],"files":[{"source":".env.test","optional":true}]}`
 	stepReadoptWrite(t, file, recipe)
 	p.git(t, "add", ".")
 	p.git(t, "commit", "-qm", "Declare a recipe")
 	p.base = p.git(t, "rev-parse", "HEAD")
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	p.agree(t)
 	_, body := p.request(t, "Inspect", fields{"designId": "list", "part": "environment"})
 	if !strings.Contains(body, "PROJECT_REGION") || !strings.Contains(body, ".env.test") || len(p.requests) != 0 {
 		t.Error(body)
 	}
-	raw := `{"designId":"list","generation":1,"operationId":"approve","environment":{"recipe":".orrery.json","export":["PROJECT_REGION"]}}`
-	got := runCommand(t, "orrery", raw, append(p.env, "PROJECT_REGION=example-binding"), "delivery", "control")
+	raw := `{"designId":"list","generation":1,"operationId":"approve","environment":{"recipe":".vada.json","export":["PROJECT_REGION"]}}`
+	got := runCommand(t, "vada", raw, append(p.env, "PROJECT_REGION=example-binding"), "delivery", "control")
 	wantExit(t, got, 0)
 	p.next(t, "Director", "agreement")
 	stepReadoptWrite(t, file, `{"activate":"host","share":true}`)
@@ -656,7 +656,7 @@ func TestDeliveryRecipe(t *testing.T) {
 			"designId":    "list",
 			"generation":  1,
 			"operationId": "dirty",
-			"environment": fields{"recipe": ".orrery.json"},
+			"environment": fields{"recipe": ".vada.json"},
 		},
 	)
 	if code == 200 || !strings.Contains(b, "recipe") {
@@ -678,11 +678,11 @@ func TestDeliveryRecipe(t *testing.T) {
 
 func TestDeliveryLostBinding(t *testing.T) {
 	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	p.agree(t)
 	raw := `{"designId":"list","generation":1,"operationId":"profile","environment":{"activate":"host","export":["SELECTED"]}}`
-	got := runCommand(t, "orrery", raw, append(p.env, "SELECTED=example"), "delivery", "control")
+	got := runCommand(t, "vada", raw, append(p.env, "SELECTED=example"), "delivery", "control")
 	wantExit(t, got, 0)
 	d := p.next(t, "Director", "agreement")
 	version := p.inspect(t, 0).Design.Environment.Version
@@ -704,7 +704,7 @@ func TestDeliveryLostBinding(t *testing.T) {
 	if err := os.Rename(path+".away", path); err != nil {
 		t.Fatal(err)
 	}
-	daemon = p.startOrreryd(t, true)
+	daemon = p.startVadad(t, true)
 	e := p.next(t, "Engineer", "commission")
 	e.example(t, "restore", []string{"sh", "-c", `test -n "$SELECTED"`}, 0, "")
 	if p.inspect(t, 0).Design.Environment.Version != version {
@@ -714,7 +714,7 @@ func TestDeliveryLostBinding(t *testing.T) {
 
 func TestDeliveryReleaseInputs(t *testing.T) {
 	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	p.agree(t)
 	p.control(t, "profile", "environment", fields{"activate": "host", "inputs": []string{"list"}})
@@ -729,7 +729,7 @@ func TestDeliveryReleaseInputs(t *testing.T) {
 	p.control(t, "trust-release", "environment", trust)
 	before := p.inspect(t, 0)
 	wantExit(t, daemon.stop(t), 0)
-	daemon = p.startOrreryd(t, true)
+	daemon = p.startVadad(t, true)
 	p.control(t, "trust-release", "environment", trust)
 	if after := p.inspect(t, 0); after.Version != before.Version || after.Design.Delivered == nil {
 		t.Fatal("grant replay changed the closed Design")
@@ -757,7 +757,7 @@ func TestDeliveryReviewDuringVerification(t *testing.T) {
 	p := boundedProject(t)
 	p.capacity(t, 0)
 	held := p.holdFirstCheck(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	e := p.direct(t, "")
 	revision := e.commit(t, "sed -i 's/:-null/-/' list")
@@ -771,7 +771,7 @@ func TestDeliveryReviewDuringVerification(t *testing.T) {
 	d.finish(t, "done", "Wait for the owner to restore capacity")
 	p.returned(t, d.Session)
 	wantExit(t, daemon.stop(t), 0)
-	daemon = p.startOrreryd(t, true)
+	daemon = p.startVadad(t, true)
 	afterRestart := p.inspect(t, 0).Design
 	if len(afterRestart.Invocations) != 1 || !directorNotified(afterRestart) ||
 		observed(t, afterRestart, "empty").Revision != revision ||

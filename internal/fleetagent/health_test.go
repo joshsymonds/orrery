@@ -15,8 +15,8 @@ import (
 	"github.com/joshsymonds/vada/internal/exectest"
 	"github.com/joshsymonds/vada/internal/fleetagent"
 	"github.com/joshsymonds/vada/internal/fleetctl"
-	fleetv1 "github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1"
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
+	fleetv1 "github.com/joshsymonds/vada/internal/gen/vada/fleet/v1"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
 	"github.com/joshsymonds/vada/internal/hostload"
 	"github.com/joshsymonds/vada/internal/hoststatus"
 	"github.com/joshsymonds/vada/internal/node"
@@ -72,8 +72,8 @@ func testReadings(fsys fs.FS) func(context.Context) (node.Load, error) {
 }
 
 // wantStats returns the five stats fiveStatsOutput prints.
-func wantStats() []*orreryv1.HostStat {
-	return []*orreryv1.HostStat{
+func wantStats() []*vadav1.HostStat {
+	return []*vadav1.HostStat{
 		{Label: "net", Value: "1.2 MB/s", Level: "ok"},
 		{Label: "cpu", Value: "42%", Percent: proto.Float64(42), Level: "ok"},
 		{Label: "ram", Value: "61.25%", Percent: proto.Float64(61.25), Level: "warn"},
@@ -91,7 +91,7 @@ func wantReadings() *fleetv1.HostReadings {
 // Readings. It returns the fleet and clock Report runs on, and the func that ends Report and waits for it to return.
 func startHealthHost(t *testing.T, seams fleetagent.Config) (*fakeFleet, *fakeClock, func()) {
 	t.Helper()
-	panes := newFakePanes([]*orreryv1.Pane{listedPaneA()})
+	panes := newFakePanes([]*vadav1.Pane{listedPaneA()})
 	fleet := newFakeFleet()
 	clock := newFakeClock()
 	cfg := testConfig(panes, fleet, clock)

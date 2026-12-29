@@ -14,7 +14,7 @@ import {
   HostEntrySchema,
   type HostStatusResponse,
   HostStatusResponseSchema,
-} from "./gen/orrery/v1/orrery_pb";
+} from "./gen/vada/v1/vada_pb";
 import { Meter, type MeterStat } from "./meter";
 import type { Row } from "./rows";
 import { ContextMeter, PaneStrip } from "./strip";

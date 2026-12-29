@@ -119,14 +119,14 @@ func (s *Store) fireHousekeep(marks []housekeepMark) {
 	}
 }
 
-// Path resolves the store file: $XDG_STATE_HOME/orrery/orrery.db when XDG_STATE_HOME is set,
-// else $HOME/.local/state/orrery/orrery.db. It returns an error when both are unset.
+// Path resolves the store file: $XDG_STATE_HOME/vada/vada.db when XDG_STATE_HOME is set,
+// else $HOME/.local/state/vada/vada.db. It returns an error when both are unset.
 func Path(getenv func(string) string) (string, error) {
 	if stateHome := getenv("XDG_STATE_HOME"); stateHome != "" {
-		return filepath.Join(stateHome, "orrery", "orrery.db"), nil
+		return filepath.Join(stateHome, "vada", "vada.db"), nil
 	}
 	if home := getenv("HOME"); home != "" {
-		return filepath.Join(home, ".local", "state", "orrery", "orrery.db"), nil
+		return filepath.Join(home, ".local", "state", "vada", "vada.db"), nil
 	}
 	return "", fmt.Errorf("no store path: set XDG_STATE_HOME or HOME")
 }

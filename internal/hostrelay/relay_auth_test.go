@@ -63,7 +63,7 @@ func peerAnswer(login string, peer *tailcfg.Node) whoIsAnswer {
 	}}
 }
 
-// call is one request that the spy handler recorded: its path, the Orrery-Host it carried, and the values of the fleet
+// call is one request that the spy handler recorded: its path, the Vada-Host it carried, and the values of the fleet
 // secret header it carried, which are none once the relay has deleted it.
 type call struct {
 	path    string
@@ -161,13 +161,13 @@ func clientFrom(t *testing.T, from string) *http.Client {
 	return &http.Client{Transport: transport}
 }
 
-// callRequest returns a call to the relay at addr, which sends its own Orrery-Host and the test fleet secret.
+// callRequest returns a call to the relay at addr, which sends its own Vada-Host and the test fleet secret.
 func callRequest(t *testing.T, addr string) *http.Request {
 	t.Helper()
 	return callWithSecret(t, addr, testSecret)
 }
 
-// callWithSecret returns a call to the relay at addr, which sends its own Orrery-Host, and secret as its fleet secret
+// callWithSecret returns a call to the relay at addr, which sends its own Vada-Host, and secret as its fleet secret
 // when secret is not empty.
 func callWithSecret(t *testing.T, addr, secret string) *http.Request {
 	t.Helper()
@@ -182,7 +182,7 @@ func callWithSecret(t *testing.T, addr, secret string) *http.Request {
 	return req
 }
 
-// expectAdmitted calls the relay at addr from client, and checks that the handler saw the call with Orrery-Host host,
+// expectAdmitted calls the relay at addr from client, and checks that the handler saw the call with Vada-Host host,
 // and that the client got the handler's answer.
 func expectAdmitted(t *testing.T, client *http.Client, addr string, seen chan call, host string) {
 	t.Helper()
@@ -202,7 +202,7 @@ func expectAdmitted(t *testing.T, client *http.Client, addr string, seen chan ca
 			t.Fatalf("handler saw path %q, want %q", got.path, callPath)
 		}
 		if got.host != host {
-			t.Fatalf("handler saw Orrery-Host %q, want %q", got.host, host)
+			t.Fatalf("handler saw Vada-Host %q, want %q", got.host, host)
 		}
 	default:
 		t.Fatal("handler did not see the admitted call")

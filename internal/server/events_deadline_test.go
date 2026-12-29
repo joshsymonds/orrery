@@ -13,8 +13,8 @@ import (
 
 	"connectrpc.com/connect"
 
-	enginev1connect "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1/enginev1connect"
-	"github.com/joshsymonds/vada/internal/gen/orrery/v1/orreryv1connect"
+	enginev1connect "github.com/joshsymonds/vada/internal/gen/vada/engine/v1/enginev1connect"
+	"github.com/joshsymonds/vada/internal/gen/vada/v1/vadav1connect"
 	"github.com/joshsymonds/vada/internal/server"
 	"github.com/joshsymonds/vada/internal/store"
 )
@@ -177,7 +177,7 @@ func openStalledWatch(t *testing.T, url string) (*watch, net.Conn, string) {
 	t.Helper()
 	dialed := make(chan net.Conn, 1)
 	stalledHTTP := &http.Client{Transport: headerTransport{base: stalledTransport(dialed), login: allowedLogin}}
-	stalled := openWatch(t, orreryv1connect.NewEventsClient(stalledHTTP, url), 0)
+	stalled := openWatch(t, vadav1connect.NewEventsClient(stalledHTTP, url), 0)
 	conn := <-dialed
 	return stalled, conn, conn.LocalAddr().String()
 }
@@ -205,7 +205,7 @@ func openHeldStall(
 // connection.
 func TestStalledStreamLeavesOtherStreamsServed(t *testing.T) {
 	t.Parallel()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openFilledEventStore(t, path, "big", deadlineBigEvents, writeBigEvents)
 	_, changes := startChanges(t, s)
 	_, stalledConn, stalledAddr, closed, obs := openHeldStall(t, path, changes)
@@ -214,7 +214,7 @@ func TestStalledStreamLeavesOtherStreamsServed(t *testing.T) {
 	// The healthy connection holds its write deadlines too, so its sends wait on its reader and never on the 300 ms
 	// deadline. Each 32 KiB message passes a 4 KiB socket buffer only as the reader reads, and a reader slowed by load
 	// would otherwise see its stream ended by the deadline.
-	healthy := openWatch(t, orreryv1connect.NewEventsClient(guardedHTTPClient(), url), 0)
+	healthy := openWatch(t, vadav1connect.NewEventsClient(guardedHTTPClient(), url), 0)
 	for i := range deadlineBigEvents + 1 {
 		if got := healthy.next(t).GetSeq(); got != int64(i+1) {
 			t.Fatalf("replayed message %d: seq %d, want %d", i, got, i+1)
@@ -238,7 +238,7 @@ func TestStalledStreamLeavesOtherStreamsServed(t *testing.T) {
 // and the stream ends with a transport error and no end-of-stream message. No real deadline is waited out.
 func TestStalledStreamEndsAtSendDeadline(t *testing.T) {
 	t.Parallel()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	openFilledEventStore(t, path, "big", deadlineBigEvents, writeBigEvents)
 	stalled, _, stalledAddr, closed, obs := openHeldStall(t, path, nil)
 
@@ -260,7 +260,7 @@ func startIdleWatch(t *testing.T, path string, changes enginev1connect.ChangesCl
 	t.Helper()
 	url, _, obs := startConvDeadlineServer(t, deadlineHandler(t, path, changes, deadlineSendTimeout))
 	obs.holdNew()
-	w := openWatch(t, orreryv1connect.NewEventsClient(guardedHTTPClient(), url), 0)
+	w := openWatch(t, vadav1connect.NewEventsClient(guardedHTTPClient(), url), 0)
 	if got := w.next(t).GetSeq(); got != 1 {
 		t.Fatalf("replayed message: seq %d, want 1", got)
 	}
@@ -273,7 +273,7 @@ func startIdleWatch(t *testing.T, path string, changes enginev1connect.ChangesCl
 
 func TestIdleStreamReceivesEventAfterSeveralDeadlines(t *testing.T) {
 	t.Parallel()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openEventStore(t, path)
 	seedEvents(t, s, 0)
 	_, changes := startChanges(t, s)
@@ -289,7 +289,7 @@ func TestIdleStreamReceivesEventAfterSeveralDeadlines(t *testing.T) {
 
 func TestIdleStreamStillEndsWithItsCodeAfterSeveralDeadlines(t *testing.T) {
 	t.Parallel()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openEventStore(t, path)
 	seedEvents(t, s, 0)
 	feed, changes := startChanges(t, s)

@@ -15,10 +15,10 @@ import (
 	"github.com/joshsymonds/vada/internal/daemon"
 	"github.com/joshsymonds/vada/internal/delivery/peer"
 	"github.com/joshsymonds/vada/internal/engine/session"
-	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
-	"github.com/joshsymonds/vada/internal/gen/orrery/engine/v1/enginev1connect"
-	"github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1/fleetv1connect"
-	"github.com/joshsymonds/vada/internal/gen/orrery/v1/orreryv1connect"
+	v1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
+	"github.com/joshsymonds/vada/internal/gen/vada/engine/v1/enginev1connect"
+	"github.com/joshsymonds/vada/internal/gen/vada/fleet/v1/fleetv1connect"
+	"github.com/joshsymonds/vada/internal/gen/vada/v1/vadav1connect"
 	"github.com/joshsymonds/vada/internal/protocol"
 	"github.com/joshsymonds/vada/internal/roles"
 	"github.com/joshsymonds/vada/internal/store"
@@ -93,7 +93,7 @@ type ServeConfig struct {
 	// refuses every Devices and Inbox RPC as unavailable.
 	ClientInbox *clientinbox.Handlers
 	// CallerHost is the Vada name of the host whose panes a call on this listener comes from. ServeWith sets it as the
-	// Orrery-Host of each request, over any Orrery-Host the request sent, and sends no Orrery-Host when it is empty.
+	// Vada-Host of each request, over any Vada-Host the request sent, and sends no Vada-Host when it is empty.
 	CallerHost string
 	Options    []connect.HandlerOption
 }
@@ -102,7 +102,7 @@ type ServeConfig struct {
 // changes service with changes until ctx ends. It then shuts down within shutdownWait and returns nil. A nil commands
 // refuses every engine RPC as unavailable, a nil steps refuses every step RPC as unavailable, a nil crons refuses every
 // cron call as unavailable, and a nil changes refuses every Watch as unavailable. The crons service answers each call for
-// the session in the Orrery-Session header, and refuses a call with no such header as InvalidArgument. With steps served,
+// the session in the Vada-Session header, and refuses a call with no such header as InvalidArgument. With steps served,
 // the engine refuses Say, Answer, Interrupt, Stop and Resume on a step id, Decline on a headless step id, and NotNow and
 // BringBack on a headless step id, since a step is driven only through the Steps service. opts apply to each handler.
 // Serve serves no pane sends, no accounts and no fleet, so the PaneSends, Accounts, Fleet and Hosts services refuse every
@@ -192,7 +192,7 @@ func newServiceMux(cfg ServeConfig) (*http.ServeMux, []connect.HandlerOption) {
 	mux.Handle(enginev1connect.NewStepsHandler(&stepService{steps: cfg.Steps, goals: cfg.Goals}, opts...))
 	mux.Handle(enginev1connect.NewCronsHandler(cronService{crons: cfg.Crons}, opts...))
 	if cfg.Schedules != nil {
-		mux.Handle(orreryv1connect.NewSchedulesHandler(cfg.Schedules, opts...))
+		mux.Handle(vadav1connect.NewSchedulesHandler(cfg.Schedules, opts...))
 	}
 	mux.Handle(NewChangesHandler(cfg.Changes, opts...))
 	mux.Handle(enginev1connect.NewPaneSendsHandler(paneSendService{sends: cfg.PaneSends, now: time.Now}, opts...))
@@ -206,7 +206,7 @@ func newServiceMux(cfg ServeConfig) (*http.ServeMux, []connect.HandlerOption) {
 // then shuts down within shutdownWait and returns nil. A nil cfg.PaneSends refuses every PaneSends RPC as unavailable, and
 // a nil cfg.Accounts refuses every Accounts RPC as unavailable. A nil cfg.Fleet refuses ReportSeen and WatchDesk as
 // unavailable, and a nil cfg.Fleet.Keeper refuses Take, Report and the Hosts RPCs as unavailable. The other fields keep
-// Serve's nil rules, and cfg.Options apply to each handler. Each request is served with its Orrery-Host set as
+// Serve's nil rules, and cfg.Options apply to each handler. Each request is served with its Vada-Host set as
 // cfg.CallerHost sets it, so no caller names another host.
 func ServeWith(ctx context.Context, ln net.Listener, cfg ServeConfig) error {
 	srv := &http.Server{
@@ -310,8 +310,8 @@ func clientInboxUnavailable() error {
 	return errors.Join(connect.NewError(connect.CodeUnavailable, errors.New(unavailableMessage)))
 }
 
-// sessionHandler returns the handler that serves each request of next with its Orrery-Host set to host. It deletes
-// any Orrery-Host the request sent first, so the name next sees is the one the listener admitted, and sets none when
+// sessionHandler returns the handler that serves each request of next with its Vada-Host set to host. It deletes
+// any Vada-Host the request sent first, so the name next sees is the one the listener admitted, and sets none when
 // host is empty.
 func sessionHandler(server context.Context, host string, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {

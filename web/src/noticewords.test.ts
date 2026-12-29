@@ -3,7 +3,7 @@ import { test } from "node:test";
 
 import { create, type MessageInitShape } from "@bufbuild/protobuf";
 
-import { type NoticeKey, NoticeKeySchema } from "./gen/orrery/v1/notice_pb";
+import { type NoticeKey, NoticeKeySchema } from "./gen/vada/v1/notice_pb";
 import type { Row } from "./rows";
 import {
   bringBackRowOf,

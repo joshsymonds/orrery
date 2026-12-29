@@ -7,7 +7,7 @@ import { liveEpoch } from "./fixtures/clock";
 import { makeRun, makeSchedule } from "./fixtures/schedules";
 import { emptySlices } from "./fixtures/slices";
 import { createFixtureTransport } from "./fixtures/transport";
-import type { Schedule } from "./gen/orrery/v1/schedules_pb";
+import type { Schedule } from "./gen/vada/v1/schedules_pb";
 import { Scheduled as ScheduledView } from "./scheduled";
 import { schedulesOf } from "./schedules";
 

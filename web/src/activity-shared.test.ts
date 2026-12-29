@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 
 test("web activity is compiled from the current Android presentation source", () => {
-  const file = "../../android/app/src/main/kotlin/io/github/joshsymonds/orrery/ui/ActivityPresentation.kt";
+  const file = "../../android/app/src/main/kotlin/io/github/joshsymonds/vada/ui/ActivityPresentation.kt";
   const hash = createHash("sha256").update(readFileSync(new URL(file, import.meta.url))).digest("hex");
   for (const suffix of ["mjs", "d.mts"]) {
     const source = readFileSync(new URL(`../src/activity.gen.${suffix}`, import.meta.url), "utf8");

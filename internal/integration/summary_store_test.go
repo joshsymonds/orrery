@@ -23,14 +23,14 @@ D=$(dirname "$0")
 mkdir -p "$D/calls"
 R=$(mktemp -d "$D/calls/run.XXXXXX")
 printf '%s\n' "$@" > "$R/args"
-env | grep -E '^(ANTHROPIC_BASE_URL|ORRERY_SUMMARIZER)=' > "$R/env"
+env | grep -E '^(ANTHROPIC_BASE_URL|VADA_SUMMARIZER)=' > "$R/env"
 cat > "$R/stdin"
 ` + judgeRunScript + `until [ -e "$D/` + summaryReleaseFile + `" ]; do sleep 0.05; done
 printf 'summary: example summary\nlabel: example label\n'
 : > "$R/done"
 `
 
-// waitForPaneID polls until the fixture's pane has an @orrery_id. orreryd's first tidy sets the id just before it
+// waitForPaneID polls until the fixture's pane has an @vada_id. vadad's first tidy sets the id just before it
 // releases the mirror lock. It sets no deadline of its own: the tidy follows a store write whose time load decides.
 func (f *storeFixture) waitForPaneID(t *testing.T) {
 	t.Helper()
@@ -74,7 +74,7 @@ func TestSummaryReachesRowAndEvents(t *testing.T) {
 	t.Parallel()
 	f := newStoreFixture(t)
 	exectest.WriteFile(t, f.fakeClaude, []byte(gatedFakeClaudeScript), 0o700)
-	daemon := f.startOrreryd(t)
+	daemon := f.startVadad(t)
 	// A sync waits at most 200 ms for a store still opening, or for the mirror lock, and is then dropped. So the
 	// summarizer's sync must find the store open and the lock free: the prompt follows the store-open line and the first
 	// tidy, and the summary run replies only once the prompt's own sync has finished.

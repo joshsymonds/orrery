@@ -17,8 +17,8 @@ import (
 	"tailscale.com/tailcfg"
 
 	"github.com/joshsymonds/vada/internal/cli"
-	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
-	"github.com/joshsymonds/vada/internal/gen/orrery/engine/v1/enginev1connect"
+	v1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
+	"github.com/joshsymonds/vada/internal/gen/vada/engine/v1/enginev1connect"
 	"github.com/joshsymonds/vada/internal/hostrelay"
 	"github.com/joshsymonds/vada/internal/hosts"
 	"github.com/joshsymonds/vada/internal/protocol"
@@ -102,7 +102,7 @@ func nodeControllerHandler(calls *nodeCalls) http.Handler {
 	return mux
 }
 
-// nodeCall is one Connect call that reached the controller's handler: its procedure, and the Orrery-Host it carried.
+// nodeCall is one Connect call that reached the controller's handler: its procedure, and the Vada-Host it carried.
 type nodeCall struct {
 	procedure string
 	host      string
@@ -150,7 +150,7 @@ type nodeRelay struct {
 func startNodeRelay(t *testing.T) *nodeRelay {
 	t.Helper()
 	whois := &relayWhoIs{
-		relay: nodeAnswer(&tailcfg.Node{ComputedName: "orreryd-box"}),
+		relay: nodeAnswer(&tailcfg.Node{ComputedName: "vadad-box"}),
 		peer: nodeAnswer(&tailcfg.Node{
 			Name:         "b.tail1234.ts.net.",
 			ComputedName: "b",
@@ -183,7 +183,7 @@ func startNodeRelay(t *testing.T) *nodeRelay {
 		}
 	})
 
-	daemonSocket := filepath.Join(t.TempDir(), "orreryd.sock")
+	daemonSocket := filepath.Join(t.TempDir(), "vadad.sock")
 	sock := protocol.SessionSocketPath(daemonSocket)
 	ln, err := (&net.ListenConfig{}).Listen(t.Context(), "unix", sock)
 	if err != nil {
@@ -203,7 +203,7 @@ func startNodeRelay(t *testing.T) *nodeRelay {
 }
 
 // getenv returns the environment of a CLI call on agent b: the daemon socket that names agent b's sessions.sock, and
-// session as the ORRERY_SESSION of the session that makes the call, or none when session is empty.
+// session as the VADA_SESSION of the session that makes the call, or none when session is empty.
 func (r *nodeRelay) getenv(session string) func(string) string {
 	values := map[string]string{protocol.EnvSocket: r.daemonSocket}
 	if session != "" {
@@ -273,7 +273,7 @@ func TestNodeRelayMCPToolArrivesAsHost(t *testing.T) {
 	r.requireCalls(t, nodeCall{procedure: enginev1connect.CronsCronCallProcedure, host: "b"})
 }
 
-// TestNodeRelayIgnoresStatedHost checks that a call that carries Orrery-Host: c through agent b's socket reaches the
+// TestNodeRelayIgnoresStatedHost checks that a call that carries Vada-Host: c through agent b's socket reaches the
 // controller as host b, the host its connection was admitted as.
 func TestNodeRelayIgnoresStatedHost(t *testing.T) {
 	t.Parallel()
@@ -289,7 +289,7 @@ func TestNodeRelayIgnoresStatedHost(t *testing.T) {
 
 // TestNodeRelayRefusesSessionClaimOnOtherHost checks that a CLI call from agent b in a session that runs on host c
 // fails as permission_denied, and that the controller sees no call. `vada tool cron_list` sends the session its
-// environment names as its Orrery-Session.
+// environment names as its Vada-Session.
 func TestNodeRelayRefusesSessionClaimOnOtherHost(t *testing.T) {
 	t.Parallel()
 	r := startNodeRelay(t)

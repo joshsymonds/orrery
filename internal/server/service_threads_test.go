@@ -8,7 +8,7 @@ import (
 	"time"
 
 	"github.com/joshsymonds/vada/internal/delivery"
-	"github.com/joshsymonds/vada/internal/gen/orrery/v1/orreryv1connect"
+	"github.com/joshsymonds/vada/internal/gen/vada/v1/vadav1connect"
 	"github.com/joshsymonds/vada/internal/store"
 )
 
@@ -39,7 +39,7 @@ func TestDiscoverShippersOnlyForActiveProjects(t *testing.T) {
 	)
 	srv := httptest.NewServer(h)
 	t.Cleanup(srv.Close)
-	client := orreryv1connect.NewSessionsClient(srv.Client(), srv.URL)
+	client := vadav1connect.NewSessionsClient(srv.Client(), srv.URL)
 	if rows := listHeadlessRows(t, client); len(rows) != 1 || rows[0].ServiceRole != "scheduler" {
 		t.Fatalf("stale conversation left a project in the inbox: %v", rows)
 	}

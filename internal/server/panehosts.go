@@ -11,16 +11,16 @@ import (
 
 	"github.com/joshsymonds/vada/internal/clientsend"
 	"github.com/joshsymonds/vada/internal/fleetctl"
-	enginev1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
-	enginev1connect "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1/enginev1connect"
-	fleetv1 "github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1"
-	fleetv1connect "github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1/fleetv1connect"
-	v1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
-	orreryv1connect "github.com/joshsymonds/vada/internal/gen/orrery/v1/orreryv1connect"
+	enginev1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
+	enginev1connect "github.com/joshsymonds/vada/internal/gen/vada/engine/v1/enginev1connect"
+	fleetv1 "github.com/joshsymonds/vada/internal/gen/vada/fleet/v1"
+	fleetv1connect "github.com/joshsymonds/vada/internal/gen/vada/fleet/v1/fleetv1connect"
+	v1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
+	vadav1connect "github.com/joshsymonds/vada/internal/gen/vada/v1/vadav1connect"
 	"github.com/joshsymonds/vada/internal/store"
 )
 
-// panesRouter answers orrery.v1.Panes by the host that each call names. Every call goes to its host through the Hosts
+// panesRouter answers vada.v1.Panes by the host that each call names. Every call goes to its host through the Hosts
 // service, fleet: a unary call is one Call of the host's inbox, a send is one Send, and a WatchConversation is one
 // Hosts.Watch whose deltas are relayed to the client. The controller's own panes are a host's too, under its one name,
 // so no call is served here. A call that names no host is invalid_argument, and one that names a host no one lists is
@@ -43,7 +43,7 @@ type panesRouter struct {
 	shutdown    <-chan struct{}
 }
 
-// newPanesRouter returns the path and handler that serve orrery.v1.Panes by host, as panesRouter describes, for the
+// newPanesRouter returns the path and handler that serve vada.v1.Panes by host, as panesRouter describes, for the
 // controller named hostName and the hosts.toml hosts named by hosts. reader and now serve List, and fleet carries each
 // call. A relayed send is bounded by sendTimeout, and the streams end when shutdown closes. The handler runs under
 // withResponseWriter, so a stream reaches its connection.
@@ -68,7 +68,7 @@ func newPanesRouter(
 		reader: reader, threads: threads, now: now, listed: listed, names: names, fleet: fleet,
 		sendTimeout: sendTimeout, shutdown: shutdown,
 	}
-	path, handler := orreryv1connect.NewPanesHandler(router, opts...)
+	path, handler := vadav1connect.NewPanesHandler(router, opts...)
 	return path, withResponseWriter(handler)
 }
 

@@ -37,7 +37,7 @@ none. The operation then waits until the owner permits its effects, and runs by 
 
 ## Approving a command
 
-A binding is a command that may be used. It is either in `bindings` of the agreed `.orrery/shipping.json`, or in the
+A binding is a command that may be used. It is either in `bindings` of the agreed `.vada/shipping.json`, or in the
 `binding` of an owner instruction, which goes first. Its files come from the agreed policy revision, never from the
 Candidate. An instruction can name another full `revision`. It counts for its own Design, for a combination that has work of
 that Design, or with `repository` for the project. The latest one goes first.
@@ -94,21 +94,21 @@ The arguments of the plan follow those of the binding. The rest comes in the env
 
 | Variable | Use |
 |---|---|
-| `ORRERY_OPERATION` | The identity of the operation. It stays the same after a restart and on every retry. Give it to an external system that can recognize a repeated request, or record it with the result. |
-| `ORRERY_INCIDENT` | The ID that the incident has if this attempt stops. Another attempt after an answered stop has another one. A watch of the project's own that reports under it tells the owner once. Empty in a restoration by the host. |
-| `ORRERY_CHANGES` | JSON: `[{"kind","id","expect","desired"}]`. **Compare `expect` in the write itself**, for example with `git push --atomic --force-with-lease=REF:EXPECT`, a conditional request or a transaction. A check before the write leaves a gap. A restoration gets the same resources in its own direction, whoever runs it. |
-| `ORRERY_START_BY` | Unix seconds. Begin no write from this moment on. Check it last, after any slow preparation. |
-| `ORRERY_SUBJECT` | The accepted revision or package digest. |
+| `VADA_OPERATION` | The identity of the operation. It stays the same after a restart and on every retry. Give it to an external system that can recognize a repeated request, or record it with the result. |
+| `VADA_INCIDENT` | The ID that the incident has if this attempt stops. Another attempt after an answered stop has another one. A watch of the project's own that reports under it tells the owner once. Empty in a restoration by the host. |
+| `VADA_CHANGES` | JSON: `[{"kind","id","expect","desired"}]`. **Compare `expect` in the write itself**, for example with `git push --atomic --force-with-lease=REF:EXPECT`, a conditional request or a transaction. A check before the write leaves a gap. A restoration gets the same resources in its own direction, whoever runs it. |
+| `VADA_START_BY` | Unix seconds. Begin no write from this moment on. Check it last, after any slow preparation. |
+| `VADA_SUBJECT` | The accepted revision or package digest. |
 
-`ORRERY_START_BY` is always set. It is the earliest of one minute after the permit (or the plan's `startSeconds`), the end
+`VADA_START_BY` is always set. It is the earliest of one minute after the permit (or the plan's `startSeconds`), the end
 of the owner's grant, and the plan's `expires`. The host checks it twice, when it takes the command and after it prepared
 the files. A tool that reads some other form, such as JSON on stdin, needs a small adapter in the project:
 
 ```sh
 #!/bin/sh
 set -eu
-plan=$(render-plan "$ORRERY_OPERATION" "$ORRERY_CHANGES")   # the project's own format
-[ "$(date +%s)" -lt "$ORRERY_START_BY" ] || { echo "too late, nothing written" >&2; exit 1; }
+plan=$(render-plan "$VADA_OPERATION" "$VADA_CHANGES")   # the project's own format
+[ "$(date +%s)" -lt "$VADA_START_BY" ] || { echo "too late, nothing written" >&2; exit 1; }
 printf '%s' "$plan" | exec ./ops/apply
 ```
 
@@ -129,7 +129,7 @@ Name that `step` when several change the same resource: without it the write wai
 | `after` | Transitions that must be confirmed and healthy. They, and whatever replaced them, are read again just before the dispatch, and probed again unless their health was judged in that same pass. |
 | `step` | The step of the plan that this carries out. It has to change every resource of `changes`. |
 | `probes` | Health checks by read-only commands |
-| `told` | A command with read-only access to rollout resources. It prints `told` when an independent watch already told the owner of a stop. It is asked before the owner is paged, with the `ORRERY_…` variables of the operation. A delivery receipt makes the inbox alert quiet. A watch can record the handoff of paging responsibility for that incident. `pending` defers this page while the watch delivers. Vada asks again. Any other answer or no answer in 15 seconds pages the owner. |
+| `told` | A command with read-only access to rollout resources. It prints `told` when an independent watch already told the owner of a stop. It is asked before the owner is paged, with the `VADA_…` variables of the operation. A delivery receipt makes the inbox alert quiet. A watch can record the handoff of paging responsibility for that incident. `pending` defers this page while the watch delivers. Vada asks again. Any other answer or no answer in 15 seconds pages the owner. |
 | `replaces` | The refused or incomplete transitions that this one continues, as a list. The old intents stay on record. If the host of an old command still watches over it, that watch ends first. |
 | `restores` | The confirmed transition that this one undoes. It may replace only exactly what that one left, and put back only what that one replaced. Another state is an operation of its own. |
 | `reverses` | The confirmed transition that this one undoes by a new state, after others have built on it |

@@ -7,8 +7,8 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import androidx.test.core.app.ApplicationProvider
-import io.github.joshsymonds.orrery.MainActivity
-import io.github.joshsymonds.orrery.push.AlertSeenReceiver
+import io.github.joshsymonds.vada.MainActivity
+import io.github.joshsymonds.vada.push.AlertSeenReceiver
 import io.github.joshsymonds.vada.R
 import io.github.joshsymonds.vada.push.PushNotifier.Companion.ACTION_KEY
 import io.github.joshsymonds.vada.push.PushNotifier.Companion.ACTION_REPLY

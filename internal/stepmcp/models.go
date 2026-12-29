@@ -20,10 +20,10 @@ func modelList(ctx context.Context, call Call) (ToolResult, error) {
 		return ToolResult{}, fmt.Errorf("locate provider homes: %w", err)
 	}
 	state := filepath.Dir(path)
-	if dir := os.Getenv("ORRERY_PROVIDER_STATE"); dir != "" {
+	if dir := os.Getenv("VADA_PROVIDER_STATE"); dir != "" {
 		state = dir
 	}
-	if snapshot := os.Getenv("ORRERY_MODEL_CATALOG"); snapshot != "" && json.Valid([]byte(snapshot)) {
+	if snapshot := os.Getenv("VADA_MODEL_CATALOG"); snapshot != "" && json.Valid([]byte(snapshot)) {
 		return textResult(json.RawMessage(snapshot))
 	}
 	return textResult(providercli.Catalog(ctx, state))

@@ -12,8 +12,8 @@ import (
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protoreflect"
 
-	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
-	"github.com/joshsymonds/vada/internal/gen/orrery/engine/v1/enginev1connect"
+	v1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
+	"github.com/joshsymonds/vada/internal/gen/vada/engine/v1/enginev1connect"
 )
 
 // The expectations in this file are written by hand from what the controller lets each role do and what its brief names.
@@ -291,7 +291,7 @@ func tableProblems(role, tool string, schema map[string]any, message protoreflec
 		case field.Kind() == protoreflect.MessageKind:
 			object(path, schema, field.Message())
 			return
-		case field.FullName() == "orrery.engine.v1.InspectRequest.part":
+		case field.FullName() == "vada.engine.v1.InspectRequest.part":
 			choices = strings.Fields(roleTables()[role].parts)
 		case field.Kind() == protoreflect.EnumKind:
 			for i := range field.Enum().Values().Len() {

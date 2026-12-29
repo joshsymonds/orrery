@@ -183,7 +183,7 @@ On the controller, use a full owner inspection and the local accounting ledger.
 
 ```sh
 echo '{"designId":"list"}' | vada delivery inspect |
-  python3 scripts/delivery/review_report.py --ledger ~/.local/state/orrery/ledger.db
+  python3 scripts/delivery/review_report.py --ledger ~/.local/state/vada/ledger.db
 ```
 
 Each Review reports its delta's distinct primary paths and estimated primary tokens.

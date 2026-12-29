@@ -10,8 +10,8 @@ import (
 
 	"connectrpc.com/connect"
 
-	fleetv1 "github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1"
-	"github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1/fleetv1connect"
+	fleetv1 "github.com/joshsymonds/vada/internal/gen/vada/fleet/v1"
+	"github.com/joshsymonds/vada/internal/gen/vada/fleet/v1/fleetv1connect"
 	"github.com/joshsymonds/vada/internal/server"
 	"github.com/joshsymonds/vada/internal/store"
 )
@@ -35,7 +35,7 @@ func (f *imageFleet) Call(
 
 func TestConversationImage(t *testing.T) {
 	t.Parallel()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	db := openEventStore(t, path)
 	applyEngineOps(t, db, store.EngineAdd{ID: eventEngine, Dir: "/project", Host: "other", State: "idle"})
 	saveReport(t, db, storedReport{host: "other", heard: time.Now(), heartbeat: reportedHeartbeat()})

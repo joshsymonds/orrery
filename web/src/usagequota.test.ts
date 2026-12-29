@@ -5,8 +5,8 @@ import { fromJson, type JsonValue } from "@bufbuild/protobuf";
 import { Code, ConnectError, createRouterTransport } from "@connectrpc/connect";
 
 import { createClients } from "./client";
-import { Accounts, Routes } from "./gen/orrery/v1/accounts_pb";
-import { Usage, UsageReadingsResponseSchema } from "./gen/orrery/v1/usage_pb";
+import { Accounts, Routes } from "./gen/vada/v1/accounts_pb";
+import { Usage, UsageReadingsResponseSchema } from "./gen/vada/v1/usage_pb";
 import { turn } from "./testwait";
 import type { UsageData } from "./usagedata";
 import { createUsageReads } from "./usageload";

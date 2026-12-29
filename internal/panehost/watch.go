@@ -111,7 +111,7 @@ func (h *Host) listing(ctx context.Context) []node.PaneSnapshot {
 	return panes
 }
 
-// listServer returns a snapshot of each pane of server, minting the @orrery_id of each pane that has none. A server
+// listServer returns a snapshot of each pane of server, minting the @vada_id of each pane that has none. A server
 // that cannot be listed is logged, and contributes no panes.
 func (h *Host) listServer(ctx context.Context, server tmuxctl.Server) []node.PaneSnapshot {
 	rows, err := daemon.ListPanes(ctx, server)

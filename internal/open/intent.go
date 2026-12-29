@@ -156,8 +156,8 @@ func childDirs(parents []string) []string {
 	return children
 }
 
-// intentPanes returns the panes Intent may name: those with a state whose @orrery_context is set to "", the
-// default context. An unset @orrery_context is a pane summarized before vadad recorded contexts, so it is not
+// intentPanes returns the panes Intent may name: those with a state whose @vada_context is set to "", the
+// default context. An unset @vada_context is a pane summarized before vadad recorded contexts, so it is not
 // eligible. With no tmux server there are none.
 func intentPanes(ctx context.Context, cfg Config) ([]protocol.Pane, error) {
 	all, err := cfg.Tmux.ListPanes(ctx)
@@ -338,7 +338,7 @@ func intentArgv() ([]string, error) {
 	}, nil
 }
 
-// intentEnv returns environ without ANTHROPIC_BASE_URL and ORRERY_SUMMARIZER, plus the summarizer sentinel.
+// intentEnv returns environ without ANTHROPIC_BASE_URL and VADA_SUMMARIZER, plus the summarizer sentinel.
 func intentEnv(environ []string) []string {
 	env := make([]string, 0, len(environ)+1)
 	for _, entry := range environ {

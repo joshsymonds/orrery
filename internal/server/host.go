@@ -15,16 +15,16 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"github.com/joshsymonds/vada/internal/fleetctl"
-	fleetv1 "github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1"
-	v1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
-	orreryv1connect "github.com/joshsymonds/vada/internal/gen/orrery/v1/orreryv1connect"
+	fleetv1 "github.com/joshsymonds/vada/internal/gen/vada/fleet/v1"
+	v1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
+	vadav1connect "github.com/joshsymonds/vada/internal/gen/vada/v1/vadav1connect"
 	"github.com/joshsymonds/vada/internal/store"
 )
 
 // pageBuildFile is the file of the built page that names its build, which scripts/build-web.sh writes beside the bundle.
 const pageBuildFile = "build.txt"
 
-// hostServer answers orrery.v1.Host with pageBuild, the build of the page serve holds, and with the status of each
+// hostServer answers vada.v1.Host with pageBuild, the build of the page serve holds, and with the status of each
 // host: the controller, named name, then each of hosts in order. Every host's status, the controller's included, is the
 // newest health it sent, read from reader at now.
 type hostServer struct {
@@ -74,7 +74,7 @@ func newHostHandler(
 		reader:      reader,
 		now:         now,
 	}
-	return orreryv1connect.NewHostHandler(answers, opts...)
+	return vadav1connect.NewHostHandler(answers, opts...)
 }
 
 // pageBuildOf returns the build web's build.txt names, trimmed, or "" when web is nil or holds no readable build.txt,

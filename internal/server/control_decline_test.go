@@ -8,8 +8,8 @@ import (
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/proto"
 
-	enginev1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
+	enginev1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
 )
 
 // TestDeclineControlForwards declines an open request through Control. The engine receives the session id and the
@@ -19,7 +19,7 @@ func TestDeclineControlForwards(t *testing.T) {
 	fake := &fakeEngine{}
 	control := controlClient(t, newControlHandler(t, newFakeDaemon(t, fake), 0))
 
-	resp, err := control.Decline(t.Context(), connect.NewRequest(&orreryv1.DeclineRequest{
+	resp, err := control.Decline(t.Context(), connect.NewRequest(&vadav1.DeclineRequest{
 		Id: synthSessionID, RequestId: "synthetic-request",
 	}))
 	if err != nil {
@@ -42,7 +42,7 @@ func TestDeclineControlRefusesStep(t *testing.T) {
 	steps := &fakeSteps{known: synthStepID}
 	control := controlClient(t, newStepControlHandler(t, newFakeDaemon(t, fake), steps))
 
-	_, err := control.Decline(t.Context(), connect.NewRequest(&orreryv1.DeclineRequest{
+	_, err := control.Decline(t.Context(), connect.NewRequest(&vadav1.DeclineRequest{
 		Id: synthStepID, RequestId: "synthetic-request",
 	}))
 	assertConnectError(t, err, connect.CodeFailedPrecondition, stepRefusedMessage)
@@ -59,7 +59,7 @@ func TestDeclineControlPassesRefusal(t *testing.T) {
 	fake := &fakeEngine{err: refusal}
 	control := controlClient(t, newControlHandler(t, newFakeDaemon(t, fake), 0))
 
-	_, err := control.Decline(t.Context(), connect.NewRequest(&orreryv1.DeclineRequest{
+	_, err := control.Decline(t.Context(), connect.NewRequest(&vadav1.DeclineRequest{
 		Id: synthSessionID, RequestId: "synthetic-request",
 	}))
 	assertConnectError(t, err, connect.CodeFailedPrecondition, "synthetic question not open")

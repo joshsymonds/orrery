@@ -9,9 +9,9 @@ import { installTestDom, removeTestDom, teardownOnce } from "./testdom";
 // These tests open a pane row on a page whose serve routes each pane call by the host it names, as serve does once
 // hosts.toml lists a host besides the controller's: a pane call that names no host is refused invalid_argument.
 
-const panesListPath = "/orrery.v1.Panes/List";
-const sessionsListPath = "/orrery.v1.Sessions/List";
-const panesWatchPath = "/orrery.v1.Panes/WatchConversation";
+const panesListPath = "/vada.v1.Panes/List";
+const sessionsListPath = "/vada.v1.Sessions/List";
+const panesWatchPath = "/vada.v1.Panes/WatchConversation";
 // A poll interval far longer than any test waits, so the rows load once, when the page starts.
 const longPollMs = 60_000;
 const retryMs = 5;
@@ -32,7 +32,7 @@ function fakeServe(host: string): FakeServe {
       if (path === panesListPath) {
         return json({ panes: [pane(host)] });
       }
-      if (path === sessionsListPath || path === "/orrery.v1.Sessions/ListHeadless") {
+      if (path === sessionsListPath || path === "/vada.v1.Sessions/ListHeadless") {
         return json({ sessions: [], seq: "0" });
       }
       if (path === panesWatchPath) {

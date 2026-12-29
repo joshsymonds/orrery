@@ -16,9 +16,9 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"github.com/joshsymonds/vada/internal/conversation"
-	enginev1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
-	enginev1connect "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1/enginev1connect"
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
+	enginev1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
+	enginev1connect "github.com/joshsymonds/vada/internal/gen/vada/engine/v1/enginev1connect"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
 	"github.com/joshsymonds/vada/internal/protocol"
 	"github.com/joshsymonds/vada/internal/store"
 )
@@ -36,8 +36,8 @@ const originRunes = 300
 // are (see endWithin).
 func (s sessionsServer) WatchConversation(
 	ctx context.Context,
-	req *connect.Request[orreryv1.SessionsWatchConversationRequest],
-	stream *connect.ServerStream[orreryv1.SessionsWatchConversationResponse],
+	req *connect.Request[vadav1.SessionsWatchConversationRequest],
+	stream *connect.ServerStream[vadav1.SessionsWatchConversationResponse],
 ) error {
 	if req.Msg.GetLimit() > conversationLimitMax {
 		return listError(connect.CodeInvalidArgument, badQueryMessage)
@@ -67,7 +67,7 @@ func (s sessionsServer) WatchConversation(
 func (s sessionsServer) runWatch(
 	ctx context.Context,
 	watch *sessionWatch,
-	stream *connect.ServerStream[orreryv1.SessionsWatchConversationResponse],
+	stream *connect.ServerStream[vadav1.SessionsWatchConversationResponse],
 ) error {
 	sub, cancel := s.changes.register(ctx, &hubSubscriber{
 		wake:    make(chan struct{}, 1),
@@ -111,7 +111,7 @@ type sessionRun struct {
 	sub            *hubSubscriber
 	server         sessionsServer
 	watch          *sessionWatch
-	stream         *connect.ServerStream[orreryv1.SessionsWatchConversationResponse]
+	stream         *connect.ServerStream[vadav1.SessionsWatchConversationResponse]
 	keepalive      <-chan time.Time
 	stopKeepalive  func() bool
 	background     <-chan time.Time
@@ -155,7 +155,7 @@ func (r *sessionRun) keepaliveSend(ctx context.Context) error {
 	if stopping(r.server.shutdown) {
 		return shutdownError()
 	}
-	return r.send(ctx, &orreryv1.SessionsWatchConversationResponse{
+	return r.send(ctx, &vadav1.SessionsWatchConversationResponse{
 		Transcript: r.watch.id,
 		Seq:        r.watch.seq,
 		Unfinished: r.watch.sentUnfinished,
@@ -165,7 +165,7 @@ func (r *sessionRun) keepaliveSend(ctx context.Context) error {
 
 // send sends msg on the stream, and arms the keepalive timer for the next keepalive in place of the one armed after the
 // last message.
-func (r *sessionRun) send(ctx context.Context, msg *orreryv1.SessionsWatchConversationResponse) error {
+func (r *sessionRun) send(ctx context.Context, msg *vadav1.SessionsWatchConversationResponse) error {
 	if err := sendWithin(ctx, r.server.sendTimeout, r.server.shutdown, r.stream.Send, msg); err != nil {
 		return fmt.Errorf("send session delta: %w", err)
 	}
@@ -208,7 +208,7 @@ func stopArmed(stop func() bool) {
 type sessionWatch struct {
 	reuseProject  bool
 	projectFailed bool
-	service       *orreryv1.HeadlessSession
+	service       *vadav1.HeadlessSession
 	historyIDs    []string
 	threads       enginev1connect.ServiceThreadsClient
 	reader        *store.Reader
@@ -234,7 +234,7 @@ type sessionWatch struct {
 	transcriptSeq int64
 	figure        conversation.Context
 	// request is the newest unrefused request the session has raised.
-	request *orreryv1.OpenRequest
+	request *vadav1.OpenRequest
 	// interruptSeq is the seq of the newest engine_interrupt the stream has read, and interruptTurning is whether that
 	// record says a turn ran. turnEndSeq is the seq of the newest engine_turn_ended, and ownerPromptSeq the seq of the
 	// newest engine_prompt whose sender is the owner or the engine, as a resume's prompt is, which clears an interrupt
@@ -262,22 +262,22 @@ type sessionWatch struct {
 	taskOrder []*backgroundTask
 	// sent is the state the stream last sent, or nil before its first delta. sentUnfinished and sentQueued are the
 	// unfinished and queued sets it last sent.
-	sent           *orreryv1.ConversationState
-	sentUnfinished []*orreryv1.EngineText
-	sentQueued     []*orreryv1.QueuedMessage
+	sent           *vadav1.ConversationState
+	sentUnfinished []*vadav1.EngineText
+	sentQueued     []*vadav1.QueuedMessage
 	// prompts is the prompts of the session with a lifecycle state, in send order, as the step's read found them, and
 	// withheld holds the ids of the owner prompts whose newest state is canceled or discarded (see readPrompts).
 	prompts  []store.PromptState
 	withheld map[string]bool
 	// blocking is the main-conversation call the stream noticed as long and has not seen end, nil when none is open (see
 	// trackCall).
-	blocking *orreryv1.BlockingCall
+	blocking *vadav1.BlockingCall
 }
 
 // step reads the session once. It returns the message for the read, and true when the message is a delta: the first
 // message, a read with new items, a changed state, or a changed unfinished or queued set. Otherwise the caller sends
 // nothing for the read. A reset carries the seq of its oldest item.
-func (w *sessionWatch) step(ctx context.Context) (*orreryv1.SessionsWatchConversationResponse, bool, error) {
+func (w *sessionWatch) step(ctx context.Context) (*vadav1.SessionsWatchConversationResponse, bool, error) {
 	items, oldest, history, err := w.read(ctx)
 	first := w.sent == nil
 	if err != nil {
@@ -309,14 +309,14 @@ func (w *sessionWatch) step(ctx context.Context) (*orreryv1.SessionsWatchConvers
 		return nil, false, err
 	}
 	stateChanged := first || !proto.Equal(state, w.sent)
-	unfinishedChanged := !slices.EqualFunc(unfinished, w.sentUnfinished, func(a, b *orreryv1.EngineText) bool {
+	unfinishedChanged := !slices.EqualFunc(unfinished, w.sentUnfinished, func(a, b *vadav1.EngineText) bool {
 		return proto.Equal(a, b)
 	})
-	queuedChanged := !slices.EqualFunc(queued, w.sentQueued, func(a, b *orreryv1.QueuedMessage) bool {
+	queuedChanged := !slices.EqualFunc(queued, w.sentQueued, func(a, b *vadav1.QueuedMessage) bool {
 		return proto.Equal(a, b)
 	})
 	changed := stateChanged || unfinishedChanged || queuedChanged || len(items) > 0
-	msg := &orreryv1.SessionsWatchConversationResponse{
+	msg := &vadav1.SessionsWatchConversationResponse{
 		Transcript: w.id,
 		Seq:        w.seq,
 		Reset_:     first && w.after == 0,
@@ -360,7 +360,7 @@ func (w *sessionWatch) readPrompts(ctx context.Context) error {
 
 // withholds reports whether the stream leaves item out: the prompt item of an owner prompt whose newest state is
 // canceled or discarded, matched by prompt id (see readPrompts).
-func (w *sessionWatch) withholds(item *orreryv1.ConversationItem) bool {
+func (w *sessionWatch) withholds(item *vadav1.ConversationItem) bool {
 	return item.GetKind() == promptKind && item.GetSender() == store.PromptSenderOwner && w.withheld[item.GetPromptId()]
 }
 
@@ -369,7 +369,7 @@ func (w *sessionWatch) withholds(item *orreryv1.ConversationItem) bool {
 // the step's read of the events (see readPrompts), since a Say stores its queued state in the write that stores its
 // prompt: a prompt whose event the step read is then served with that state in the same delta. A step session serves
 // none. A failed read is answered as a failed session read is.
-func (w *sessionWatch) queued(ctx context.Context, history store.EngineHistory) ([]*orreryv1.QueuedMessage, error) {
+func (w *sessionWatch) queued(ctx context.Context, history store.EngineHistory) ([]*vadav1.QueuedMessage, error) {
 	if history.Kind == store.KindStep {
 		return nil, nil
 	}
@@ -394,8 +394,8 @@ const (
 // waits. A prompt whose newest state is queued is always served. A prompt whose newest state is canceled or discarded is
 // served only while no owner prompt after it has a newest state of started or completed. A prompt whose newest state is
 // started or completed is never served, and a caller prompt is never served.
-func queuedMessages(prompts []store.PromptState, waits string) []*orreryv1.QueuedMessage {
-	var served []*orreryv1.QueuedMessage
+func queuedMessages(prompts []store.PromptState, waits string) []*vadav1.QueuedMessage {
+	var served []*vadav1.QueuedMessage
 	// started is whether an owner prompt after the one being read has a newest state of started or completed. The
 	// prompts are read newest first, so it is set before the older prompts are judged.
 	started := false
@@ -413,7 +413,7 @@ func queuedMessages(prompts []store.PromptState, waits string) []*orreryv1.Queue
 			keep = !started
 		}
 		if keep {
-			served = append(served, &orreryv1.QueuedMessage{
+			served = append(served, &vadav1.QueuedMessage{
 				PromptId: prompt.PromptID, Text: prompt.Text, State: prompt.State, Waits: waits,
 			})
 		}
@@ -435,7 +435,7 @@ const (
 func (w *sessionWatch) pendingEvents(
 	ctx context.Context,
 	history store.EngineHistory,
-) ([]*orreryv1.PendingEvent, error) {
+) ([]*vadav1.PendingEvent, error) {
 	if history.Kind == store.KindStep {
 		return nil, nil
 	}
@@ -444,9 +444,9 @@ func (w *sessionWatch) pendingEvents(
 		return nil, sessionReadError(err)
 	}
 	waits := w.waitsLabel(history)
-	pending := make([]*orreryv1.PendingEvent, 0, len(events))
+	pending := make([]*vadav1.PendingEvent, 0, len(events))
 	for _, event := range events {
-		pending = append(pending, &orreryv1.PendingEvent{
+		pending = append(pending, &vadav1.PendingEvent{
 			Id:     event.ID,
 			Kind:   event.Kind,
 			Step:   event.Step,
@@ -586,12 +586,12 @@ func (w *sessionWatch) backgroundMoment(now int64) (int64, bool) {
 
 // row returns the task as a BackgroundTask. Its activity is the newest non-empty last tool, or else the newest non-empty
 // summary.
-func (t *backgroundTask) row() *orreryv1.BackgroundTask {
+func (t *backgroundTask) row() *vadav1.BackgroundTask {
 	activity := t.summary
 	if t.lastTool != "" {
 		activity = t.lastTool
 	}
-	return &orreryv1.BackgroundTask{
+	return &vadav1.BackgroundTask{
 		Id:           t.id,
 		ToolUseId:    t.toolUseID,
 		Description:  t.description,
@@ -606,14 +606,14 @@ func (t *backgroundTask) row() *orreryv1.BackgroundTask {
 
 // backgroundRows returns the background rows the state carries at now, oldest start first: each task that shows at
 // now (see shows).
-func (w *sessionWatch) backgroundRows(now int64) []*orreryv1.BackgroundTask {
-	rows := make([]*orreryv1.BackgroundTask, 0, len(w.taskOrder))
+func (w *sessionWatch) backgroundRows(now int64) []*vadav1.BackgroundTask {
+	rows := make([]*vadav1.BackgroundTask, 0, len(w.taskOrder))
 	for _, task := range w.taskOrder {
 		if task.shows(now) {
 			rows = append(rows, task.row())
 		}
 	}
-	slices.SortStableFunc(rows, func(a, b *orreryv1.BackgroundTask) int {
+	slices.SortStableFunc(rows, func(a, b *vadav1.BackgroundTask) int {
 		return cmp.Compare(a.GetStarted(), b.GetStarted())
 	})
 	return rows
@@ -622,7 +622,7 @@ func (w *sessionWatch) backgroundRows(now int64) []*orreryv1.BackgroundTask {
 // keptItem is a main-thread item a read keeps, with the seq of the event it came from.
 type keptItem struct {
 	seq  int64
-	item *orreryv1.ConversationItem
+	item *vadav1.ConversationItem
 }
 
 // read scans the session's events in pages of eventPageSize and returns the main-thread items the delta carries, the
@@ -631,7 +631,7 @@ type keptItem struct {
 // limit items when the client asked for a reset, and the items above its seq otherwise. Later reads scan from the seq
 // the stream has reached and keep every item they read. Each read also reads the prompt states (see readPrompts), and
 // it keeps no item that withholds reports. The items it returns carry their client messages (see withClientMessages).
-func (w *sessionWatch) read(ctx context.Context) ([]*orreryv1.ConversationItem, int64, store.EngineHistory, error) {
+func (w *sessionWatch) read(ctx context.Context) ([]*vadav1.ConversationItem, int64, store.EngineHistory, error) {
 	if w.reader == nil {
 		return nil, 0, store.EngineHistory{}, listError(connect.CodeUnavailable, "store unavailable")
 	}
@@ -680,7 +680,7 @@ func (w *sessionWatch) finishRead(
 	kept []keptItem,
 	reset bool,
 	page store.EngineHistory,
-) ([]*orreryv1.ConversationItem, int64, store.EngineHistory, error) {
+) ([]*vadav1.ConversationItem, int64, store.EngineHistory, error) {
 	items, oldest := keptItems(kept, reset)
 	if err := w.markMessages(ctx, items); err != nil {
 		return nil, 0, store.EngineHistory{}, sessionReadError(err)
@@ -690,8 +690,8 @@ func (w *sessionWatch) finishRead(
 
 // keptItems returns the items of kept in order, and the seq of the oldest of them when reset is set, or 0 when kept is
 // empty or reset is not set.
-func keptItems(kept []keptItem, reset bool) ([]*orreryv1.ConversationItem, int64) {
-	items := make([]*orreryv1.ConversationItem, 0, len(kept))
+func keptItems(kept []keptItem, reset bool) ([]*vadav1.ConversationItem, int64) {
+	items := make([]*vadav1.ConversationItem, 0, len(kept))
 	for _, k := range kept {
 		items = append(items, k.item)
 	}
@@ -768,7 +768,7 @@ func (w *sessionWatch) collect(
 
 // clearsInterrupt reports whether the prompt item is one that clears an engine_interrupt for the waits label: one the
 // owner sent, or the engine's resume prompt (see store.Store.QuietSessions).
-func clearsInterrupt(item *orreryv1.ConversationItem) bool {
+func clearsInterrupt(item *vadav1.ConversationItem) bool {
 	return item.GetSender() == store.PromptSenderOwner || item.GetSender() == store.PromptSenderEngine
 }
 
@@ -779,7 +779,7 @@ func clearsInterrupt(item *orreryv1.ConversationItem) bool {
 // foldTask); and the open blocking call, from each engine_call_long, which a tool result of that call, a turn end or an
 // exit clears (see trackCall, trackCallLong and trackChange). item and ok are sessionItem's result for event. It returns
 // the decode error of a request, interrupt, state change, task or long call.
-func (w *sessionWatch) track(event store.EngineEvent, item *orreryv1.ConversationItem, ok bool) error {
+func (w *sessionWatch) track(event store.EngineEvent, item *vadav1.ConversationItem, ok bool) error {
 	switch event.Kind {
 	case store.EventEnginePrompt:
 		if ok && !w.haveOrigin {
@@ -843,7 +843,7 @@ func (w *sessionWatch) trackChange(event store.EngineEvent) error {
 // trackCall records the open blocking call an event sets: the call an engine_call_long names (see trackCallLong), and
 // the call a tool result of that call ends. item and ok are sessionItem's result for event. It returns the decode error
 // of an engine_call_long's payload.
-func (w *sessionWatch) trackCall(event store.EngineEvent, item *orreryv1.ConversationItem, ok bool) error {
+func (w *sessionWatch) trackCall(event store.EngineEvent, item *vadav1.ConversationItem, ok bool) error {
 	switch event.Kind {
 	case store.EventEngineCallLong:
 		return w.trackCallLong(event)
@@ -858,11 +858,11 @@ func (w *sessionWatch) trackCall(event store.EngineEvent, item *orreryv1.Convers
 // trackCallLong records the call an engine_call_long names as the open blocking call, in place of any call the stream
 // noticed before it. It returns the decode error of the payload.
 func (w *sessionWatch) trackCallLong(event store.EngineEvent) error {
-	body := &orreryv1.EngineCallLong{}
+	body := &vadav1.EngineCallLong{}
 	if err := protojson.Unmarshal([]byte(event.Payload), body); err != nil {
 		return fmt.Errorf("decode %s event %d: %w", event.Kind, event.Seq, err)
 	}
-	w.blocking = &orreryv1.BlockingCall{
+	w.blocking = &vadav1.BlockingCall{
 		ToolUseId: body.GetToolUseId(), Tool: body.GetTool(), Label: body.GetLabel(), Start: body.GetStart(),
 	}
 	return nil
@@ -900,7 +900,7 @@ func (w *sessionWatch) trackState(state string, at int64) {
 // engineAddedState returns the state an engine_added payload adds its session in. It returns the decode error of the
 // payload.
 func engineAddedState(payload string) (string, error) {
-	body := &orreryv1.EngineAdded{}
+	body := &vadav1.EngineAdded{}
 	if err := protojson.Unmarshal([]byte(payload), body); err != nil {
 		return "", fmt.Errorf("decode engine added: %w", err)
 	}
@@ -930,9 +930,9 @@ func (w *sessionWatch) requestPutOff(ctx context.Context, history store.EngineHi
 // w.request is not changed.
 func (w *sessionWatch) state(
 	history store.EngineHistory,
-	pending []*orreryv1.PendingEvent,
+	pending []*vadav1.PendingEvent,
 	putOff bool,
-) (*orreryv1.ConversationState, error) {
+) (*vadav1.ConversationState, error) {
 	changed, err := parseStamp(history.Changed)
 	if err != nil {
 		return nil, listError(connect.CodeInternal, "read sessions")
@@ -950,9 +950,9 @@ func (w *sessionWatch) state(
 	if history.State == string(protocol.StateWorking) {
 		turnSince = w.turnStart
 	}
-	state := &orreryv1.ConversationState{
+	state := &vadav1.ConversationState{
 		Origin: w.origin,
-		Session: &orreryv1.HeadlessSession{
+		Session: &vadav1.HeadlessSession{
 			Id:       w.id,
 			Dir:      history.Dir,
 			Label:    sessionLabel(history.Dir, history.Title, history.FirstPrompt),
@@ -974,7 +974,7 @@ func (w *sessionWatch) state(
 	}
 	showGoal(state.Session, history.GoalData, w.now(), true)
 	if w.transcript != "" {
-		state.Context = &orreryv1.ConversationContext{Tokens: w.figure.Tokens, Window: w.figure.Window}
+		state.Context = &vadav1.ConversationContext{Tokens: w.figure.Tokens, Window: w.figure.Window}
 	}
 	if w.servesRequest(history) {
 		request := proto.CloneOf(w.request)
@@ -1039,8 +1039,8 @@ func isASCIIAlnum(r rune) bool {
 
 // unfinishedTexts returns the main-conversation unfinished set of history: the text so far of each unfinished block
 // with no parent tool use.
-func unfinishedTexts(history store.EngineHistory) ([]*orreryv1.EngineText, error) {
-	texts := make([]*orreryv1.EngineText, 0, len(history.Unfinished))
+func unfinishedTexts(history store.EngineHistory) ([]*vadav1.EngineText, error) {
+	texts := make([]*vadav1.EngineText, 0, len(history.Unfinished))
 	for _, block := range history.Unfinished {
 		if block.ParentToolUseID != "" {
 			continue
@@ -1048,7 +1048,7 @@ func unfinishedTexts(history store.EngineHistory) ([]*orreryv1.EngineText, error
 		if block.BlockIndex < math.MinInt32 || block.BlockIndex > math.MaxInt32 {
 			return nil, listError(connect.CodeInternal, "read sessions")
 		}
-		texts = append(texts, &orreryv1.EngineText{
+		texts = append(texts, &vadav1.EngineText{
 			MessageId: block.MessageID,
 			Index:     int32(block.BlockIndex),
 			Kind:      block.Kind,
@@ -1077,7 +1077,7 @@ func sessionNotFound() error {
 
 // Ordinary sessions can still be read while the controller is unavailable.
 // A virtual thread must be resolved by the controller even on its first read.
-func (w *sessionWatch) project(ctx context.Context, state *orreryv1.ConversationState, kind string) error {
+func (w *sessionWatch) project(ctx context.Context, state *vadav1.ConversationState, kind string) error {
 	if w.threads == nil || kind == store.KindStep {
 		return nil
 	}
@@ -1116,7 +1116,7 @@ func (w *sessionWatch) emptyThread(err error) bool {
 	return errors.Is(err, store.ErrNoEngineSession) && w.service != nil
 }
 
-func (w *sessionWatch) refreshReply(items []*orreryv1.ConversationItem) {
+func (w *sessionWatch) refreshReply(items []*vadav1.ConversationItem) {
 	// Membership is resolved before reading events. A turn can finish
 	// during that read. Do not pair a new reply with pre-effect status.
 	if w.service != nil && len(items) > 0 {

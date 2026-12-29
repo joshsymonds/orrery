@@ -13,8 +13,8 @@ import (
 	"github.com/joshsymonds/vada/internal/alertinbox/alertinboxtest"
 	"github.com/joshsymonds/vada/internal/clientinbox"
 	"github.com/joshsymonds/vada/internal/clientinbox/clientinboxtest"
-	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
+	v1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
 	"github.com/joshsymonds/vada/internal/push"
 )
 
@@ -39,8 +39,8 @@ func (y *yard) alerted() *receiver {
 	registry, users := clientinboxtest.NewRegistry(), &clientinboxtest.Users{}
 	r := &receiver{y: y, relay: alertinboxtest.NewRelay(), queue: clientinboxtest.NewQueue(), registry: registry}
 	users.SetUsers([]string{login})
-	registry.SetDevice(&orreryv1.Device{Id: "phone", User: login, Push: phone})
-	registry.SetDevice(&orreryv1.Device{Id: "web", User: login})
+	registry.SetDevice(&vadav1.Device{Id: "phone", User: login, Push: phone})
+	registry.SetDevice(&vadav1.Device{Id: "web", User: login})
 	r.relay.SetSubscriptions([]push.Subscription{{Endpoint: phone}})
 	r.Inbox = alertinbox.New(alertinbox.Config{
 		Host: "local", Registry: registry, Queue: r.queue, Users: users, Store: y.db, Relay: r.relay,
@@ -53,7 +53,7 @@ func (y *yard) alerted() *receiver {
 }
 
 // open lists the alerts that a device shows.
-func (r *receiver) open() []*orreryv1.Alert {
+func (r *receiver) open() []*vadav1.Alert {
 	r.y.t.Helper()
 	out, err := r.List(r.y.t.Context(), clientinbox.Caller{}, nil)
 	if err != nil {
@@ -63,9 +63,9 @@ func (r *receiver) open() []*orreryv1.Alert {
 }
 
 // one returns the only open alert that is not quiet.
-func (r *receiver) one() *orreryv1.Alert {
+func (r *receiver) one() *vadav1.Alert {
 	r.y.t.Helper()
-	loud := slices.DeleteFunc(r.open(), (*orreryv1.Alert).GetQuiet)
+	loud := slices.DeleteFunc(r.open(), (*vadav1.Alert).GetQuiet)
 	if len(loud) != 1 {
 		r.y.t.Fatalf("want one open alert, got %v", loud)
 	}
@@ -338,7 +338,7 @@ func TestCrashAroundTheAlert(t *testing.T) {
 }
 
 // While a screen is open, the inbox holds the push to the phone in its memory.
-// Orrery stops meanwhile, and the phone still rings, once.
+// Vada stops meanwhile, and the phone still rings, once.
 func TestRestartKeepsAHeldPage(t *testing.T) {
 	stops := func(t *testing.T) (*yard, *receiver) {
 		t.Helper()
@@ -412,8 +412,8 @@ func TestRecoveryBeforeTheRetry(t *testing.T) {
 			alert, rang := y.incident("list").Alert, 0
 			if after {
 				rang = 1
-				if err := in.AckAlerts(t.Context(), clientinbox.Caller{Device: "phone"}, []*orreryv1.AlertAck{{
-					AlertId: alert, State: orreryv1.AlertAckState_ALERT_ACK_STATE_DELIVERED,
+				if err := in.AckAlerts(t.Context(), clientinbox.Caller{Device: "phone"}, []*vadav1.AlertAck{{
+					AlertId: alert, State: vadav1.AlertAckState_ALERT_ACK_STATE_DELIVERED,
 				}}); err != nil {
 					t.Fatal(err)
 				}
@@ -447,7 +447,7 @@ func TestRecoveryBeforeTheRetry(t *testing.T) {
 			if a := in.one(); a.Id != all[1].Alert {
 				t.Errorf("want the later stop as the only alert, got %v", a)
 			}
-			quiet := slices.DeleteFunc(in.open(), func(a *orreryv1.Alert) bool { return !a.Quiet })
+			quiet := slices.DeleteFunc(in.open(), func(a *vadav1.Alert) bool { return !a.Quiet })
 			if len(quiet) != rang || after && !strings.Contains(quiet[0].Title, "recovered") {
 				t.Errorf("want %d quiet recoveries, got %v", rang, quiet)
 			}

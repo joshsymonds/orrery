@@ -11,7 +11,7 @@ import (
 	"time"
 
 	"github.com/joshsymonds/vada/internal/delivery/capture"
-	fleet "github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1"
+	fleet "github.com/joshsymonds/vada/internal/gen/vada/fleet/v1"
 	"github.com/joshsymonds/vada/internal/holder"
 )
 

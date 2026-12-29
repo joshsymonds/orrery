@@ -15,7 +15,7 @@ import (
 	"github.com/joshsymonds/vada/internal/delivery/scheduling/fleet"
 	"github.com/joshsymonds/vada/internal/enginehost"
 	"github.com/joshsymonds/vada/internal/fleettest"
-	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
+	v1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
 )
 
 // These scripts play the model. The checkout, worker, receipts, command effects,
@@ -193,7 +193,7 @@ func TestDeliveryMandateScope(t *testing.T) {
 	other := y.target("other")
 	y.git("clone", "-q", y.repo, other)
 	y.repo = other
-	y.git("config", "--local", "orrery.environment", "host")
+	y.git("config", "--local", "vada.environment", "host")
 	y.design("foreign", y.commit(y.base, map[string]string{"notes": "other"}), intended(publicationRequired))
 	y.settle()
 	if _, err := y.deliveryAction("foreign", "denied", inspect); err == nil {

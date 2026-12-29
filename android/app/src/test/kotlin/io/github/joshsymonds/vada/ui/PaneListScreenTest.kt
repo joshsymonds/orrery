@@ -20,12 +20,12 @@ import io.github.joshsymonds.vada.api.Pane
 import io.github.joshsymonds.vada.api.Reply
 import io.github.joshsymonds.vada.awaitUntil
 import io.github.joshsymonds.vada.tapInboxAction
-import io.github.joshsymonds.orrery.gen.orrery.v1.HeadlessSession
-import io.github.joshsymonds.orrery.gen.orrery.v1.HostStatusResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.ListHeadlessResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.Pane as PaneProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.PanesListResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.StartResponse
+import io.github.joshsymonds.vada.gen.vada.v1.HeadlessSession
+import io.github.joshsymonds.vada.gen.vada.v1.HostStatusResponse
+import io.github.joshsymonds.vada.gen.vada.v1.ListHeadlessResponse
+import io.github.joshsymonds.vada.gen.vada.v1.Pane as PaneProto
+import io.github.joshsymonds.vada.gen.vada.v1.PanesListResponse
+import io.github.joshsymonds.vada.gen.vada.v1.StartResponse
 import io.github.joshsymonds.vada.mainThreadComposeRule
 import java.util.concurrent.atomic.AtomicReference
 import org.junit.Assert.assertEquals
@@ -44,16 +44,16 @@ class PaneListScreenTest {
         const val ALPHA = "/home/user/alpha"
         const val BETA = "/home/user/beta"
         const val HOST = "example-host"
-        const val PANES_LIST = "/orrery.v1.Panes/List"
-        const val PICKER_PROPOSE = "/orrery.v1.Picker/Propose"
-        const val CONTROL_START = "/orrery.v1.Control/Start"
+        const val PANES_LIST = "/vada.v1.Panes/List"
+        const val PICKER_PROPOSE = "/vada.v1.Picker/Propose"
+        const val CONTROL_START = "/vada.v1.Control/Start"
         const val STARTED_ID = "fedcba9876543210fedcba9876543210"
-        const val LIST_HEADLESS = "/orrery.v1.Sessions/ListHeadless"
-        const val HOST_STATUS = "/orrery.v1.Host/Status"
+        const val LIST_HEADLESS = "/vada.v1.Sessions/ListHeadless"
+        const val HOST_STATUS = "/vada.v1.Host/Status"
         const val HEADLESS_ID = "a1b2c3d4e5f60718293a4b5c6d7e8f90"
         const val HEADLESS_LABEL = "alpha-agent · a1b2c3d4"
         const val UNSEEN_WORDS = "new since you looked"
-        const val SHELL_SESSION = "_orrery-shell-1"
+        const val SHELL_SESSION = "_vada-shell-1"
     }
 
     @get:Rule
@@ -406,7 +406,7 @@ class PaneListScreenTest {
                 panesBody().toBuilder()
                     .addPanes(pane("%6", ALPHA, "shell-pane", "waiting", "Internal shell.", NOW - 30, NOW - 300, NOW - 60, session = SHELL_SESSION))
                     .addPanes(pane("%7", ALPHA, "ordinary-pane", "waiting", "Waiting on a reply.", NOW - 30, NOW - 300, NOW - 60))
-                    .addPanes(pane("%8", ALPHA, "near-miss-pane", "waiting", "Waiting on a reply.", NOW - 30, NOW - 300, NOW - 60, session = "orrery-shell-2"))
+                    .addPanes(pane("%8", ALPHA, "near-miss-pane", "waiting", "Waiting on a reply.", NOW - 30, NOW - 300, NOW - 60, session = "vada-shell-2"))
                     .build(),
             )
             setScreen(server)

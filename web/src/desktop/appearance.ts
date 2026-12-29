@@ -1,7 +1,7 @@
 import type { Pane } from "./contracts";
 
 type Background = Pick<Pane, "source" | "opacity">;
-const key = "orrery.desktop.background";
+const key = "vada.desktop.background";
 // An empty tint inherits the theme’s surface token.
 const initial = {source:"desktop", opacity:0.8, tint:""} as const;
 

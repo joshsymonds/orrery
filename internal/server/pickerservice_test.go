@@ -10,20 +10,20 @@ import (
 
 	"connectrpc.com/connect"
 
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
-	"github.com/joshsymonds/vada/internal/gen/orrery/v1/orreryv1connect"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
+	"github.com/joshsymonds/vada/internal/gen/vada/v1/vadav1connect"
 	"github.com/joshsymonds/vada/internal/open"
 	"github.com/joshsymonds/vada/internal/tmuxctl"
 )
 
 // pickerClient serves handler on an httptest server and returns a generated Picker client whose requests carry
 // allowedLogin and the client header.
-func pickerClient(t *testing.T, handler http.Handler) orreryv1connect.PickerClient {
+func pickerClient(t *testing.T, handler http.Handler) vadav1connect.PickerClient {
 	t.Helper()
 	srv := httptest.NewServer(handler)
 	t.Cleanup(srv.Close)
 	httpClient := &http.Client{Transport: headerTransport{base: http.DefaultTransport, login: allowedLogin}}
-	return orreryv1connect.NewPickerClient(httpClient, srv.URL)
+	return vadav1connect.NewPickerClient(httpClient, srv.URL)
 }
 
 // TestPickerAskParity asks one fixture through Picker.Ask and checks its rows and the token of the first row. The
@@ -110,7 +110,7 @@ func TestPickerAskErrorParity(t *testing.T) {
 			tmux := newTmuxClient(t)
 			handler := tc.build(t, tmux)
 
-			_, err := pickerClient(t, handler).Ask(t.Context(), connect.NewRequest(&orreryv1.AskRequest{Text: tc.text}))
+			_, err := pickerClient(t, handler).Ask(t.Context(), connect.NewRequest(&vadav1.AskRequest{Text: tc.text}))
 			assertConnectError(t, err, tc.code, tc.message)
 		})
 	}

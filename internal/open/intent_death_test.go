@@ -17,7 +17,7 @@ import (
 )
 
 // intentHelperEnv, set to 1, makes TestRunClaudeHelperProcess run when the test binary re-runs as its helper.
-const intentHelperEnv = "ORRERY_OPEN_TEST_INTENT_HELPER"
+const intentHelperEnv = "VADA_OPEN_TEST_INTENT_HELPER"
 
 // TestRunClaudeHelperProcess is not a test. TestRunClaudeDiesWithItsCaller re-runs the test binary with intentHelperEnv
 // set and the fake claude's directory first on PATH, and the helper runs runClaude on the claude PATH finds until it is

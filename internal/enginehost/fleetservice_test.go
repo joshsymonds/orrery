@@ -15,9 +15,9 @@ import (
 
 	"github.com/joshsymonds/vada/internal/deskstream"
 	"github.com/joshsymonds/vada/internal/fleetctl"
-	fleetv1 "github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1"
-	"github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1/fleetv1connect"
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
+	fleetv1 "github.com/joshsymonds/vada/internal/gen/vada/fleet/v1"
+	"github.com/joshsymonds/vada/internal/gen/vada/fleet/v1/fleetv1connect"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
 	"github.com/joshsymonds/vada/internal/notice"
 	"github.com/joshsymonds/vada/internal/protocol"
 	"github.com/joshsymonds/vada/internal/store"
@@ -88,7 +88,7 @@ func TestFleetServiceReportSeen(t *testing.T) {
 		client := fleetClient(t, &Fleet{Router: router})
 		req := connect.NewRequest(&fleetv1.ReportSeenRequest{Pane: "%3", Seen: 1700000000})
 		_, err := client.ReportSeen(t.Context(), req)
-		wantConnectError(t, err, connect.CodeInvalidArgument, "the Orrery-Host header names no host")
+		wantConnectError(t, err, connect.CodeInvalidArgument, "the Vada-Host header names no host")
 		if got := router.reports(); len(got) != 0 {
 			t.Errorf("reports = %+v, want none", got)
 		}
@@ -307,7 +307,7 @@ func TestFleetServiceTakeReportAndHostsCallKeeper(t *testing.T) {
 func TestHostTakesThroughFleetService(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	storetest.Seed(t, path)
 	st, err := store.Open(ctx, path, storetest.NoSync())
 	if err != nil {
@@ -323,7 +323,7 @@ func TestHostTakesThroughFleetService(t *testing.T) {
 		Now:    func() time.Time { return time.Unix(1700006000, 0) },
 		Logger: slog.New(slog.DiscardHandler),
 	})
-	text := &orreryv1.SendTextRequest{Pane: "%1", Text: "hi"}
+	text := &vadav1.SendTextRequest{Pane: "%1", Text: "hi"}
 	id, queued, _, err := keeper.Send(ctx, "b", &fleetv1.Work{Kind: &fleetv1.Work_SendText{SendText: text}})
 	if err != nil || !queued {
 		t.Fatalf("Send = %q, %v, %v, want queued", id, queued, err)

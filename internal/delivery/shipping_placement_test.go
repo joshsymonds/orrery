@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
+	v1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
 )
 
 // tally is a project's tool that cannot examine one commit. It counts the
@@ -206,7 +206,7 @@ func TestUnexaminedCombinationLetsOtherWorkShip(t *testing.T) {
 }
 
 // Output that the project's tool printed is detail, so its cause is the same
-// whatever it printed. Another reason that Orrery words itself is a cause of its
+// whatever it printed. Another reason that Vada words itself is a cause of its
 // own, even when it shares the words before its first colon.
 func TestCauseIgnoresOnlyToolOutput(t *testing.T) {
 	examined := cannotExamine + ": exit status 1 at 10:00"

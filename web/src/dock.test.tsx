@@ -10,7 +10,7 @@ import type { SendOutcome } from "./actions";
 import { type DockHandle, Dock } from "./dock";
 import type { DockFacts } from "./dockwords";
 import { flashMillis } from "./flash";
-import { MessageReceiptSchema, type MessageReceipt, ReceiptState } from "./gen/orrery/v1/inbox_pb";
+import { MessageReceiptSchema, type MessageReceipt, ReceiptState } from "./gen/vada/v1/inbox_pb";
 import {
   ConversationItemSchema,
   PendingEventSchema,
@@ -19,7 +19,7 @@ import {
   type PendingEvent,
   type QueuedMessage,
   type WaitingMessage,
-} from "./gen/orrery/v1/orrery_pb";
+} from "./gen/vada/v1/vada_pb";
 import { pendingSays } from "./pendingsay";
 import { outcomeOf } from "./refusal";
 import type { SentText } from "./sending";

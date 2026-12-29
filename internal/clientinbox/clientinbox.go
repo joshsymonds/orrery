@@ -5,12 +5,12 @@ import (
 	"errors"
 	"time"
 
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
 	"github.com/joshsymonds/vada/internal/store"
 )
 
 // HeaderDevice names the header a Connect request carries its device in: the id the device minted.
-const HeaderDevice = "X-Orrery-Device"
+const HeaderDevice = "X-Vada-Device"
 
 // Keepalive is the time without an item after which a Take stream sends a keepalive.
 const Keepalive = 5 * time.Second
@@ -91,7 +91,7 @@ type StreamTracker interface {
 }
 
 // Renderers renders each kind of item into the response a Take stream sends for it, by the item's kind.
-type Renderers map[ItemKind]func(ctx context.Context, item Item) (*orreryv1.InboxTakeResponse, error)
+type Renderers map[ItemKind]func(ctx context.Context, item Item) (*vadav1.InboxTakeResponse, error)
 
 // ItemKind is the kind of an item in the device inbox, as device_inbox.kind holds it.
 type ItemKind string
@@ -133,7 +133,7 @@ type RegistryEvent struct {
 // foreground.
 type Registry interface {
 	// Devices returns the devices of user.
-	Devices(ctx context.Context, user string) ([]*orreryv1.Device, error)
+	Devices(ctx context.Context, user string) ([]*vadav1.Device, error)
 	// User returns the user of device, and ErrNoDevice when no registry knows the device.
 	User(ctx context.Context, device string) (string, error)
 	// Foreground reports whether device is in the foreground, and ErrNoDevice when no registry knows the device.
@@ -166,12 +166,12 @@ type Users interface {
 type Items interface {
 	// Item returns the response for item of kind, an alert or an alert cleared, with its seq left 0 for the take loop to
 	// set.
-	Item(ctx context.Context, kind ItemKind, item string) (*orreryv1.InboxTakeResponse, error)
+	Item(ctx context.Context, kind ItemKind, item string) (*vadav1.InboxTakeResponse, error)
 }
 
 // Receipts knows the current receipt of each client message a device sent, so a Take can render a receipt item, whose
 // Item names the message's id.
 type Receipts interface {
 	// Receipt returns the current receipt of the client message id.
-	Receipt(ctx context.Context, id string) (*orreryv1.MessageReceipt, error)
+	Receipt(ctx context.Context, id string) (*vadav1.MessageReceipt, error)
 }

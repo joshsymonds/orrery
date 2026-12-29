@@ -17,7 +17,7 @@ import (
 )
 
 // helperEnv picks how TestHelperProcess starts its child when the test binary re-runs as the parent.
-const helperEnv = "ORRERY_CHILDPROC_TEST_HELPER"
+const helperEnv = "VADA_CHILDPROC_TEST_HELPER"
 
 // TestHelperProcess is not a test. The tests re-run the test binary with helperEnv set, as the parent of a sleep that
 // it starts through childproc.Start, or through a plain exec.Cmd.Start when helperEnv is "plain". The parent prints the

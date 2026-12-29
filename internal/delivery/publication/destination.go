@@ -22,7 +22,7 @@ const (
 	// othersWrite is the mode bit that lets every user write.
 	othersWrite = 0o002
 	// stagingPrefix starts every name that content is given before it takes the destination's place.
-	stagingPrefix = ".orrery-publication-"
+	stagingPrefix = ".vada-publication-"
 )
 
 // directory is the open directory of a destination. Every name is used relative to it, so a path that is changed while

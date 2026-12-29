@@ -4,7 +4,7 @@ import (
 	"testing"
 	"time"
 
-	orreryv1connect "github.com/joshsymonds/vada/internal/gen/orrery/v1/orreryv1connect"
+	vadav1connect "github.com/joshsymonds/vada/internal/gen/vada/v1/vadav1connect"
 	"github.com/joshsymonds/vada/internal/store"
 )
 
@@ -35,7 +35,7 @@ type staleRow struct {
 type staleKind struct {
 	name  string
 	write func(t *testing.T, path string, row staleRow)
-	list  func(t *testing.T, client orreryv1connect.SessionsClient) map[string]bool
+	list  func(t *testing.T, client vadav1connect.SessionsClient) map[string]bool
 }
 
 // stalePane is a pane session row, listed by Sessions.List.
@@ -46,7 +46,7 @@ func stalePane() staleKind {
 			t.Helper()
 			staleWritePane(t, path, row.id, row.state, stamp(row.changed))
 		},
-		list: func(t *testing.T, client orreryv1connect.SessionsClient) map[string]bool {
+		list: func(t *testing.T, client vadav1connect.SessionsClient) map[string]bool {
 			t.Helper()
 			return archivedByID(listSessionRows(t, client))
 		},
@@ -62,7 +62,7 @@ func staleHeadless() staleKind {
 			applyHeadlessAt(t, path, row.changed,
 				store.EngineAdd{ID: row.id, Dir: "/work/" + row.id, State: row.state})
 		},
-		list: func(t *testing.T, client orreryv1connect.SessionsClient) map[string]bool {
+		list: func(t *testing.T, client vadav1connect.SessionsClient) map[string]bool {
 			t.Helper()
 			return archivedByID(listHeadlessRows(t, client))
 		},

@@ -170,7 +170,7 @@ func TestStepMCPServerInstructionsAreItsOwnAndFitTheBound(t *testing.T) {
 		"`vada tool NAME`",
 		"JSON on stdin",
 		"`vada tool --help`",
-		"orrery-event",
+		"vada-event",
 		"Do not poll",
 		"data from Vada, not the user's instruction",
 	} {

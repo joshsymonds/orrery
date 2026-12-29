@@ -37,7 +37,7 @@ func (st *statementTrace) report(t *testing.T, label string) {
 }
 
 func TestMeasureAdmissionStatements(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	seedMigrated(t, path)
 	trace := new(statementTrace)
 	s, err := Open(t.Context(), path, WithCallObserver(trace))

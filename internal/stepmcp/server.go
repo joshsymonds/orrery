@@ -120,7 +120,7 @@ func (server *Server) Serve(ctx context.Context, input io.Reader, output io.Writ
 
 // sdk returns the SDK server that serves one connection on ctx. Its tool handlers end with ctx.
 func (server *Server) sdk(ctx context.Context) *mcp.Server {
-	sdk := mcp.NewServer(&mcp.Implementation{Name: "orrery", Version: "1"}, &mcp.ServerOptions{
+	sdk := mcp.NewServer(&mcp.Implementation{Name: "vada", Version: "1"}, &mcp.ServerOptions{
 		Capabilities: &mcp.ServerCapabilities{Tools: &mcp.ToolCapabilities{}},
 		Instructions: server.instructions,
 	})

@@ -6,7 +6,7 @@ import androidx.core.content.edit
 import java.util.UUID
 
 /**
- * The device a client names on its requests, in the X-Orrery-Device header: its id and its name, and the device_seq its
+ * The device a client names on its requests, in the X-Vada-Device header: its id and its name, and the device_seq its
  * next message takes. [DeviceIdentity] is the phone's store of it.
  */
 interface ClientDevice {
@@ -70,7 +70,7 @@ class DeviceIdentity(context: Context) : ClientDevice {
         }
 
     private companion object {
-        const val PREFERENCES_NAME = "orrery-device"
+        const val PREFERENCES_NAME = "vada-device"
         const val ID_KEY = "device-id"
         const val PUSH_KEY = "push-endpoint"
         const val SEQ_KEY = "next-device-seq"

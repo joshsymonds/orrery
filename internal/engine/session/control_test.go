@@ -135,7 +135,7 @@ func TestControlReplyOtherRequestIDWakesNoWaiter(t *testing.T) {
 		return session.CancelQueued(context.Background(), "write-1")
 	})
 	request := requireControlRequest(t, awaitStdinLine(t, process, 2))
-	answer(t, session, process, successReply("orrery-other", `{"cancelled":false}`))
+	answer(t, session, process, successReply("vada-other", `{"cancelled":false}`))
 	answer(t, session, process, successReply(request.RequestID, `{"cancelled":true}`))
 	if got := <-call; got.err != nil || !got.value {
 		t.Fatalf("CancelQueued = %v, %v; want true, nil from its own reply", got.value, got.err)

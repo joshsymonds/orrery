@@ -74,13 +74,13 @@ func newPinGateway(t *testing.T, upstream string) *gateway.Gateway {
 	return gw
 }
 
-// pinRequest returns a POST to target with body, which pins account with the X-Orrery-Account header and is sent from
+// pinRequest returns a POST to target with body, which pins account with the X-Vada-Account header and is sent from
 // the peer at remoteAddr.
 func pinRequest(t *testing.T, target, body, account, remoteAddr string) *http.Request {
 	t.Helper()
 
 	req := newProxyRequest(t, http.MethodPost, target, body)
-	req.Header.Set("X-Orrery-Account", account)
+	req.Header.Set("X-Vada-Account", account)
 	req.RemoteAddr = remoteAddr
 
 	return req
@@ -117,7 +117,7 @@ func TestGatewayProbeAccountLoopbackPinSendsAccountToken(t *testing.T) {
 			if keys := got.header.Values("X-Api-Key"); len(keys) != 0 {
 				t.Errorf("upstream got the caller's X-Api-Key %q; want it removed", keys)
 			}
-			if pins := got.header.Values("X-Orrery-Account"); len(pins) != 0 {
+			if pins := got.header.Values("X-Vada-Account"); len(pins) != 0 {
 				t.Errorf("upstream got the account pin %q; want it removed before forwarding", pins)
 			}
 			if rec.Code != http.StatusOK || rec.Body.String() != upstreamReply {

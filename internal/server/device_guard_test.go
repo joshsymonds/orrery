@@ -11,8 +11,8 @@ import (
 	"connectrpc.com/connect"
 
 	"github.com/joshsymonds/vada/internal/clientinbox"
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
-	"github.com/joshsymonds/vada/internal/gen/orrery/v1/orreryv1connect"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
+	"github.com/joshsymonds/vada/internal/gen/vada/v1/vadav1connect"
 	"github.com/joshsymonds/vada/internal/server"
 	"github.com/joshsymonds/vada/internal/store"
 )
@@ -105,28 +105,28 @@ type deviceCall struct {
 func guardedCalls() []deviceCall {
 	return []deviceCall{
 		{name: "Panes.Rename", call: func(ctx context.Context, hc *http.Client, base, device string) error {
-			_, err := orreryv1connect.NewPanesClient(hc, base).Rename(ctx,
-				withDevice(&orreryv1.PanesRenameRequest{Pane: "%1", Title: "guard"}, device))
+			_, err := vadav1connect.NewPanesClient(hc, base).Rename(ctx,
+				withDevice(&vadav1.PanesRenameRequest{Pane: "%1", Title: "guard"}, device))
 			return err
 		}},
 		{name: "Control.Say", call: func(ctx context.Context, hc *http.Client, base, device string) error {
-			_, err := orreryv1connect.NewControlClient(hc, base).Say(ctx,
-				withDevice(&orreryv1.SayRequest{Id: "guard-session", Text: "guard"}, device))
+			_, err := vadav1connect.NewControlClient(hc, base).Say(ctx,
+				withDevice(&vadav1.SayRequest{Id: "guard-session", Text: "guard"}, device))
 			return err
 		}},
 		{name: "Host.Status", call: func(ctx context.Context, hc *http.Client, base, device string) error {
-			_, err := orreryv1connect.NewHostClient(hc, base).Status(ctx,
-				withDevice(&orreryv1.HostStatusRequest{}, device))
+			_, err := vadav1connect.NewHostClient(hc, base).Status(ctx,
+				withDevice(&vadav1.HostStatusRequest{}, device))
 			return err
 		}},
 		{name: "Push.Register", call: func(ctx context.Context, hc *http.Client, base, device string) error {
-			_, err := orreryv1connect.NewPushClient(hc, base).Register(ctx,
-				withDevice(&orreryv1.RegisterRequest{}, device))
+			_, err := vadav1connect.NewPushClient(hc, base).Register(ctx,
+				withDevice(&vadav1.RegisterRequest{}, device))
 			return err
 		}},
 		{name: "Events.Watch", call: func(ctx context.Context, hc *http.Client, base, device string) error {
-			stream, err := orreryv1connect.NewEventsClient(hc, base).Watch(ctx,
-				withDevice(&orreryv1.WatchRequest{}, device))
+			stream, err := vadav1connect.NewEventsClient(hc, base).Watch(ctx,
+				withDevice(&vadav1.WatchRequest{}, device))
 			if err != nil {
 				return err
 			}
@@ -176,8 +176,8 @@ func TestDevicelessCallRefused(t *testing.T) {
 
 	t.Run("Devices.Register", func(t *testing.T) {
 		t.Parallel()
-		_, err := orreryv1connect.NewDevicesClient(guardClient(allowedLogin), base).Register(t.Context(),
-			withDevice(&orreryv1.DevicesRegisterRequest{Id: guardUnknownDevice}, ""))
+		_, err := vadav1connect.NewDevicesClient(guardClient(allowedLogin), base).Register(t.Context(),
+			withDevice(&vadav1.DevicesRegisterRequest{Id: guardUnknownDevice}, ""))
 		if refusedByGuard(err) {
 			t.Fatalf("Devices.Register with no device: err = %v, want the call admitted", err)
 		}

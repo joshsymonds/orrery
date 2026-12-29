@@ -145,7 +145,7 @@ func onlyRowsOf(key store.NoticeHistoryKey) func(store.NoticeHistoryKey) bool {
 
 func TestNoticeHistoryListReturnsWindowNewestFirst(t *testing.T) {
 	t.Parallel()
-	st := openHistoryStore(t, filepath.Join(t.TempDir(), "orrery.db"))
+	st := openHistoryStore(t, filepath.Join(t.TempDir(), "vada.db"))
 	t.Cleanup(func() {
 		if err := st.Close(); err != nil {
 			t.Errorf("close store: %v", err)
@@ -162,7 +162,7 @@ func TestNoticeHistoryListReturnsWindowNewestFirst(t *testing.T) {
 
 func TestNoticeHistorySeenMarksKeyRead(t *testing.T) {
 	t.Parallel()
-	st := openHistoryStore(t, filepath.Join(t.TempDir(), "orrery.db"))
+	st := openHistoryStore(t, filepath.Join(t.TempDir(), "vada.db"))
 	t.Cleanup(func() {
 		if err := st.Close(); err != nil {
 			t.Errorf("close store: %v", err)
@@ -183,7 +183,7 @@ func TestNoticeHistorySeenMarksKeyRead(t *testing.T) {
 
 func TestNoticeHistorySurvivesRouterRestart(t *testing.T) {
 	t.Parallel()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	first := openHistoryStore(t, path)
 	seedNoticeHistory(t, first)
 	router := historyRouter(t, first)

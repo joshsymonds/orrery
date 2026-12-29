@@ -10,7 +10,7 @@ import {
   type HeadlessSession,
   HeadlessSessionSchema,
   SessionSchema,
-} from "./gen/orrery/v1/orrery_pb";
+} from "./gen/vada/v1/vada_pb";
 import { ProjectPage } from "./projectpage";
 import { rowsFrom } from "./rows";
 import { assertNone, installTestDom, removeTestDom } from "./testdom";

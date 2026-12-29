@@ -1,18 +1,18 @@
 package io.github.joshsymonds.vada.api
 
 import com.connectrpc.Code
-import io.github.joshsymonds.orrery.gen.orrery.v1.AnswerRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.ClientMessage
-import io.github.joshsymonds.orrery.gen.orrery.v1.MessageReceipt as MessageReceiptProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.ReceiptState as ReceiptStateProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.SendKeysRequest
+import io.github.joshsymonds.vada.gen.vada.v1.AnswerRequest
+import io.github.joshsymonds.vada.gen.vada.v1.ClientMessage
+import io.github.joshsymonds.vada.gen.vada.v1.MessageReceipt as MessageReceiptProto
+import io.github.joshsymonds.vada.gen.vada.v1.ReceiptState as ReceiptStateProto
+import io.github.joshsymonds.vada.gen.vada.v1.SendKeysRequest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
 import org.junit.Test
 
-private const val INBOX_SEND = "/orrery.v1.Inbox/Send"
-private const val PANES_SEND_KEYS = "/orrery.v1.Panes/SendKeys"
-private const val CONTROL_ANSWER = "/orrery.v1.Control/Answer"
+private const val INBOX_SEND = "/vada.v1.Inbox/Send"
+private const val PANES_SEND_KEYS = "/vada.v1.Panes/SendKeys"
+private const val CONTROL_ANSWER = "/vada.v1.Control/Answer"
 
 /** The device the client names, so its keys and answers go as inbox messages. */
 private val device = object : ClientDevice {

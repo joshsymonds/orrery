@@ -74,7 +74,7 @@ func TestReaderQueryPlans(t *testing.T) {
 	checkReaderMethodsListed(t, readerQueries)
 
 	texts := sqlcQueryTexts(t)
-	s := openWriterAt(t, filepath.Join(t.TempDir(), "orrery.db"))
+	s := openWriterAt(t, filepath.Join(t.TempDir(), "vada.db"))
 	partial := partialIndexesOf(t, s.db.DB, "events")
 	for method, names := range readerQueries {
 		for _, name := range names {
@@ -96,7 +96,7 @@ func TestReaderQueryPlans(t *testing.T) {
 func TestDueResumeQueryPlans(t *testing.T) {
 	t.Parallel()
 	texts := sqlcQueryTexts(t)
-	s := openWriterAt(t, filepath.Join(t.TempDir(), "orrery.db"))
+	s := openWriterAt(t, filepath.Join(t.TempDir(), "vada.db"))
 	partial := partialIndexesOf(t, s.db.DB, "due_resumes")
 	names := map[string]bool{"due_resumes": true}
 	for _, name := range []string{"InsertDueResume", "GetDueResume", "ListDueResumes", "CloseDueResume", "CloseDueResumesOf"} {
@@ -119,7 +119,7 @@ func TestDueResumeQueryPlans(t *testing.T) {
 func TestHolderPromptQueryPlans(t *testing.T) {
 	t.Parallel()
 	texts := sqlcQueryTexts(t)
-	s := openWriterAt(t, filepath.Join(t.TempDir(), "orrery.db"))
+	s := openWriterAt(t, filepath.Join(t.TempDir(), "vada.db"))
 	partial := partialIndexesOf(t, s.db.DB, "events")
 	for _, name := range []string{
 		"InsertEngineTurnEndedEvent", "ListHolderPrompts", "CountHolderPromptsUnanswered", "ListOwedPrompts",
@@ -140,7 +140,7 @@ func TestHolderPromptQueryPlans(t *testing.T) {
 func TestSessionHeadlineQueryPlans(t *testing.T) {
 	t.Parallel()
 	texts := sqlcQueryTexts(t)
-	s := openWriterAt(t, filepath.Join(t.TempDir(), "orrery.db"))
+	s := openWriterAt(t, filepath.Join(t.TempDir(), "vada.db"))
 	partial := partialIndexesOf(t, s.db.DB, "events")
 	for _, name := range []string{"ListHeadlineDueSessions", "GetHeadlineDueSession", "ListRecentTurns", "SetSessionHeadline"} {
 		text, ok := texts[name]
@@ -158,7 +158,7 @@ func TestSessionHeadlineQueryPlans(t *testing.T) {
 // of a query that reads events through an alias must be matched against the names that the query gives events.
 func TestReaderQueryPlansAliases(t *testing.T) {
 	t.Parallel()
-	s := openWriterAt(t, filepath.Join(t.TempDir(), "orrery.db"))
+	s := openWriterAt(t, filepath.Join(t.TempDir(), "vada.db"))
 	partial := partialIndexesOf(t, s.db.DB, "events")
 	for _, tc := range []struct {
 		name    string
@@ -200,7 +200,7 @@ func TestReaderQueryPlansHeadlessColumns(t *testing.T) {
 		t.Errorf("query ListHeadlessSessions holds payload, want the four session columns read directly")
 	}
 
-	s := openWriterAt(t, filepath.Join(t.TempDir(), "orrery.db"))
+	s := openWriterAt(t, filepath.Join(t.TempDir(), "vada.db"))
 	names := eventsNames(text)
 	searches := 0
 	for _, detail := range planDetails(t, s.db.DB, "ListHeadlessSessions", text) {

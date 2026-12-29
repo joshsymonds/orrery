@@ -45,14 +45,14 @@ type Subscription struct {
 	Device   string `json:"device,omitempty"`
 }
 
-// DefaultStorePath resolves the push store file: $XDG_STATE_HOME/orrery/push.json, else
-// $HOME/.local/state/orrery/push.json. It returns an error when neither variable is set.
+// DefaultStorePath resolves the push store file: $XDG_STATE_HOME/vada/push.json, else
+// $HOME/.local/state/vada/push.json. It returns an error when neither variable is set.
 func DefaultStorePath(getenv func(string) string) (string, error) {
 	if stateHome := getenv("XDG_STATE_HOME"); stateHome != "" {
-		return filepath.Join(stateHome, "orrery", "push.json"), nil
+		return filepath.Join(stateHome, "vada", "push.json"), nil
 	}
 	if home := getenv("HOME"); home != "" {
-		return filepath.Join(home, ".local", "state", "orrery", "push.json"), nil
+		return filepath.Join(home, ".local", "state", "vada", "push.json"), nil
 	}
 	return "", errors.New("no push store path: set XDG_STATE_HOME or HOME")
 }

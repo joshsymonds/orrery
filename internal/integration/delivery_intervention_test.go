@@ -7,7 +7,7 @@ import (
 
 	"github.com/joshsymonds/vada/internal/store"
 
-	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
+	v1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
 )
 
 func (p *deliveryProject) returned(t *testing.T, id string) *v1.Design {
@@ -37,7 +37,7 @@ func (p *deliveryProject) returned(t *testing.T, id string) *v1.Design {
 
 func TestDeliveryJ8StopWithdrawn(t *testing.T) {
 	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	e := p.direct(t, "")
 	p.control(t, "withdraw", "execution", "EXECUTION_INTENT_WITHDRAWN")
 	p.control(t, "stop", "stop", e.Session)
@@ -50,7 +50,7 @@ func TestDeliveryJ8StopWithdrawn(t *testing.T) {
 
 func TestDeliveryJ8PausedReport(t *testing.T) {
 	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	e := p.direct(t, "")
 	p.control(t, "pause", "execution", "EXECUTION_INTENT_PAUSED")
 	e.act(t, "context", "note", "Context for the successor")
@@ -70,7 +70,7 @@ func TestDeliveryJ8PausedReport(t *testing.T) {
 
 func TestDeliveryJ8Crossing(t *testing.T) {
 	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	e := p.direct(t, "")
 	e.act(
 		t,
@@ -98,7 +98,7 @@ func TestDeliveryJ8Crossing(t *testing.T) {
 
 func TestDeliveryJ9EarlyAnswer(t *testing.T) {
 	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	e := p.direct(t, "")
 	signal := fields{"event": "device-ready", "detail": "phone"}
 	e.act(t, "device", "wait", signal)
@@ -117,7 +117,7 @@ func TestDeliveryJ9EarlyAnswer(t *testing.T) {
 
 func TestDeliveryJ9AskEngineer(t *testing.T) {
 	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	e := p.direct(t, "")
 	e.act(
 		t,
@@ -145,7 +145,7 @@ func TestDeliveryJ9AskEngineer(t *testing.T) {
 
 func TestDeliveryJ6LaterGrant(t *testing.T) {
 	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	dest := p.target
 	p.target = ""
 	e := p.direct(t, "")
@@ -174,7 +174,7 @@ func TestDeliveryJ6LaterGrant(t *testing.T) {
 func TestDeliveryJ1UnusedPermission(t *testing.T) {
 	p := newDeliveryProject(t)
 	p.extra = p.target + "-spare"
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	e := p.direct(t, "")
 	e.commit(t, `sed -i 's/:-null/-/' list`)
 	e.act(

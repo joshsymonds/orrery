@@ -9,8 +9,8 @@ import (
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/proto"
 
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
-	"github.com/joshsymonds/vada/internal/gen/orrery/v1/orreryv1connect"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
+	"github.com/joshsymonds/vada/internal/gen/vada/v1/vadav1connect"
 	"github.com/joshsymonds/vada/internal/ledger"
 	"github.com/joshsymonds/vada/internal/server"
 	"github.com/joshsymonds/vada/internal/store"
@@ -177,12 +177,12 @@ func seedAccountUseStore(t *testing.T, storePath string) {
 
 // wantAccountUses returns the use the account use test expects in the span: the accounts in account id order, with
 // the directories each ran in and its sessions in each.
-func wantAccountUses() []*orreryv1.UsageAccountUse {
-	return []*orreryv1.UsageAccountUse{
+func wantAccountUses() []*vadav1.UsageAccountUse {
+	return []*vadav1.UsageAccountUse{
 		{
 			// The caller's own login and the account nothing stores both run on none.
 			Account: "",
-			Directories: []*orreryv1.UsageAccountDirectory{
+			Directories: []*vadav1.UsageAccountDirectory{
 				{Directory: "", Sessions: 1},
 				{Directory: accountUseDirTwo, Sessions: 1},
 			},
@@ -190,7 +190,7 @@ func wantAccountUses() []*orreryv1.UsageAccountUse {
 		{
 			// The billed account names the metered seat, so its two requests count for it, whatever their account.
 			Account: accountUseBilled,
-			Directories: []*orreryv1.UsageAccountDirectory{
+			Directories: []*vadav1.UsageAccountDirectory{
 				{Directory: accountUseDirTwo, Sessions: 1},
 			},
 		},
@@ -199,7 +199,7 @@ func wantAccountUses() []*orreryv1.UsageAccountUse {
 			// the span's end is not counted, so its pane session is not either. The request with no Claude session is in
 			// its directory but counts toward no session.
 			Account: accountUseSubA,
-			Directories: []*orreryv1.UsageAccountDirectory{
+			Directories: []*vadav1.UsageAccountDirectory{
 				{Directory: accountUseDirOne, Sessions: 2},
 				{Directory: accountUseDirOneAPI, Sessions: 1},
 				{Directory: accountUseDirThree, Sessions: 0},
@@ -210,7 +210,7 @@ func wantAccountUses() []*orreryv1.UsageAccountUse {
 
 // accountUseClient serves the Usage API over the store at storePath and the ledger at ledgerPath. A nil ledger path
 // serves no ledger, and a nil store path serves no store.
-func accountUseClient(t *testing.T, storePath, ledgerPath string) orreryv1connect.UsageClient {
+func accountUseClient(t *testing.T, storePath, ledgerPath string) vadav1connect.UsageClient {
 	t.Helper()
 	cfg := server.Config{}
 	if storePath != "" {
@@ -224,9 +224,9 @@ func accountUseClient(t *testing.T, storePath, ledgerPath string) orreryv1connec
 
 // accountUseSpan asks the Usage API for the accounts that ran over [from, to) and returns what it answers. It fails the
 // test on any error.
-func accountUseSpan(t *testing.T, client orreryv1connect.UsageClient, from, to int64) []*orreryv1.UsageAccountUse {
+func accountUseSpan(t *testing.T, client vadav1connect.UsageClient, from, to int64) []*vadav1.UsageAccountUse {
 	t.Helper()
-	req := connect.NewRequest(&orreryv1.UsageAccountUseRequest{From: from, To: to})
+	req := connect.NewRequest(&vadav1.UsageAccountUseRequest{From: from, To: to})
 	resp, err := client.AccountUse(t.Context(), req)
 	if err != nil {
 		t.Fatalf("AccountUse(%d, %d): %v", from, to, err)
@@ -235,7 +235,7 @@ func accountUseSpan(t *testing.T, client orreryv1connect.UsageClient, from, to i
 }
 
 // requireAccountUses fails the test unless got holds the accounts of want, in order.
-func requireAccountUses(t *testing.T, got, want []*orreryv1.UsageAccountUse) {
+func requireAccountUses(t *testing.T, got, want []*vadav1.UsageAccountUse) {
 	t.Helper()
 	if len(got) != len(want) {
 		t.Fatalf("accounts: got %d, want %d: %v", len(got), len(want), got)
@@ -249,7 +249,7 @@ func requireAccountUses(t *testing.T, got, want []*orreryv1.UsageAccountUse) {
 
 func TestUsageAccountUse(t *testing.T) {
 	ctx := t.Context()
-	storePath := filepath.Join(t.TempDir(), "orrery.db")
+	storePath := filepath.Join(t.TempDir(), "vada.db")
 	seedAccountUseStore(t, storePath)
 	ledgerPath := seedAccountUseLedger(t, storePath)
 	client := accountUseClient(t, storePath, ledgerPath)
@@ -268,7 +268,7 @@ func TestUsageAccountUse(t *testing.T) {
 	})
 
 	t.Run("span ending before it starts", func(t *testing.T) {
-		_, err := client.AccountUse(ctx, connect.NewRequest(&orreryv1.UsageAccountUseRequest{
+		_, err := client.AccountUse(ctx, connect.NewRequest(&vadav1.UsageAccountUseRequest{
 			From: accountUseTo, To: accountUseFrom,
 		}))
 		if code := connect.CodeOf(err); code != connect.CodeInvalidArgument {
@@ -284,7 +284,7 @@ func TestUsageAccountUse(t *testing.T) {
 	})
 
 	t.Run("no ledger", func(t *testing.T) {
-		req := connect.NewRequest(&orreryv1.UsageAccountUseRequest{From: accountUseFrom, To: accountUseTo})
+		req := connect.NewRequest(&vadav1.UsageAccountUseRequest{From: accountUseFrom, To: accountUseTo})
 		_, err := accountUseClient(t, storePath, "").AccountUse(ctx, req)
 		if code := connect.CodeOf(err); code != connect.CodeUnavailable {
 			t.Errorf("AccountUse with no ledger: code %v, want %v (err %v)", code, connect.CodeUnavailable, err)
@@ -292,7 +292,7 @@ func TestUsageAccountUse(t *testing.T) {
 	})
 
 	t.Run("no store", func(t *testing.T) {
-		req := connect.NewRequest(&orreryv1.UsageAccountUseRequest{From: accountUseFrom, To: accountUseTo})
+		req := connect.NewRequest(&vadav1.UsageAccountUseRequest{From: accountUseFrom, To: accountUseTo})
 		_, err := accountUseClient(t, "", ledgerPath).AccountUse(ctx, req)
 		if code := connect.CodeOf(err); code != connect.CodeUnavailable {
 			t.Errorf("AccountUse with no store: code %v, want %v (err %v)", code, connect.CodeUnavailable, err)

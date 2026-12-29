@@ -8,7 +8,7 @@ import (
 
 	"connectrpc.com/connect"
 
-	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
+	v1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
 	"github.com/joshsymonds/vada/internal/hostexec"
 	"github.com/joshsymonds/vada/internal/protocol"
 	"github.com/joshsymonds/vada/internal/roles"
@@ -34,7 +34,7 @@ func TestStepRoleRefusedUndefinedRoleStoresNothing(t *testing.T) {
 	if !errors.Is(err, roles.ErrNoRole) {
 		t.Fatalf("StartStep error = %v, want it to match %v", err, roles.ErrNoRole)
 	}
-	file := filepath.Join(stepConfigHome(f.home), "orrery", "role-definitions.toml")
+	file := filepath.Join(stepConfigHome(f.home), "vada", "role-definitions.toml")
 	for _, place := range []string{agent, file, stepRoleRefusedDefined} {
 		if !strings.Contains(err.Error(), place) {
 			t.Errorf("StartStep error = %v, want it to name %s", err, place)

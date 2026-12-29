@@ -1,6 +1,6 @@
 import type { JSX } from "preact";
 
-import type { ConversationContext, HostEntry, HostStatusResponse } from "./gen/orrery/v1/orrery_pb";
+import type { ConversationContext, HostEntry, HostStatusResponse } from "./gen/vada/v1/vada_pb";
 import { HostLabel } from "./hostlabel";
 import { hostOffline } from "./hostreach";
 import { Meter, type MeterStat } from "./meter";

@@ -14,7 +14,7 @@ import (
 
 	"github.com/joshsymonds/vada/internal/clientinbox"
 	"github.com/joshsymonds/vada/internal/clientinbox/clientinboxtest"
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
 	"github.com/joshsymonds/vada/internal/store"
 	"github.com/joshsymonds/vada/internal/storetest"
 )
@@ -58,7 +58,7 @@ type inboxItem struct {
 // takeStream is a Take running on its own goroutine. Each response it sends is received from sends, and its error is
 // received from done once it returns.
 type takeStream struct {
-	sends  chan *orreryv1.InboxTakeResponse
+	sends  chan *vadav1.InboxTakeResponse
 	done   chan error
 	cancel context.CancelFunc
 }
@@ -91,7 +91,7 @@ func newInboxFixture(t *testing.T, st *store.Store, renderers clientinbox.Render
 		t.Fatalf("RegisterDevice: %v", err)
 	}
 	registry := clientinboxtest.NewRegistry()
-	registry.SetDevice(&orreryv1.Device{Id: inboxDevice, User: inboxLogin})
+	registry.SetDevice(&vadav1.Device{Id: inboxDevice, User: inboxLogin})
 	counting := clientinboxtest.NewCountingStore(st)
 	queue := clientinbox.NewQueue(counting, registry, registry, clock, renderers)
 	return &inboxFixture{queue: queue, counting: counting, registry: registry, clock: clock}
@@ -112,19 +112,19 @@ func (fx *inboxFixture) drainArms() {
 // the item it is about.
 func inboxRenderers() clientinbox.Renderers {
 	return clientinbox.Renderers{
-		clientinbox.ItemAlert: func(_ context.Context, item clientinbox.Item) (*orreryv1.InboxTakeResponse, error) {
-			return &orreryv1.InboxTakeResponse{
-				Item: &orreryv1.InboxTakeResponse_Alert{Alert: &orreryv1.Alert{Id: item.Item}},
+		clientinbox.ItemAlert: func(_ context.Context, item clientinbox.Item) (*vadav1.InboxTakeResponse, error) {
+			return &vadav1.InboxTakeResponse{
+				Item: &vadav1.InboxTakeResponse_Alert{Alert: &vadav1.Alert{Id: item.Item}},
 			}, nil
 		},
-		clientinbox.ItemCleared: func(_ context.Context, item clientinbox.Item) (*orreryv1.InboxTakeResponse, error) {
-			return &orreryv1.InboxTakeResponse{
-				Item: &orreryv1.InboxTakeResponse_Cleared{Cleared: &orreryv1.AlertCleared{Id: item.Item}},
+		clientinbox.ItemCleared: func(_ context.Context, item clientinbox.Item) (*vadav1.InboxTakeResponse, error) {
+			return &vadav1.InboxTakeResponse{
+				Item: &vadav1.InboxTakeResponse_Cleared{Cleared: &vadav1.AlertCleared{Id: item.Item}},
 			}, nil
 		},
-		clientinbox.ItemReceipt: func(_ context.Context, item clientinbox.Item) (*orreryv1.InboxTakeResponse, error) {
-			return &orreryv1.InboxTakeResponse{
-				Item: &orreryv1.InboxTakeResponse_Receipt{Receipt: &orreryv1.MessageReceipt{Id: item.Item}},
+		clientinbox.ItemReceipt: func(_ context.Context, item clientinbox.Item) (*vadav1.InboxTakeResponse, error) {
+			return &vadav1.InboxTakeResponse{
+				Item: &vadav1.InboxTakeResponse_Receipt{Receipt: &vadav1.MessageReceipt{Id: item.Item}},
 			}, nil
 		},
 	}
@@ -134,7 +134,7 @@ func inboxRenderers() clientinbox.Renderers {
 func goneRenderers() clientinbox.Renderers {
 	renderers := inboxRenderers()
 	alert := renderers[clientinbox.ItemAlert]
-	renderers[clientinbox.ItemAlert] = func(ctx context.Context, item clientinbox.Item) (*orreryv1.InboxTakeResponse, error) {
+	renderers[clientinbox.ItemAlert] = func(ctx context.Context, item clientinbox.Item) (*vadav1.InboxTakeResponse, error) {
 		if item.Item == "gone" {
 			return nil, clientinbox.ErrItemGone
 		}
@@ -146,7 +146,7 @@ func goneRenderers() clientinbox.Renderers {
 // failingRenderers is inboxRenderers, except that an alert's renderer fails, which ends the stream.
 func failingRenderers() clientinbox.Renderers {
 	renderers := inboxRenderers()
-	renderers[clientinbox.ItemAlert] = func(context.Context, clientinbox.Item) (*orreryv1.InboxTakeResponse, error) {
+	renderers[clientinbox.ItemAlert] = func(context.Context, clientinbox.Item) (*vadav1.InboxTakeResponse, error) {
 		return nil, errors.New("renderer broke")
 	}
 	return renderers
@@ -168,7 +168,7 @@ func queueInboxItems(t *testing.T, queue *clientinbox.DeviceQueue, items []inbox
 }
 
 // responseItem returns the kind and the id of the item resp carries.
-func responseItem(resp *orreryv1.InboxTakeResponse) (clientinbox.ItemKind, string) {
+func responseItem(resp *vadav1.InboxTakeResponse) (clientinbox.ItemKind, string) {
 	switch {
 	case resp.GetAlert() != nil:
 		return clientinbox.ItemAlert, resp.GetAlert().GetId()
@@ -182,7 +182,7 @@ func responseItem(resp *orreryv1.InboxTakeResponse) (clientinbox.ItemKind, strin
 }
 
 // wantResponse fails the test unless resp is item with sequence number seq.
-func wantResponse(t *testing.T, resp *orreryv1.InboxTakeResponse, seq int64, item inboxItem) {
+func wantResponse(t *testing.T, resp *vadav1.InboxTakeResponse, seq int64, item inboxItem) {
 	t.Helper()
 	kind, id := responseItem(resp)
 	if resp.GetSeq() != seq || kind != item.kind || id != item.id {
@@ -200,9 +200,9 @@ func requireCode(t *testing.T, err error, code connect.Code) {
 }
 
 // noSendFor returns a send that fails the test when it is called, for a Take that must send nothing.
-func noSendFor(t *testing.T) func(*orreryv1.InboxTakeResponse) error {
+func noSendFor(t *testing.T) func(*vadav1.InboxTakeResponse) error {
 	t.Helper()
-	return func(resp *orreryv1.InboxTakeResponse) error {
+	return func(resp *vadav1.InboxTakeResponse) error {
 		t.Errorf("Take sent %v, want nothing", resp)
 		return nil
 	}
@@ -213,11 +213,11 @@ func startTake(t *testing.T, queue *clientinbox.DeviceQueue, caller clientinbox.
 	t.Helper()
 	ctx, cancel := context.WithCancel(t.Context())
 	stream := &takeStream{
-		sends:  make(chan *orreryv1.InboxTakeResponse, streamBuffer),
+		sends:  make(chan *vadav1.InboxTakeResponse, streamBuffer),
 		done:   make(chan error, 1),
 		cancel: cancel,
 	}
-	send := func(resp *orreryv1.InboxTakeResponse) error {
+	send := func(resp *vadav1.InboxTakeResponse) error {
 		select {
 		case stream.sends <- resp:
 			return nil
@@ -226,13 +226,13 @@ func startTake(t *testing.T, queue *clientinbox.DeviceQueue, caller clientinbox.
 		}
 	}
 	go func() {
-		stream.done <- queue.Take(ctx, caller, &orreryv1.InboxTakeRequest{}, send)
+		stream.done <- queue.Take(ctx, caller, &vadav1.InboxTakeRequest{}, send)
 	}()
 	return stream
 }
 
 // receive returns the next response the stream sends. It fails the test when the stream returns first.
-func (s *takeStream) receive(t *testing.T) *orreryv1.InboxTakeResponse {
+func (s *takeStream) receive(t *testing.T) *vadav1.InboxTakeResponse {
 	t.Helper()
 	select {
 	case resp := <-s.sends:
@@ -254,7 +254,7 @@ func (s *takeStream) stop(t *testing.T) {
 
 func TestDeviceInboxTakeInOrder(t *testing.T) {
 	t.Parallel()
-	st := openInboxStore(t, filepath.Join(t.TempDir(), "orrery.db"))
+	st := openInboxStore(t, filepath.Join(t.TempDir(), "vada.db"))
 	fx := newInboxFixture(t, st, inboxRenderers())
 	caller := clientinbox.Caller{Login: inboxLogin, Device: inboxDevice}
 	stream := startTake(t, fx.queue, caller)
@@ -278,7 +278,7 @@ func TestDeviceInboxTakeInOrder(t *testing.T) {
 
 func TestDeviceInboxTakeQueuedWhileAway(t *testing.T) {
 	t.Parallel()
-	st := openInboxStore(t, filepath.Join(t.TempDir(), "orrery.db"))
+	st := openInboxStore(t, filepath.Join(t.TempDir(), "vada.db"))
 	fx := newInboxFixture(t, st, inboxRenderers())
 	caller := clientinbox.Caller{Login: inboxLogin, Device: inboxDevice}
 	items := []inboxItem{
@@ -298,7 +298,7 @@ func TestDeviceInboxTakeQueuedWhileAway(t *testing.T) {
 
 func TestDeviceInboxTakeKeepalive(t *testing.T) {
 	t.Parallel()
-	st := openInboxStore(t, filepath.Join(t.TempDir(), "orrery.db"))
+	st := openInboxStore(t, filepath.Join(t.TempDir(), "vada.db"))
 	fx := newInboxFixture(t, st, inboxRenderers())
 	caller := clientinbox.Caller{Login: inboxLogin, Device: inboxDevice}
 	stream := startTake(t, fx.queue, caller)
@@ -318,7 +318,7 @@ func TestDeviceInboxTakeKeepalive(t *testing.T) {
 func TestDeviceInboxTakePages(t *testing.T) {
 	t.Parallel()
 	const total = clientinbox.TakePage + 50
-	st := openInboxStore(t, filepath.Join(t.TempDir(), "orrery.db"))
+	st := openInboxStore(t, filepath.Join(t.TempDir(), "vada.db"))
 	fx := newInboxFixture(t, st, inboxRenderers())
 	caller := clientinbox.Caller{Login: inboxLogin, Device: inboxDevice}
 	items := make([]inboxItem, 0, total)
@@ -359,7 +359,7 @@ func TestDeviceInboxTakePages(t *testing.T) {
 
 func TestDeviceInboxRedeliversAfterDrop(t *testing.T) {
 	t.Parallel()
-	st := openInboxStore(t, filepath.Join(t.TempDir(), "orrery.db"))
+	st := openInboxStore(t, filepath.Join(t.TempDir(), "vada.db"))
 	fx := newInboxFixture(t, st, inboxRenderers())
 	caller := clientinbox.Caller{Login: inboxLogin, Device: inboxDevice}
 	items := []inboxItem{
@@ -394,7 +394,7 @@ func TestDeviceInboxRedeliversAfterDrop(t *testing.T) {
 
 func TestDeviceInboxRedeliversAfterRestart(t *testing.T) {
 	t.Parallel()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	storetest.Seed(t, path)
 	first, err := store.Open(t.Context(), path, storetest.NoSync())
 	if err != nil {
@@ -435,7 +435,7 @@ func TestDeviceInboxRedeliversAfterRestart(t *testing.T) {
 
 func TestDeviceInboxAckThrough(t *testing.T) {
 	t.Parallel()
-	st := openInboxStore(t, filepath.Join(t.TempDir(), "orrery.db"))
+	st := openInboxStore(t, filepath.Join(t.TempDir(), "vada.db"))
 	fx := newInboxFixture(t, st, inboxRenderers())
 	caller := clientinbox.Caller{Login: inboxLogin, Device: inboxDevice}
 	queueInboxItems(t, fx.queue, []inboxItem{
@@ -468,12 +468,12 @@ func TestDeviceInboxAckThrough(t *testing.T) {
 
 func TestDeviceOfAnotherLoginTakeRefused(t *testing.T) {
 	t.Parallel()
-	st := openInboxStore(t, filepath.Join(t.TempDir(), "orrery.db"))
+	st := openInboxStore(t, filepath.Join(t.TempDir(), "vada.db"))
 	fx := newInboxFixture(t, st, inboxRenderers())
 	queueInboxItems(t, fx.queue, []inboxItem{{kind: clientinbox.ItemAlert, id: "alert-1"}})
 	other := clientinbox.Caller{Login: inboxOther, Device: inboxDevice}
 
-	requireCode(t, fx.queue.Take(t.Context(), other, &orreryv1.InboxTakeRequest{}, noSendFor(t)),
+	requireCode(t, fx.queue.Take(t.Context(), other, &vadav1.InboxTakeRequest{}, noSendFor(t)),
 		connect.CodePermissionDenied)
 	requireCode(t, fx.queue.AckThrough(t.Context(), other, 1), connect.CodePermissionDenied)
 	if open := fx.registry.OpenStreams(inboxDevice); open != 0 {
@@ -491,11 +491,11 @@ func TestDeviceOfAnotherLoginTakeRefused(t *testing.T) {
 
 func TestDeviceInboxTakeUnknownDeviceNotFound(t *testing.T) {
 	t.Parallel()
-	st := openInboxStore(t, filepath.Join(t.TempDir(), "orrery.db"))
+	st := openInboxStore(t, filepath.Join(t.TempDir(), "vada.db"))
 	fx := newInboxFixture(t, st, inboxRenderers())
 	unknown := clientinbox.Caller{Login: inboxLogin, Device: "no-such-device"}
 
-	requireCode(t, fx.queue.Take(t.Context(), unknown, &orreryv1.InboxTakeRequest{}, noSendFor(t)),
+	requireCode(t, fx.queue.Take(t.Context(), unknown, &vadav1.InboxTakeRequest{}, noSendFor(t)),
 		connect.CodeNotFound)
 	requireCode(t, fx.queue.AckThrough(t.Context(), unknown, 1), connect.CodeNotFound)
 	if open := fx.registry.OpenStreams("no-such-device"); open != 0 {
@@ -505,7 +505,7 @@ func TestDeviceInboxTakeUnknownDeviceNotFound(t *testing.T) {
 
 func TestDeviceInboxTakeSkipsGoneItem(t *testing.T) {
 	t.Parallel()
-	st := openInboxStore(t, filepath.Join(t.TempDir(), "orrery.db"))
+	st := openInboxStore(t, filepath.Join(t.TempDir(), "vada.db"))
 	fx := newInboxFixture(t, st, goneRenderers())
 	caller := clientinbox.Caller{Login: inboxLogin, Device: inboxDevice}
 	queueInboxItems(t, fx.queue, []inboxItem{
@@ -540,10 +540,10 @@ func TestDeviceInboxTakeRendererFailureEndsInternal(t *testing.T) {
 	}
 	caller := clientinbox.Caller{Login: inboxLogin, Device: inboxDevice}
 	for _, tc := range cases {
-		st := openInboxStore(t, filepath.Join(t.TempDir(), "orrery.db"))
+		st := openInboxStore(t, filepath.Join(t.TempDir(), "vada.db"))
 		fx := newInboxFixture(t, st, tc.renderers)
 		queueInboxItems(t, fx.queue, []inboxItem{tc.item})
-		err := fx.queue.Take(t.Context(), caller, &orreryv1.InboxTakeRequest{}, noSendFor(t))
+		err := fx.queue.Take(t.Context(), caller, &vadav1.InboxTakeRequest{}, noSendFor(t))
 		var connectErr *connect.Error
 		if !errors.As(err, &connectErr) || connectErr.Code() != connect.CodeInternal ||
 			!strings.Contains(connectErr.Message(), string(tc.item.kind)) {
@@ -577,7 +577,7 @@ func (r droppedInbox) DeviceItems(context.Context, string, int64, int) ([]store.
 	return []store.DeviceItem{{Kind: string(clientinbox.ItemAlert), Device: inboxDevice, Item: "alert-1"}}, nil
 }
 
-func (r droppedInbox) render(context.Context, clientinbox.Item) (*orreryv1.InboxTakeResponse, error) {
+func (r droppedInbox) render(context.Context, clientinbox.Item) (*vadav1.InboxTakeResponse, error) {
 	if r.at == "settle" {
 		return nil, clientinbox.ErrItemGone
 	}

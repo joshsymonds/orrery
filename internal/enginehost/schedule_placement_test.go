@@ -7,7 +7,7 @@ import (
 
 	"google.golang.org/protobuf/proto"
 
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
 )
 
 func TestSchedulePlacement(parent *testing.T) { //nolint:tparallel // Local schedules share one store and clock.
@@ -33,13 +33,13 @@ func TestSchedulePlacement(parent *testing.T) { //nolint:tparallel // Local sche
 			before := len(r.starter.starts)
 			due := r.clock.Now().Add(time.Hour)
 			r.starter.placement = NewPlacement(PlacementConfig{Controller: testHostName, Default: tc.defaultHost})
-			msg := &orreryv1.SchedulesCreateRequest{
+			msg := &vadav1.SchedulesCreateRequest{
 				Title:   tc.name,
-				Project: &orreryv1.ScheduleProject{Host: tc.projectHost, Dir: alphaDir},
-				Creator: tc.creator, Timing: &orreryv1.ScheduleTiming{After: "1h"},
+				Project: &vadav1.ScheduleProject{Host: tc.projectHost, Dir: alphaDir},
+				Creator: tc.creator, Timing: &vadav1.ScheduleTiming{After: "1h"},
 			}
 			if tc.override != "" {
-				msg.Overrides = &orreryv1.ScheduleOverrides{Host: proto.String(tc.override)}
+				msg.Overrides = &vadav1.ScheduleOverrides{Host: proto.String(tc.override)}
 			}
 			made := r.create(tc.caller, msg)
 			if made.GetProject().GetHost() != testHostName || made.GetEffective().GetHost() != tc.wantHost {

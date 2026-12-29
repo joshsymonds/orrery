@@ -8,7 +8,7 @@ import (
 
 	"google.golang.org/protobuf/proto"
 
-	fleetv1 "github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1"
+	fleetv1 "github.com/joshsymonds/vada/internal/gen/vada/fleet/v1"
 )
 
 // TestHostKeeperReadsHostsToml checks that the keeper newHostKeeper builds answers the controller's own name, as
@@ -18,7 +18,7 @@ func TestHostKeeperReadsHostsToml(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
 	config := t.TempDir()
-	dir := filepath.Join(config, "orrery")
+	dir := filepath.Join(config, "vada")
 	if err := os.Mkdir(dir, 0o700); err != nil {
 		t.Fatalf("make hosts directory: %v", err)
 	}
@@ -33,7 +33,7 @@ func TestHostKeeperReadsHostsToml(t *testing.T) {
 		return ""
 	}
 
-	st := openPaneStore(t, filepath.Join(t.TempDir(), "orrery.db"))
+	st := openPaneStore(t, filepath.Join(t.TempDir(), "vada.db"))
 	f := newInboxFixture(t, st)
 	hub := newInboxHostRelay(t, f)
 	keeper, err := newHostKeeper(ctx, st, hub, f.clock.Now, slog.New(slog.DiscardHandler), getenv)

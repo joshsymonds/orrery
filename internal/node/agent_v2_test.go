@@ -12,7 +12,7 @@ import (
 	"syscall"
 	"testing"
 
-	fleetv1 "github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1"
+	fleetv1 "github.com/joshsymonds/vada/internal/gen/vada/fleet/v1"
 )
 
 // v2HelloBlob is the object name git gives the blob of "hello\n".

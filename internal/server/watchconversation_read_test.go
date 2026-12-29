@@ -10,7 +10,7 @@ import (
 
 	"connectrpc.com/connect"
 
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
 	"github.com/joshsymonds/vada/internal/server"
 	"github.com/joshsymonds/vada/internal/tmuxctl"
 )
@@ -66,7 +66,7 @@ func TestWatchConversationReadsPaneAtOpen(t *testing.T) {
 	pane := conversationPane(t, tmux, liveOptions(writeConversation(t, 1)))
 	var reads watchReads
 	client := panesClient(t, newWatchReadHandler(tmux, reads.report))
-	stream := openConversation(t, client, &orreryv1.WatchConversationRequest{Pane: pane})
+	stream := openConversation(t, client, &vadav1.WatchConversationRequest{Pane: pane})
 
 	stream.next(t)
 	got := reads.snapshot()
@@ -85,7 +85,7 @@ func TestWatchConversationReadsEachKeepalive(t *testing.T) {
 	pane := conversationPane(t, tmux, liveOptions(writeConversation(t, 1)))
 	var reads watchReads
 	client := panesClient(t, newWatchReadHandler(tmux, reads.report))
-	stream := openConversation(t, client, &orreryv1.WatchConversationRequest{Pane: pane})
+	stream := openConversation(t, client, &vadav1.WatchConversationRequest{Pane: pane})
 
 	// The stream sends a keepalive each interval, so reading its messages keeps it moving until the reads arrive.
 	for len(reads.snapshot()) < watchReadsWanted {
@@ -127,7 +127,7 @@ func TestWatchConversationReadsNothingWhenStartFails(t *testing.T) {
 			t.Parallel()
 			var reads watchReads
 			client := panesClient(t, newWatchReadHandler(tmux, reads.report))
-			stream := openConversation(t, client, &orreryv1.WatchConversationRequest{Pane: c.pane})
+			stream := openConversation(t, client, &vadav1.WatchConversationRequest{Pane: c.pane})
 			assertConnectError(t, stream.end(t), c.code, c.message)
 			if got := reads.snapshot(); len(got) != 0 {
 				t.Fatalf("reads = %+v, want none for a stream that failed its first step", got)
@@ -144,7 +144,7 @@ func TestWatchConversationStreamsWithoutReadReporter(t *testing.T) {
 	client := hostPanesClientWith(t, server.HostPanesConfig{
 		Tmux: tmux, Host: "synthetic-host", ConversationKeepalive: convKeepalive,
 	})
-	stream := openConversation(t, client, &orreryv1.WatchConversationRequest{Pane: pane})
+	stream := openConversation(t, client, &vadav1.WatchConversationRequest{Pane: pane})
 
 	first := stream.next(t)
 	if got := first.GetState().GetOrigin(); got != synthOrigin {

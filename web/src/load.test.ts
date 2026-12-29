@@ -4,9 +4,9 @@ import { test } from "node:test";
 import { createClients, createTransport } from "./client";
 import { loadRows } from "./load";
 
-const panesPath = "/orrery.v1.Panes/List";
-const sessionsPath = "/orrery.v1.Sessions/List";
-const headlessPath = "/orrery.v1.Sessions/ListHeadless";
+const panesPath = "/vada.v1.Panes/List";
+const sessionsPath = "/vada.v1.Sessions/List";
+const headlessPath = "/vada.v1.Sessions/ListHeadless";
 
 // Synthetic fixtures: one pane and one headless session, no real hosts or paths.
 const syntheticPane = {

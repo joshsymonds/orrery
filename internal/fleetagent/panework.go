@@ -11,9 +11,9 @@ import (
 
 	"connectrpc.com/connect"
 
-	fleetv1 "github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1"
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
-	"github.com/joshsymonds/vada/internal/gen/orrery/v1/orreryv1connect"
+	fleetv1 "github.com/joshsymonds/vada/internal/gen/vada/fleet/v1"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
+	"github.com/joshsymonds/vada/internal/gen/vada/v1/vadav1connect"
 	"github.com/joshsymonds/vada/internal/node"
 )
 
@@ -24,7 +24,7 @@ var errNoPanes = connect.NewError(connect.CodeUnimplemented, errors.New("this ho
 // Panes handler, or nil when the loop's Config names no Panes. watching holds the ids of the watch_conversation Works
 // that are running on the host, and mu guards it.
 type runner struct {
-	panes    orreryv1connect.PanesClient
+	panes    vadav1connect.PanesClient
 	mu       sync.Mutex
 	watching map[string]bool
 }
@@ -35,7 +35,7 @@ func newRunner(cfg Config) *runner {
 	r := &runner{watching: make(map[string]bool)}
 	if cfg.Panes != nil {
 		client := &http.Client{Transport: streamTransport{handler: cfg.Panes.Handler()}}
-		r.panes = orreryv1connect.NewPanesClient(client, panesBase)
+		r.panes = vadav1connect.NewPanesClient(client, panesBase)
 	}
 	return r
 }
@@ -119,7 +119,7 @@ func (r *runner) runWatch(ctx context.Context, cfg Config, work *fleetv1.Work) *
 // pushDelta reports delta to the controller as the delta numbered seq of the watch id. It fails when the controller
 // refuses it, as it does for a watch the controller no longer holds.
 func pushDelta(
-	ctx context.Context, cfg Config, id string, seq uint64, delta *orreryv1.WatchConversationResponse,
+	ctx context.Context, cfg Config, id string, seq uint64, delta *vadav1.WatchConversationResponse,
 ) error {
 	req := &fleetv1.ReportRequest{Body: &fleetv1.ReportRequest_PaneDelta{
 		PaneDelta: &fleetv1.PaneDelta{Watch: id, Seq: seq, Delta: delta},
@@ -139,7 +139,7 @@ func callPane[Req, Resp any](
 	run *runner,
 	id string,
 	req *Req,
-	call func(orreryv1connect.PanesClient, context.Context, *connect.Request[Req]) (*connect.Response[Resp], error),
+	call func(vadav1connect.PanesClient, context.Context, *connect.Request[Req]) (*connect.Response[Resp], error),
 	set func(*fleetv1.Result, *Resp),
 ) *fleetv1.Result {
 	if run.panes == nil {
@@ -155,42 +155,42 @@ func callPane[Req, Resp any](
 }
 
 // setScreen sets the answer of a screen Work.
-func setScreen(result *fleetv1.Result, msg *orreryv1.ScreenResponse) {
+func setScreen(result *fleetv1.Result, msg *vadav1.ScreenResponse) {
 	result.Answer = &fleetv1.Result_Screen{Screen: msg}
 }
 
 // setConversation sets the answer of a conversation Work.
-func setConversation(result *fleetv1.Result, msg *orreryv1.ConversationResponse) {
+func setConversation(result *fleetv1.Result, msg *vadav1.ConversationResponse) {
 	result.Answer = &fleetv1.Result_Conversation{Conversation: msg}
 }
 
 // setSendText sets the answer of a send_text Work.
-func setSendText(result *fleetv1.Result, msg *orreryv1.SendTextResponse) {
+func setSendText(result *fleetv1.Result, msg *vadav1.SendTextResponse) {
 	result.Answer = &fleetv1.Result_SendText{SendText: msg}
 }
 
 // setSendKeys sets the answer of a send_keys Work.
-func setSendKeys(result *fleetv1.Result, msg *orreryv1.SendKeysResponse) {
+func setSendKeys(result *fleetv1.Result, msg *vadav1.SendKeysResponse) {
 	result.Answer = &fleetv1.Result_SendKeys{SendKeys: msg}
 }
 
 // setMarkSeen sets the answer of a mark_seen Work.
-func setMarkSeen(result *fleetv1.Result, msg *orreryv1.MarkSeenResponse) {
+func setMarkSeen(result *fleetv1.Result, msg *vadav1.MarkSeenResponse) {
 	result.Answer = &fleetv1.Result_MarkSeen{MarkSeen: msg}
 }
 
 // setRename sets the answer of a rename Work.
-func setRename(result *fleetv1.Result, msg *orreryv1.PanesRenameResponse) {
+func setRename(result *fleetv1.Result, msg *vadav1.PanesRenameResponse) {
 	result.Answer = &fleetv1.Result_Rename{Rename: msg}
 }
 
 // setPullQueued sets the answer of a pull_queued Work.
-func setPullQueued(result *fleetv1.Result, msg *orreryv1.PullQueuedResponse) {
+func setPullQueued(result *fleetv1.Result, msg *vadav1.PullQueuedResponse) {
 	result.Answer = &fleetv1.Result_PullQueued{PullQueued: msg}
 }
 
 // setOlder sets the answer of an older Work.
-func setOlder(result *fleetv1.Result, msg *orreryv1.OlderResponse) {
+func setOlder(result *fleetv1.Result, msg *vadav1.OlderResponse) {
 	answer := &fleetv1.Result_Older{}
 	answer.Older = msg
 	result.Answer = answer
@@ -199,7 +199,7 @@ func setOlder(result *fleetv1.Result, msg *orreryv1.OlderResponse) {
 // older carries out an older Work through the host's Panes client. It answers as callPane does: with the page in the
 // answer when the handler succeeds, or with the Connect code and message the handler failed with. A host with no Panes
 // client fails the call as unimplemented.
-func (r *runner) older(ctx context.Context, cfg Config, id string, req *orreryv1.OlderRequest) *fleetv1.Result {
+func (r *runner) older(ctx context.Context, cfg Config, id string, req *vadav1.OlderRequest) *fleetv1.Result {
 	if r.panes == nil {
 		return failedResult(id, cfg.Build, errNoPanes)
 	}

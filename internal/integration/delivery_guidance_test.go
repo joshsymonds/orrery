@@ -10,11 +10,11 @@ import (
 
 	"google.golang.org/protobuf/encoding/protojson"
 
-	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
+	v1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
 )
 
 const (
-	guideFile    = ".orrery/delivery.md"
+	guideFile    = ".vada/delivery.md"
 	workflowFile = ".github/workflows/deploy.yml"
 )
 
@@ -56,7 +56,7 @@ func (p *deliveryProject) guide(t *testing.T, query fields) *v1.GuideResponse {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got := runCommand(t, "orrery", string(input), p.env, "delivery", "guide")
+	got := runCommand(t, "vada", string(input), p.env, "delivery", "guide")
 	wantExit(t, got, 0)
 	r := new(v1.GuideResponse)
 	if err = protojson.Unmarshal([]byte(got.stdout), r); err != nil {
@@ -71,7 +71,7 @@ func (p *deliveryProject) guide(t *testing.T, query fields) *v1.GuideResponse {
 // model finds the migration by itself is not measured here.
 func TestConversationGuide(t *testing.T) {
 	p := newDeliveryProject(t)
-	stepReadoptWrite(t, filepath.Join(p.root, "config", "orrery", "role-definitions.toml"),
+	stepReadoptWrite(t, filepath.Join(p.root, "config", "vada", "role-definitions.toml"),
 		"[astra-high]\nharness = \"claude\"\n")
 	fired := filepath.Join(p.root, "fired")
 	p.commits(t, map[string]string{
@@ -80,7 +80,7 @@ func TestConversationGuide(t *testing.T) {
 		"scripts/ship":    "echo $1 >>" + fired + "\ntest $1 = staging || . scripts/prepare\n",
 		"scripts/prepare": "echo migrated >>" + fired + "\n",
 	})
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	d := p.conversation(t, "Learn how we deploy this project to production. Show me what you still need.")
 	ask := func(query fields) *v1.GuideResponse {
@@ -158,7 +158,7 @@ func TestShippingGuidanceHandoff(t *testing.T) {
 		workflowFile: "on: push\n",
 	})
 	p.policy(t, fields{"stages": []fields{stage("canary", local(p.target)), stage("everyone", local(p.extra))}})
-	writeFile(t, filepath.Join(p.root, "config", "orrery", "hosts.toml"),
+	writeFile(t, filepath.Join(p.root, "config", "vada", "hosts.toml"),
 		"name = \""+testHost+"\"\n[[hosts]]\nname = \"destination\"\naddress = \"fixture-node:1\"\n", 0o600)
 	secret := filepath.Join(p.root, "fleet")
 	writeFile(t, secret, "disposable fixture", 0o600)
@@ -178,7 +178,7 @@ func TestShippingGuidanceHandoff(t *testing.T) {
 	p.commits(t, map[string]string{workflowFile: "on: workflow_dispatch\n", "unrelated": "x\n"})
 	node := portableNode(t, p, addr, secret)
 	defer func() { wantExit(t, node.stop(t), 0) }()
-	wantExit(t, runCommand(t, "orrery", "", p.env, "delivery", "move", "list", "--host", "destination"), 0)
+	wantExit(t, runCommand(t, "vada", "", p.env, "delivery", "move", "list", "--host", "destination"), 0)
 	p.control(t, "again", "retry", first.Session)
 	next := p.role(t, "list", "Shipper", "retry")
 	witness, err := os.ReadFile(filepath.Join(p.root, "destination", "peers"))
@@ -221,7 +221,7 @@ func TestShippingGuidanceHandoff(t *testing.T) {
 	}
 	// The owner reads the history with the CLI.
 	for id, want := range map[string]string{"guidance-1": "on: push\n", "guidance-2": "on: workflow_dispatch\n"} {
-		got := runCommand(t, "orrery", `{"designId":"list","part":"guidance","id":"list-candidate/`+id+`"}`, p.env,
+		got := runCommand(t, "vada", `{"designId":"list","part":"guidance","id":"list-candidate/`+id+`"}`, p.env,
 			"delivery", "inspect")
 		wantExit(t, got, 0)
 		if text := instruction(t, selection(t, got.stdout), workflowFile).Effective.Text; text != want {
@@ -232,8 +232,8 @@ func TestShippingGuidanceHandoff(t *testing.T) {
 
 const guardedTrigger = `set -eu
 world=$1; migrate=$2
-[ "$(date +%s)" -lt "$ORRERY_START_BY" ]
-echo "$ORRERY_OPERATION" >>"$world/triggers"
+[ "$(date +%s)" -lt "$VADA_START_BY" ]
+echo "$VADA_OPERATION" >>"$world/triggers"
 echo v2 >"$world/api"
 echo "$migrate" >"$world/main"
 `
@@ -263,7 +263,7 @@ func TestGuardedGuidanceHandoff(t *testing.T) {
 		},
 		{"id": "look", "command": []string{"./look"}},
 	}})
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	a := p.agreement()
 	a["publication"], a["audience"] = "PUBLICATION_REQUIRED", "everybody who calls the API"
 	delete(a, "destinations")
@@ -324,8 +324,8 @@ func TestGuardedGuidanceHandoff(t *testing.T) {
 		return len(one) == 1 && one[0].State == "waiting" && strings.Contains(one[0].Detail, "instructions changed")
 	}
 	p.until(t, held)
-	killOrreryd(t, daemon)
-	daemon = p.startOrreryd(t, true)
+	killVadad(t, daemon)
+	daemon = p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	p.until(t, held)
 	next.finish(t, "blocked", "Somebody has to back the database up first")

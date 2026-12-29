@@ -89,7 +89,7 @@ func (h *host) realize(ctx context.Context, name, target string) (string, error)
 }
 
 func revisionOf(pkg string) string {
-	data, err := os.ReadFile(filepath.Join(pkg, "share/orrery/commit")) //nolint:gosec // A file of the built package.
+	data, err := os.ReadFile(filepath.Join(pkg, "share/vada/commit")) //nolint:gosec // A file of the built package.
 	if err != nil {
 		return "unreadable"
 	}

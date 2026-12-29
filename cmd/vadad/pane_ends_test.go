@@ -83,7 +83,7 @@ func restartDeciding(t *testing.T, home string, panes remotePanes) *inboxFixture
 	t.Helper()
 	transition := controllerTransition(paneTestPane, protocol.StateWaiting, filepath.Join(home, paneProject),
 		paneWaitingHook)
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openPaneStore(t, path)
 	if err := s.PutNotice(t.Context(), paneRow(protocol.StateWaiting, phaseDeciding,
 		dueAt(paneClock, 0), sourceOf(t, transition))); err != nil {

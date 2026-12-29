@@ -6,8 +6,8 @@ import (
 
 	"google.golang.org/protobuf/proto"
 
-	fleetv1 "github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1"
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
+	fleetv1 "github.com/joshsymonds/vada/internal/gen/vada/fleet/v1"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
 	"github.com/joshsymonds/vada/internal/protocol"
 )
 
@@ -20,8 +20,8 @@ func TestPageSchedulePrimaryAfterRestart(t *testing.T) {
 	rig.starter.linked = map[string]string{linked: primary}
 	create := func(dir string) string {
 		t.Helper()
-		made, err := callWith(t.Context(), page, &orreryv1.SchedulesCreateRequest{
-			Project: &orreryv1.ScheduleProject{Host: otherHost, Dir: dir},
+		made, err := callWith(t.Context(), page, &vadav1.SchedulesCreateRequest{
+			Project: &vadav1.ScheduleProject{Host: otherHost, Dir: dir},
 			Title:   "Check", Prompt: cachePrompt, Timing: recurring("0 11 * * *"),
 		}, rig.Create)
 		if err != nil {
@@ -35,8 +35,8 @@ func TestPageSchedulePrimaryAfterRestart(t *testing.T) {
 	// No pane or live link lookup is needed to recover the stored membership.
 	rig.starter.linked = nil
 	rig.restart()
-	list, err := callWith(t.Context(), page, &orreryv1.SchedulesListRequest{
-		Project: &orreryv1.ScheduleProject{Host: otherHost, Dir: primary},
+	list, err := callWith(t.Context(), page, &vadav1.SchedulesListRequest{
+		Project: &vadav1.ScheduleProject{Host: otherHost, Dir: primary},
 	}, rig.List)
 	if err != nil {
 		t.Fatal(err)
@@ -54,8 +54,8 @@ func TestPageScheduleOfflineCheckout(t *testing.T) {
 	const primary = "/work/app"
 	const linked = primary + ".worktrees/topic"
 	rig.starter.away[otherHost] = true
-	made, err := callWith(t.Context(), page, &orreryv1.SchedulesCreateRequest{
-		Project: &orreryv1.ScheduleProject{Host: otherHost, Dir: linked},
+	made, err := callWith(t.Context(), page, &vadav1.SchedulesCreateRequest{
+		Project: &vadav1.ScheduleProject{Host: otherHost, Dir: linked},
 		Title:   "Check", Prompt: cachePrompt, Timing: recurring("0 11 * * *"),
 	}, rig.Create)
 	if err != nil {
@@ -63,7 +63,7 @@ func TestPageScheduleOfflineCheckout(t *testing.T) {
 	}
 	check := func(want string) {
 		t.Helper()
-		list, err := callWith(t.Context(), page, &orreryv1.SchedulesListRequest{TrimEnded: true}, rig.List)
+		list, err := callWith(t.Context(), page, &vadav1.SchedulesListRequest{TrimEnded: true}, rig.List)
 		if err != nil {
 			t.Fatal(err)
 		}

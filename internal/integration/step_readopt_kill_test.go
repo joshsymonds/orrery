@@ -18,12 +18,12 @@ import (
 	"github.com/joshsymonds/vada/internal/cli"
 	"github.com/joshsymonds/vada/internal/clock"
 	"github.com/joshsymonds/vada/internal/exectest"
-	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
-	"github.com/joshsymonds/vada/internal/gen/orrery/engine/v1/enginev1connect"
+	v1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
+	"github.com/joshsymonds/vada/internal/gen/vada/engine/v1/enginev1connect"
 	"github.com/joshsymonds/vada/internal/protocol"
 )
 
-// The test in this file SIGKILLs orreryd while a writing step runs, then restarts it on the same store and state
+// The test in this file SIGKILLs vadad while a writing step runs, then restarts it on the same store and state
 // directory. The fake claude holds the step's turn until fakeclaude.release exists in the step's worktree, then makes
 // an empty commit and returns it as done. The test checks that the step ends done with the fake's return and with its
 // commit checks passed.
@@ -65,7 +65,7 @@ func newStepReadoptRig(t *testing.T) *stepReadoptRig {
 	}
 	config := filepath.Join(f.root, "config")
 	f.env = append(f.env, "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1", "XDG_CONFIG_HOME="+config)
-	stepReadoptWrite(t, filepath.Join(config, "orrery", "role-definitions.toml"),
+	stepReadoptWrite(t, filepath.Join(config, "vada", "role-definitions.toml"),
 		fmt.Sprintf("[%q]\nharness = \"claude\"\n", stepReadoptAgent))
 	repo := filepath.Join(home, "repo")
 	stepReadoptGit(t, home, "init", "-q", "-b", "main", repo)
@@ -195,10 +195,10 @@ func (r *stepReadoptRig) step(t *testing.T, id string) *v1.Step {
 	return resp.Msg.GetStep()
 }
 
-// awaitEnd polls until step id has ended, and returns its row. daemon is the orreryd that runs the step, the one producer
+// awaitEnd polls until step id has ended, and returns its row. daemon is the vadad that runs the step, the one producer
 // of its end: the wait fails, naming daemon's log, once daemon has exited with the step still open. It has no deadline of
 // its own; a wait the test binary's timeout ends leaves daemon's log on disk.
-func (r *stepReadoptRig) awaitEnd(t *testing.T, daemon *orreryProcess, id string) *v1.Step {
+func (r *stepReadoptRig) awaitEnd(t *testing.T, daemon *vadaProcess, id string) *v1.Step {
 	t.Helper()
 	ticker := time.NewTicker(pollEvery)
 	defer ticker.Stop()
@@ -248,13 +248,13 @@ func (r *stepReadoptRig) requireDone(t *testing.T, step *v1.Step) {
 	}
 }
 
-// TestStepReadoptSigkillDuringTurnEndsDone proves that orreryd killed while a writing step's turn runs, before the turn
-// returns, re-adopts the step after the restart. The turn's return reaches the restarted orreryd, and the step ends done.
+// TestStepReadoptSigkillDuringTurnEndsDone proves that vadad killed while a writing step's turn runs, before the turn
+// returns, re-adopts the step after the restart. The turn's return reaches the restarted vadad, and the step ends done.
 func TestStepReadoptSigkillDuringTurnEndsDone(t *testing.T) {
 	t.Parallel()
 	r := newStepReadoptRig(t)
 	r.f.nodeClock = newClockDriver(t)
-	daemon := r.f.startOrreryd(t, true, "--holder-scope", r.scope)
+	daemon := r.f.startVadad(t, true, "--holder-scope", r.scope)
 	id := r.startStep(t, stepReadoptPrompt)
 	t.Cleanup(func() { clearHolder(t, filepath.Join(r.stateDir, "holders", id)) })
 	waitUntil(t, func() bool {
@@ -263,8 +263,8 @@ func TestStepReadoptSigkillDuringTurnEndsDone(t *testing.T) {
 
 	pid := fakeClaudePID(t, r.worktree)
 
-	killOrreryd(t, daemon)
-	restarted := r.f.startOrreryd(t, true, "--holder-scope", r.scope)
+	killVadad(t, daemon)
+	restarted := r.f.startVadad(t, true, "--holder-scope", r.scope)
 	if end := r.step(t, id).GetEnd(); end != "" {
 		t.Fatalf("step %s ended %q after the restart, want it still running its turn", id, end)
 	}
@@ -281,7 +281,7 @@ func TestStepReadoptSigkillDuringTurnEndsDone(t *testing.T) {
 
 // followWallClock makes driver's clock follow the wall clock until daemon exits or the test ends, so the waits daemon
 // arms after the ask end as their wall time passes. A Follow error fails the test when the test ends.
-func followWallClock(t *testing.T, driver *clock.Driver, daemon *orreryProcess) {
+func followWallClock(t *testing.T, driver *clock.Driver, daemon *vadaProcess) {
 	t.Helper()
 	ctx, cancel := context.WithCancel(t.Context())
 	followed := make(chan error, 1)

@@ -45,7 +45,7 @@ func housekeepClaude(t *testing.T) string {
 func startHousekeepHost(t *testing.T, st *store.Store, getenv func(string) string, claude string) {
 	t.Helper()
 	opts := options{
-		socket:       filepath.Join(t.TempDir(), "orreryd.sock"),
+		socket:       filepath.Join(t.TempDir(), "vadad.sock"),
 		claude:       claude,
 		sessionShell: testShell(t),
 	}

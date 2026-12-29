@@ -13,8 +13,8 @@ import (
 	"connectrpc.com/connect"
 
 	"github.com/joshsymonds/vada/internal/enginehost"
-	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
-	"github.com/joshsymonds/vada/internal/gen/orrery/engine/v1/enginev1connect"
+	v1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
+	"github.com/joshsymonds/vada/internal/gen/vada/engine/v1/enginev1connect"
 	"github.com/joshsymonds/vada/internal/holderhost"
 	"github.com/joshsymonds/vada/internal/protocol"
 )
@@ -85,7 +85,7 @@ func TestLimitsProbeOnAddThroughVadad(t *testing.T) {
 	timer := newLimitProbeOnAddTimer()
 	st, getenv := openSessionStore(t)
 	opts := options{
-		socket:       filepath.Join(t.TempDir(), "orreryd.sock"),
+		socket:       filepath.Join(t.TempDir(), "vadad.sock"),
 		claude:       testClaude(t),
 		sessionShell: testShell(t),
 		gateway:      limitProbeWiringGateway,

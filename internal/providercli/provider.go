@@ -52,7 +52,7 @@ func (p Provider) Env() []string {
 
 // Inspect outside any project so model and quota queries cannot start project hooks.
 func (p Provider) inspect(ctx context.Context, args ...string) ([]byte, error) {
-	dir, err := os.MkdirTemp("", "orrery-provider-*")
+	dir, err := os.MkdirTemp("", "vada-provider-*")
 	if err != nil {
 		return nil, fmt.Errorf("create query directory: %w", err)
 	}

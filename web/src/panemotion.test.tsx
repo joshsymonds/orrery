@@ -12,7 +12,7 @@ import {
   ConversationStateSchema,
   type HostStatusResponse,
   HostStatusResponseSchema,
-} from "./gen/orrery/v1/orrery_pb";
+} from "./gen/vada/v1/vada_pb";
 import type { Address } from "./router";
 import type { Row } from "./rows";
 import { assertNone, installTestDom, removeTestDom, teardownOnce } from "./testdom";

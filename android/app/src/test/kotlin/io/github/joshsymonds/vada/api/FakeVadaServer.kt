@@ -177,7 +177,7 @@ class FakeVadaServer : AutoCloseable {
         return "fake server $baseUrl: ${busy.get()} handler(s) at work, requests $counts"
     }
 
-    /** Answers [procedure], a path such as `/orrery.v1.Panes/List`, with [message]. */
+    /** Answers [procedure], a path such as `/vada.v1.Panes/List`, with [message]. */
     fun respond(procedure: String, message: MessageLite, delayMillis: Long = 0L) {
         route(procedure) { Reply.Message(message, delayMillis) }
     }

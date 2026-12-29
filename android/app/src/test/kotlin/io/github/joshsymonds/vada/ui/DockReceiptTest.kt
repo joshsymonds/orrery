@@ -18,10 +18,10 @@ import io.github.joshsymonds.vada.api.MessageReceipt
 import io.github.joshsymonds.vada.api.VadaClient
 import io.github.joshsymonds.vada.api.ReceiptState
 import io.github.joshsymonds.vada.awaitUntil
-import io.github.joshsymonds.orrery.gen.orrery.v1.ClientMessage
-import io.github.joshsymonds.orrery.gen.orrery.v1.MessageReceipt as MessageReceiptProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.ReceiptState as ReceiptStateProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.SendTextRequest
+import io.github.joshsymonds.vada.gen.vada.v1.ClientMessage
+import io.github.joshsymonds.vada.gen.vada.v1.MessageReceipt as MessageReceiptProto
+import io.github.joshsymonds.vada.gen.vada.v1.ReceiptState as ReceiptStateProto
+import io.github.joshsymonds.vada.gen.vada.v1.SendTextRequest
 import io.github.joshsymonds.vada.mainThreadAndroidComposeRule
 import org.junit.After
 import org.junit.Assert.assertEquals

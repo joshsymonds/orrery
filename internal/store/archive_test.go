@@ -49,7 +49,7 @@ func assertMarks(t *testing.T, path string, want []store.ArchiveMark) {
 func TestArchiveRowsListsArchivedRows(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openArchiveStore(t, path)
 	at := time.Unix(1700000000, 0)
 
@@ -70,7 +70,7 @@ func TestArchiveRowsListsArchivedRows(t *testing.T) {
 func TestArchiveRowsUnarchiveClearsMarkAndRecordsTime(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openArchiveStore(t, path)
 	const id = "vada-unarchived"
 	archived := time.Unix(1700000000, 0)
@@ -94,7 +94,7 @@ func TestArchiveRowsUnarchiveClearsMarkAndRecordsTime(t *testing.T) {
 func TestArchiveRowsMarkSurvivesReopen(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	storetest.Seed(t, path)
 	at := time.Unix(1700000000, 0)
 
@@ -122,7 +122,7 @@ func TestArchiveRowsMarkSurvivesReopen(t *testing.T) {
 func TestArchiveRowsRefusesUnknownKindAndEmptyID(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openArchiveStore(t, path)
 	at := time.Unix(1700000000, 0)
 

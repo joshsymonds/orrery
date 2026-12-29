@@ -30,11 +30,11 @@ It does not define how the screens look, how the limits probe samples a limit, o
 
 | Interface | Symbol | Used by |
 | --- | --- | --- |
-| Public accounts | `proto/orrery/v1/accounts.proto: Accounts`, with `Add` (which takes a seat as well as a token), `List`, `Rename`, `Remove`, `AddGroup`, `RenameGroup`, `RecolourGroup`, `OrderGroups`, `RemoveGroup`, `SetGroup`, `SetDefault`, `LimitQuestions` and `AnswerLimit` | clients of `vada serve`: the accounts and groups screens, the account band, the limit question |
-| Public pins | `proto/orrery/v1/accounts.proto: Pins`, with `List`, `Put` (with `from`), `Remove` and `Resolve` | clients of `vada serve`: the directory pin flow and the account band's reason |
-| Public routes | `proto/orrery/v1/accounts.proto: Routes`, with `Get` and `Replace` | clients of `vada serve`, through the routes screen |
-| Writer | `proto/orrery/engine/v1/accounts.proto: Accounts`, with `AddAccount` (which takes a seat as well as a token), `RenameAccount`, `RemoveAccount`, `AddGroup`, `RenameGroup`, `RecolourGroup`, `OrderGroups`, `RemoveGroup`, `SetAccountGroup`, `SetDefault`, `PutPin`, `RemovePin`, `AnswerLimit` and `ReplaceRoutes` | `vada serve` only, on vadad's session socket; never on the public vada serve API |
-| Notice key | `proto/orrery/v1/notice.proto: NoticeKey.account` | the in-app notices, for a limit question |
+| Public accounts | `proto/vada/v1/accounts.proto: Accounts`, with `Add` (which takes a seat as well as a token), `List`, `Rename`, `Remove`, `AddGroup`, `RenameGroup`, `RecolourGroup`, `OrderGroups`, `RemoveGroup`, `SetGroup`, `SetDefault`, `LimitQuestions` and `AnswerLimit` | clients of `vada serve`: the accounts and groups screens, the account band, the limit question |
+| Public pins | `proto/vada/v1/accounts.proto: Pins`, with `List`, `Put` (with `from`), `Remove` and `Resolve` | clients of `vada serve`: the directory pin flow and the account band's reason |
+| Public routes | `proto/vada/v1/accounts.proto: Routes`, with `Get` and `Replace` | clients of `vada serve`, through the routes screen |
+| Writer | `proto/vada/engine/v1/accounts.proto: Accounts`, with `AddAccount` (which takes a seat as well as a token), `RenameAccount`, `RemoveAccount`, `AddGroup`, `RenameGroup`, `RecolourGroup`, `OrderGroups`, `RemoveGroup`, `SetAccountGroup`, `SetDefault`, `PutPin`, `RemovePin`, `AnswerLimit` and `ReplaceRoutes` | `vada serve` only, on vadad's session socket; never on the public vada serve API |
+| Notice key | `proto/vada/v1/notice.proto: NoticeKey.account` | the in-app notices, for a limit question |
 | Tables | `internal/store/postgres/baseline.sql` (section "Tables") | vadad writes them; `store.Reader` reads them |
 | Routing read | `store.Reader.RoutesSnapshot` | the gateway |
 | Resolver | `internal/accountroute` | the gateway, vadad and `vada serve`. It holds the rules for directories, pins, the default, failover, headroom and the limit question. It opens no store. |
@@ -69,7 +69,7 @@ The rules that keep the token where it belongs are these.
 1. No rpc returns a token. Add, List and Rename, and their engine forms, carry the account without its token. Remove answers with no account.
 2. No error and no log line carries a token. An error names an account by its id and its name.
 3. The one token read this spec defines is `store.Reader.RoutesSnapshot`, and only the gateway calls it.
-4. A stored token goes only to `https://api.anthropic.com`. Only a forward seat sends an account's token, and Routes.Replace admits a forward seat only when its upstream is exactly that URL. The limits probe reads no token. It pins its request to the account with the `X-Orrery-Account` header, and the gateway supplies the token.
+4. A stored token goes only to `https://api.anthropic.com`. Only a forward seat sends an account's token, and Routes.Replace admits a forward seat only when its upstream is exactly that URL. The limits probe reads no token. It pins its request to the account with the `X-Vada-Account` header, and the gateway supplies the token.
 
 The account operations are these.
 
@@ -149,7 +149,7 @@ A conversation, for every count an account or a directory shows, is a session of
 
 The gateway decides a request's account in this order, after the context and the seat the caller's model and subagent marks choose (section "Context"). It records each decision on the request row (usage.md section 2).
 
-1. **Header pin.** When the request carries the `X-Orrery-Account` header, the account the header names is the account. Its `pinned_by` is `header`, and its resolved account is that account. The header is honoured only from a loopback peer, only for a stored subscription account, and only on a forward seat. A header that fails one of these is refused, as the gateway refuses it today, before anything is sent upstream. A header pin never fails over.
+1. **Header pin.** When the request carries the `X-Vada-Account` header, the account the header names is the account. Its `pinned_by` is `header`, and its resolved account is that account. The header is honoured only from a loopback peer, only for a stored subscription account, and only on a forward seat. A header that fails one of these is refused, as the gateway refuses it today, before anything is sent upstream. A header pin never fails over.
 2. **Directory.** Otherwise the account is the pin that holds the request's directory, or the default. Its `pinned_by` is that pin's directory, or `default`. This is the resolved account.
 3. **Limit.** When the resolved account is a subscription account and it is limited on a claim, the gateway takes the first of these that applies:
    a. A standing answer (section "The owner's question") for the account, the claim and its reset. The request runs on the answer's account, or on the resolved account when the answer waits. The reason is `answer <claim> until <reset>` when the request runs on another account.
@@ -332,7 +332,7 @@ On success the command prints the number of seats and contexts the store holds, 
 
 The gateway sends each token it reads only to `https://api.anthropic.com`, as the forward rule requires. `RoutesSnapshot` is the one token-bearing read this spec defines. A later change that needs a token another way must add that read to this document before it ships, and it holds that read to the token rules above.
 
-The limits probe reads no token. It pins each request it sends with the `X-Orrery-Account` header (`internal/enginehost/limitprobe.go: limitProbePinHeader`), and the gateway takes the account's token from the snapshot. A probe pins subscription accounts only, since a billed account has no token to pin. The probe therefore needs no read of its own, and this spec adds none for it.
+The limits probe reads no token. It pins each request it sends with the `X-Vada-Account` header (`internal/enginehost/limitprobe.go: limitProbePinHeader`), and the gateway takes the account's token from the snapshot. A probe pins subscription accounts only, since a billed account has no token to pin. The probe therefore needs no read of its own, and this spec adds none for it.
 
 ## Tables
 

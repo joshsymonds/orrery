@@ -21,7 +21,7 @@ import (
 // Keeper reports the refusal once. The op is Git, whose Work is of the git kind.
 func TestStartContextRefusesHostOp(t *testing.T) {
 	t.Parallel()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	storetest.Seed(t, path)
 	st, err := store.Open(t.Context(), path, storetest.NoSync())
 	if err != nil {

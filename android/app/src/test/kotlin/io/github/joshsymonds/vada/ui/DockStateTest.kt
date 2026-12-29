@@ -28,24 +28,24 @@ import io.github.joshsymonds.vada.api.Reply
 import io.github.joshsymonds.vada.api.StreamEnd
 import io.github.joshsymonds.vada.awaitExactlyOne
 import io.github.joshsymonds.vada.awaitUntil
-import io.github.joshsymonds.orrery.gen.orrery.v1.ClientMessage
-import io.github.joshsymonds.orrery.gen.orrery.v1.ConversationItem as ConversationItemProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.ConversationResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.ConversationState
-import io.github.joshsymonds.orrery.gen.orrery.v1.HeadlessSession
-import io.github.joshsymonds.orrery.gen.orrery.v1.InterruptRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.InterruptResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.MarkSeenResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.MessageReceipt as MessageReceiptProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.OpenRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.Pane as PaneProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.PanesListResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.ReceiptState as ReceiptStateProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.ResumeRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.ResumeResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.SessionsWatchConversationResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.StopRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.StopResponse
+import io.github.joshsymonds.vada.gen.vada.v1.ClientMessage
+import io.github.joshsymonds.vada.gen.vada.v1.ConversationItem as ConversationItemProto
+import io.github.joshsymonds.vada.gen.vada.v1.ConversationResponse
+import io.github.joshsymonds.vada.gen.vada.v1.ConversationState
+import io.github.joshsymonds.vada.gen.vada.v1.HeadlessSession
+import io.github.joshsymonds.vada.gen.vada.v1.InterruptRequest
+import io.github.joshsymonds.vada.gen.vada.v1.InterruptResponse
+import io.github.joshsymonds.vada.gen.vada.v1.MarkSeenResponse
+import io.github.joshsymonds.vada.gen.vada.v1.MessageReceipt as MessageReceiptProto
+import io.github.joshsymonds.vada.gen.vada.v1.OpenRequest
+import io.github.joshsymonds.vada.gen.vada.v1.Pane as PaneProto
+import io.github.joshsymonds.vada.gen.vada.v1.PanesListResponse
+import io.github.joshsymonds.vada.gen.vada.v1.ReceiptState as ReceiptStateProto
+import io.github.joshsymonds.vada.gen.vada.v1.ResumeRequest
+import io.github.joshsymonds.vada.gen.vada.v1.ResumeResponse
+import io.github.joshsymonds.vada.gen.vada.v1.SessionsWatchConversationResponse
+import io.github.joshsymonds.vada.gen.vada.v1.StopRequest
+import io.github.joshsymonds.vada.gen.vada.v1.StopResponse
 import io.github.joshsymonds.vada.mainThreadAndroidComposeRule
 import io.github.joshsymonds.vada.ui.theme.VadaTokens
 import java.util.concurrent.atomic.AtomicInteger
@@ -65,14 +65,14 @@ private const val REPLY_TIME = 1_700_000_000L
 private const val CLOCK_NOW = 1_700_010_000L
 private const val FIXTURE_CHANGED = 4102444800L
 private const val FIXTURE_SEEN = 4102444900L
-private const val WATCH_PATH = "/orrery.v1.Sessions/WatchConversation"
-private const val INTERRUPT_PATH = "/orrery.v1.Control/Interrupt"
-private const val STOP_PATH = "/orrery.v1.Control/Stop"
-private const val RESUME_PATH = "/orrery.v1.Control/Resume"
-private const val PANE_STREAM_PATH = "/orrery.v1.Panes/WatchConversation"
-private const val PANES_PATH = "/orrery.v1.Panes/List"
-private const val PANE_CONVERSATION_PATH = "/orrery.v1.Panes/Conversation"
-private const val PANE_SEEN_PATH = "/orrery.v1.Panes/MarkSeen"
+private const val WATCH_PATH = "/vada.v1.Sessions/WatchConversation"
+private const val INTERRUPT_PATH = "/vada.v1.Control/Interrupt"
+private const val STOP_PATH = "/vada.v1.Control/Stop"
+private const val RESUME_PATH = "/vada.v1.Control/Resume"
+private const val PANE_STREAM_PATH = "/vada.v1.Panes/WatchConversation"
+private const val PANES_PATH = "/vada.v1.Panes/List"
+private const val PANE_CONVERSATION_PATH = "/vada.v1.Panes/Conversation"
+private const val PANE_SEEN_PATH = "/vada.v1.Panes/MarkSeen"
 private const val DOCK_STATE = "dock-state"
 private const val DOCK_WORD = "dock-word"
 private const val DOCK_INTERRUPT = "dock-interrupt"

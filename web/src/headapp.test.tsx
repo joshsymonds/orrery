@@ -7,7 +7,7 @@ import { act } from "preact/test-utils";
 
 import { App } from "./app";
 import { createClients, createTransport } from "./client";
-import { type HostStatusResponse, HostStatusResponseSchema } from "./gen/orrery/v1/orrery_pb";
+import { type HostStatusResponse, HostStatusResponseSchema } from "./gen/vada/v1/vada_pb";
 import { type HeadStore, localHeadStore } from "./headfold";
 import type { Row } from "./rows";
 import { assertNone, installTestDom, removeTestDom, teardownOnce } from "./testdom";
@@ -16,8 +16,8 @@ import { turn, until as waitUntil } from "./testwait";
 const now = 1000;
 const wideWidth = 1024;
 const phoneWidth = 400;
-const headKey = "orrery.head.hidden";
-const archivePath = "/orrery.v1.Control/Archive";
+const headKey = "vada.head.hidden";
+const archivePath = "/vada.v1.Control/Archive";
 
 const denHost = create(HostStatusResponseSchema, { host: "den", stats: [] });
 

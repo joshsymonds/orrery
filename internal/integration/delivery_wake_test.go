@@ -7,7 +7,7 @@ import (
 
 func TestDeliveryWakeIndependentQuestions(t *testing.T) {
 	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	a, b := p.independentWork(t)
 	for _, x := range []struct {
@@ -37,7 +37,7 @@ func TestDeliveryWakeIndependentQuestions(t *testing.T) {
 
 func TestDeliveryWakeRetainedRebuild(t *testing.T) {
 	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	p.repair(t)
 	p.accept(t)
@@ -99,7 +99,7 @@ func TestDeliveryWakeRetainedRebuild(t *testing.T) {
 
 func TestDeliveryWakeSignalIdentity(t *testing.T) {
 	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	e := p.direct(t, "")
 	e.act(t, "need", "wait", fields{"event": "device", "detail": "Need an attachment to test"})
@@ -121,7 +121,7 @@ func TestDeliveryWakeSignalIdentity(t *testing.T) {
 
 func TestDeliveryWakeSignalDuringPause(t *testing.T) {
 	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	e := p.direct(t, "")
 	e.act(
@@ -161,7 +161,7 @@ func TestDeliveryWakeSignalDuringPause(t *testing.T) {
 	d.send(t, fields{"prose": "Carry on"})
 	p.returned(t, d.Session)
 	wantExit(t, daemon.stop(t), 0)
-	daemon = p.startOrreryd(t, true)
+	daemon = p.startVadad(t, true)
 	s := p.inspect(t, 0).Design
 	if !s.Waits[0].Satisfied || s.Waits[1].Satisfied || s.Invocations[2].State == "retired" {
 		t.Fatal("retention lost the writer's device event", s.Waits, s.Invocations)

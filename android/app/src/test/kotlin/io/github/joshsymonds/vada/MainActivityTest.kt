@@ -23,23 +23,23 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.test.core.app.ApplicationProvider
 import com.connectrpc.Code
-import io.github.joshsymonds.orrery.MainActivity
+import io.github.joshsymonds.vada.MainActivity
 import io.github.joshsymonds.vada.api.FakeVadaServer
 import io.github.joshsymonds.vada.api.RecordedRequest
 import io.github.joshsymonds.vada.api.Reply
 import io.github.joshsymonds.vada.api.StreamEnd
-import io.github.joshsymonds.orrery.gen.orrery.v1.ConversationState
-import io.github.joshsymonds.orrery.gen.orrery.v1.HeadlessSession
-import io.github.joshsymonds.orrery.gen.orrery.v1.HostStatusResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.ListHeadlessResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.MarkSeenResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.Pane as PaneProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.PanesListResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.SessionsWatchConversationRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.SessionsWatchConversationResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.StartRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.StartResponse
-import io.github.joshsymonds.orrery.push.OrreryPushService
+import io.github.joshsymonds.vada.gen.vada.v1.ConversationState
+import io.github.joshsymonds.vada.gen.vada.v1.HeadlessSession
+import io.github.joshsymonds.vada.gen.vada.v1.HostStatusResponse
+import io.github.joshsymonds.vada.gen.vada.v1.ListHeadlessResponse
+import io.github.joshsymonds.vada.gen.vada.v1.MarkSeenResponse
+import io.github.joshsymonds.vada.gen.vada.v1.Pane as PaneProto
+import io.github.joshsymonds.vada.gen.vada.v1.PanesListResponse
+import io.github.joshsymonds.vada.gen.vada.v1.SessionsWatchConversationRequest
+import io.github.joshsymonds.vada.gen.vada.v1.SessionsWatchConversationResponse
+import io.github.joshsymonds.vada.gen.vada.v1.StartRequest
+import io.github.joshsymonds.vada.gen.vada.v1.StartResponse
+import io.github.joshsymonds.vada.push.VadaPushService
 import io.github.joshsymonds.vada.push.PushNotifier
 import io.github.joshsymonds.vada.ui.PrimaryAction
 import io.github.joshsymonds.vada.push.PushPreferences
@@ -61,18 +61,18 @@ import org.robolectric.android.controller.ActivityController
 import java.nio.ByteBuffer
 
 private const val NOW = 1_700_000_000L
-private const val PANES_PATH = "/orrery.v1.Panes/List"
-private const val SEEN_PATH = "/orrery.v1.Panes/MarkSeen"
-private const val HEADLESS_PATH = "/orrery.v1.Sessions/ListHeadless"
-private const val WATCH_PATH = "/orrery.v1.Sessions/WatchConversation"
-private const val PROPOSE_PATH = "/orrery.v1.Picker/Propose"
-private const val START_PATH = "/orrery.v1.Control/Start"
+private const val PANES_PATH = "/vada.v1.Panes/List"
+private const val SEEN_PATH = "/vada.v1.Panes/MarkSeen"
+private const val HEADLESS_PATH = "/vada.v1.Sessions/ListHeadless"
+private const val WATCH_PATH = "/vada.v1.Sessions/WatchConversation"
+private const val PROPOSE_PATH = "/vada.v1.Picker/Propose"
+private const val START_PATH = "/vada.v1.Control/Start"
 private const val PUSH_EVENT_ACTION = "org.unifiedpush.android.connector.PUSH_EVENT"
 private const val SESSION_ALPHA = "0123456789abcdef0123456789abcdef"
 private const val SESSION_BETA = "fedcba9876543210fedcba9876543210"
 private const val SESSION_STARTED = "aabbccddeeff00112233445566778899"
 private const val SESSION_ENDED = "11111111111111111111111111111111"
-private const val HOST_STATUS = "/orrery.v1.Host/Status"
+private const val HOST_STATUS = "/vada.v1.Host/Status"
 private const val WELCOME_QUESTION = "Which Vada server should this phone talk to?"
 private const val ADDRESS_PLACEHOLDER = "https://host.your-tailnet.ts.net"
 private const val NO_ANSWER = "No answer from that address. Nothing was changed."
@@ -94,7 +94,7 @@ class MainActivityTest {
     @Before
     fun pointSettingsAtFakeServer() {
         context = ApplicationProvider.getApplicationContext()
-        context.getSharedPreferences("orrery-settings", Context.MODE_PRIVATE).edit().clear().commit()
+        context.getSharedPreferences("vada-settings", Context.MODE_PRIVATE).edit().clear().commit()
         server = FakeVadaServer()
         ServerSettings(context).saveServerUrl(server.baseUrl)
         server.respond(PANES_PATH, panesProto("%1" to "alpha-build", "%2" to "alpha-review"))
@@ -315,7 +315,7 @@ class MainActivityTest {
 
     /** Forgets the saved address, so the app has none, as on a first run. */
     private fun forgetTheServer() {
-        context.getSharedPreferences("orrery-settings", Context.MODE_PRIVATE).edit().clear().commit()
+        context.getSharedPreferences("vada-settings", Context.MODE_PRIVATE).edit().clear().commit()
     }
 
     @Test
@@ -638,7 +638,7 @@ class MainActivityTest {
 
         assertEquals(1, services.size)
         val service = services.single().serviceInfo
-        assertEquals(OrreryPushService::class.java.name, service.name)
+        assertEquals(VadaPushService::class.java.name, service.name)
         assertFalse(service.exported)
     }
 

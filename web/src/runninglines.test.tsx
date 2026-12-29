@@ -12,7 +12,7 @@ import {
   type ConversationItem,
   ConversationItemSchema,
   ConversationStateSchema,
-} from "./gen/orrery/v1/orrery_pb";
+} from "./gen/vada/v1/vada_pb";
 import { Icon, type IconName } from "./glyphs";
 import { toolIcon } from "./lines";
 import { Reader } from "./reader";

@@ -26,7 +26,7 @@ included. The node binds the local daemon socket and `notices.sock` and runs the
 machine's sessions and steps. `vadad` stores its state in PostgreSQL 18 and
 serves sessions over `sessions.sock`. `vada serve` reads the store and forwards
 control calls to `vadad`, and the web page and the Android app reach it over
-Connect. The package keeps `orrery` and `orreryd` as compatibility aliases.
+Connect. The package keeps `vada` and `vadad` as compatibility aliases.
 
 The controller connects over a private local Unix socket. Provision the database
 before starting sessions. The [PostgreSQL README](internal/store/postgres/README.md)
@@ -37,7 +37,7 @@ The independent request ledger stays in SQLite.
 flowchart LR
   subgraph tmuxSrv ["tmux server on each machine"]
     pane["Claude Code in a pane"]
-    opts["tmux pane options (@orrery_*)"]
+    opts["tmux pane options (@vada_*)"]
   end
   hook["vada hook cron"]
   node["vada node per machine: daemon socket and notices.sock"]
@@ -94,7 +94,7 @@ the node writes the state; plain `vada hook` no longer reports pane events.
   socket="$d/tmux.sock"
   trap 'tmux -S "$socket" kill-server 2>/dev/null || true; rm -f -- "$socket"; rmdir "$d"' EXIT
   tmux -S "$socket" -f /dev/null new-session -d -s demo
-  tmux -S "$socket" set-option -p -t demo: @orrery_state working
+  tmux -S "$socket" set-option -p -t demo: @vada_state working
   go run ./cmd/vada -S "$socket" list --json
 )
 ```
@@ -107,7 +107,7 @@ the node writes the state; plain `vada hook` no longer reports pane events.
 
 Add `inputs.vada.url = "github:joshsymonds/vada";` to your flake. Pass that input
 to Home Manager as `vada`. The example uses `programs.vada`, an alias for
-`programs.orrery`. Existing configurations can keep their input and option names.
+`programs.vada`. Existing configurations can keep their input and option names.
 
 ```nix
 { vada, ... }:
@@ -196,7 +196,7 @@ under the roots in `programs.vada.roots`. See the [roots file](docs/reference.md
 headless sessions and notices, so a phone can read and drive them. It
 listens on a loopback address and sits behind a proxy such as `tailscale serve`,
 which sets the login header that `--allow-login` checks. Each request also carries
-the `X-Orrery-Client` header that the server requires. Notices reach the phone as
+the `X-Vada-Client` header that the server requires. Notices reach the phone as
 encrypted Web Push messages. [section 12 of docs/reference.md](docs/reference.md#12-http-api)
 documents the routes, the guard headers, push registration and the Web Push payload.
 
@@ -218,8 +218,8 @@ the phone paired and connected with adb first.
 
 Set `VADA_DEFAULT_SERVER` before running `just android-install` to supply a default
 address for fresh installs. The recipe passes it to Gradle as `vada.defaultServer`.
-The recipe still accepts `ORRERY_DEFAULT_SERVER` if `VADA_DEFAULT_SERVER` is unset.
-Direct Gradle builds also accept the older `orrery.defaultServer` property.
+The recipe still accepts `VADA_DEFAULT_SERVER` if `VADA_DEFAULT_SERVER` is unset.
+Direct Gradle builds also accept the older `vada.defaultServer` property.
 An address saved in Settings takes precedence over the build default. If neither
 is set, the app asks for the server.
 

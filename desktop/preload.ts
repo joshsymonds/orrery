@@ -5,12 +5,12 @@ import { contextBridge, ipcRenderer } from "electron";
 import { validEvent, type Scope } from "../web/src/desktop/contracts";
 
 if (process.isMainFrame && /^https?:$/.test(location.protocol)) {
-  const scope: Scope | null = ipcRenderer.sendSync("orrery:scope");
+  const scope: Scope | null = ipcRenderer.sendSync("vada:scope");
   if (scope && location.origin === scope.service) {
     const bridge: DesktopBridge = {
       scope,
       async invoke(command) {
-        const event = await ipcRenderer.invoke("orrery:command", command);
+        const event = await ipcRenderer.invoke("vada:command", command);
         if (!validEvent(event, scope) || event.request !== command.request) throw new Error("Invalid host reply");
         return event;
       },
@@ -18,11 +18,11 @@ if (process.isMainFrame && /^https?:$/.test(location.protocol)) {
         const receive = (_: unknown, value: unknown) => {
           if (validEvent(value, scope)) listener(value);
         };
-        ipcRenderer.on("orrery:event", receive);
-        return () => { ipcRenderer.removeListener("orrery:event", receive); };
+        ipcRenderer.on("vada:event", receive);
+        return () => { ipcRenderer.removeListener("vada:event", receive); };
       },
     };
-    contextBridge.exposeInMainWorld("orreryDesktop", bridge);
+    contextBridge.exposeInMainWorld("vadaDesktop", bridge);
     // Handle real anchor activations in the isolated world. Leave scripted
     // popups blocked and expose no browser-launch method to the page.
     function openLink(event: MouseEvent) {
@@ -30,7 +30,7 @@ if (process.isMainFrame && /^https?:$/.test(location.protocol)) {
       const link = event.target instanceof Element ? event.target.closest("a[href]") : null;
       if (!(link instanceof HTMLAnchorElement) || link.target !== "_blank" || link.hasAttribute("download")) return;
       event.preventDefault();
-      ipcRenderer.send("orrery:open-link", link.href);
+      ipcRenderer.send("vada:open-link", link.href);
     }
     window.addEventListener("click", openLink);
     window.addEventListener("auxclick", openLink);
@@ -66,7 +66,7 @@ if (process.isMainFrame && /^https?:$/.test(location.protocol)) {
         font:14px/1.5 system-ui,sans-serif; background:#24273a; color:#f9d7ae;
         border:1px solid #615263; box-shadow:0 4px 18px #0004; pointer-events:none; z-index:2147483647`;
       notice.textContent = "Tab sync paused · Reconnecting to " + new URL(scope.service).host;
-      ipcRenderer.on("orrery:connected", (_, online: boolean) => {
+      ipcRenderer.on("vada:connected", (_, online: boolean) => {
         if (online) notice.remove();
         else document.body.append(notice);
       });

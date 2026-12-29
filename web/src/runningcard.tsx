@@ -2,7 +2,7 @@ import { toolName, toolSummary } from "./shell";
 import type { JSX } from "preact";
 
 import { elapsed } from "./dockwords";
-import type { ConversationItem } from "./gen/orrery/v1/orrery_pb";
+import type { ConversationItem } from "./gen/vada/v1/vada_pb";
 import { Icon, StateGlyph } from "./glyphs";
 import type { HeldPill } from "./heldcard";
 import { ToolLine, toolIcon } from "./lines";

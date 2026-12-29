@@ -115,7 +115,7 @@ async function run(capture: Capture) {
   // The driver kills the process on restart. Wait for the main process
   // to publish each durable edit, including the scroll event after input.
   const state = await first.evaluateHandle(() => {
-    const bridge = window.orreryDesktop!;
+    const bridge = window.vadaDesktop!;
     const saved: { tabs: Tab[] } = { tabs: [] };
     bridge.subscribe(event => {
       if (event.kind === "snapshot") {
@@ -181,7 +181,7 @@ async function run(capture: Capture) {
   // that poll. Match its eventual response by request identity.
   const list = "Sessions.ListHeadless";
   const poll = Promise.withResolvers<Route>();
-  await page.route("**/orrery.v1.Sessions/ListHeadless", route => poll.resolve(route), { times: 1 });
+  await page.route("**/vada.v1.Sessions/ListHeadless", route => poll.resolve(route), { times: 1 });
   const route = await poll.promise;
   const before = (await service.calls(list)).length;
   const release = await service.hold(list);
@@ -239,7 +239,7 @@ async function run(capture: Capture) {
   }
 
   const receipt = await service.hold("Inbox.Receipt");
-  const accepted = page.waitForResponse("**/orrery.v1.Inbox/Send");
+  const accepted = page.waitForResponse("**/vada.v1.Inbox/Send");
   await box(page).press("Enter");
   await received(capture, "Inbox.Receipt", 0);
   await paint(page);
@@ -266,7 +266,7 @@ async function run(capture: Capture) {
   await page.waitForFunction(() => document.querySelector<HTMLTextAreaElement>(".dt-view:not([hidden]) .dock-input textarea")?.value === "");
   await service.seed([other, { ...target, state: "working" }]);
   await page.getByRole("button", { name: "Interrupt", exact: true }).waitFor();
-  const interrupted = page.waitForResponse("**/orrery.v1.Control/Interrupt");
+  const interrupted = page.waitForResponse("**/vada.v1.Control/Interrupt");
   await box(page).press("Escape");
   if (!(await interrupted).ok()) throw Error("Interrupt failed");
 

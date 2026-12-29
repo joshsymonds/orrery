@@ -13,14 +13,14 @@ import (
 
 	"golang.org/x/sys/unix"
 
-	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
+	v1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
 )
 
 // Only the destination's provider
 // writes the witness file, independent of what the controller reports.
-func portableNode(t *testing.T, p *deliveryProject, addr, secret string) *orreryProcess {
+func portableNode(t *testing.T, p *deliveryProject, addr, secret string) *vadaProcess {
 	t.Helper()
-	return portableNodeFrom(t, p, "orrery", addr, secret, "destination")
+	return portableNodeFrom(t, p, "vada", addr, secret, "destination")
 }
 
 // portableNodeFrom runs the node of the canary host from the binary bin, which is named relative to the test binaries. The
@@ -30,24 +30,24 @@ func portableNodeFrom(
 	p *deliveryProject,
 	bin, addr, secret, host string,
 	extra ...string,
-) *orreryProcess {
+) *vadaProcess {
 	t.Helper()
 	client, name := newServer(t)
 	startPane(t, client, "sleep infinity")
 	dir := filepath.Join(p.root, host)
-	socket := filepath.Join(dir, "orreryd.sock")
+	socket := filepath.Join(dir, "vadad.sock")
 	shim := filepath.Join(dir, "bin", "claude")
-	stepReadoptWrite(t, shim, fmt.Sprintf("#!%s\necho \"$ORRERY_SESSION\" >>%q\nexec %q \"$@\"\n",
+	stepReadoptWrite(t, shim, fmt.Sprintf("#!%s\necho \"$VADA_SESSION\" >>%q\nexec %q \"$@\"\n",
 		p.shell, filepath.Join(dir, "peers"), p.fakeClaude))
 	if err := os.Chmod(shim, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	env := withoutEnv(withoutEnv(withoutEnv(p.env, "XDG_STATE_HOME"), "PATH"), "ORRERY_SOCKET")
+	env := withoutEnv(withoutEnv(withoutEnv(p.env, "XDG_STATE_HOME"), "PATH"), "VADA_SOCKET")
 	env = append(
 		env,
 		"XDG_STATE_HOME="+dir,
 		"PATH="+filepath.Dir(shim)+":"+envLookup(p.env)("PATH"),
-		"ORRERY_SOCKET="+socket,
+		"VADA_SOCKET="+socket,
 		"SHELL="+p.shell,
 	)
 	env = append(env, extra...)
@@ -147,7 +147,7 @@ ln -s "$2" "$4"
 	node := portableNode(t, p, addr, secret)
 	defer func() { wantExit(t, node.stop(t), 0) }()
 	move := func(host string) outcome {
-		return runCommand(t, "orrery", "", p.env, "delivery", "move", "list", "--host", host)
+		return runCommand(t, "vada", "", p.env, "delivery", "move", "list", "--host", host)
 	}
 	wantExit(t, move("destination"), 0)
 	if bad := move("unknown"); bad.code == 0 {
@@ -217,11 +217,11 @@ func verifyPortableAcceptance(t *testing.T, p *deliveryProject, rev string) {
 
 // Keep the production binaries unmodified. The disposable controller uses
 // the real node relay with a fixture for the external WhoIs service.
-func portableController(t *testing.T, p *deliveryProject, secret string) (func() *orreryProcess, string) {
+func portableController(t *testing.T, p *deliveryProject, secret string) (func() *vadaProcess, string) {
 	t.Helper()
 	name := relayController(t)
 	addr := unusedAddress(t)
-	return func() *orreryProcess {
+	return func() *vadaProcess {
 		args := []string{
 			"-L",
 			p.server,
@@ -248,7 +248,7 @@ func portableController(t *testing.T, p *deliveryProject, secret string) (func()
 	}, addr
 }
 
-// relayController builds an orreryd that has the fixture identity, once for the test binaries, and returns its name among
+// relayController builds an vadad that has the fixture identity, once for the test binaries, and returns its name among
 // them.
 func relayController(t *testing.T) string {
 	t.Helper()
@@ -314,7 +314,7 @@ func (p *deliveryProject) destinationWithDefault(t *testing.T, name string) stri
 	}
 	writeFile(
 		t,
-		filepath.Join(p.root, "config", "orrery", "hosts.toml"),
+		filepath.Join(p.root, "config", "vada", "hosts.toml"),
 		prefix+"name = \""+testHost+"\"\n[[hosts]]\nname = \"destination\"\naddress = \"fixture-node:1\"\n",
 		0o600,
 	)

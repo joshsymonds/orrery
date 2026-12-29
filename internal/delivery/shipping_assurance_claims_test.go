@@ -10,7 +10,7 @@ import (
 
 	"github.com/joshsymonds/vada/internal/delivery/assurance"
 	"github.com/joshsymonds/vada/internal/delivery/guidance"
-	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
+	v1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
 )
 
 // A member's own Release resumes what a shared one planned and failed on. A

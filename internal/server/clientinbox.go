@@ -9,10 +9,10 @@ import (
 	"connectrpc.com/connect"
 
 	"github.com/joshsymonds/vada/internal/clientinbox"
-	enginev1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
-	"github.com/joshsymonds/vada/internal/gen/orrery/engine/v1/enginev1connect"
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
-	"github.com/joshsymonds/vada/internal/gen/orrery/v1/orreryv1connect"
+	enginev1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
+	"github.com/joshsymonds/vada/internal/gen/vada/engine/v1/enginev1connect"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
+	"github.com/joshsymonds/vada/internal/gen/vada/v1/vadav1connect"
 	"github.com/joshsymonds/vada/internal/push"
 )
 
@@ -51,9 +51,9 @@ func registerClientInbox(mux *http.ServeMux, cfg Config) (string, string) {
 	handlers.SetAckAlerts(forward.ackAlerts)
 	handlers.SetAckConversations(forward.ackConversations)
 
-	devicesPath, devices := orreryv1connect.NewDevicesHandler(handlers.Serve(), cfg.HandlerOptions...)
+	devicesPath, devices := vadav1connect.NewDevicesHandler(handlers.Serve(), cfg.HandlerOptions...)
 	mux.Handle(devicesPath, devices)
-	inboxPath, inbox := orreryv1connect.NewInboxHandler(handlers.Serve(), cfg.HandlerOptions...)
+	inboxPath, inbox := vadav1connect.NewInboxHandler(handlers.Serve(), cfg.HandlerOptions...)
 	mux.Handle(inboxPath, withResponseWriter(inbox))
 	return devicesPath, inboxPath
 }
@@ -64,8 +64,8 @@ func registerClientInbox(mux *http.ServeMux, cfg Config) (string, string) {
 func (f clientInboxForward) register(
 	ctx context.Context,
 	caller clientinbox.Caller,
-	req *orreryv1.DevicesRegisterRequest,
-) (*orreryv1.DevicesRegisterResponse, error) {
+	req *vadav1.DevicesRegisterRequest,
+) (*vadav1.DevicesRegisterResponse, error) {
 	if f.devices == nil {
 		return nil, listError(connect.CodeUnavailable, clientInboxUnavailable)
 	}
@@ -99,8 +99,8 @@ func (f clientInboxForward) register(
 func (f clientInboxForward) take(
 	ctx context.Context,
 	caller clientinbox.Caller,
-	req *orreryv1.InboxTakeRequest,
-	send func(*orreryv1.InboxTakeResponse) error,
+	req *vadav1.InboxTakeRequest,
+	send func(*vadav1.InboxTakeResponse) error,
 ) error {
 	if f.inbox == nil {
 		return listError(connect.CodeUnavailable, clientInboxUnavailable)
@@ -134,8 +134,8 @@ func (f clientInboxForward) take(
 func (f clientInboxForward) list(
 	ctx context.Context,
 	caller clientinbox.Caller,
-	req *orreryv1.InboxListRequest,
-) (*orreryv1.InboxListResponse, error) {
+	req *vadav1.InboxListRequest,
+) (*vadav1.InboxListResponse, error) {
 	if f.inbox == nil {
 		return nil, listError(connect.CodeUnavailable, clientInboxUnavailable)
 	}
@@ -155,8 +155,8 @@ func (f clientInboxForward) list(
 func (f clientInboxForward) send(
 	ctx context.Context,
 	caller clientinbox.Caller,
-	req *orreryv1.InboxSendRequest,
-) (*orreryv1.InboxSendResponse, error) {
+	req *vadav1.InboxSendRequest,
+) (*vadav1.InboxSendResponse, error) {
 	if f.inbox == nil {
 		return nil, listError(connect.CodeUnavailable, clientInboxUnavailable)
 	}
@@ -173,26 +173,26 @@ func (f clientInboxForward) send(
 
 // ackThrough forwards the through field of an Ack to the engine's Inbox.Ack.
 func (f clientInboxForward) ackThrough(ctx context.Context, caller clientinbox.Caller, through int64) error {
-	return f.ack(ctx, caller, &orreryv1.InboxAckRequest{Through: through})
+	return f.ack(ctx, caller, &vadav1.InboxAckRequest{Through: through})
 }
 
 // ackAlerts forwards the alerts field of an Ack to the engine's Inbox.Ack.
-func (f clientInboxForward) ackAlerts(ctx context.Context, caller clientinbox.Caller, acks []*orreryv1.AlertAck) error {
-	return f.ack(ctx, caller, &orreryv1.InboxAckRequest{Alerts: acks})
+func (f clientInboxForward) ackAlerts(ctx context.Context, caller clientinbox.Caller, acks []*vadav1.AlertAck) error {
+	return f.ack(ctx, caller, &vadav1.InboxAckRequest{Alerts: acks})
 }
 
 // ackConversations forwards the conversations field of an Ack to the engine's Inbox.Ack.
 func (f clientInboxForward) ackConversations(
 	ctx context.Context,
 	caller clientinbox.Caller,
-	acks []*orreryv1.ConversationAck,
+	acks []*vadav1.ConversationAck,
 ) error {
-	return f.ack(ctx, caller, &orreryv1.InboxAckRequest{Conversations: acks})
+	return f.ack(ctx, caller, &vadav1.InboxAckRequest{Conversations: acks})
 }
 
 // ack forwards the one field of an Ack that req carries, for the caller's login and device, to the engine's Inbox.Ack
 // under the timeout.
-func (f clientInboxForward) ack(ctx context.Context, caller clientinbox.Caller, req *orreryv1.InboxAckRequest) error {
+func (f clientInboxForward) ack(ctx context.Context, caller clientinbox.Caller, req *vadav1.InboxAckRequest) error {
 	if f.inbox == nil {
 		return listError(connect.CodeUnavailable, clientInboxUnavailable)
 	}

@@ -14,7 +14,7 @@ import {
   type ConversationItem,
   type ConversationState,
   type Pane,
-} from "./gen/orrery/v1/orrery_pb";
+} from "./gen/vada/v1/vada_pb";
 import { type Row } from "./rows";
 
 // The dock's facts, read from fixed stream fixtures. Each test's name starts with its group token, DockState.

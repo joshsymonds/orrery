@@ -57,7 +57,7 @@ func TestDeliveryResumptionAcceptance(t *testing.T) {
 
 func TestDeliveryResumptionDoneQuestion(t *testing.T) {
 	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	e := p.direct(t, "")
 	e.act(
@@ -97,7 +97,7 @@ func TestDeliveryResumptionMessages(t *testing.T) {
 
 func TestDeliveryResumptionRetarget(t *testing.T) {
 	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	p.repair(t)
 	p.accept(t)
@@ -165,7 +165,7 @@ func TestDeliveryResumptionContribution(t *testing.T) {
 }
 func TestDeliveryResumptionReviewWait(t *testing.T) {
 	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	e := p.direct(t, "")
 	e.commit(t, "sed -i 's/:-null/-/' list")
@@ -184,7 +184,7 @@ func TestDeliveryResumptionReviewWait(t *testing.T) {
 
 func TestDeliveryResumptionObsoleteQuestion(t *testing.T) {
 	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	p.agree(t)
 	d := p.next(t, "Director", "agreement")
@@ -209,7 +209,7 @@ func TestDeliveryResumptionObsoleteQuestion(t *testing.T) {
 		t.Fatal(b)
 	}
 	wantExit(t, daemon.stop(t), 0)
-	daemon = p.startOrreryd(t, true)
+	daemon = p.startVadad(t, true)
 	c, b = p.request(
 		t,
 		"Control",

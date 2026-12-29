@@ -252,17 +252,17 @@ type NoticeHistory struct {
 	ClearedReason string
 }
 
-type OrreryInternalCommitToken struct {
+type VadaInternalCommitToken struct {
 	Token string
 }
 
-type OrreryInternalControllerSchema struct {
+type VadaInternalControllerSchema struct {
 	Singleton bool
 	Version   int64
 	Digest    string
 }
 
-type OrreryInternalStreamHead struct {
+type VadaInternalStreamHead struct {
 	Stream string
 	High   int64
 }

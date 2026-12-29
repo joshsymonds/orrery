@@ -21,7 +21,7 @@ import (
 const (
 	eventWakeStep      = "wake-wiring-step"
 	eventWakeStepEvent = "step:" + eventWakeStep
-	eventWakePaneID    = "orrery-wake-pane"
+	eventWakePaneID    = "vada-wake-pane"
 	// eventWakeSignals sizes the channel each pass count fills, so a round never waits on a test that is not reading it.
 	eventWakeSignals = 64
 	// eventWakeRounds bounds the caller-event rounds a test awaits for a mark.
@@ -45,7 +45,7 @@ func startEventWakeHost(
 	// The fake sessions inherit the process's environment. Keep them off the configuration of whoever runs the tests.
 	t.Setenv("XDG_CONFIG_HOME", getenv("XDG_CONFIG_HOME"))
 	opts := options{
-		socket:            filepath.Join(filepath.Dir(path), "orreryd.sock"),
+		socket:            filepath.Join(filepath.Dir(path), "vadad.sock"),
 		claude:            testClaude(t),
 		sessionShell:      testShell(t),
 		callerEventPassed: func() { rig.passed <- struct{}{} },

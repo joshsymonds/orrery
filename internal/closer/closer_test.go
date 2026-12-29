@@ -39,7 +39,7 @@ func closerServer(t *testing.T) *tmuxctl.Client {
 	if _, err := rand.Read(suffix[:]); err != nil {
 		t.Fatalf("random server name: %v", err)
 	}
-	name := fmt.Sprintf("orrery-test-closer-%d-%x", os.Getpid(), suffix)
+	name := fmt.Sprintf("vada-test-closer-%d-%x", os.Getpid(), suffix)
 	client, err := tmuxctl.New(tmuxctl.Server{Name: name})
 	if err != nil {
 		t.Fatalf("New(Name=%q): %v", name, err)
@@ -384,7 +384,7 @@ func TestPlanPaneKeepsClientWhenSessionKeepsAnotherPane(t *testing.T) {
 	}
 }
 
-// setSessionDir sets @orrery_dir on the session name to dir, as the shell package does for its session.
+// setSessionDir sets @vada_dir on the session name to dir, as the shell package does for its session.
 func setSessionDir(t *testing.T, client *tmuxctl.Client, name, dir string) {
 	t.Helper()
 	if _, err := client.Run(t.Context(), "set-option", "-t", "="+name+":", protocol.OptionDir, dir); err != nil {
@@ -507,7 +507,7 @@ func TestPlanProjectWithoutSessionIsError(t *testing.T) {
 
 func TestPlanProjectWithEmptyDirIsErrorAndPlansNothing(t *testing.T) {
 	client := closerServer(t)
-	// Two sessions with no @orrery_dir, in different directories: a close of "" must not select them.
+	// Two sessions with no @vada_dir, in different directories: a close of "" must not select them.
 	newSession(t, client, "plain", t.TempDir())
 	newSession(t, client, "gone", t.TempDir())
 	newSession(t, client, "proj", t.TempDir())

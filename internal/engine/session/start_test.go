@@ -20,7 +20,7 @@ import (
 // the test, records the sleep's pid in grandchild.pid, and then waits in a loop. Both files land in
 // its working directory and are written under a temporary name and renamed, so a reader never sees a
 // partial file; argv is in place before grandchild.pid appears.
-const grandchildClaude = `printf '%s\n' "$ORRERY_SESSION" "$*" > argv.tmp && mv argv.tmp argv
+const grandchildClaude = `printf '%s\n' "$VADA_SESSION" "$*" > argv.tmp && mv argv.tmp argv
 sleep 600 &
 echo $! > grandchild.pid.tmp && mv grandchild.pid.tmp grandchild.pid
 while :; do sleep 0.1; done

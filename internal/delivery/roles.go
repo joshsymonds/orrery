@@ -6,7 +6,7 @@ import (
 	"path/filepath"
 	"slices"
 
-	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
+	v1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
 )
 
 func projectRole(i *v1.Invocation) bool {

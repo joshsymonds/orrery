@@ -10,7 +10,7 @@ import (
 	"connectrpc.com/connect"
 
 	"github.com/joshsymonds/vada/internal/clientinbox"
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
 	"github.com/joshsymonds/vada/internal/store"
 )
 
@@ -82,8 +82,8 @@ func TestConversationAckCoalesced(t *testing.T) {
 		st := &countingStore{}
 		_, inbox := serveClients(t, newAckHandlers(st))
 
-		_, err := inbox.Ack(ctx, withServeHeaders(connect.NewRequest(&orreryv1.InboxAckRequest{
-			Conversations: []*orreryv1.ConversationAck{
+		_, err := inbox.Ack(ctx, withServeHeaders(connect.NewRequest(&vadav1.InboxAckRequest{
+			Conversations: []*vadav1.ConversationAck{
 				{Session: "vada-1", Transcript: "transcript-1", Seq: 4},
 				{Pane: "%3", Host: "host-a", Transcript: "transcript-2", Seq: 9},
 				{Session: "vada-2", Transcript: "transcript-3", Seq: 2},
@@ -114,11 +114,11 @@ func TestConversationAckCoalesced(t *testing.T) {
 		h.SetTake(func(
 			_ context.Context,
 			_ clientinbox.Caller,
-			_ *orreryv1.InboxTakeRequest,
-			send func(*orreryv1.InboxTakeResponse) error,
+			_ *vadav1.InboxTakeRequest,
+			send func(*vadav1.InboxTakeResponse) error,
 		) error {
 			for seq := int64(1); seq <= frames; seq++ {
-				if err := send(&orreryv1.InboxTakeResponse{Seq: seq}); err != nil {
+				if err := send(&vadav1.InboxTakeResponse{Seq: seq}); err != nil {
 					return err
 				}
 			}
@@ -126,7 +126,7 @@ func TestConversationAckCoalesced(t *testing.T) {
 		})
 		_, inbox := serveClients(t, h)
 
-		items, err := drainServeTake(ctx, inbox, withServeHeaders(connect.NewRequest(&orreryv1.InboxTakeRequest{})))
+		items, err := drainServeTake(ctx, inbox, withServeHeaders(connect.NewRequest(&vadav1.InboxTakeRequest{})))
 		if err != nil || len(items) != frames {
 			t.Fatalf("Inbox.Take = %d items, %v; want %d items", len(items), err, frames)
 		}
@@ -136,8 +136,8 @@ func TestConversationAckCoalesced(t *testing.T) {
 
 		// An Ack after the stream makes its one write, so the store is wired and the empty count above is not a
 		// store that never counts.
-		_, err = inbox.Ack(ctx, withServeHeaders(connect.NewRequest(&orreryv1.InboxAckRequest{
-			Conversations: []*orreryv1.ConversationAck{{Session: "vada-1", Transcript: "transcript-1", Seq: frames}},
+		_, err = inbox.Ack(ctx, withServeHeaders(connect.NewRequest(&vadav1.InboxAckRequest{
+			Conversations: []*vadav1.ConversationAck{{Session: "vada-1", Transcript: "transcript-1", Seq: frames}},
 		})))
 		if err != nil {
 			t.Fatalf("Inbox.Ack = %v, want nil", err)
@@ -156,25 +156,25 @@ func TestConversationAckRefusesWholeCall(t *testing.T) {
 	ctx := context.Background()
 	for _, tc := range []struct {
 		name string
-		bad  *orreryv1.ConversationAck
+		bad  *vadav1.ConversationAck
 	}{
 		{
 			name: "names both a session and a pane",
-			bad: &orreryv1.ConversationAck{
+			bad: &vadav1.ConversationAck{
 				Session: "vada-1", Pane: "%3", Host: "host-a", Transcript: "transcript-1", Seq: 4,
 			},
 		},
 		{
 			name: "names neither a session nor a pane",
-			bad:  &orreryv1.ConversationAck{Transcript: "transcript-1", Seq: 4},
+			bad:  &vadav1.ConversationAck{Transcript: "transcript-1", Seq: 4},
 		},
 		{
 			name: "names a pane without its host",
-			bad:  &orreryv1.ConversationAck{Pane: "%3", Transcript: "transcript-1", Seq: 4},
+			bad:  &vadav1.ConversationAck{Pane: "%3", Transcript: "transcript-1", Seq: 4},
 		},
 		{
 			name: "has an empty transcript",
-			bad:  &orreryv1.ConversationAck{Session: "vada-1", Seq: 4},
+			bad:  &vadav1.ConversationAck{Session: "vada-1", Seq: 4},
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -182,9 +182,9 @@ func TestConversationAckRefusesWholeCall(t *testing.T) {
 			st := &countingStore{}
 			_, inbox := serveClients(t, newAckHandlers(st))
 
-			valid := &orreryv1.ConversationAck{Session: "vada-2", Transcript: "transcript-2", Seq: 4}
-			_, err := inbox.Ack(ctx, withServeHeaders(connect.NewRequest(&orreryv1.InboxAckRequest{
-				Conversations: []*orreryv1.ConversationAck{valid, tc.bad},
+			valid := &vadav1.ConversationAck{Session: "vada-2", Transcript: "transcript-2", Seq: 4}
+			_, err := inbox.Ack(ctx, withServeHeaders(connect.NewRequest(&vadav1.InboxAckRequest{
+				Conversations: []*vadav1.ConversationAck{valid, tc.bad},
 			})))
 			if connect.CodeOf(err) != connect.CodeInvalidArgument {
 				t.Errorf("Inbox.Ack = %v, want code %v", err, connect.CodeInvalidArgument)

@@ -32,7 +32,7 @@ class ServerSettings(context: Context, private val defaultUrl: String = BuildCon
     }
 
     private companion object {
-        const val PREFERENCES_NAME = "orrery-settings"
+        const val PREFERENCES_NAME = "vada-settings"
         const val SERVER_URL_KEY = "server-url"
     }
 }

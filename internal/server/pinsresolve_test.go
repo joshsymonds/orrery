@@ -7,7 +7,7 @@ import (
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/proto"
 
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
 	"github.com/joshsymonds/vada/internal/store"
 )
 
@@ -53,13 +53,13 @@ func seedPinsResolvePins(t *testing.T, h pinsTestHarness, accounts pinsResolveAc
 		{pinsResolveWork, accounts.alpha},
 		{pinsResolveGlobex, accounts.beta},
 	} {
-		if _, err := h.Pins.Put(t.Context(), connect.NewRequest(&orreryv1.PinsPutRequest{
+		if _, err := h.Pins.Put(t.Context(), connect.NewRequest(&vadav1.PinsPutRequest{
 			Dir: pin.dir, Account: pin.account,
 		})); err != nil {
 			t.Fatalf("Put %s: %v", pin.dir, err)
 		}
 	}
-	if _, err := h.Accounts.SetDefault(t.Context(), connect.NewRequest(&orreryv1.AccountsSetDefaultRequest{
+	if _, err := h.Accounts.SetDefault(t.Context(), connect.NewRequest(&vadav1.AccountsSetDefaultRequest{
 		Account: accounts.gamma,
 	})); err != nil {
 		t.Fatalf("SetDefault: %v", err)
@@ -117,7 +117,7 @@ func seedPinsResolveOtherHost(t *testing.T, h pinsTestHarness) {
 }
 
 // pinsResolveOf asks h's Pins service to resolve req and returns its entries, failing t unless it answers.
-func pinsResolveOf(t *testing.T, h pinsTestHarness, req *orreryv1.PinsResolveRequest) []*orreryv1.PinsResolveEntry {
+func pinsResolveOf(t *testing.T, h pinsTestHarness, req *vadav1.PinsResolveRequest) []*vadav1.PinsResolveEntry {
 	t.Helper()
 	resolved, err := h.Pins.Resolve(t.Context(), connect.NewRequest(req))
 	if err != nil {
@@ -127,12 +127,12 @@ func pinsResolveOf(t *testing.T, h pinsTestHarness, req *orreryv1.PinsResolveReq
 }
 
 // pinsResolveEntry returns the entry a Resolve test expects for dir.
-func pinsResolveEntry(dir, account, pin string, pinned bool, moves int64) *orreryv1.PinsResolveEntry {
-	return &orreryv1.PinsResolveEntry{Dir: dir, Account: account, Pin: pin, Pinned: pinned, Moves: moves}
+func pinsResolveEntry(dir, account, pin string, pinned bool, moves int64) *vadav1.PinsResolveEntry {
+	return &vadav1.PinsResolveEntry{Dir: dir, Account: account, Pin: pin, Pinned: pinned, Moves: moves}
 }
 
 // assertPinsResolveEntries fails t unless got holds the want entries, in order.
-func assertPinsResolveEntries(t *testing.T, got []*orreryv1.PinsResolveEntry, want ...*orreryv1.PinsResolveEntry) {
+func assertPinsResolveEntries(t *testing.T, got []*vadav1.PinsResolveEntry, want ...*vadav1.PinsResolveEntry) {
 	t.Helper()
 	if len(got) != len(want) {
 		t.Fatalf("Resolve answered %d entries, want %d: %v", len(got), len(want), got)
@@ -151,7 +151,7 @@ func TestPinsResolveAnswersEachDirectoryByItsPin(t *testing.T) {
 	tests := []struct {
 		name string
 		dir  string
-		want *orreryv1.PinsResolveEntry
+		want *vadav1.PinsResolveEntry
 	}{
 		{
 			"deeper pin holds its directory", pinsResolveAPI,
@@ -180,7 +180,7 @@ func TestPinsResolveAnswersEachDirectoryByItsPin(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := pinsResolveOf(t, h, &orreryv1.PinsResolveRequest{Dir: tt.dir})
+			got := pinsResolveOf(t, h, &vadav1.PinsResolveRequest{Dir: tt.dir})
 			assertPinsResolveEntries(t, got, tt.want)
 		})
 	}
@@ -193,13 +193,13 @@ func TestPinsResolveParentsAnswerUpToHome(t *testing.T) {
 
 	// Without parents a request answers its directory alone.
 	assertPinsResolveEntries(t,
-		pinsResolveOf(t, h, &orreryv1.PinsResolveRequest{Dir: pinsResolveAPI}),
+		pinsResolveOf(t, h, &vadav1.PinsResolveRequest{Dir: pinsResolveAPI}),
 		pinsResolveEntry(pinsResolveAPI, accounts.beta, pinsResolveGlobex, false, 1),
 	)
 
 	// With parents, each parent comes after dir, nearest first, up to and including home.
 	assertPinsResolveEntries(t,
-		pinsResolveOf(t, h, &orreryv1.PinsResolveRequest{Dir: pinsResolveAPI, Parents: true}),
+		pinsResolveOf(t, h, &vadav1.PinsResolveRequest{Dir: pinsResolveAPI, Parents: true}),
 		pinsResolveEntry(pinsResolveAPI, accounts.beta, pinsResolveGlobex, false, 1),
 		pinsResolveEntry(pinsResolveGlobex, accounts.beta, pinsResolveGlobex, true, 0),
 		pinsResolveEntry(pinsResolveWork, accounts.alpha, pinsResolveWork, true, 0),
@@ -208,11 +208,11 @@ func TestPinsResolveParentsAnswerUpToHome(t *testing.T) {
 
 	// A directory outside home has no parents, and home has none above it.
 	assertPinsResolveEntries(t,
-		pinsResolveOf(t, h, &orreryv1.PinsResolveRequest{Dir: pinsResolveOutside, Parents: true}),
+		pinsResolveOf(t, h, &vadav1.PinsResolveRequest{Dir: pinsResolveOutside, Parents: true}),
 		pinsResolveEntry(pinsResolveOutside, accounts.gamma, "", false, 0),
 	)
 	assertPinsResolveEntries(t,
-		pinsResolveOf(t, h, &orreryv1.PinsResolveRequest{Dir: pinsResolveHome, Parents: true}),
+		pinsResolveOf(t, h, &vadav1.PinsResolveRequest{Dir: pinsResolveHome, Parents: true}),
 		pinsResolveEntry(pinsResolveHome, accounts.gamma, "", false, 1),
 	)
 }
@@ -225,7 +225,7 @@ func TestPinsResolveKnownAnswersEveryDirectoryVadaKnows(t *testing.T) {
 	// The directory asked for comes first, then the pane, headless and step directories in order, then the pins. A
 	// directory the list names twice is answered once, at its first place.
 	assertPinsResolveEntries(t,
-		pinsResolveOf(t, h, &orreryv1.PinsResolveRequest{Dir: pinsResolveWork, Parents: true, Known: true}),
+		pinsResolveOf(t, h, &vadav1.PinsResolveRequest{Dir: pinsResolveWork, Parents: true, Known: true}),
 		pinsResolveEntry(pinsResolveWork, accounts.alpha, pinsResolveWork, true, 0),
 		pinsResolveEntry(pinsResolveHome, accounts.gamma, "", false, 1),
 		pinsResolveEntry(pinsResolveAcmeApp, accounts.alpha, pinsResolveWork, false, 1),
@@ -236,7 +236,7 @@ func TestPinsResolveKnownAnswersEveryDirectoryVadaKnows(t *testing.T) {
 	)
 
 	assertPinsResolveEntries(t,
-		pinsResolveOf(t, h, &orreryv1.PinsResolveRequest{Dir: pinsResolveNotes, Known: true}),
+		pinsResolveOf(t, h, &vadav1.PinsResolveRequest{Dir: pinsResolveNotes, Known: true}),
 		pinsResolveEntry(pinsResolveNotes, accounts.gamma, "", false, 0),
 		pinsResolveEntry(pinsResolveAcmeApp, accounts.alpha, pinsResolveWork, false, 1),
 		pinsResolveEntry(pinsResolveRun, accounts.gamma, "", false, 1),
@@ -251,7 +251,7 @@ func TestPinsResolveOtherHostSessionNeitherCountedNorOffered(t *testing.T) {
 	h, accounts := newPinsResolveHarness(t)
 	seedPinsResolvePins(t, h, accounts)
 	seedPinsResolveConversations(t, h)
-	req := &orreryv1.PinsResolveRequest{Dir: pinsResolveWorkshp, Parents: true, Known: true}
+	req := &vadav1.PinsResolveRequest{Dir: pinsResolveWorkshp, Parents: true, Known: true}
 	before := pinsResolveOf(t, h, req)
 
 	// The other host's headless session, pane and step lie under /home/ada/Workshop, which the default holds. Were
@@ -274,7 +274,7 @@ func TestPinsResolveRefusesADirectoryThatIsNotClean(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.dir, func(t *testing.T) {
-			_, err := h.Pins.Resolve(t.Context(), connect.NewRequest(&orreryv1.PinsResolveRequest{
+			_, err := h.Pins.Resolve(t.Context(), connect.NewRequest(&vadav1.PinsResolveRequest{
 				Dir: tt.dir, Parents: true, Known: true,
 			}))
 			assertConnectError(t, err, connect.CodeInvalidArgument, tt.message)

@@ -12,13 +12,13 @@ import io.github.joshsymonds.vada.api.VadaClient
 import io.github.joshsymonds.vada.api.Reply
 import io.github.joshsymonds.vada.api.StreamEnd
 import io.github.joshsymonds.vada.awaitUntil
-import io.github.joshsymonds.orrery.gen.orrery.v1.BackgroundTask as BackgroundTaskProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.ConversationState
-import io.github.joshsymonds.orrery.gen.orrery.v1.HeadlessSession
-import io.github.joshsymonds.orrery.gen.orrery.v1.Pane as PaneProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.PanesListResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.SessionsWatchConversationResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.WatchConversationResponse
+import io.github.joshsymonds.vada.gen.vada.v1.BackgroundTask as BackgroundTaskProto
+import io.github.joshsymonds.vada.gen.vada.v1.ConversationState
+import io.github.joshsymonds.vada.gen.vada.v1.HeadlessSession
+import io.github.joshsymonds.vada.gen.vada.v1.Pane as PaneProto
+import io.github.joshsymonds.vada.gen.vada.v1.PanesListResponse
+import io.github.joshsymonds.vada.gen.vada.v1.SessionsWatchConversationResponse
+import io.github.joshsymonds.vada.gen.vada.v1.WatchConversationResponse
 import io.github.joshsymonds.vada.mainThreadComposeRule
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -43,9 +43,9 @@ class SheetBracketTest {
         const val TASK_DESCRIPTION = "Map the synthetic rail"
         const val LINE_TAG = "activity:$TASK_ID"
         const val REPOSITORY = "/home/user/lighthouse"
-        const val WATCH_PATH = "/orrery.v1.Sessions/WatchConversation"
-        const val PANE_WATCH_PATH = "/orrery.v1.Panes/WatchConversation"
-        const val PANES_PATH = "/orrery.v1.Panes/List"
+        const val WATCH_PATH = "/vada.v1.Sessions/WatchConversation"
+        const val PANE_WATCH_PATH = "/vada.v1.Panes/WatchConversation"
+        const val PANES_PATH = "/vada.v1.Panes/List"
     }
 
     @get:Rule

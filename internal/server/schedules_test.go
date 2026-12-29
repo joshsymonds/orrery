@@ -10,15 +10,15 @@ import (
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/proto"
 
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
-	"github.com/joshsymonds/vada/internal/gen/orrery/v1/orreryv1connect"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
+	"github.com/joshsymonds/vada/internal/gen/vada/v1/vadav1connect"
 	"github.com/joshsymonds/vada/internal/protocol"
 	"github.com/joshsymonds/vada/internal/server"
 )
 
 // fakeSchedules stands in for vadad's Schedules. It records each write it is sent and whether it came as the page's.
 type fakeSchedules struct {
-	orreryv1connect.SchedulesClient
+	vadav1connect.SchedulesClient
 	sent []proto.Message
 	page []string
 	err  error
@@ -30,20 +30,20 @@ func (f *fakeSchedules) take(msg proto.Message, header http.Header) error {
 }
 
 func (f *fakeSchedules) Create(
-	_ context.Context, req *connect.Request[orreryv1.SchedulesCreateRequest],
-) (*connect.Response[orreryv1.SchedulesCreateResponse], error) {
-	return connect.NewResponse(&orreryv1.SchedulesCreateResponse{}), f.take(req.Msg, req.Header())
+	_ context.Context, req *connect.Request[vadav1.SchedulesCreateRequest],
+) (*connect.Response[vadav1.SchedulesCreateResponse], error) {
+	return connect.NewResponse(&vadav1.SchedulesCreateResponse{}), f.take(req.Msg, req.Header())
 }
 
 func (f *fakeSchedules) Update(
-	_ context.Context, req *connect.Request[orreryv1.SchedulesUpdateRequest],
-) (*connect.Response[orreryv1.SchedulesUpdateResponse], error) {
-	return connect.NewResponse(&orreryv1.SchedulesUpdateResponse{}), f.take(req.Msg, req.Header())
+	_ context.Context, req *connect.Request[vadav1.SchedulesUpdateRequest],
+) (*connect.Response[vadav1.SchedulesUpdateResponse], error) {
+	return connect.NewResponse(&vadav1.SchedulesUpdateResponse{}), f.take(req.Msg, req.Header())
 }
 
 // schedulesPage returns the page's Schedules client over a serve that forwards to schedules. It has no fleet, since
 // vadad does the asking.
-func schedulesPage(t *testing.T, schedules orreryv1connect.SchedulesClient) orreryv1connect.SchedulesClient {
+func schedulesPage(t *testing.T, schedules vadav1connect.SchedulesClient) vadav1connect.SchedulesClient {
 	t.Helper()
 	handler, err := server.New(server.Config{
 		Logins: []string{allowedLogin}, Tmux: newTmuxClient(t), Push: newPushStore(t), Schedules: schedules,
@@ -52,7 +52,7 @@ func schedulesPage(t *testing.T, schedules orreryv1connect.SchedulesClient) orre
 		t.Fatal(err)
 	}
 	client, base := guardedClient(t, handler)
-	return orreryv1connect.NewSchedulesClient(client, base)
+	return vadav1connect.NewSchedulesClient(client, base)
 }
 
 // The page's writes reach vadad whole and marked as the page's, which is what holds them to the page's folders.
@@ -61,11 +61,11 @@ func TestSchedulesForwardsWritesAsThePages(t *testing.T) {
 	fake := &fakeSchedules{}
 	page := schedulesPage(t, fake)
 	host, title := "b", "New title"
-	create := &orreryv1.SchedulesCreateRequest{
-		Project: &orreryv1.ScheduleProject{Host: host, Dir: "/srv/alpha"}, Title: "Look", Prompt: "Look.",
-		Overrides: &orreryv1.ScheduleOverrides{Host: &host},
+	create := &vadav1.SchedulesCreateRequest{
+		Project: &vadav1.ScheduleProject{Host: host, Dir: "/srv/alpha"}, Title: "Look", Prompt: "Look.",
+		Overrides: &vadav1.ScheduleOverrides{Host: &host},
 	}
-	update := &orreryv1.SchedulesUpdateRequest{Id: "s1", Version: 3, Title: &title}
+	update := &vadav1.SchedulesUpdateRequest{Id: "s1", Version: 3, Title: &title}
 	if _, err := page.Create(t.Context(), connect.NewRequest(create)); err != nil {
 		t.Fatal(err)
 	}
@@ -85,10 +85,10 @@ func TestSchedulesAnswersWithTheReason(t *testing.T) {
 	t.Parallel()
 	const reason = "the schedule changed since it was read"
 	page := schedulesPage(t, &fakeSchedules{err: connect.NewError(connect.CodeFailedPrecondition, errors.New(reason))})
-	_, err := page.Update(t.Context(), connect.NewRequest(&orreryv1.SchedulesUpdateRequest{Id: "s1", Version: 1}))
+	_, err := page.Update(t.Context(), connect.NewRequest(&vadav1.SchedulesUpdateRequest{Id: "s1", Version: 1}))
 	assertConnectError(t, err, connect.CodeFailedPrecondition, reason)
 
-	_, err = schedulesPage(t, nil).List(t.Context(), connect.NewRequest(&orreryv1.SchedulesListRequest{}))
+	_, err = schedulesPage(t, nil).List(t.Context(), connect.NewRequest(&vadav1.SchedulesListRequest{}))
 	assertConnectError(t, err, connect.CodeUnavailable, "schedule service unavailable")
 }
 

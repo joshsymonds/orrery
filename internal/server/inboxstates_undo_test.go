@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/joshsymonds/vada/internal/gen/orrery/v1/orreryv1connect"
+	"github.com/joshsymonds/vada/internal/gen/vada/v1/vadav1connect"
 	"github.com/joshsymonds/vada/internal/store"
 )
 
@@ -54,7 +54,7 @@ func pickStates[V any](states map[string]V, ids ...string) map[string]V {
 // with, and fails the test unless they give the ended states wantEnded and the archived flags wantArchived, by id. Each
 // map names both rows. The rows of the other cases are not this case's.
 func expectUndoListed(
-	t *testing.T, sessions orreryv1connect.SessionsClient, step, pane, headless string,
+	t *testing.T, sessions vadav1connect.SessionsClient, step, pane, headless string,
 	wantEnded map[string]endedRowState, wantArchived map[string]bool,
 ) {
 	t.Helper()

@@ -20,13 +20,13 @@ import {
   MessageReceiptSchema,
   type MessageReceipt,
   ReceiptState,
-} from "./gen/orrery/v1/inbox_pb";
-import type { AnswerRequest, SayRequest, SendKeysRequest, SendTextRequest } from "./gen/orrery/v1/orrery_pb";
+} from "./gen/vada/v1/inbox_pb";
+import type { AnswerRequest, SayRequest, SendKeysRequest, SendTextRequest } from "./gen/vada/v1/vada_pb";
 import { codeName, createOutbox, type Outbox, type OutboxBody } from "./outbox";
 
 // inboxSendPath is the procedure every message the page sends is sent by. A test's fake server records each message under it,
 // as its JSON, so a test asserts what the page sent through Inbox.Send.
-export const inboxSendPath = "/orrery.v1.Inbox/Send";
+export const inboxSendPath = "/vada.v1.Inbox/Send";
 
 // Handler is the handler of one old call the fake carries a body to. It returns the call's response, which says it is
 // queued by queued: true, or throws the error the call fails with.

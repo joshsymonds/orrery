@@ -17,9 +17,9 @@ import (
 	"github.com/joshsymonds/vada/internal/clientinbox/clientinboxtest"
 	"github.com/joshsymonds/vada/internal/enginehost"
 	"github.com/joshsymonds/vada/internal/fleetctl"
-	enginev1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
-	fleetv1 "github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1"
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
+	enginev1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
+	fleetv1 "github.com/joshsymonds/vada/internal/gen/vada/fleet/v1"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
 	"github.com/joshsymonds/vada/internal/protocol"
 	"github.com/joshsymonds/vada/internal/store"
 	"github.com/joshsymonds/vada/internal/waittest"
@@ -58,7 +58,7 @@ type sendFixture struct {
 func newSendFixture(path string, getenv func(string) string) sendFixture {
 	registry := clientinboxtest.NewRegistry()
 	// A web device, whose client name the pane sends record: a pane send names its client, which may not be empty.
-	registry.SetDevice(&orreryv1.Device{Id: sendDevice, User: sendLogin, Kind: orreryv1.DeviceKind_DEVICE_KIND_WEB})
+	registry.SetDevice(&vadav1.Device{Id: sendDevice, User: sendLogin, Kind: vadav1.DeviceKind_DEVICE_KIND_WEB})
 	return sendFixture{
 		path:     path,
 		getenv:   getenv,
@@ -92,7 +92,7 @@ func (k sendKeeper) SendMessage(
 func startSendHost(t *testing.T, st *store.Store, fx sendFixture) (*sessionHost, func()) {
 	t.Helper()
 	opts := options{
-		socket:        filepath.Join(filepath.Dir(fx.path), "orreryd.sock"),
+		socket:        filepath.Join(filepath.Dir(fx.path), "vadad.sock"),
 		claude:        testClaude(t),
 		sessionShell:  testShell(t),
 		clients:       fx.registry,
@@ -132,26 +132,26 @@ func startSendSession(t *testing.T, host *sessionHost) string {
 }
 
 // sayClientMessage returns a say to session, the first message of the test, with device sequence number 1.
-func sayClientMessage(session string) *orreryv1.ClientMessage {
-	return &orreryv1.ClientMessage{Id: sayMessageID, DeviceSeq: 1, Body: &orreryv1.ClientMessage_Say{
-		Say: &orreryv1.SayRequest{Id: session, Text: "send say"},
+func sayClientMessage(session string) *vadav1.ClientMessage {
+	return &vadav1.ClientMessage{Id: sayMessageID, DeviceSeq: 1, Body: &vadav1.ClientMessage_Say{
+		Say: &vadav1.SayRequest{Id: session, Text: "send say"},
 	}}
 }
 
 // paneClientMessage returns a send text to sendPane of sendPaneHost, with device sequence number 2.
-func paneClientMessage() *orreryv1.ClientMessage {
-	return &orreryv1.ClientMessage{Id: paneMessageID, DeviceSeq: 2, Body: &orreryv1.ClientMessage_SendText{
-		SendText: &orreryv1.SendTextRequest{Host: sendPaneHost, Pane: sendPane, Text: "send text"},
+func paneClientMessage() *vadav1.ClientMessage {
+	return &vadav1.ClientMessage{Id: paneMessageID, DeviceSeq: 2, Body: &vadav1.ClientMessage_SendText{
+		SendText: &vadav1.SendTextRequest{Host: sendPaneHost, Pane: sendPane, Text: "send text"},
 	}}
 }
 
 // sendMessage sends msg as the test's device through handlers, and returns the receipt the send answers.
 func sendMessage(
-	t *testing.T, handlers *clientinbox.SessionsSide, msg *orreryv1.ClientMessage,
-) *orreryv1.MessageReceipt {
+	t *testing.T, handlers *clientinbox.SessionsSide, msg *vadav1.ClientMessage,
+) *vadav1.MessageReceipt {
 	t.Helper()
 	resp, err := handlers.Send(t.Context(), connect.NewRequest(&enginev1.InboxSendRequest{
-		Login: sendLogin, Device: sendDevice, Request: &orreryv1.InboxSendRequest{Message: msg},
+		Login: sendLogin, Device: sendDevice, Request: &vadav1.InboxSendRequest{Message: msg},
 	}))
 	if err != nil {
 		t.Fatalf("send %s: %v", msg.GetId(), err)
@@ -160,7 +160,7 @@ func sendMessage(
 }
 
 // storedReceipt returns the receipt the client sender of host stores for the message id.
-func storedReceipt(t *testing.T, host *sessionHost, id string) *orreryv1.MessageReceipt {
+func storedReceipt(t *testing.T, host *sessionHost, id string) *vadav1.MessageReceipt {
 	t.Helper()
 	receipt, err := host.clientSender.Receipt(t.Context(), id)
 	if err != nil {
@@ -172,7 +172,7 @@ func storedReceipt(t *testing.T, host *sessionHost, id string) *orreryv1.Message
 // sendAgain sends msg again through host, and checks that the receipt it answers is the stored receipt of its id. The
 // stored receipt is read before and after the send, and the answer must be one of the two, since a carry may change the
 // stored state between the reads.
-func sendAgain(t *testing.T, host *sessionHost, msg *orreryv1.ClientMessage) {
+func sendAgain(t *testing.T, host *sessionHost, msg *vadav1.ClientMessage) {
 	t.Helper()
 	before := storedReceipt(t, host, msg.GetId())
 	got := sendMessage(t, host.clientHandlers.Sessions(), msg)
@@ -316,7 +316,7 @@ func TestClientSendWired(t *testing.T) {
 	env := map[string]string{"XDG_STATE_HOME": t.TempDir(), "XDG_CONFIG_HOME": t.TempDir()}
 	getenv := func(key string) string { return env[key] }
 	opts := options{
-		socket:       filepath.Join(t.TempDir(), "orreryd.sock"),
+		socket:       filepath.Join(t.TempDir(), "vadad.sock"),
 		claude:       testClaude(t),
 		sessionShell: testShell(t),
 	}
@@ -337,12 +337,12 @@ func TestClientSendWired(t *testing.T) {
 	_, inbox := inboxClients(t, protocol.SessionSocketPath(opts.socket))
 	_, err = inbox.Send(t.Context(), connect.NewRequest(&enginev1.InboxSendRequest{
 		Login: sendLogin, Device: sendDevice,
-		Request: &orreryv1.InboxSendRequest{Message: sayClientMessage("")},
+		Request: &vadav1.InboxSendRequest{Message: sayClientMessage("")},
 	}))
 	requireUnavailable(t, "Inbox.Send", err)
 	_, err = inbox.Ack(t.Context(), connect.NewRequest(&enginev1.InboxAckRequest{
 		Login: sendLogin, Device: sendDevice,
-		Request: &orreryv1.InboxAckRequest{Conversations: []*orreryv1.ConversationAck{
+		Request: &vadav1.InboxAckRequest{Conversations: []*vadav1.ConversationAck{
 			{Session: "send-session", Transcript: "send-transcript", Seq: 1},
 		}},
 	}))

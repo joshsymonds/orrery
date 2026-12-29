@@ -12,30 +12,30 @@ import (
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/proto"
 
-	fleetv1 "github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1"
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
-	"github.com/joshsymonds/vada/internal/gen/orrery/v1/orreryv1connect"
+	fleetv1 "github.com/joshsymonds/vada/internal/gen/vada/fleet/v1"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
+	"github.com/joshsymonds/vada/internal/gen/vada/v1/vadav1connect"
 	"github.com/joshsymonds/vada/internal/server"
 	"github.com/joshsymonds/vada/internal/store"
 )
 
 // hostFixtureStats returns the stats of the parity fixture: one stat with a percent and one without, so the percent is
 // present on the first and absent on the second.
-func hostFixtureStats() []*orreryv1.HostStat {
+func hostFixtureStats() []*vadav1.HostStat {
 	percent := 12.5
-	return []*orreryv1.HostStat{
+	return []*vadav1.HostStat{
 		{Label: "cpu", Value: "12%", Percent: &percent, Level: "ok"},
 		{Label: "uptime", Value: "3d", Level: "warn"},
 	}
 }
 
 // hostClient returns a generated Host client on an httptest server of handler.
-func hostClient(t *testing.T, handler http.Handler) orreryv1connect.HostClient {
+func hostClient(t *testing.T, handler http.Handler) vadav1connect.HostClient {
 	t.Helper()
 	srv := httptest.NewServer(handler)
 	t.Cleanup(srv.Close)
 	httpClient := &http.Client{Transport: headerTransport{base: http.DefaultTransport, login: allowedLogin}}
-	return orreryv1connect.NewHostClient(httpClient, srv.URL)
+	return vadav1connect.NewHostClient(httpClient, srv.URL)
 }
 
 // TestHostStatusParity answers the fixture through Host.Status and checks the whole response against the fixture's
@@ -47,7 +47,7 @@ func TestHostStatusParity(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Hostname: %v", err)
 	}
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openEventStore(t, path)
 	saveHealthMessage(t, s, host, time.Unix(reportUnix, 0), &fleetv1.Health{
 		Readings: &fleetv1.HostReadings{LoadPercent: statusLocalLoad, MemoryPercent: statusLocalMemory},
@@ -55,14 +55,14 @@ func TestHostStatusParity(t *testing.T) {
 	})
 	handler := statusHandler(t, server.Config{Sessions: store.NewReader(path), Now: reportNow})
 
-	got, err := hostClient(t, handler).Status(t.Context(), connect.NewRequest(&orreryv1.HostStatusRequest{}))
+	got, err := hostClient(t, handler).Status(t.Context(), connect.NewRequest(&vadav1.HostStatusRequest{}))
 	if err != nil {
 		t.Fatalf("Host.Status: %v", err)
 	}
-	want := &orreryv1.HostStatusResponse{
+	want := &vadav1.HostStatusResponse{
 		Host:  host,
 		Stats: hostFixtureStats(),
-		Hosts: []*orreryv1.HostEntry{{
+		Hosts: []*vadav1.HostEntry{{
 			Name: host, LoadPercent: statusLocalLoad, MemoryPercent: statusLocalMemory, Heard: reportUnix,
 			Reachable: true, Stats: hostFixtureStats(),
 		}},
@@ -76,7 +76,7 @@ func TestHostStatusParity(t *testing.T) {
 // message of an internal failure, since a failed read of the store is an error of the whole answer.
 func TestHostStatusErrorParity(t *testing.T) {
 	t.Parallel()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openEventStore(t, path)
 	if err := s.SaveHostHealth(t.Context(), "garbled", time.Unix(reportUnix, 0), time.Unix(reportUnix, 0),
 		[]byte("not a health")); err != nil {
@@ -84,7 +84,7 @@ func TestHostStatusErrorParity(t *testing.T) {
 	}
 	handler := statusHandler(t, server.Config{Sessions: store.NewReader(path), Now: reportNow})
 
-	_, err := hostClient(t, handler).Status(t.Context(), connect.NewRequest(&orreryv1.HostStatusRequest{}))
+	_, err := hostClient(t, handler).Status(t.Context(), connect.NewRequest(&vadav1.HostStatusRequest{}))
 	assertRPCError(t, "Host.Status", err, connect.CodeInternal, "internal server error")
 }
 
@@ -114,7 +114,7 @@ func TestHostStatusNamesThePageBuild(t *testing.T) {
 				t.Fatalf("New: %v", err)
 			}
 			got, err := hostClient(t, handler).Status(t.Context(),
-				connect.NewRequest(&orreryv1.HostStatusRequest{}))
+				connect.NewRequest(&vadav1.HostStatusRequest{}))
 			if err != nil {
 				t.Fatalf("Host.Status: %v", err)
 			}

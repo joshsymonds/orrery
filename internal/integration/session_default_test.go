@@ -11,9 +11,9 @@ import (
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/encoding/protojson"
 
-	engine "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
-	v1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
-	"github.com/joshsymonds/vada/internal/gen/orrery/v1/orreryv1connect"
+	engine "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
+	v1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
+	"github.com/joshsymonds/vada/internal/gen/vada/v1/vadav1connect"
 	"github.com/joshsymonds/vada/internal/waittest"
 )
 
@@ -23,21 +23,21 @@ func TestSessionDefaultPlacement(t *testing.T) {
 	secret := p.destinationWithDefault(t, "destination")
 	stepReadoptWrite(
 		t,
-		filepath.Join(p.root, "config", "orrery", "role-definitions.toml"),
+		filepath.Join(p.root, "config", "vada", "role-definitions.toml"),
 		"[implementer]\nharness = \"claude\"\n",
 	)
 	start, addr := portableController(t, p, secret)
 	daemon := start()
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
-	startServe := func() *orreryProcess {
-		return startBinary(t, "orrery", p.env, "-L", p.server, "serve", "--listen", loopbackListen(t),
+	startServe := func() *vadaProcess {
+		return startBinary(t, "vada", p.env, "-L", p.server, "serve", "--listen", loopbackListen(t),
 			"--allow-login", exampleLogin, "--fleet-secret", secret)
 	}
 	serve := startServe()
 	defer func() { wantExit(t, serve.stop(t), 0) }()
 	base := "http://" + serve.serveAddr(t)
 	registerServeDevices(t, base, exampleLogin)
-	host := orreryv1connect.NewHostClient(&http.Client{}, base)
+	host := vadav1connect.NewHostClient(&http.Client{}, base)
 	for _, folders := range []bool{false, true} {
 		status, err := host.Status(t.Context(), guardedRequest(&v1.HostStatusRequest{IncludeFolders: folders}))
 		if err != nil {
@@ -49,7 +49,7 @@ func TestSessionDefaultPlacement(t *testing.T) {
 			t.Errorf("offline inventory %v", s)
 		}
 	}
-	control := orreryv1connect.NewControlClient(&http.Client{}, base)
+	control := vadav1connect.NewControlClient(&http.Client{}, base)
 	send := func(id, name, dir string) error {
 		resp, err := control.Start(
 			t.Context(),
@@ -64,7 +64,7 @@ func TestSessionDefaultPlacement(t *testing.T) {
 	if err := send(ui, "", p.repo); err == nil || !strings.Contains(err.Error(), "destination") {
 		t.Errorf("offline default: %v", err)
 	}
-	if out := p.orrery(
+	if out := p.vada(
 		t,
 		"session",
 		"start",
@@ -101,7 +101,7 @@ func TestSessionDefaultPlacement(t *testing.T) {
 	p.waitForBlock(t, ui, "fake reply 1")
 	cli := p.start(t, dir, "hello")
 	p.waitForBlock(t, cli, "fake reply 1")
-	local := p.orrery(t, "session", "start", "--host", testHost, p.repo, "here")
+	local := p.vada(t, "session", "start", "--host", testHost, p.repo, "here")
 	wantExit(t, local, 0)
 	localID := strings.TrimSpace(local.stdout)
 	p.waitForBlock(t, localID, "fake reply 1")
@@ -118,7 +118,7 @@ func TestSessionDefaultPlacement(t *testing.T) {
 	if got := strings.Fields(string(witness)); !slices.Equal(got, []string{ui, cli, named, stepID}) {
 		t.Fatalf("destination provider starts %v", got)
 	}
-	sessions := orreryv1connect.NewSessionsClient(&http.Client{}, base)
+	sessions := vadav1connect.NewSessionsClient(&http.Client{}, base)
 	list, err := sessions.ListHeadless(t.Context(), guardedRequest(&v1.ListHeadlessRequest{}))
 	if err != nil {
 		t.Fatal(err)
@@ -128,7 +128,7 @@ func TestSessionDefaultPlacement(t *testing.T) {
 		if id == localID {
 			name, folder = testHost, p.repo
 		}
-		out := p.orrery(t, "session", "inspect", id)
+		out := p.vada(t, "session", "inspect", id)
 		wantExit(t, out, 0)
 		var at engine.Placement
 		if err = protojson.Unmarshal(
@@ -162,7 +162,7 @@ func TestSessionDefaultPlacement(t *testing.T) {
 	serve = startServe()
 	base = "http://" + serve.serveAddr(t)
 	registerServeDevices(t, base, exampleLogin)
-	control = orreryv1connect.NewControlClient(&http.Client{}, base)
+	control = vadav1connect.NewControlClient(&http.Client{}, base)
 	if err := send(ui, testHost, dir); err != nil {
 		t.Errorf("replay on explicit controller outside home: %v", err)
 	}
@@ -187,7 +187,7 @@ func TestSessionDefaultPlacement(t *testing.T) {
 }
 
 // Start a standalone step from a caller pinned to the controller.
-func (p *deliveryProject) defaultStep(t *testing.T, daemon *orreryProcess, caller string) string {
+func (p *deliveryProject) defaultStep(t *testing.T, daemon *vadaProcess, caller string) string {
 	t.Helper()
 	dir := filepath.Join(p.root, "step")
 	stepReadoptWrite(t, filepath.Join(p.repo, ".gitignore"), "fakeclaude.*\n")

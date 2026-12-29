@@ -16,9 +16,9 @@ class Cluster(unittest.TestCase):
         # initdb, pg_ctl and psql must never inherit a service or connection
         # string. Use a private socket, no TCP, and a short socket path.
         parent = tempfile.gettempdir()
-        if len(os.fsencode(parent)) + len("/orrery-pg-XXXXXXXX/.s.PGSQL.5432") >= 104:
+        if len(os.fsencode(parent)) + len("/vada-pg-XXXXXXXX/.s.PGSQL.5432") >= 104:
             parent = "/tmp"
-        private = tempfile.TemporaryDirectory(prefix="orrery-pg-", dir=parent)
+        private = tempfile.TemporaryDirectory(prefix="vada-pg-", dir=parent)
         cls.addClassCleanup(private.cleanup)
         root = Path(private.name)
         cls.env = {key: value for key, value in os.environ.items() if not key.startswith("PG")}

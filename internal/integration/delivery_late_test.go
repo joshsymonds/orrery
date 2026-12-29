@@ -8,7 +8,7 @@ import (
 func TestDeliveryLatePartialRelease(t *testing.T) {
 	p := newDeliveryProject(t)
 	p.extra = p.target + "-second"
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	p.repair(t)
 	p.accept(t)
@@ -44,7 +44,7 @@ func TestDeliveryLatePartialRelease(t *testing.T) {
 // A Director revises a commission while its Engineer and an Implementer run.
 func TestDeliveryLateRecommission(t *testing.T) {
 	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	e := p.direct(t, "")
 	e.act(t, "work", "delegate",

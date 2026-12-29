@@ -4,13 +4,13 @@ import (
 	"strings"
 	"testing"
 
-	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
+	v1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
 )
 
 func routingSetup(t *testing.T) (*deliveryProject, *deliveryPeer) {
 	t.Helper()
 	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	t.Cleanup(func() { wantExit(t, daemon.stop(t), 0) })
 	p.agree(t)
 	d := p.next(t, "Director", "agreement")
@@ -53,7 +53,7 @@ func TestDeliveryRoutingCrossFinding(t *testing.T) {
 
 func TestDeliveryRoutingGrants(t *testing.T) {
 	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	a := p.agreement()
 	delete(a, "destinations")
@@ -80,7 +80,7 @@ func TestDeliveryRoutingGrants(t *testing.T) {
 	p.returned(t, sh.Session)
 	p.control(t, "second", "grant", fields{"candidate": "fixed", "destinations": []string{p.target + "-second"}})
 	wantExit(t, daemon.stop(t), 0)
-	daemon = p.startOrreryd(t, true)
+	daemon = p.startVadad(t, true)
 	s := p.inspect(t, 0).Design
 	if !strings.Contains(s.String(), p.target+"-first") || !strings.Contains(s.String(), p.target+"-second") {
 		t.Error("no trace of first grant destination")
@@ -169,7 +169,7 @@ func TestDeliveryRoutingDirectorProse(t *testing.T) {
 
 func TestDeliveryRoutingInvalidReturn(t *testing.T) {
 	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	e := p.direct(t, "")
 	e.act(
@@ -283,7 +283,7 @@ func TestDeliveryRoutingRetainBlocked(t *testing.T) {
 
 func TestDeliveryRoutingMissingReady(t *testing.T) {
 	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	e := p.direct(t, "")
 	e.commit(t, "sed -i 's/:-null/-/' list")

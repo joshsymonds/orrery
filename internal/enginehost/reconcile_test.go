@@ -33,7 +33,7 @@ func restartRows() []restartRow {
 		{id: "done", state: "done"},
 		{id: "stopped", state: "stopped"},
 		{id: "failed", state: "failed", reason: "spawn failed"},
-		{id: "interrupted", state: "interrupted", reason: "orreryd stopped during the turn"},
+		{id: "interrupted", state: "interrupted", reason: "vadad stopped during the turn"},
 	}
 }
 
@@ -121,7 +121,7 @@ func TestReconcileInterruptsTurnsAndClearsTextOfRowsWithoutProcess(t *testing.T)
 		"done":        {state: "done"},
 		"stopped":     {state: "stopped"},
 		"failed":      {state: "failed", reason: "spawn failed"},
-		"interrupted": {state: "interrupted", reason: "orreryd stopped during the turn"},
+		"interrupted": {state: "interrupted", reason: "vadad stopped during the turn"},
 	})
 	if n := countRows(t, path, "engine_text"); n != 0 {
 		t.Fatalf("unfinished text rows after Reconcile = %d, want 0", n)
@@ -361,7 +361,7 @@ func settledRestartRows() map[string]restartRow {
 		"done":        {state: "done"},
 		"stopped":     {state: "stopped"},
 		"failed":      {state: "failed", reason: "spawn failed"},
-		"interrupted": {state: "interrupted", reason: "orreryd stopped during the turn"},
+		"interrupted": {state: "interrupted", reason: "vadad stopped during the turn"},
 	}
 }
 
@@ -470,7 +470,7 @@ func mixedPatterns() []mixedRow {
 		{kind: store.KindEngine, state: "failed", reason: "spawn failed", text: true},
 		{kind: store.KindStep, state: "working", text: true},
 		{kind: store.KindStep, state: "done"},
-		{kind: store.KindEngine, state: "interrupted", reason: "orreryd stopped during the turn"},
+		{kind: store.KindEngine, state: "interrupted", reason: "vadad stopped during the turn"},
 	}
 }
 
@@ -523,7 +523,7 @@ func seedMixedRows(t *testing.T, path string, rows []mixedRow) {
 		t.Fatalf("begin seed: %v", err)
 	}
 	defer tx.Rollback()
-	if _, err = tx.Exec("SELECT orrery_internal.begin_write('all')"); err != nil {
+	if _, err = tx.Exec("SELECT vada_internal.begin_write('all')"); err != nil {
 		t.Fatal(err)
 	}
 	insertSession, err := tx.Prepare(`
@@ -556,7 +556,7 @@ func seedMixedRows(t *testing.T, path string, rows []mixedRow) {
 			}
 		}
 	}
-	if _, err = tx.Exec("SELECT orrery_internal.finish_write()"); err != nil {
+	if _, err = tx.Exec("SELECT vada_internal.finish_write()"); err != nil {
 		t.Fatal(err)
 	}
 	if err := tx.Commit(); err != nil {

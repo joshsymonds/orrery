@@ -24,7 +24,7 @@ import type { Address } from "./router";
 const headlessSession = "4be0c6d2-8f3a-4c71-9e25-ephemeris001";
 // The headless session that runs two sub-agents and one shell.
 const buoySession = "6c2f9e14-3a7b-4d58-9b0e-2f7a1c8d4e55";
-const panesList = "orrery.v1.Panes/List";
+const panesList = "vada.v1.Panes/List";
 
 const inbox: Address = { view: "inbox", entry: null };
 

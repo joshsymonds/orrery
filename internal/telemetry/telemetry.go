@@ -40,7 +40,7 @@ const (
 	classOther     = "other"
 )
 
-// The explicit bucket bounds, in bytes, of orrery_prompt_bytes.
+// The explicit bucket bounds, in bytes, of vada_prompt_bytes.
 const (
 	promptBucket16KiB   = 16 << 10
 	promptBucket64KiB   = 64 << 10
@@ -167,7 +167,7 @@ type daemonConfig struct {
 	inboxNow func() time.Time
 }
 
-// WithInbox registers orrery_host_inbox_oldest_age_seconds, which reads reader at each collection and observes each
+// WithInbox registers vada_host_inbox_oldest_age_seconds, which reads reader at each collection and observes each
 // online host's oldest untaken inbox item at now. A nil reader registers nothing.
 func WithInbox(reader *store.Reader, now func() time.Time) DaemonOption {
 	return func(c *daemonConfig) {
@@ -190,35 +190,35 @@ func NewDaemon(ctx context.Context, p *Provider, start time.Time, opts ...Daemon
 	}
 	meter := p.meterProvider.Meter("github.com/joshsymonds/vada/internal/telemetry")
 	startGauge, err := meter.Float64Gauge(
-		"orrery_start_timestamp_seconds",
+		"vada_start_timestamp_seconds",
 		metric.WithDescription("Unix time at which the process started."),
 	)
 	if err != nil {
 		return nil, fmt.Errorf("create start timestamp gauge: %w", err)
 	}
 	ready, err := meter.Float64Gauge(
-		"orrery_ready_timestamp_seconds",
+		"vada_ready_timestamp_seconds",
 		metric.WithDescription("Unix time at which the daemon became ready, 0 until then."),
 	)
 	if err != nil {
 		return nil, fmt.Errorf("create ready timestamp gauge: %w", err)
 	}
 	pushFailures, err := meter.Int64Counter(
-		"orrery_push_failures_total",
+		"vada_push_failures_total",
 		metric.WithDescription("Failed pushes, by class of failure."),
 	)
 	if err != nil {
 		return nil, fmt.Errorf("create push failures counter: %w", err)
 	}
 	holderLosses, err := meter.Int64Counter(
-		"orrery_holder_losses_total",
+		"vada_holder_losses_total",
 		metric.WithDescription("Times the daemon lost its holder."),
 	)
 	if err != nil {
 		return nil, fmt.Errorf("create holder losses counter: %w", err)
 	}
 	promptBytes, err := meter.Int64Histogram(
-		"orrery_prompt_bytes",
+		"vada_prompt_bytes",
 		metric.WithDescription("Bytes of each prompt sent, by role and section."),
 		metric.WithExplicitBucketBoundaries(
 			promptBucket16KiB, promptBucket64KiB, promptBucket256KiB, promptBucket512KiB, promptBucket1MiB,
@@ -229,7 +229,7 @@ func NewDaemon(ctx context.Context, p *Provider, start time.Time, opts ...Daemon
 		return nil, fmt.Errorf("create prompt bytes histogram: %w", err)
 	}
 	promptRefused, err := meter.Int64Counter(
-		"orrery_prompt_refused_total",
+		"vada_prompt_refused_total",
 		metric.WithDescription("Prompts refused for size, by role, section and reason."),
 	)
 	if err != nil {
@@ -263,21 +263,21 @@ func NewDaemon(ctx context.Context, p *Provider, start time.Time, opts ...Daemon
 
 func (d *Daemon) registerWriter(ctx context.Context, meter metric.Meter) error {
 	writerWait, err := meter.Float64Counter(
-		"orrery_writer_wait_seconds_total",
+		"vada_writer_wait_seconds_total",
 		metric.WithDescription("Seconds spent waiting on the writer."),
 	)
 	if err != nil {
 		return fmt.Errorf("create writer wait counter: %w", err)
 	}
 	writerBacklogAge, err := meter.Float64Gauge(
-		"orrery_writer_backlog_age_seconds",
+		"vada_writer_backlog_age_seconds",
 		metric.WithDescription("Age in seconds of the oldest write in the writer backlog."),
 	)
 	if err != nil {
 		return fmt.Errorf("create writer backlog age gauge: %w", err)
 	}
 	storeSlowCalls, err := meter.Int64Counter(
-		"orrery_store_slow_calls_total",
+		"vada_store_slow_calls_total",
 		metric.WithDescription("Store calls that took longer than 100 ms."),
 	)
 	if err != nil {
@@ -286,7 +286,7 @@ func (d *Daemon) registerWriter(ctx context.Context, meter metric.Meter) error {
 	// Include the receipt and persistence targets and cover long stalls.
 	seconds := []float64{0.001, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2, 5, 10, 30, 60, 300, 600}
 	sessionPersistence, err := meter.Float64Histogram(
-		"orrery_session_persistence_seconds",
+		"vada_session_persistence_seconds",
 		metric.WithDescription(
 			"Seconds from enqueue of the oldest operation in a committed session batch through persistence.",
 		),
@@ -384,12 +384,12 @@ func (d *Daemon) PromptRefused(ctx context.Context, role, section, reason string
 	))
 }
 
-// registerInboxGauge registers orrery_host_inbox_oldest_age_seconds on meter. Each collection reads reader and observes
+// registerInboxGauge registers vada_host_inbox_oldest_age_seconds on meter. Each collection reads reader and observes
 // one value per online host: the seconds since the host's oldest untaken inbox item was queued, judged at now, or 0
 // when it has none. A host that is offline or was never heard is not observed, so it has no series.
 func registerInboxGauge(meter metric.Meter, reader *store.Reader, now func() time.Time) error {
 	_, err := meter.Float64ObservableGauge(
-		"orrery_host_inbox_oldest_age_seconds",
+		"vada_host_inbox_oldest_age_seconds",
 		metric.WithDescription("Seconds since each online host's oldest untaken inbox item was queued, 0 when none."),
 		metric.WithFloat64Callback(func(ctx context.Context, o metric.Float64Observer) error {
 			return observeInbox(ctx, o, reader, now())

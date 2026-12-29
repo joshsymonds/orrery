@@ -14,8 +14,8 @@ import (
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/proto"
 
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
-	"github.com/joshsymonds/vada/internal/gen/orrery/v1/orreryv1connect"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
+	"github.com/joshsymonds/vada/internal/gen/vada/v1/vadav1connect"
 	"github.com/joshsymonds/vada/internal/store"
 	"github.com/joshsymonds/vada/internal/storetest"
 )
@@ -52,15 +52,15 @@ func applyHeadless(t *testing.T, s *store.Store, at time.Time, ops ...store.Engi
 }
 
 // listHeadlessClient returns the Sessions client over the store at path.
-func listHeadlessClient(t *testing.T, path string) orreryv1connect.SessionsClient {
+func listHeadlessClient(t *testing.T, path string) vadav1connect.SessionsClient {
 	t.Helper()
 	return sessionsClient(t, store.NewReader(path))
 }
 
 // expectHeadlessCode calls ListHeadless and fails the test unless the call fails with want.
-func expectHeadlessCode(t *testing.T, client orreryv1connect.SessionsClient, want connect.Code) {
+func expectHeadlessCode(t *testing.T, client vadav1connect.SessionsClient, want connect.Code) {
 	t.Helper()
-	_, err := client.ListHeadless(t.Context(), connect.NewRequest(&orreryv1.ListHeadlessRequest{}))
+	_, err := client.ListHeadless(t.Context(), connect.NewRequest(&vadav1.ListHeadlessRequest{}))
 	if err == nil {
 		t.Fatalf("ListHeadless succeeded, want code %v", want)
 	}
@@ -76,7 +76,7 @@ func stamp(at time.Time) string {
 
 func TestListHeadlessAnswersRecentEngineRows(t *testing.T) {
 	t.Parallel()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openHeadlessStore(t, path)
 	now := time.Now()
 
@@ -117,13 +117,13 @@ func TestListHeadlessAnswersRecentEngineRows(t *testing.T) {
 
 	got, err := listHeadlessClient(t, path).ListHeadless(
 		t.Context(),
-		connect.NewRequest(&orreryv1.ListHeadlessRequest{}),
+		connect.NewRequest(&vadav1.ListHeadlessRequest{}),
 	)
 	if err != nil {
 		t.Fatalf("ListHeadless: %v", err)
 	}
-	want := &orreryv1.ListHeadlessResponse{
-		Sessions: []*orreryv1.HeadlessSession{
+	want := &vadav1.ListHeadlessResponse{
+		Sessions: []*vadav1.HeadlessSession{
 			{
 				Id:          headlessAlphaID,
 				Harness:     "codex",
@@ -173,7 +173,7 @@ func TestListHeadlessSummaryFollowsStateAndCutsToRunes(t *testing.T) {
 		{state: "working", reply: strings.Repeat("é", 400), want: strings.Repeat("é", 300)},
 	}
 
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openHeadlessStore(t, path)
 	now := time.Now()
 	ids := make([]string, len(cases))
@@ -195,7 +195,7 @@ func TestListHeadlessSummaryFollowsStateAndCutsToRunes(t *testing.T) {
 
 	got, err := listHeadlessClient(t, path).ListHeadless(
 		t.Context(),
-		connect.NewRequest(&orreryv1.ListHeadlessRequest{}),
+		connect.NewRequest(&vadav1.ListHeadlessRequest{}),
 	)
 	if err != nil {
 		t.Fatalf("ListHeadless: %v", err)
@@ -220,13 +220,13 @@ func TestListHeadlessReturnsUnavailableWhenReaderIsNil(t *testing.T) {
 
 func TestListHeadlessReturnsUnavailableWhenStoreIsMissing(t *testing.T) {
 	t.Parallel()
-	path := filepath.Join(t.TempDir(), "absent", "orrery.db")
+	path := filepath.Join(t.TempDir(), "absent", "vada.db")
 	expectHeadlessCode(t, listHeadlessClient(t, path), connect.CodeUnavailable)
 }
 
 func TestListHeadlessReturnsInternalWhenStampDoesNotParse(t *testing.T) {
 	t.Parallel()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openHeadlessStore(t, path)
 	applyHeadless(t, s, time.Now(), store.EngineAdd{ID: headlessAlphaID, Dir: "/work/alpha", State: "idle"})
 	if err := s.Close(); err != nil {
@@ -250,7 +250,7 @@ func TestListHeadlessReturnsInternalWhenStampDoesNotParse(t *testing.T) {
 
 	_, err = listHeadlessClient(t, path).ListHeadless(
 		t.Context(),
-		connect.NewRequest(&orreryv1.ListHeadlessRequest{}),
+		connect.NewRequest(&vadav1.ListHeadlessRequest{}),
 	)
 	if got := connect.CodeOf(err); got != connect.CodeInternal {
 		t.Fatalf("ListHeadless code: got %v (%v), want %v", got, err, connect.CodeInternal)
@@ -262,14 +262,14 @@ func TestListHeadlessReturnsInternalWhenStampDoesNotParse(t *testing.T) {
 
 func TestListHeadlessReturnsInternalWithoutStoreDetail(t *testing.T) {
 	t.Parallel()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	if err := os.WriteFile(path+".postgres", []byte("invalid database locator"), 0o600); err != nil {
 		t.Fatalf("write garbage store: %v", err)
 	}
 
 	_, err := listHeadlessClient(t, path).ListHeadless(
 		t.Context(),
-		connect.NewRequest(&orreryv1.ListHeadlessRequest{}),
+		connect.NewRequest(&vadav1.ListHeadlessRequest{}),
 	)
 	if got := connect.CodeOf(err); got != connect.CodeInternal {
 		t.Fatalf("ListHeadless code: got %v (%v), want %v", got, err, connect.CodeInternal)
@@ -284,17 +284,17 @@ const labelPrompt = "Refactor the billing module so\n every invoice lines up wit
 
 // listedSessions lists the headless sessions of the store at path through a server whose clock is now, and returns each
 // session by id.
-func listedSessions(t *testing.T, path string, now time.Time) map[string]*orreryv1.HeadlessSession {
+func listedSessions(t *testing.T, path string, now time.Time) map[string]*vadav1.HeadlessSession {
 	t.Helper()
 	client := sessionsClientAt(t, store.NewReader(path), func() time.Time { return now })
 	got, err := client.ListHeadless(
 		t.Context(),
-		connect.NewRequest(&orreryv1.ListHeadlessRequest{}),
+		connect.NewRequest(&vadav1.ListHeadlessRequest{}),
 	)
 	if err != nil {
 		t.Fatalf("ListHeadless: %v", err)
 	}
-	sessions := make(map[string]*orreryv1.HeadlessSession, len(got.Msg.GetSessions()))
+	sessions := make(map[string]*vadav1.HeadlessSession, len(got.Msg.GetSessions()))
 	for _, session := range got.Msg.GetSessions() {
 		sessions[session.GetId()] = session
 	}
@@ -315,7 +315,7 @@ func listedLabels(t *testing.T, path string, now time.Time) map[string]string {
 // write leaves the first title in place.
 func TestSessionTitleLabelIsTheStoredTitle(t *testing.T) {
 	t.Parallel()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openHeadlessStore(t, path)
 	now := time.Date(2026, time.March, 1, 12, 0, 0, 0, time.UTC)
 	applyHeadless(t, s, now.Add(-time.Hour), store.EngineAdd{ID: headlessAlphaID, Dir: "/work/gamma", State: "idle"})
@@ -340,7 +340,7 @@ func TestSessionTitleLabelIsTheStoredTitle(t *testing.T) {
 // labeled by its directory alone. No label holds the session id.
 func TestSessionTitleLabelBeforeATitleIsDirAndFirstWords(t *testing.T) {
 	t.Parallel()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openHeadlessStore(t, path)
 	now := time.Date(2026, time.March, 1, 12, 0, 0, 0, time.UTC)
 	applyHeadless(t, s, now.Add(-time.Hour), store.EngineAdd{ID: headlessAlphaID, Dir: "/work/gamma", State: "idle"})
@@ -375,7 +375,7 @@ func TestSessionHeadlineListHeadlessCarriesTheStoredHeadlineElseTitleElseFirstWo
 		promptOnlyID = "cccccccccccccccccccccccccccccccc"
 		emptyID      = "dddddddddddddddddddddddddddddddd"
 	)
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openHeadlessStore(t, path)
 	now := time.Date(2026, time.March, 1, 12, 0, 0, 0, time.UTC)
 	applyHeadless(t, s, now.Add(-time.Hour), store.EngineAdd{ID: headlessAlphaID, Dir: "/work/gamma", State: "idle"})

@@ -18,7 +18,7 @@ import {
   type HostStatusResponse,
   type Pane,
   type Session,
-} from "./gen/orrery/v1/orrery_pb";
+} from "./gen/vada/v1/vada_pb";
 import { InboxRow, type RowMore } from "./inboxrow";
 import { ProjectPage } from "./projectpage";
 import { PaneStrip } from "./strip";
@@ -65,7 +65,7 @@ function pane(id: string, host: string, cwd: string, sessionId = `conv-${id}`): 
     summary: `pane ${id}`,
     changed: BigInt(now - 60),
     seen: BigInt(now - 60),
-    orreryId: sessionId,
+    vadaId: sessionId,
   });
 }
 

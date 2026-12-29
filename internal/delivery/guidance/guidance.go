@@ -19,14 +19,14 @@ import (
 
 	"github.com/joshsymonds/vada/internal/delivery/capture"
 	"github.com/joshsymonds/vada/internal/delivery/workspace"
-	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
+	v1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
 )
 
 const (
 	// Guide is where a project keeps its delivery guide unless it says otherwise.
-	Guide = ".orrery/delivery.md"
+	Guide = ".vada/delivery.md"
 	// policy decides about publication and is never guidance, even when a guide links to it.
-	policy = ".orrery/shipping.json"
+	policy = ".vada/shipping.json"
 
 	// Main is the source of a document that only the integration branch changed.
 	Main = "main"

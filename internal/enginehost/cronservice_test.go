@@ -10,8 +10,8 @@ import (
 
 	"connectrpc.com/connect"
 
-	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
-	"github.com/joshsymonds/vada/internal/gen/orrery/engine/v1/enginev1connect"
+	v1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
+	"github.com/joshsymonds/vada/internal/gen/vada/engine/v1/enginev1connect"
 	"github.com/joshsymonds/vada/internal/protocol"
 	"github.com/joshsymonds/vada/internal/store"
 )
@@ -195,7 +195,7 @@ func TestCronTakeoverServiceChanged(t *testing.T) {
 	wantChanges("a delete that removed the job", 2)
 }
 
-// TestCronTakeoverServiceNeedsSession checks, through Serve on a session socket, that a call with no Orrery-Session header
+// TestCronTakeoverServiceNeedsSession checks, through Serve on a session socket, that a call with no Vada-Session header
 // is refused as InvalidArgument, and that a call to a Crons service with no cron answers is refused as Unavailable.
 func TestCronTakeoverServiceNeedsSession(t *testing.T) {
 	t.Parallel()
@@ -229,7 +229,7 @@ func TestCronRefusalReachesLegacyClient(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := res.Msg.GetReason(); !strings.HasPrefix(got, "orrery refused this call") {
+	if got := res.Msg.GetReason(); !strings.HasPrefix(got, "vada refused this call") {
 		t.Fatalf("legacy client would count %q as a success", got)
 	}
 }

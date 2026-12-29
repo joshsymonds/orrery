@@ -15,9 +15,9 @@ import (
 
 	"connectrpc.com/connect"
 
-	enginev1connect "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1/enginev1connect"
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
-	"github.com/joshsymonds/vada/internal/gen/orrery/v1/orreryv1connect"
+	enginev1connect "github.com/joshsymonds/vada/internal/gen/vada/engine/v1/enginev1connect"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
+	"github.com/joshsymonds/vada/internal/gen/vada/v1/vadav1connect"
 	"github.com/joshsymonds/vada/internal/protocol"
 	"github.com/joshsymonds/vada/internal/server"
 	"github.com/joshsymonds/vada/internal/tmuxctl"
@@ -29,7 +29,7 @@ const (
 	// convContextWindow is the context window every conversation state reports.
 	convContextWindow = 1_000_000
 	// convChangedSession is the session a change to a conversation pane is published under. The panes of these tests
-	// carry no @orrery_id, so their streams wake on any session.
+	// carry no @vada_id, so their streams wake on any session.
 	convChangedSession = "synthetic session"
 )
 
@@ -44,7 +44,7 @@ func convNodeHandler(tmux *tmuxctl.Client, changes enginev1connect.ChangesClient
 // convNodeClient returns the Panes client of the node that convNodeHandler builds over tmux and changes.
 func convNodeClient(
 	t *testing.T, tmux *tmuxctl.Client, changes enginev1connect.ChangesClient,
-) orreryv1connect.PanesClient {
+) vadav1connect.PanesClient {
 	t.Helper()
 	return panesClient(t, convNodeHandler(tmux, changes))
 }
@@ -52,7 +52,7 @@ func convNodeClient(
 // convStream runs one WatchConversation call on its own goroutine and forwards each message to msgs. The call's
 // error is set before msgs closes, so a reader that sees msgs closed also sees err.
 type convStream struct {
-	msgs chan *orreryv1.WatchConversationResponse
+	msgs chan *vadav1.WatchConversationResponse
 	done chan struct{}
 	err  error
 	// command is the pane command of the last state the test has read from the stream.
@@ -63,12 +63,12 @@ type convStream struct {
 // waited for once its goroutine has exited.
 func openConversation(
 	t *testing.T,
-	client orreryv1connect.PanesClient,
-	req *orreryv1.WatchConversationRequest,
+	client vadav1connect.PanesClient,
+	req *vadav1.WatchConversationRequest,
 ) *convStream {
 	t.Helper()
 	ctx, cancel := context.WithCancel(t.Context())
-	s := &convStream{msgs: make(chan *orreryv1.WatchConversationResponse), done: make(chan struct{})}
+	s := &convStream{msgs: make(chan *vadav1.WatchConversationResponse), done: make(chan struct{})}
 	go s.run(ctx, client, req)
 	t.Cleanup(func() {
 		cancel()
@@ -81,8 +81,8 @@ func openConversation(
 // canceled.
 func (s *convStream) run(
 	ctx context.Context,
-	client orreryv1connect.PanesClient,
-	req *orreryv1.WatchConversationRequest,
+	client vadav1connect.PanesClient,
+	req *vadav1.WatchConversationRequest,
 ) {
 	defer close(s.done)
 	defer close(s.msgs)
@@ -104,7 +104,7 @@ func (s *convStream) run(
 }
 
 // next returns the next message, failing the test when the stream ends first. It has no deadline of its own.
-func (s *convStream) next(t *testing.T) *orreryv1.WatchConversationResponse {
+func (s *convStream) next(t *testing.T) *vadav1.WatchConversationResponse {
 	t.Helper()
 	msg, ok := <-s.msgs
 	if !ok {
@@ -117,12 +117,12 @@ func (s *convStream) next(t *testing.T) *orreryv1.WatchConversationResponse {
 }
 
 // isKeepalive reports whether msg is a keepalive: a delta with no reset, items or state.
-func isKeepalive(msg *orreryv1.WatchConversationResponse) bool {
+func isKeepalive(msg *vadav1.WatchConversationResponse) bool {
 	return !msg.GetReset_() && len(msg.GetItems()) == 0 && msg.GetState() == nil
 }
 
 // nextDelta returns the next message that is not a keepalive. It has no deadline of its own.
-func (s *convStream) nextDelta(t *testing.T) *orreryv1.WatchConversationResponse {
+func (s *convStream) nextDelta(t *testing.T) *vadav1.WatchConversationResponse {
 	t.Helper()
 	for {
 		if msg := s.next(t); !isKeepalive(msg) {
@@ -158,7 +158,7 @@ func (s *convStream) end(t *testing.T) error {
 }
 
 // itemTexts returns the text of each item, in order.
-func itemTexts(items []*orreryv1.ConversationItem) []string {
+func itemTexts(items []*vadav1.ConversationItem) []string {
 	texts := make([]string, 0, len(items))
 	for _, item := range items {
 		texts = append(texts, item.GetText())
@@ -167,7 +167,7 @@ func itemTexts(items []*orreryv1.ConversationItem) []string {
 }
 
 // assertTexts fails the test unless items hold the texts want, in order.
-func assertTexts(t *testing.T, items []*orreryv1.ConversationItem, want ...string) {
+func assertTexts(t *testing.T, items []*vadav1.ConversationItem, want ...string) {
 	t.Helper()
 	if got := itemTexts(items); !slices.Equal(got, want) {
 		t.Fatalf("items = %q, want %q", got, want)
@@ -206,7 +206,7 @@ func TestWatchConversationGrowingTranscript(t *testing.T) {
 	pane := conversationPane(t, tmux, liveOptions(path))
 	// No change feed runs: the stream reads the growing transcript through its inotify watch.
 	client := convNodeClient(t, tmux, nil)
-	stream := openConversation(t, client, &orreryv1.WatchConversationRequest{Pane: pane, Limit: 2})
+	stream := openConversation(t, client, &vadav1.WatchConversationRequest{Pane: pane, Limit: 2})
 	id := filepath.Base(path)
 
 	first := stream.next(t)
@@ -279,14 +279,14 @@ func TestWatchConversationResume(t *testing.T) {
 	pane := conversationPane(t, tmux, liveOptions(path))
 	client := convNodeClient(t, tmux, nil)
 	id := filepath.Base(path)
-	first := openConversation(t, client, &orreryv1.WatchConversationRequest{Pane: pane, Limit: 2}).next(t)
+	first := openConversation(t, client, &vadav1.WatchConversationRequest{Pane: pane, Limit: 2}).next(t)
 	held := first.GetSeq()
 
 	appendTranscript(t, path, replyLine(3))
 
 	t.Run("held transcript and seq", func(t *testing.T) {
 		t.Parallel()
-		stream := openConversation(t, client, &orreryv1.WatchConversationRequest{
+		stream := openConversation(t, client, &vadav1.WatchConversationRequest{
 			Pane: pane, Limit: 2, Transcript: id, After: held,
 		})
 		resumed := stream.next(t)
@@ -307,7 +307,7 @@ func TestWatchConversationResume(t *testing.T) {
 
 	t.Run("wrong transcript id", func(t *testing.T) {
 		t.Parallel()
-		stream := openConversation(t, client, &orreryv1.WatchConversationRequest{
+		stream := openConversation(t, client, &vadav1.WatchConversationRequest{
 			Pane: pane, Limit: 2, Transcript: "other.jsonl", After: held,
 		})
 		reset := stream.next(t)
@@ -320,7 +320,7 @@ func TestWatchConversationResume(t *testing.T) {
 
 	t.Run("seq not at a line start", func(t *testing.T) {
 		t.Parallel()
-		stream := openConversation(t, client, &orreryv1.WatchConversationRequest{
+		stream := openConversation(t, client, &vadav1.WatchConversationRequest{
 			Pane: pane, Limit: 2, Transcript: id, After: held + 1,
 		})
 		reset := stream.next(t)
@@ -340,7 +340,7 @@ func TestWatchConversationSwitchedTranscript(t *testing.T) {
 	pane := conversationPane(t, tmux, liveOptions(first))
 	feed, changes := startChanges(t, nil)
 	client := convNodeClient(t, tmux, changes)
-	stream := openConversation(t, client, &orreryv1.WatchConversationRequest{Pane: pane, Limit: 2})
+	stream := openConversation(t, client, &vadav1.WatchConversationRequest{Pane: pane, Limit: 2})
 	stream.next(t)
 	stream.settle(t)
 
@@ -379,7 +379,7 @@ func TestWatchConversationContextFigure(t *testing.T) {
 	pane := conversationPane(t, tmux, liveOptions(path))
 	// No change feed runs: the stream reads the growing transcript through its inotify watch.
 	client := convNodeClient(t, tmux, nil)
-	stream := openConversation(t, client, &orreryv1.WatchConversationRequest{Pane: pane})
+	stream := openConversation(t, client, &vadav1.WatchConversationRequest{Pane: pane})
 	stream.next(t)
 	stream.settle(t)
 
@@ -403,7 +403,7 @@ func TestWatchConversationStateChanges(t *testing.T) {
 	pane := conversationPane(t, tmux, liveOptions(path))
 	feed, changes := startChanges(t, nil)
 	client := convNodeClient(t, tmux, changes)
-	stream := openConversation(t, client, &orreryv1.WatchConversationRequest{Pane: pane})
+	stream := openConversation(t, client, &vadav1.WatchConversationRequest{Pane: pane})
 	first := stream.next(t)
 	stream.settle(t)
 
@@ -442,7 +442,7 @@ func TestWatchConversationKeepalive(t *testing.T) {
 	path := writeConversation(t, 1)
 	pane := conversationPane(t, tmux, liveOptions(path))
 	client := convNodeClient(t, tmux, nil)
-	stream := openConversation(t, client, &orreryv1.WatchConversationRequest{Pane: pane})
+	stream := openConversation(t, client, &vadav1.WatchConversationRequest{Pane: pane})
 	first := stream.next(t)
 
 	stream.settle(t)
@@ -479,21 +479,21 @@ func TestWatchConversationStartErrors(t *testing.T) {
 
 	cases := []struct {
 		name    string
-		req     *orreryv1.WatchConversationRequest
+		req     *vadav1.WatchConversationRequest
 		code    connect.Code
 		message string
 	}{
-		{"limit above 100", &orreryv1.WatchConversationRequest{Pane: ids["live"], Limit: 101},
+		{"limit above 100", &vadav1.WatchConversationRequest{Pane: ids["live"], Limit: 101},
 			connect.CodeInvalidArgument, "bad request query"},
-		{"malformed pane id", &orreryv1.WatchConversationRequest{Pane: "abc"},
+		{"malformed pane id", &vadav1.WatchConversationRequest{Pane: "abc"},
 			connect.CodeInvalidArgument, "malformed pane id"},
-		{"absent pane", &orreryv1.WatchConversationRequest{Pane: "%999999"},
+		{"absent pane", &vadav1.WatchConversationRequest{Pane: "%999999"},
 			connect.CodeNotFound, "pane not found"},
-		{"no live session", &orreryv1.WatchConversationRequest{Pane: ids["unlive"]},
+		{"no live session", &vadav1.WatchConversationRequest{Pane: ids["unlive"]},
 			connect.CodeNotFound, "no live session"},
-		{"no transcript", &orreryv1.WatchConversationRequest{Pane: ids["untranscribed"]},
+		{"no transcript", &vadav1.WatchConversationRequest{Pane: ids["untranscribed"]},
 			connect.CodeNotFound, "no transcript"},
-		{"transcript file missing", &orreryv1.WatchConversationRequest{Pane: ids["unfound"]},
+		{"transcript file missing", &vadav1.WatchConversationRequest{Pane: ids["unfound"]},
 			connect.CodeNotFound, "transcript not found"},
 	}
 	for _, c := range cases {
@@ -555,7 +555,7 @@ func TestWatchConversationEndsMidStream(t *testing.T) {
 			pane := conversationPane(t, tmux, liveOptions(path))
 			feed, changes := startChanges(t, nil)
 			client := convNodeClient(t, tmux, changes)
-			stream := openConversation(t, client, &orreryv1.WatchConversationRequest{Pane: pane})
+			stream := openConversation(t, client, &vadav1.WatchConversationRequest{Pane: pane})
 			stream.next(t)
 
 			c.change(t, tmux, pane, path)
@@ -584,11 +584,11 @@ func TestWatchConversationEndsOnCancel(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 	httpClient := &http.Client{Transport: headerTransport{base: http.DefaultTransport, login: allowedLogin}}
-	client := orreryv1connect.NewPanesClient(httpClient, srv.URL)
+	client := vadav1connect.NewPanesClient(httpClient, srv.URL)
 
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
-	stream, err := client.WatchConversation(ctx, connect.NewRequest(&orreryv1.WatchConversationRequest{Pane: pane}))
+	stream, err := client.WatchConversation(ctx, connect.NewRequest(&vadav1.WatchConversationRequest{Pane: pane}))
 	if err != nil {
 		t.Fatalf("WatchConversation: %v", err)
 	}

@@ -4,7 +4,7 @@ import { test } from "node:test";
 import { create, type MessageInitShape } from "@bufbuild/protobuf";
 import { type JSX, render } from "preact";
 
-import { HeadlessSessionSchema, PaneSchema } from "./gen/orrery/v1/orrery_pb";
+import { HeadlessSessionSchema, PaneSchema } from "./gen/vada/v1/vada_pb";
 import { Head, type HeadProps } from "./head";
 import { InboxRow, type RowMore } from "./inboxrow";
 import { type Row, rowsFrom } from "./rows";
@@ -55,7 +55,7 @@ function makePane(init: MessageInitShape<typeof PaneSchema>) {
     session: "work",
     cwd: directory,
     claudeSession: "claude-1",
-    orreryId: "sess-1",
+    vadaId: "sess-1",
     state: "done",
     changed: 42n,
     seen: 42n,

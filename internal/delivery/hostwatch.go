@@ -7,7 +7,7 @@ import (
 )
 
 const (
-	// ownUse is the processor time that Orrery's own connections and probes may take on a host between two samples.
+	// ownUse is the processor time that Vada's own connections and probes may take on a host between two samples.
 	// They are too short to be told apart from other work.
 	ownUse = 250 * time.Millisecond
 	// forget is how long a sample is kept for a run that ended without saying what it used.
@@ -135,7 +135,7 @@ func accounted(before, now hostSample, ended map[int64]time.Duration, live []int
 	return true
 }
 
-// unmanaged averages the use that is left over once every run and Orrery itself are taken off.
+// unmanaged averages the use that is left over once every run and Vada itself are taken off.
 func unmanaged(before, now hostSample, ended map[int64]time.Duration, passed time.Duration) int64 {
 	use := maps.Clone(ended)
 	if use == nil {

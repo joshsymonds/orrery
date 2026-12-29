@@ -5,14 +5,14 @@ import (
 
 	"google.golang.org/protobuf/reflect/protoreflect"
 
-	fleetv1 "github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1"
+	fleetv1 "github.com/joshsymonds/vada/internal/gen/vada/fleet/v1"
 )
 
 // TestHealthInboxWireHasNoHostState reads the descriptors of the fleet proto and fails unless the wire has retired the
 // host_state ask and the heartbeat's load fields. Heartbeat
 // keeps its panes, folders, roots, build and protocol, and ReportRequest carries the health that replaces its load.
 func TestHealthInboxWireHasNoHostState(t *testing.T) {
-	file := fleetv1.File_orrery_fleet_v1_fleet_proto
+	file := fleetv1.File_vada_fleet_v1_fleet_proto
 	fields := func(t *testing.T, message protoreflect.Name) protoreflect.FieldDescriptors {
 		t.Helper()
 		md := file.Messages().ByName(message)

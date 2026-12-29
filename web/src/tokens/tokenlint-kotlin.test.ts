@@ -13,7 +13,7 @@ const repo = fileURLToPath(new URL("../../../", import.meta.url));
 const cli = join(repo, "web/src/tokens/lint-kotlin.ts");
 
 // Fixture paths under the ui, and the theme's files. No test reads the real sources.
-const ui = "android/app/src/main/kotlin/io/github/joshsymonds/orrery/ui/";
+const ui = "android/app/src/main/kotlin/io/github/joshsymonds/vada/ui/";
 const screen = `${ui}Screen.kt`;
 const theme = `${ui}theme/Motion.kt`;
 const generated = `${ui}theme/VadaTokens.kt`;
@@ -47,7 +47,7 @@ test("TokenLint: a Mocha. name and a MochaX identifier fail on their lines", () 
 
 test("TokenLint: VadaTokens.Palette and Palette. fail outside ui/theme, and pass inside it", () => {
   const text = fixture(
-    "import io.github.joshsymonds.orrery.ui.theme.VadaTokens.Palette",
+    "import io.github.joshsymonds.vada.ui.theme.VadaTokens.Palette",
     "val red = VadaTokens.Palette.red",
     "val pink = Palette.pink",
   );
@@ -165,7 +165,7 @@ test("TokenLint: VadaTokens.kt passes though it is full of Color( and .dp", () =
 
 test("TokenLint: a fully tokenized fixture passes, and a line wholly a // comment is not code", () => {
   const text = fixture(
-    "package io.github.joshsymonds.orrery.ui",
+    "package io.github.joshsymonds.vada.ui",
     "",
     "// A Color( or Mocha.Peach in a comment, and a 4.dp, are not code.",
     "@Composable",

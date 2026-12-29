@@ -5,8 +5,8 @@ import (
 	"testing"
 	"time"
 
-	fleetv1 "github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1"
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
+	fleetv1 "github.com/joshsymonds/vada/internal/gen/vada/fleet/v1"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
 	"github.com/joshsymonds/vada/internal/server"
 	"github.com/joshsymonds/vada/internal/store"
 )
@@ -20,9 +20,9 @@ const (
 
 // controllerReadEntries answers Host.Status over a controller whose stored health is health, with one remote host
 // whose health, heard at reportUnix, carries statusBLoad and statusBMemory. It returns the entries of the answer.
-func controllerReadEntries(t *testing.T, health *fleetv1.Health) []*orreryv1.HostEntry {
+func controllerReadEntries(t *testing.T, health *fleetv1.Health) []*vadav1.HostEntry {
 	t.Helper()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openEventStore(t, path)
 	saveHealthMessage(t, s, routingController, time.Unix(reportUnix, 0), health)
 	saveHealth(t, s, statusHostB, time.Unix(reportUnix, 0), statusBLoad, statusBMemory)
@@ -40,7 +40,7 @@ func controllerReadEntries(t *testing.T, health *fleetv1.Health) []*orreryv1.Hos
 // remote host beside it reads as its stored health says.
 func TestHostStatusControllerReadLoadFails(t *testing.T) {
 	t.Parallel()
-	requireHostEntries(t, []*orreryv1.HostEntry{
+	requireHostEntries(t, []*vadav1.HostEntry{
 		{Name: routingController, Heard: reportUnix, Reachable: true},
 		{Name: statusHostB, LoadPercent: statusBLoad, MemoryPercent: statusBMemory, Heard: reportUnix, Reachable: true},
 	}, controllerReadEntries(t, &fleetv1.Health{ReadingsUnread: "loadavg unreadable"}))
@@ -51,7 +51,7 @@ func TestHostStatusControllerReadLoadFails(t *testing.T) {
 // the readings absent, and the remote host beside it reads as its stored health says.
 func TestHostStatusControllerReadMemoryFails(t *testing.T) {
 	t.Parallel()
-	requireHostEntries(t, []*orreryv1.HostEntry{
+	requireHostEntries(t, []*vadav1.HostEntry{
 		{Name: routingController, Heard: reportUnix, Reachable: true},
 		{Name: statusHostB, LoadPercent: statusBLoad, MemoryPercent: statusBMemory, Heard: reportUnix, Reachable: true},
 	}, controllerReadEntries(t, &fleetv1.Health{ReadingsUnread: "meminfo unreadable"}))
@@ -62,7 +62,7 @@ func TestHostStatusControllerReadMemoryFails(t *testing.T) {
 // health says.
 func TestHostStatusControllerReadWorks(t *testing.T) {
 	t.Parallel()
-	requireHostEntries(t, []*orreryv1.HostEntry{
+	requireHostEntries(t, []*vadav1.HostEntry{
 		{
 			Name:          routingController,
 			LoadPercent:   controllerReadLoad,

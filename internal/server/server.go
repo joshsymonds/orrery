@@ -27,10 +27,10 @@ import (
 	"github.com/joshsymonds/vada/internal/cli"
 	"github.com/joshsymonds/vada/internal/clientinbox"
 	"github.com/joshsymonds/vada/internal/conversation"
-	enginev1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
-	enginev1connect "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1/enginev1connect"
-	fleetv1connect "github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1/fleetv1connect"
-	orreryv1connect "github.com/joshsymonds/vada/internal/gen/orrery/v1/orreryv1connect"
+	enginev1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
+	enginev1connect "github.com/joshsymonds/vada/internal/gen/vada/engine/v1/enginev1connect"
+	fleetv1connect "github.com/joshsymonds/vada/internal/gen/vada/fleet/v1/fleetv1connect"
+	vadav1connect "github.com/joshsymonds/vada/internal/gen/vada/v1/vadav1connect"
 	"github.com/joshsymonds/vada/internal/ledger"
 	"github.com/joshsymonds/vada/internal/open"
 	"github.com/joshsymonds/vada/internal/protocol"
@@ -45,7 +45,7 @@ import (
 const HeaderLogin = "Tailscale-User-Login"
 
 // HeaderClient names the header a write must carry to show it came from a Vada client.
-const HeaderClient = "X-Orrery-Client"
+const HeaderClient = "X-Vada-Client"
 
 // questionHashKey is the key listPanes adds to each pane, holding protocol.QuestionHash of its question.
 const questionHashKey = "question_hash"
@@ -54,12 +54,12 @@ const questionHashKey = "question_hash"
 // question in its transcript, or 0 when it has none.
 const newestReplyKey = "newest_reply"
 
-// lastTurnEndKey is the key listPanes adds to each pane, holding the unix seconds its @orrery_id session last went
+// lastTurnEndKey is the key listPanes adds to each pane, holding the unix seconds its @vada_id session last went
 // done according to the store, or 0 when it is unknown.
 const lastTurnEndKey = "last_turn_end"
 
-// vadaIDKey is the key listPanes adds to each pane, holding its @orrery_id option, or "" when it is unset.
-const vadaIDKey = "orrery_id"
+// vadaIDKey is the key listPanes adds to each pane, holding its @vada_id option, or "" when it is unset.
+const vadaIDKey = "vada_id"
 
 // Query keys screenFlags reads, and the largest history value it accepts, in lines.
 const (
@@ -187,7 +187,7 @@ type Config struct {
 	// step's conversation is found.
 	Steps StepClient
 	// Schedules is vadad's Schedules client, which the Schedules API forwards to, or nil, which answers unavailable.
-	Schedules orreryv1connect.SchedulesClient
+	Schedules vadav1connect.SchedulesClient
 	// AccountCommands is vadad's Accounts client, which Accounts.Add, Rename, Remove and SetDefault, Pins.Put and
 	// Remove, and Routes.Replace forward the owner's commands to, or nil, which answers unavailable.
 	AccountCommands enginev1connect.AccountsClient
@@ -438,7 +438,7 @@ func checkConfig(cfg Config) (map[string]struct{}, string, error) {
 }
 
 // listPanes returns the panes cli.List writes for tmux, each carrying the question_hash of its question, the
-// newest_reply of its transcript, as paneNewestReply gives it, and the last_turn_end of its @orrery_id session, as
+// newest_reply of its transcript, as paneNewestReply gives it, and the last_turn_end of its @vada_id session, as
 // paneTurnEnd gives it. Working and waiting panes whose transcripts show an interruption after their turn started are
 // ended first, by endInterruptedTurns, so the listing shows them as done. newest keeps each transcript's newest time across
 // requests, and reader is the store the turn ends are read from once per listing. With no running server the listing
@@ -605,7 +605,7 @@ func addPaneFields(newest *conversation.Newest, ends map[string]int64, pane list
 }
 
 // paneTurnEnd returns the turn end of the session that vadaID names: its entry in ends, or 0 when vadaID is empty,
-// which is a pane with no @orrery_id option, or ends has no entry for it.
+// which is a pane with no @vada_id option, or ends has no entry for it.
 func paneTurnEnd(ends map[string]int64, vadaID string) int64 {
 	if vadaID == "" {
 		return 0
@@ -614,7 +614,7 @@ func paneTurnEnd(ends map[string]int64, vadaID string) int64 {
 }
 
 // paneNewestReply returns the unix seconds of the newest reply or question in the transcript of the pane listed, as
-// its listing gives the pane's state and @orrery_transcript option. It returns 0 when the pane has no state, no
+// its listing gives the pane's state and @vada_transcript option. It returns 0 when the pane has no state, no
 // transcript, or a transcript file that does not exist. Any other read error is returned.
 func paneNewestReply(newest *conversation.Newest, listed tmuxctl.Listed) (int64, error) {
 	if listed.State == "" || listed.Transcript == "" {
@@ -657,7 +657,7 @@ func screenFlags(query url.Values) ([]string, bool) {
 // conversationAnswer returns the conversation of the pane with the ID id: its opening prompt, its newest limit items,
 // and its waiting messages. The waiting messages come from queues, which remembers how far each transcript has been read
 // across requests. When the pane is done, the waiting messages are idle and the answer lists only the canceled ones.
-// The transcript is the path in the pane's @orrery_transcript option, never a request value. It fails with a
+// The transcript is the path in the pane's @vada_transcript option, never a request value. It fails with a
 // routeError: 404 unless the pane has a live Claude session and that file exists, 400 or 404 for a malformed or absent
 // pane, and 500 otherwise.
 func conversationAnswer(
@@ -1001,7 +1001,7 @@ func guardAdmits(r *http.Request, connectPaths []string) bool {
 
 // cliClient is the HeaderClient value the Vada CLI sends with its calls to serve (internal/cli/events.go). A call
 // the CLI makes names no device, so the device check admits it on the Sessions, Events, Control and Usage services.
-const cliClient = "orrery events"
+const cliClient = "vada events"
 
 // Messages of the device refusals. A client reads them to learn what to do: update the app, or register the device.
 const (
@@ -1054,7 +1054,7 @@ func deviceLogger(logger *slog.Logger) *slog.Logger {
 // deviceAdmitted reports whether r is a call the device check admits without a device: Devices.Register, and a CLI call
 // on the Sessions, Events or Control service.
 func deviceAdmitted(r *http.Request) bool {
-	if r.URL.Path == orreryv1connect.DevicesRegisterProcedure {
+	if r.URL.Path == vadav1connect.DevicesRegisterProcedure {
 		return true
 	}
 	if r.Header.Get(HeaderClient) != cliClient {
@@ -1062,7 +1062,7 @@ func deviceAdmitted(r *http.Request) bool {
 	}
 	// The prefixes are the services a CLI call with cliClient may reach without a device.
 	for _, prefix := range []string{
-		"/orrery.v1.Sessions/", "/orrery.v1.Events/", "/orrery.v1.Control/", "/orrery.v1.Usage/",
+		"/vada.v1.Sessions/", "/vada.v1.Events/", "/vada.v1.Control/", "/vada.v1.Usage/",
 	} {
 		if strings.HasPrefix(r.URL.Path, prefix) {
 			return true

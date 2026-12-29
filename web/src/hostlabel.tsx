@@ -4,7 +4,7 @@
 
 import type { JSX } from "preact";
 
-import type { HostEntry } from "./gen/orrery/v1/orrery_pb";
+import type { HostEntry } from "./gen/vada/v1/vada_pb";
 import { Icon } from "./glyphs";
 import { heardWords, hostOffline, inboxWords } from "./hostreach";
 

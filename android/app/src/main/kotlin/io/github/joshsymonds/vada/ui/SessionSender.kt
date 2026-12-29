@@ -3,7 +3,7 @@ package io.github.joshsymonds.vada.ui
 import io.github.joshsymonds.vada.api.VadaClient
 import io.github.joshsymonds.vada.api.ReceiptState
 import io.github.joshsymonds.vada.api.failure
-import io.github.joshsymonds.orrery.gen.orrery.v1.ClientMessage
+import io.github.joshsymonds.vada.gen.vada.v1.ClientMessage
 import java.util.UUID
 
 /** The device and controller are request context, outside the serialized message. */

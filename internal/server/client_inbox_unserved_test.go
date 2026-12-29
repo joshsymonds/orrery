@@ -7,11 +7,11 @@ import (
 
 	"connectrpc.com/connect"
 
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
-	"github.com/joshsymonds/vada/internal/gen/orrery/v1/orreryv1connect"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
+	"github.com/joshsymonds/vada/internal/gen/vada/v1/vadav1connect"
 )
 
-// TestClientInboxUnservedPaths proves the client inbox's orrery.v1 calls past the login check. Without an allowed login
+// TestClientInboxUnservedPaths proves the client inbox's vada.v1 calls past the login check. Without an allowed login
 // each path answers 403. With the allowed login, Send and List answer unavailable: serve forwards each to vadad,
 // and this handler has no session socket to forward to.
 func TestClientInboxUnservedPaths(t *testing.T) {
@@ -21,11 +21,11 @@ func TestClientInboxUnservedPaths(t *testing.T) {
 		name string
 		path string
 	}{
-		{name: "orrery.v1.Devices.Register", path: orreryv1connect.DevicesRegisterProcedure},
-		{name: "orrery.v1.Inbox.Take", path: orreryv1connect.InboxTakeProcedure},
-		{name: "orrery.v1.Inbox.Ack", path: orreryv1connect.InboxAckProcedure},
-		{name: "orrery.v1.Inbox.Send", path: orreryv1connect.InboxSendProcedure},
-		{name: "orrery.v1.Inbox.List", path: orreryv1connect.InboxListProcedure},
+		{name: "vada.v1.Devices.Register", path: vadav1connect.DevicesRegisterProcedure},
+		{name: "vada.v1.Inbox.Take", path: vadav1connect.InboxTakeProcedure},
+		{name: "vada.v1.Inbox.Ack", path: vadav1connect.InboxAckProcedure},
+		{name: "vada.v1.Inbox.Send", path: vadav1connect.InboxSendProcedure},
+		{name: "vada.v1.Inbox.List", path: vadav1connect.InboxListProcedure},
 	}
 	for _, tc := range paths {
 		t.Run(tc.name, func(t *testing.T) {
@@ -43,13 +43,13 @@ func TestClientInboxUnservedPaths(t *testing.T) {
 	srv := httptest.NewServer(handler)
 	t.Cleanup(srv.Close)
 	httpClient := &http.Client{Transport: headerTransport{base: http.DefaultTransport, login: allowedLogin}}
-	if _, err := orreryv1connect.NewInboxClient(httpClient, srv.URL).Send(
-		t.Context(), connect.NewRequest(&orreryv1.InboxSendRequest{}),
+	if _, err := vadav1connect.NewInboxClient(httpClient, srv.URL).Send(
+		t.Context(), connect.NewRequest(&vadav1.InboxSendRequest{}),
 	); connect.CodeOf(err) != connect.CodeUnavailable {
 		t.Fatalf("Inbox.Send with the allowed login: %v, want unavailable", err)
 	}
-	if _, err := orreryv1connect.NewInboxClient(httpClient, srv.URL).List(
-		t.Context(), connect.NewRequest(&orreryv1.InboxListRequest{}),
+	if _, err := vadav1connect.NewInboxClient(httpClient, srv.URL).List(
+		t.Context(), connect.NewRequest(&vadav1.InboxListRequest{}),
 	); connect.CodeOf(err) != connect.CodeUnavailable {
 		t.Fatalf("Inbox.List with the allowed login: %v, want unavailable", err)
 	}

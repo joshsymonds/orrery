@@ -16,7 +16,7 @@ import {
   accountsServe,
   registry as seedRegistry,
 } from "./fixtures/accounts";
-import { type RouteContext, type RouteRegistry, RouteRegistrySchema } from "./gen/orrery/v1/accounts_pb";
+import { type RouteContext, type RouteRegistry, RouteRegistrySchema } from "./gen/vada/v1/accounts_pb";
 import { mockTimers } from "./testclock";
 import { assertNone, installTestDom, removeTestDom, teardownOnce } from "./testdom";
 import { turn, until } from "./testwait";

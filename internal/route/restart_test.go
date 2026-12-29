@@ -64,7 +64,7 @@ type flakyRows struct {
 
 func newFlakyRows(t *testing.T) *flakyRows {
 	t.Helper()
-	return &flakyRows{Store: openStore(t, filepath.Join(t.TempDir(), "orrery.db")), t: t, bounds: &bounds{t: t}}
+	return &flakyRows{Store: openStore(t, filepath.Join(t.TempDir(), "vada.db")), t: t, bounds: &bounds{t: t}}
 }
 
 func (s *flakyRows) set(f faults) {
@@ -300,7 +300,7 @@ func within(t *testing.T, s *flakyRows, limit time.Duration, run func()) []strin
 
 func TestCloseKeepsRows(t *testing.T) {
 	ctx := t.Context()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openStore(t, path)
 	f := newFake()
 	f.setWatching(true, nil)
@@ -382,7 +382,7 @@ func TestRaisedRowKept(t *testing.T) {
 
 	t.Run("the row survives a router dropped without Close and a store reopen", func(t *testing.T) {
 		ctx := t.Context()
-		path := filepath.Join(t.TempDir(), "orrery.db")
+		path := filepath.Join(t.TempDir(), "vada.db")
 		s := openStore(t, path)
 		f := newFake()
 		r := route.New(route.Config{

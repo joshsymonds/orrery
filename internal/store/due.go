@@ -15,7 +15,7 @@ import (
 )
 
 // dueNamespace starts the parts every due row id hashes, so the ids are this package's.
-const dueNamespace = "orrery-due"
+const dueNamespace = "vada-due"
 
 // dueKindStep separates step retry IDs from other event IDs.
 const dueKindStep = "step"

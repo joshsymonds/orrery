@@ -32,9 +32,9 @@ import io.github.joshsymonds.vada.api.VadaClient
 import io.github.joshsymonds.vada.api.Pane
 import io.github.joshsymonds.vada.api.ReceiptState
 import io.github.joshsymonds.vada.api.SessionRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.ClientMessage
-import io.github.joshsymonds.orrery.gen.orrery.v1.MessageReceipt as MessageReceiptProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.ReceiptState as ReceiptStateProto
+import io.github.joshsymonds.vada.gen.vada.v1.ClientMessage
+import io.github.joshsymonds.vada.gen.vada.v1.MessageReceipt as MessageReceiptProto
+import io.github.joshsymonds.vada.gen.vada.v1.ReceiptState as ReceiptStateProto
 import io.github.joshsymonds.vada.ui.AskModel
 import io.github.joshsymonds.vada.ui.DockLines
 import io.github.joshsymonds.vada.ui.NoteTone
@@ -64,7 +64,7 @@ private const val BASH_QUESTION = """{"tool":"Bash","input":{"command":"echo syn
 private const val ASK_REFUSED = "Not answered: the question changed before your answer arrived. This is what it asks now."
 private const val ASK_REFUSED_BOOM = "$ASK_REFUSED boom."
 private const val ESC_SENT_NOTE = "Esc sent. The pane is now done."
-private const val INBOX_TAKE_PATH = "/orrery.v1.Inbox/Take"
+private const val INBOX_TAKE_PATH = "/vada.v1.Inbox/Take"
 private val SENT_STATE = ReceiptStateProto.RECEIPT_STATE_SENT
 private val DELIVERED_STATE = ReceiptStateProto.RECEIPT_STATE_DELIVERED
 private val FAILED_STATE = ReceiptStateProto.RECEIPT_STATE_FAILED

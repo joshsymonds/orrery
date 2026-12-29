@@ -4,7 +4,7 @@ import { test } from "node:test";
 import { create } from "@bufbuild/protobuf";
 import { type JSX, render } from "preact";
 
-import { HostEntrySchema, HostStatusResponseSchema, type HostStatusResponse } from "./gen/orrery/v1/orrery_pb";
+import { HostEntrySchema, HostStatusResponseSchema, type HostStatusResponse } from "./gen/vada/v1/vada_pb";
 import { StateGlyph } from "./glyphs";
 import { HostLabel } from "./hostlabel";
 import { hostOffline, liveHosts, sightOf } from "./hostreach";

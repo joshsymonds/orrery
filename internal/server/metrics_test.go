@@ -12,8 +12,8 @@ import (
 	"github.com/prometheus/common/expfmt"
 	"github.com/prometheus/common/model"
 
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
-	"github.com/joshsymonds/vada/internal/gen/orrery/v1/orreryv1connect"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
+	"github.com/joshsymonds/vada/internal/gen/vada/v1/vadav1connect"
 	"github.com/joshsymonds/vada/internal/server"
 	"github.com/joshsymonds/vada/internal/telemetry"
 )
@@ -28,17 +28,17 @@ func TestEveryServiceRecordsConnectMetrics(t *testing.T) {
 
 	// serviceProcedures names the procedure callEveryService calls of each of the Connect services serve mounts.
 	serviceProcedures := []string{
-		orreryv1connect.SessionsListProcedure,
-		orreryv1connect.EventsWatchProcedure,
-		orreryv1connect.ControlStopProcedure,
-		orreryv1connect.TabsSyncProcedure,
-		orreryv1connect.StepsHoldProcedure,
-		orreryv1connect.PanesListProcedure,
-		orreryv1connect.HostStatusProcedure,
-		orreryv1connect.PushRegisterProcedure,
-		orreryv1connect.PickerAskProcedure,
-		orreryv1connect.PresenceReportProcedure,
-		orreryv1connect.DevicesRegisterProcedure,
+		vadav1connect.SessionsListProcedure,
+		vadav1connect.EventsWatchProcedure,
+		vadav1connect.ControlStopProcedure,
+		vadav1connect.TabsSyncProcedure,
+		vadav1connect.StepsHoldProcedure,
+		vadav1connect.PanesListProcedure,
+		vadav1connect.HostStatusProcedure,
+		vadav1connect.PushRegisterProcedure,
+		vadav1connect.PickerAskProcedure,
+		vadav1connect.PresenceReportProcedure,
+		vadav1connect.DevicesRegisterProcedure,
 	}
 
 	provider, err := telemetry.New()
@@ -75,30 +75,30 @@ func callEveryService(t *testing.T, handler http.Handler) {
 	httpClient := &http.Client{Transport: headerTransport{base: http.DefaultTransport, login: allowedLogin}}
 	ctx := t.Context()
 
-	_, _ = orreryv1connect.NewSessionsClient(httpClient, srv.URL).List(
-		ctx, connect.NewRequest(&orreryv1.ListRequest{}))
-	_, _ = orreryv1connect.NewControlClient(httpClient, srv.URL).Stop(
-		ctx, connect.NewRequest(&orreryv1.StopRequest{}))
-	_, _ = orreryv1connect.NewTabsClient(httpClient, srv.URL).Sync(
-		ctx, connect.NewRequest(&orreryv1.TabsSyncRequest{}))
-	_, _ = orreryv1connect.NewStepsClient(httpClient, srv.URL).Hold(
-		ctx, connect.NewRequest(&orreryv1.StepsHoldRequest{}))
-	_, _ = orreryv1connect.NewPanesClient(httpClient, srv.URL).List(
-		ctx, connect.NewRequest(&orreryv1.PanesListRequest{}))
-	_, _ = orreryv1connect.NewHostClient(httpClient, srv.URL).Status(
-		ctx, connect.NewRequest(&orreryv1.HostStatusRequest{}))
-	_, _ = orreryv1connect.NewPushClient(httpClient, srv.URL).Register(
-		ctx, connect.NewRequest(&orreryv1.RegisterRequest{}))
-	_, _ = orreryv1connect.NewPickerClient(httpClient, srv.URL).Ask(
-		ctx, connect.NewRequest(&orreryv1.AskRequest{}))
-	_, _ = orreryv1connect.NewPresenceClient(httpClient, srv.URL).Report(
-		ctx, connect.NewRequest(&orreryv1.PresenceReportRequest{}))
-	_, _ = orreryv1connect.NewDevicesClient(httpClient, srv.URL).Register(
-		ctx, connect.NewRequest(&orreryv1.DevicesRegisterRequest{}))
+	_, _ = vadav1connect.NewSessionsClient(httpClient, srv.URL).List(
+		ctx, connect.NewRequest(&vadav1.ListRequest{}))
+	_, _ = vadav1connect.NewControlClient(httpClient, srv.URL).Stop(
+		ctx, connect.NewRequest(&vadav1.StopRequest{}))
+	_, _ = vadav1connect.NewTabsClient(httpClient, srv.URL).Sync(
+		ctx, connect.NewRequest(&vadav1.TabsSyncRequest{}))
+	_, _ = vadav1connect.NewStepsClient(httpClient, srv.URL).Hold(
+		ctx, connect.NewRequest(&vadav1.StepsHoldRequest{}))
+	_, _ = vadav1connect.NewPanesClient(httpClient, srv.URL).List(
+		ctx, connect.NewRequest(&vadav1.PanesListRequest{}))
+	_, _ = vadav1connect.NewHostClient(httpClient, srv.URL).Status(
+		ctx, connect.NewRequest(&vadav1.HostStatusRequest{}))
+	_, _ = vadav1connect.NewPushClient(httpClient, srv.URL).Register(
+		ctx, connect.NewRequest(&vadav1.RegisterRequest{}))
+	_, _ = vadav1connect.NewPickerClient(httpClient, srv.URL).Ask(
+		ctx, connect.NewRequest(&vadav1.AskRequest{}))
+	_, _ = vadav1connect.NewPresenceClient(httpClient, srv.URL).Report(
+		ctx, connect.NewRequest(&vadav1.PresenceReportRequest{}))
+	_, _ = vadav1connect.NewDevicesClient(httpClient, srv.URL).Register(
+		ctx, connect.NewRequest(&vadav1.DevicesRegisterRequest{}))
 
 	// Events.Watch streams. Its one receive waits for the stream to end, so its metric is recorded before the scrape.
-	stream, err := orreryv1connect.NewEventsClient(httpClient, srv.URL).Watch(
-		ctx, connect.NewRequest(&orreryv1.WatchRequest{}))
+	stream, err := vadav1connect.NewEventsClient(httpClient, srv.URL).Watch(
+		ctx, connect.NewRequest(&vadav1.WatchRequest{}))
 	if err != nil {
 		t.Fatalf("Events.Watch: %v", err)
 	}

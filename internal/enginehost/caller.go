@@ -9,7 +9,7 @@ import (
 )
 
 // callerOf returns the session or pane that header names as the caller, and false when it names neither. An
-// Orrery-Session header names a headless session, and otherwise the tmux socket and pane headers name a pane on the
+// Vada-Session header names a headless session, and otherwise the tmux socket and pane headers name a pane on the
 // host the call arrived as.
 func callerOf(header http.Header) (store.Caller, bool) {
 	if session := header.Get(protocol.HeaderSession); session != "" {

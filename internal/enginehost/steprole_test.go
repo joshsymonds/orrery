@@ -15,7 +15,7 @@ import (
 
 	"github.com/joshsymonds/vada/internal/engine/session"
 	"github.com/joshsymonds/vada/internal/fleethost"
-	fleetv1 "github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1"
+	fleetv1 "github.com/joshsymonds/vada/internal/gen/vada/fleet/v1"
 	"github.com/joshsymonds/vada/internal/holderhost"
 	"github.com/joshsymonds/vada/internal/hostexec"
 	"github.com/joshsymonds/vada/internal/hostexec/hostexectest"
@@ -528,7 +528,7 @@ func TestControllerChatGPTRouting(t *testing.T) {
 	t.Parallel()
 	rig := newStepRoleRig(t, nil)
 	rig.writeRoles(t, reviewerRole("File check."))
-	route := filepath.Join(rig.home, ".config", "orrery", "routing.toml")
+	route := filepath.Join(rig.home, ".config", "vada", "routing.toml")
 	if err := os.WriteFile(route, []byte(`[conversation]
 harness = "codex"
 model = "gpt-6.3-astra"

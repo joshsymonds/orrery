@@ -2,7 +2,7 @@ package io.github.joshsymonds.vada.api
 
 import androidx.compose.runtime.ProvidableCompositionLocal
 import androidx.compose.runtime.compositionLocalOf
-import io.github.joshsymonds.orrery.gen.orrery.v1.WatchResponse
+import io.github.joshsymonds.vada.gen.vada.v1.WatchResponse
 import java.io.IOException
 import java.util.Collections
 import java.util.concurrent.ConcurrentHashMap

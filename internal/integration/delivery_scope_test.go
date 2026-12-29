@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
+	v1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
 )
 
 // refused asks for an action that the controller must refuse, and says why.
@@ -51,7 +51,7 @@ func (p *deliveryProject) candidate(t *testing.T) {
 // owner agrees that it ends at acceptance.
 func TestScopePublicationObligation(t *testing.T) {
 	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	a := p.agreement()
 	a["publication"], a["audience"] = "PUBLICATION_REQUIRED", "production"
@@ -127,7 +127,7 @@ func TestScopeFleet(t *testing.T) {
 	p := newDeliveryProject(t)
 	laptop, late := filepath.Join(p.root, "laptop", "list"), filepath.Join(p.root, "home", "late")
 	p.policy(t, fields{"stages": []fields{stage("fleet", local(p.target), local(laptop), local(late))}})
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	a := p.agreement()
 	a["publication"], a["audience"] = "PUBLICATION_REQUIRED", "all my hosts"
 	p.agreed(t, a)
@@ -161,8 +161,8 @@ func TestScopeFleet(t *testing.T) {
 	director.finish(t, "done", "The laptop is owed and needs a grant")
 	p.returned(t, director.Session)
 
-	killOrreryd(t, daemon)
-	daemon = p.startOrreryd(t, true)
+	killVadad(t, daemon)
+	daemon = p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	p.control(t, "wider", "grant", fields{"candidate": "fixed", "destinations": []string{p.target, laptop, late}})
 	shipper = p.next(t, "Shipper", "accepted")
@@ -201,7 +201,7 @@ func TestScopeIndependent(t *testing.T) {
 	policy := p.together()
 	policy["stages"] = []fields{stage("fleet", local(p.target), local(laptop))}
 	p.policy(t, policy)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	engineers := map[string]*deliveryPeer{}
 	for _, id := range []string{"list", "notes"} {
 		a := p.agreement()
@@ -244,8 +244,8 @@ func TestScopeIndependent(t *testing.T) {
 		return d.Delivered != nil
 	})
 
-	killOrreryd(t, daemon)
-	daemon = p.startOrreryd(t, true)
+	killVadad(t, daemon)
+	daemon = p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	if err := os.Mkdir(filepath.Dir(laptop), 0o700); err != nil {
 		t.Fatal(err)

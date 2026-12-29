@@ -12,7 +12,7 @@ import (
 // checks that ListHeadless carries the stored summary of the first and an empty one for the second.
 func TestConversationSummaryServedHeadless(t *testing.T) {
 	t.Parallel()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openHeadlessStore(t, path)
 	now := time.Date(2026, time.March, 1, 12, 0, 0, 0, time.UTC)
 	applyHeadless(t, s, now.Add(-time.Hour), store.EngineAdd{ID: headlessAlphaID, Dir: "/work/gamma", State: "idle"})

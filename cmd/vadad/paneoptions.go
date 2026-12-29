@@ -12,7 +12,7 @@ import (
 // askUserQuestionTool is the tool name the state package stores for an AskUserQuestion question.
 const askUserQuestionTool = "AskUserQuestion"
 
-// storedAsk is the stored @orrery_question value of an AskUserQuestion. Only the fields the option labels need are
+// storedAsk is the stored @vada_question value of an AskUserQuestion. Only the fields the option labels need are
 // decoded: the tool, and each question's multiSelect and option labels.
 type storedAsk struct {
 	Tool      string `json:"tool"`
@@ -24,7 +24,7 @@ type storedAsk struct {
 	} `json:"questions"`
 }
 
-// questionOptions returns the option labels, in order, of the stored @orrery_question value when it is an
+// questionOptions returns the option labels, in order, of the stored @vada_question value when it is an
 // AskUserQuestion with exactly one question that is not multiSelect. It returns nil for any other value: a permission
 // prompt, a truncated value, more than one question, a multiSelect question, or a value that does not decode.
 func questionOptions(stored string) []string {

@@ -4,7 +4,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
+	v1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
 )
 
 // A Reviewer experiments in its own scratch checkout, then gives a valid verdict.
@@ -17,7 +17,7 @@ func TestDeliveryResolutionVerdictAfterExperiment(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			p := newDeliveryProject(t)
-			daemon := p.startOrreryd(t, true)
+			daemon := p.startVadad(t, true)
 			defer func() { wantExit(t, daemon.stop(t), 0) }()
 			p.repair(t)
 			r := p.next(t, "Reviewer", "candidate")
@@ -55,9 +55,9 @@ func TestDeliveryResolutionVerdictAfterExperiment(t *testing.T) {
 
 func TestDeliveryResolutionProfileOnlyAmendment(t *testing.T) {
 	p := newDeliveryProject(t)
-	stepReadoptWrite(t, filepath.Join(p.root, "config", "orrery", "role-definitions.toml"),
+	stepReadoptWrite(t, filepath.Join(p.root, "config", "vada", "role-definitions.toml"),
 		"[example-peer]\nharness = \"claude\"\n\n[example-other]\nharness = \"claude\"\n")
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	e := p.direct(t, "")
 	e.commit(t, `sed -i 's/:-null/-/' list`)
@@ -83,7 +83,7 @@ func TestDeliveryResolutionReviewerFailure(t *testing.T) {
 	for _, mode := range []string{"launch", "death"} {
 		t.Run(mode, func(t *testing.T) {
 			p := newDeliveryProject(t)
-			daemon := p.startOrreryd(t, true)
+			daemon := p.startVadad(t, true)
 			defer func() { wantExit(t, daemon.stop(t), 0) }()
 			a := p.agreement()
 			if mode == "launch" {
@@ -137,7 +137,7 @@ func TestDeliveryResolutionReviewerFailure(t *testing.T) {
 
 func TestDeliveryResolutionPauseDecisions(t *testing.T) {
 	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	e := p.direct(t, "")
 	e.act(t, "finding", "finding", fields{"text": "possible defect"})
@@ -164,10 +164,10 @@ func reviewProfile(t *testing.T, agreement fields, profile string) {
 
 func TestDeliveryResolutionRestartBoundaries(t *testing.T) {
 	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	restart := func() {
-		killOrreryd(t, daemon)
-		daemon = p.startOrreryd(t, true)
+		killVadad(t, daemon)
+		daemon = p.startVadad(t, true)
 	}
 	e := p.direct(t, "")
 	rev := e.commit(t, `sed -i 's/:-null/-/' list`)

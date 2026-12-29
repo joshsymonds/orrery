@@ -11,7 +11,7 @@ import {
   HeadlessSessionSchema,
   HostEntrySchema,
   HostStatusResponseSchema,
-} from "./gen/orrery/v1/orrery_pb";
+} from "./gen/vada/v1/vada_pb";
 import type { Conversation } from "./conversation";
 import { Head, type HeadMenu, type HeadProps } from "./head";
 import { rowsFrom, type Row } from "./rows";

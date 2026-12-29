@@ -13,8 +13,8 @@ import (
 )
 
 // binDirPrefix starts the name of the directory Main builds cmd/vada into, which goes on with the test binary's pid, a
-// dash and the random part os.MkdirTemp gives: orrery-holder-bin-<pid>-<digits>.
-const binDirPrefix = "orrery-holder-bin-"
+// dash and the random part os.MkdirTemp gives: vada-holder-bin-<pid>-<digits>.
+const binDirPrefix = "vada-holder-bin-"
 
 // Orphan is a holder a test started from Main's build of cmd/vada whose test binary is gone: a binary killed, timed out
 // or ended by a panic runs no cleanup and no leak check, and its holders run on until their idle timeout.
@@ -28,9 +28,9 @@ type Orphan struct {
 }
 
 // Reaper kills the holders whose test binaries are gone. A process is such a holder only when its first argument is
-// orrery in a directory named as Main names its build directory, under one of TempDirs, its second argument is holder,
+// vada in a directory named as Main names its build directory, under one of TempDirs, its second argument is holder,
 // and the test binary pid that directory names is no longer in the process table. A live test binary's holders, and
-// every holder run from any other orrery, never match.
+// every holder run from any other vada, never match.
 type Reaper struct {
 	// ProcRoot is the process table, /proc in production.
 	ProcRoot string
@@ -132,11 +132,11 @@ func (r Reaper) present(pid int) bool {
 	return !errors.Is(err, fs.ErrNotExist)
 }
 
-// buildOwner returns the pid of the test binary whose Main built bin, when bin is orrery in a build directory under one
-// of tempDirs named orrery-holder-bin-<pid>-<digits>.
+// buildOwner returns the pid of the test binary whose Main built bin, when bin is vada in a build directory under one
+// of tempDirs named vada-holder-bin-<pid>-<digits>.
 func buildOwner(tempDirs []string, bin string) (int, bool) {
 	parent := filepath.Dir(filepath.Dir(bin))
-	if filepath.Base(bin) != "orrery" || !slices.ContainsFunc(tempDirs, func(dir string) bool {
+	if filepath.Base(bin) != "vada" || !slices.ContainsFunc(tempDirs, func(dir string) bool {
 		return filepath.Clean(dir) == parent
 	}) {
 		return 0, false

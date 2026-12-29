@@ -14,7 +14,7 @@ def send(**fields):
 
 def count(file):
     with open(os.path.join(os.path.dirname(sys.argv[1]), file), "a", encoding="utf-8") as log:
-        print(os.environ.get("ORRERY_SESSION", "unattributed"), file=log)
+        print(os.environ.get("VADA_SESSION", "unattributed"), file=log)
 
 def together(config, calls, sessions, control):
     """Hold all three client requests inside the peer until each is in flight."""
@@ -42,7 +42,7 @@ def together(config, calls, sessions, control):
                 if ready.broken:
                     return
                 sockets.extend([client, upstream])
-            prefix = b"POST /orrery.engine.v1.Commands/RunCommand "
+            prefix = b"POST /vada.engine.v1.Commands/RunCommand "
             if client.recv(len(prefix), socket.MSG_WAITALL) != prefix:
                 raise RuntimeError("expected a submission")
             ready.wait()
@@ -70,7 +70,7 @@ def together(config, calls, sessions, control):
     with tempfile.TemporaryDirectory(dir=os.path.dirname(sys.argv[1])) as root, socket.socket(socket.AF_UNIX) as listener:
         listener.bind(os.path.join(root, "sessions.sock"))
         listener.listen()
-        env = {**os.environ, **config.get("env", {}), "ORRERY_SOCKET": os.path.join(root, "orreryd.sock")}
+        env = {**os.environ, **config.get("env", {}), "VADA_SOCKET": os.path.join(root, "vadad.sock")}
         # A client may finish without connecting. Watch completions alongside
         # the Go test's connection so its hang guard also cancels the batch.
         wake, stop = socket.socketpair()
@@ -150,7 +150,7 @@ for line in sys.stdin:
     uid = request.get("uuid", "")
     answered = [uid]
     send(type="command_lifecycle", command_uuid=uid, state="started")
-    config = (json.loads(option("--mcp-config"))["mcpServers"]["orrery"]
+    config = (json.loads(option("--mcp-config"))["mcpServers"]["vada"]
               if "--mcp-config" in sys.argv else {"command": sys.argv[2]})
     send(type="system", subtype="init", agents=[option("--agent")] if "--agent" in sys.argv else [], tools=["StructuredOutput"])
     with socket.socket(socket.AF_UNIX) as sock, contextlib.ExitStack() as servers:
@@ -159,7 +159,7 @@ for line in sys.stdin:
         stream = sock.makefile("r")
         def reply(data):
             sock.sendall((json.dumps(data) + "\n").encode())
-        reply(dict(session=os.environ["ORRERY_SESSION"], prompt=line, cwd=os.getcwd(),
+        reply(dict(session=os.environ["VADA_SESSION"], prompt=line, cwd=os.getcwd(),
                    schema=json.loads(option("--json-schema")) if "--json-schema" in sys.argv else None))
         for packet in stream:
             call = json.loads(packet)

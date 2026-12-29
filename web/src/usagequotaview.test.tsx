@@ -9,8 +9,8 @@ import { act } from "preact/test-utils";
 
 import { createClients } from "./client";
 import { accountsServe } from "./fixtures/accounts";
-import { AccountSchema, RouteRegistrySchema } from "./gen/orrery/v1/accounts_pb";
-import { UsageAccountSnapshot_SourceSchema } from "./gen/orrery/v1/usage_pb";
+import { AccountSchema, RouteRegistrySchema } from "./gen/vada/v1/accounts_pb";
+import { UsageAccountSnapshot_SourceSchema } from "./gen/vada/v1/usage_pb";
 import { mockTimers } from "./testclock";
 import { installTestDom, removeTestDom, teardownOnce } from "./testdom";
 import { turn } from "./testwait";

@@ -7,7 +7,7 @@ import (
 
 	"google.golang.org/protobuf/reflect/protoreflect"
 
-	fleetv1 "github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1"
+	fleetv1 "github.com/joshsymonds/vada/internal/gen/vada/fleet/v1"
 	"github.com/joshsymonds/vada/internal/protocol"
 )
 
@@ -22,7 +22,7 @@ func fleetMessages() []protoreflect.MessageDescriptor {
 			walk(msg.Messages())
 		}
 	}
-	walk(fleetv1.File_orrery_fleet_v1_fleet_proto.Messages())
+	walk(fleetv1.File_vada_fleet_v1_fleet_proto.Messages())
 	return out
 }
 
@@ -59,13 +59,13 @@ func TestFleetIsProtobufNoEncodedFields(t *testing.T) {
 	// rawPayloads are the bytes fields that carry raw payloads: the stdin of a git run, the stdout and stderr of a git run,
 	// the data of a file, the stdout a follow pushes and the stdin a write sends to a followed holder.
 	rawPayloads := []string{
-		"orrery.fleet.v1.GitSpec.stdin",
-		"orrery.fleet.v1.GitAnswer.stdout",
-		"orrery.fleet.v1.GitAnswer.stderr",
-		"orrery.fleet.v1.FileSpec.data",
-		"orrery.fleet.v1.FileAnswer.data",
-		"orrery.fleet.v1.Output.data",
-		"orrery.fleet.v1.Write.data",
+		"vada.fleet.v1.GitSpec.stdin",
+		"vada.fleet.v1.GitAnswer.stdout",
+		"vada.fleet.v1.GitAnswer.stderr",
+		"vada.fleet.v1.FileSpec.data",
+		"vada.fleet.v1.FileAnswer.data",
+		"vada.fleet.v1.Output.data",
+		"vada.fleet.v1.Write.data",
 	}
 	var bytesFields []string
 	for _, msg := range fleetMessages() {

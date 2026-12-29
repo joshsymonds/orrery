@@ -43,7 +43,7 @@ func open(t *testing.T, path string) *store.Store {
 
 func TestLedgerSurvivesControllerRestarts(t *testing.T) {
 	t.Parallel()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	y := newYard(t)
 	// Every step runs in a new controller, as if the previous one died straight after committing.
 	restart := func() {
@@ -82,7 +82,7 @@ func TestLedgerSurvivesControllerRestarts(t *testing.T) {
 
 func TestConcurrentControllersShareOneDatabase(t *testing.T) {
 	t.Parallel()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	y := newYard(t)
 	const controllers = 4
 	ledgers := make([]*fleet.Ledger, controllers)

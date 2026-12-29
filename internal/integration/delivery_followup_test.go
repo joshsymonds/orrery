@@ -7,7 +7,7 @@ import (
 
 func TestDeliveryFollowupReplacement(t *testing.T) {
 	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	e := p.direct(t, "")
 	rev := e.commit(t, `sed -i 's/:-null/-/' list`)
@@ -27,7 +27,7 @@ func TestDeliveryFollowupReplacement(t *testing.T) {
 
 func TestDeliveryFollowupAssignment(t *testing.T) {
 	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	e := p.direct(t, "")
 	e.act(
@@ -58,7 +58,7 @@ func TestDeliveryFollowupAssignment(t *testing.T) {
 
 func TestDeliveryFollowupResume(t *testing.T) {
 	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	e := p.direct(t, "")
 	rev := e.commit(t, `sed -i 's/:-null/-/' list`)
@@ -77,7 +77,7 @@ func TestDeliveryFollowupResume(t *testing.T) {
 
 func TestDeliveryFollowupReconsiderWait(t *testing.T) {
 	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	p.repair(t)
 	p.accept(t)
@@ -112,7 +112,7 @@ func TestDeliveryFollowupReconsiderWait(t *testing.T) {
 
 func TestDeliveryFollowupPausedSubmission(t *testing.T) {
 	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	e := p.direct(t, "")
 	rev := e.commit(t, `sed -i 's/:-null/-/' list`)

@@ -7,7 +7,7 @@ import (
 
 	"connectrpc.com/connect"
 
-	orreryv1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
 	"github.com/joshsymonds/vada/internal/ledger"
 	"github.com/joshsymonds/vada/internal/store"
 )
@@ -21,8 +21,8 @@ const usageAccountWindow = "account window ends before it starts"
 // ledger or sessions reader answers unavailable, and a window that ends before it starts answers invalid argument.
 func (u usageServer) AccountUse(
 	ctx context.Context,
-	req *connect.Request[orreryv1.UsageAccountUseRequest],
-) (*connect.Response[orreryv1.UsageAccountUseResponse], error) {
+	req *connect.Request[vadav1.UsageAccountUseRequest],
+) (*connect.Response[vadav1.UsageAccountUseResponse], error) {
 	if u.ledger == nil || u.sessions == nil {
 		return nil, listError(connect.CodeUnavailable, usageUnavailable)
 	}
@@ -41,14 +41,14 @@ func (u usageServer) AccountUse(
 	if err != nil {
 		return nil, listError(connect.CodeInternal, "read account use")
 	}
-	answered := make([]*orreryv1.UsageAccountUse, 0, len(uses))
+	answered := make([]*vadav1.UsageAccountUse, 0, len(uses))
 	for _, use := range uses {
-		answered = append(answered, &orreryv1.UsageAccountUse{
+		answered = append(answered, &vadav1.UsageAccountUse{
 			Account:     use.Account,
 			Directories: usageAccountDirectories(use.Directories),
 		})
 	}
-	return connect.NewResponse(&orreryv1.UsageAccountUseResponse{Accounts: answered}), nil
+	return connect.NewResponse(&vadav1.UsageAccountUseResponse{Accounts: answered}), nil
 }
 
 // accountOwners reads the billed account that names each seat, and the stored accounts, from the store. Those are the
@@ -70,10 +70,10 @@ func accountOwners(ctx context.Context, sessions *store.Reader) (ledger.AccountM
 }
 
 // usageAccountDirectories returns the directories of an account's use as messages, in the order they are given.
-func usageAccountDirectories(directories []ledger.DirectorySessions) []*orreryv1.UsageAccountDirectory {
-	answered := make([]*orreryv1.UsageAccountDirectory, 0, len(directories))
+func usageAccountDirectories(directories []ledger.DirectorySessions) []*vadav1.UsageAccountDirectory {
+	answered := make([]*vadav1.UsageAccountDirectory, 0, len(directories))
 	for _, d := range directories {
-		answered = append(answered, &orreryv1.UsageAccountDirectory{Directory: d.Directory, Sessions: d.Sessions})
+		answered = append(answered, &vadav1.UsageAccountDirectory{Directory: d.Directory, Sessions: d.Sessions})
 	}
 	return answered
 }

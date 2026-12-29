@@ -68,7 +68,7 @@ func newSlowCallFixture(t *testing.T) slowCallFixture {
 		logs:    &syncBuffer{},
 		counted: &atomic.Int32{},
 	}
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	seedMigrated(t, path)
 	s, err := Open(t.Context(), path,
 		WithSynchronous(SynchronousOff),

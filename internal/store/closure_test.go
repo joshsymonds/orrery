@@ -14,7 +14,7 @@ import (
 func TestInboxClosureVerdictStoredReadsBack(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openArchiveStore(t, path)
 	want := store.ClosureVerdict{
 		Session: "vada-41", Changed: 1700000100, Closed: true, Why: "the owner closed the book",
@@ -35,7 +35,7 @@ func TestInboxClosureVerdictStoredReadsBack(t *testing.T) {
 func TestInboxClosureVerdictSecondReplacesFirst(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openArchiveStore(t, path)
 	first := store.ClosureVerdict{Session: "vada-42", Changed: 1700000100, Closed: false, Why: "still open"}
 	second := store.ClosureVerdict{Session: "vada-42", Changed: 1700000400, Closed: true, Why: "closed since"}
@@ -58,7 +58,7 @@ func TestInboxClosureVerdictSecondReplacesFirst(t *testing.T) {
 func TestInboxClosureVerdictEmptySessionIsRefused(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openArchiveStore(t, path)
 
 	err := s.SetClosureVerdict(ctx, store.ClosureVerdict{Session: "", Why: "no session"}, time.Unix(1700000200, 0))
@@ -77,7 +77,7 @@ func TestInboxClosureVerdictEmptySessionIsRefused(t *testing.T) {
 func TestInboxClosureVerdictClosureSessionReadsEngineSession(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	s := openArchiveStore(t, path)
 	idle := "idle"
 

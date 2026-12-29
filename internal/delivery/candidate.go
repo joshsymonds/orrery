@@ -14,7 +14,7 @@ import (
 	"github.com/joshsymonds/vada/internal/delivery/publication"
 	"github.com/joshsymonds/vada/internal/delivery/records"
 	"github.com/joshsymonds/vada/internal/delivery/workspace"
-	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
+	v1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
 )
 
 func (s *state) current(k *v1.Candidate) bool {

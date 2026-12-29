@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	fleetv1 "github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1"
+	fleetv1 "github.com/joshsymonds/vada/internal/gen/vada/fleet/v1"
 	"github.com/joshsymonds/vada/internal/store"
 	"github.com/joshsymonds/vada/internal/storetest"
 )
@@ -25,7 +25,7 @@ func queueCounted(ctx context.Context, st *store.Store, host string, work string
 func openCounting(t *testing.T) (*store.Store, *storetest.Counter) {
 	t.Helper()
 	option, counter := storetest.Counting()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	storetest.Seed(t, path)
 	st, err := store.Open(t.Context(), path, storetest.NoSync(), option)
 	if err != nil {

@@ -13,7 +13,7 @@ import {
   type OpenRequest,
   type Pane,
   type HeadlessSession,
-} from "./gen/orrery/v1/orrery_pb";
+} from "./gen/vada/v1/vada_pb";
 import { conversationAsk, staleWords } from "./askmodel";
 import { rowsFrom, type Row } from "./rows";
 
@@ -65,7 +65,7 @@ test("Ask: a pane AskUserQuestion draws its options with descriptions and questi
     ],
   });
 
-  const model = conversationAsk(paneRow({ id: "%3", orreryId: "sess-1", question: stored, questionHash: "h1" }), null);
+  const model = conversationAsk(paneRow({ id: "%3", vadaId: "sess-1", question: stored, questionHash: "h1" }), null);
 
   assert.deepEqual(model, {
     kind: "pane",
@@ -86,7 +86,7 @@ test("Ask: a pane AskUserQuestion draws its options with descriptions and questi
 test("Ask: a pane Bash permission reads its question and command with the three permission options", () => {
   const stored = JSON.stringify({ tool: "Bash", input: { command: "make test" } });
 
-  const model = conversationAsk(paneRow({ id: "%3", orreryId: "sess-1", question: stored, questionHash: "h2" }), null);
+  const model = conversationAsk(paneRow({ id: "%3", vadaId: "sess-1", question: stored, questionHash: "h2" }), null);
 
   assert.deepEqual(model, {
     kind: "permission",
@@ -178,7 +178,7 @@ test("Ask: a pane AskUserQuestion option is drawn with its served label verbatim
     ],
   });
 
-  const model = conversationAsk(paneRow({ id: "%3", orreryId: "sess-1", question: stored, questionHash: "h1" }), null);
+  const model = conversationAsk(paneRow({ id: "%3", vadaId: "sess-1", question: stored, questionHash: "h1" }), null);
 
   assert.deepEqual(model?.options, [
     { n: 1, name: "SQLite (Recommended)", does: "Embedded, one file", answerable: true },
@@ -224,8 +224,8 @@ test("Ask: putOff comes from the stream's open request or from its pane", () => 
 });
 
 test("Ask: the archive target is the row's session, and none for a pane with no session ID", () => {
-  const withId = conversationAsk(paneRow({ id: "%3", orreryId: "sess-9", question: "{}" }), null);
-  const withoutId = conversationAsk(paneRow({ id: "%5", orreryId: "", question: JSON.stringify({ tool: "Bash", input: { command: "ls" } }) }), null);
+  const withId = conversationAsk(paneRow({ id: "%3", vadaId: "sess-9", question: "{}" }), null);
+  const withoutId = conversationAsk(paneRow({ id: "%5", vadaId: "", question: JSON.stringify({ tool: "Bash", input: { command: "ls" } }) }), null);
 
   assert.deepEqual(withId?.archive, { kind: "session", id: "sess-9" });
   assert.equal(withoutId?.archive, null);

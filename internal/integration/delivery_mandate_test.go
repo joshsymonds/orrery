@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
+	v1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
 )
 
 // Script the judgement, use real role sessions, command workers and fleet
@@ -19,7 +19,7 @@ func TestDeliveryMandateFleet(t *testing.T) {
 		site.add(t, v)
 	}
 	site.install(t, "0")
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	const mandate = "Deliver accepted fleet releases. Preserve session data."
 	for _, v := range []string{"2", "3"} {
@@ -76,7 +76,7 @@ func TestDeliveryMandateFleet(t *testing.T) {
 				"argv": []string{
 					"sh",
 					"-ec",
-					"git rev-parse HEAD > " + quoted(site.path("store", "orrery-"+v, "share/orrery/commit")),
+					"git rev-parse HEAD > " + quoted(site.path("store", "vada-"+v, "share/vada/commit")),
 				},
 			},
 		)
@@ -103,9 +103,9 @@ func TestDeliveryMandateFleet(t *testing.T) {
 			}
 			site.viaShipper(t, ship, opID, host, op, false, "switch")
 			if host == fleetController {
-				killOrreryd(t, daemon)
+				killVadad(t, daemon)
 				site.settled(t, host, opID).want(t, "healthy", 0)
-				daemon = p.startOrreryd(t, true)
+				daemon = p.startVadad(t, true)
 				site.viaShipper(t, ship, opID, host, op, false, "switch")
 			} else {
 				site.settled(t, host, opID).want(t, "healthy", 0)
@@ -146,7 +146,7 @@ func TestDeliveryMandateFleet(t *testing.T) {
 		p.await(t, id, func(d *v1.Design) bool { return d.Delivered != nil })
 		if v == "2" {
 			wantExit(t, daemon.stop(t), 0)
-			daemon = p.startOrreryd(t, true)
+			daemon = p.startVadad(t, true)
 		}
 	}
 	site.wantEffects(t, map[string]int{"switch canary": 1, "switch alternate": 2, "switch controller": 2})

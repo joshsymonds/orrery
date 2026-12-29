@@ -10,7 +10,7 @@ import (
 
 	"github.com/joshsymonds/vada/internal/store/pgtest"
 
-	fleetv1 "github.com/joshsymonds/vada/internal/gen/orrery/fleet/v1"
+	fleetv1 "github.com/joshsymonds/vada/internal/gen/vada/fleet/v1"
 	"github.com/joshsymonds/vada/internal/store"
 )
 
@@ -19,7 +19,7 @@ import (
 func openClientMessageStore(t *testing.T) (*store.Store, *sql.DB) {
 	t.Helper()
 	ctx := t.Context()
-	path := filepath.Join(t.TempDir(), "orrery.db")
+	path := filepath.Join(t.TempDir(), "vada.db")
 	store.SeedMigrated(t, path)
 	s, err := store.Open(ctx, path, store.NoSync())
 	if err != nil {

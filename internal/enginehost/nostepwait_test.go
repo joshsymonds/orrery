@@ -15,7 +15,7 @@ func TestNoStepWaitRPCUnimplemented(t *testing.T) {
 	path, _ := startServerWithSteps(t, nil, &fakeStepCommands{})
 	client := connect.NewClient[emptypb.Empty, emptypb.Empty](
 		unixHTTPClient(t, path),
-		"http://steps.invalid/orrery.engine.v1.Steps/WaitSteps",
+		"http://steps.invalid/vada.engine.v1.Steps/WaitSteps",
 	)
 
 	_, err := client.CallUnary(context.Background(), connect.NewRequest(&emptypb.Empty{}))

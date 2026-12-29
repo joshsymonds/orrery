@@ -5,14 +5,14 @@ import (
 	"strings"
 	"testing"
 
-	v1 "github.com/joshsymonds/vada/internal/gen/orrery/engine/v1"
+	v1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
 	"github.com/joshsymonds/vada/internal/waittest"
 )
 
 func TestDeliveryCaptureWait(t *testing.T) {
 	p := newDeliveryProject(t)
 	held := p.holdFirstCheck(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	e := p.direct(t, "")
 	p.control(t, "enable", "environment", fields{"activate": "host", "share": true})
@@ -34,9 +34,9 @@ func TestDeliveryCaptureWait(t *testing.T) {
 			t.Fatal("unexpected work before completion", before.Invocations, before.Waits)
 		}
 		p.control(t, "pause", "execution", "EXECUTION_INTENT_PAUSED")
-		killOrreryd(t, daemon)
+		killVadad(t, daemon)
 		conn.Close()
-		daemon = p.startOrreryd(t, true)
+		daemon = p.startVadad(t, true)
 		s := p.until(t, func(s *v1.Design) bool { return s.Attempts[0].Ended != 0 })
 		if !s.Waits[0].Satisfied || len(s.Invocations) != 2 || s.Invocations[1].State != "queued" {
 			t.Fatal("completion must queue one wake with the receipt", s.Waits, s.Invocations)
@@ -63,7 +63,7 @@ func TestDeliveryCaptureWait(t *testing.T) {
 
 func TestDeliveryCaptureBeforeWait(t *testing.T) {
 	p := newDeliveryProject(t)
-	daemon := p.startOrreryd(t, true)
+	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	e := p.direct(t, "")
 	e.act(t, "probe", "capture", fields{"argv": []string{"echo", "probe-output"}, "async": true})

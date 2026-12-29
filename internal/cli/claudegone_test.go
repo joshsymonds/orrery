@@ -17,7 +17,7 @@ import (
 const goneSentinel = "sentinel"
 
 // claudeGonePane starts a send pane, which shows an empty input box and writes what it receives to its file, and
-// records claude as its @orrery_command. The pane's foreground is cat, so it reads as a pane whose Claude has gone.
+// records claude as its @vada_command. The pane's foreground is cat, so it reads as a pane whose Claude has gone.
 func claudeGonePane(t *testing.T, client *tmuxctl.Client) (string, string) {
 	t.Helper()
 	pane, file := sendStartPane(t, client, sendBoxScreen())
@@ -106,7 +106,7 @@ func TestDeclineRefusesPaneWhoseClaudeIsGone(t *testing.T) {
 func TestSendTextRefusesPaneAtItsShell(t *testing.T) {
 	t.Parallel()
 	client := sendServer(t)
-	const channel = "orrery-send-test-sh"
+	const channel = "vada-send-test-sh"
 	sendRun(t, client, "-f", sendNoConfig, "new-session", "-d", "-s", "s1", "-c", t.TempDir(),
 		"sh", "-c", "tmux wait-for -S "+channel+"; read x")
 	sendRun(t, client, "wait-for", channel)

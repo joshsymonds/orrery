@@ -13,7 +13,7 @@ import { AccountAdd } from "./accountadd";
 import { AccountsNarrow } from "./accountsnarrow";
 import { AccountsTable } from "./accountstable";
 import type { createClients } from "./client";
-import { type Account, type RouteRegistry, RouteRegistrySchema } from "./gen/orrery/v1/accounts_pb";
+import { type Account, type RouteRegistry, RouteRegistrySchema } from "./gen/vada/v1/accounts_pb";
 import { Icon } from "./glyphs";
 import { RouteContexts } from "./routecontexts";
 import { RouteSeats } from "./routeseats";

@@ -9,7 +9,7 @@ import (
 
 	"connectrpc.com/connect"
 
-	v1 "github.com/joshsymonds/vada/internal/gen/orrery/v1"
+	v1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
 	"github.com/joshsymonds/vada/internal/store"
 )
 
@@ -151,7 +151,7 @@ func (f *fixture) barrier(cmd command) (any, bool) {
 	return nil, true
 }
 func method(path string) string {
-	return strings.Replace(strings.TrimPrefix(path, "/orrery.v1."), "/", ".", 1)
+	return strings.Replace(strings.TrimPrefix(path, "/vada.v1."), "/", ".", 1)
 }
 
 func (f *fixture) failure(name string) error {
@@ -216,7 +216,7 @@ func (r row) pane() *v1.Pane {
 		State:         r.State,
 		Summary:       r.Summary,
 		Host:          r.Host,
-		OrreryId:      r.ArchiveID,
+		VadaId:      r.ArchiveID,
 		ClaudeSession: r.ID,
 	}
 }

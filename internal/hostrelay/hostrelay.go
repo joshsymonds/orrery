@@ -416,11 +416,11 @@ func (l *admitListener) Addr() net.Addr {
 
 // An admitted node sets this only after checking the caller's Unix peer and holder.
 // Older nodes cannot vouch for a session.
-const verifiedSession = "Orrery-Verified-Session"
+const verifiedSession = "Vada-Verified-Session"
 
 // verifiedPane is set by an admitted node only after checking that a call which names a tmux pane comes from the owner's
 // own processes and from none of the sessions there. The controller asks the same of a pane on its own machine.
-const verifiedPane = "Orrery-Verified-Pane"
+const verifiedPane = "Vada-Verified-Pane"
 
 // VerifiedPaneHost returns the admitted host for a tmux pane whose caller its node verified, or "".
 func VerifiedPaneHost(ctx context.Context, header http.Header, pane string) string {
