@@ -85,15 +85,31 @@ func TestStepDoneCleanOwnedCommitEndsDone(t *testing.T) {
 	t.Parallel()
 	dir, start := stepDoneRepo(t)
 	commit := stepGitTestCommit(t, dir, map[string]string{stepDoneOwned: "owned\n"})
-	f := newStepDoneFixture(t, stepDoneWriting(dir, start))
-	_, done := f.start(t)
+	writing := stepDoneWriting(dir, start)
 
-	f.run.Return(stepDoneReturn(commit))
-	waitRunEnd(t, done)
+	t.Run("immediate", func(t *testing.T) {
+		t.Parallel()
+		f := newStepDoneFixture(t, writing)
+		_, done := f.start(t)
+		ended := stepDoneReturn(commit)
+		f.run.Return(ended)
+		waitRunEnd(t, done)
+		checkCleanOwnedReturn(t, f, ended)
+	})
+	t.Run("final return before automatic prompt", func(t *testing.T) {
+		t.Parallel()
+		testStepFinalReturnBeforeAutomaticPrompt(t, newStepDoneFixture(t, writing), commit)
+	})
+}
 
+func checkCleanOwnedReturn(t *testing.T, f *stepLoopFixture, ended session.TurnEnded) {
+	t.Helper()
 	row := f.row(t)
 	if row.End != stepLoopEndDone || row.Status != stepLoopDone {
 		t.Fatalf("end = %q status %q, want done DONE", row.End, row.Status)
+	}
+	if row.Result != string(ended.StructuredOutput) || row.LoopRound != 1 {
+		t.Fatalf("want original return in round one, got %+v", row)
 	}
 	wantNames := []string{stepLoopSchemaName, stepGitHeadName, stepGitAncestryName, stepGitCleanName, stepGitOwnedName}
 	if got := stepDoneNames(row.Checks); !reflect.DeepEqual(got, wantNames) {
