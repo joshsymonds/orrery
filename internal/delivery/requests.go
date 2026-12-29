@@ -46,7 +46,7 @@ func (c *Controller) newOrder(
 	}
 	src, err := source(filepath.Join(dir, packFile))
 	if err != nil {
-		return err
+		return errors.Join(err, drop(dir, packFile))
 	}
 	o := &order{Design: s.id, Attempt: a.Id, Repository: s.agreement().Repository, Argv: argv, Source: src}
 	if host != "" {

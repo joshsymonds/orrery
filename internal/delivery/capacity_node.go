@@ -12,6 +12,8 @@ import (
 	"strings"
 	"time"
 
+	"google.golang.org/protobuf/proto"
+
 	"github.com/joshsymonds/orrery/internal/delivery/scheduling/transport"
 	"github.com/joshsymonds/orrery/internal/delivery/workspace"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
@@ -141,7 +143,7 @@ func nodeSnapshot(ctx context.Context, dir string, q *wire.CommandWork, out *wir
 		return fmt.Errorf("lock snapshot: %w", err)
 	}
 	defer lock.Close()
-	src, err := localSnapshot(ctx, q.Directory, q.Snapshot, q.Comparison, filepath.Join(dir, packFile), true)
+	src, checkout, err := captureCheckout(ctx, q.Directory, q.Snapshot, q.Comparison, filepath.Join(dir, packFile), true)
 	if err != nil {
 		return err
 	}
@@ -149,8 +151,31 @@ func nodeSnapshot(ctx context.Context, dir string, q *wire.CommandWork, out *wir
 		return leaseErr
 	}
 	out.Source = encodeSource(src)
-	out.Source.Checkout, err = identifyCheckout(ctx, q.Directory)
-	return err
+	out.Source.Checkout = checkout
+	return nil
+}
+
+// Bind the selected bytes to one checkout. A rename or replacement during
+// capture must not substitute another project's policy after packing.
+func captureCheckout(ctx context.Context, dir string, n *v1.Schedule, comparison, pack string, remote bool) (transport.Source, *wire.CheckoutIdentity, error) {
+	before, err := identifyCheckout(ctx, dir)
+	if err != nil {
+		return transport.Source{}, nil, err
+	}
+	src, err := localSnapshot(ctx, dir, n, comparison, pack, remote)
+	if err != nil {
+		return src, nil, err
+	}
+	if !remote && src.Pack == "" {
+		if err = workspace.Pin(ctx, dir, src.Revision); err != nil {
+			return src, nil, errors.Join(err)
+		}
+	}
+	after, err := identifyCheckout(ctx, dir)
+	if err != nil || !proto.Equal(before, after) {
+		return src, nil, stale("source checkout changed during capture")
+	}
+	return src, after, nil
 }
 
 func localSnapshot(
@@ -188,12 +213,9 @@ func (c *Controller) snapshotCheckout(
 	checkout **wire.CheckoutIdentity,
 ) (transport.Source, error) {
 	if i.Host == "" || i.Host == c.host {
-		src, err := localSnapshot(ctx, i.Workspace, n, comparison, pack, false)
-		if err == nil && src.Pack == "" {
-			err = workspace.Pin(ctx, i.Workspace, src.Revision)
-		}
-		if err == nil && checkout != nil {
-			*checkout, err = identifyCheckout(ctx, i.Workspace)
+		src, id, err := captureCheckout(ctx, i.Workspace, n, comparison, pack, false)
+		if checkout != nil {
+			*checkout = id
 		}
 		return src, errors.Join(err)
 	}
