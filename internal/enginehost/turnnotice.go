@@ -23,13 +23,13 @@ func (m *Manager) notifyDone(ctx context.Context, live *liveSession, reply strin
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	m.replyReads.Store(n.Session, p)
-	if err := m.routeReply(ctx, n); err == nil {
+	if err := m.routeReply(ctx, n, m.store); err == nil {
 		m.replyReads.CompareAndDelete(n.Session, p)
 		return
 	}
 	// Give a committed turn another chance even on a cancelled caller.
 	ctx = context.WithoutCancel(ctx)
-	if err := m.routeReply(ctx, n); err != nil {
+	if err := m.routeReply(ctx, n, m.store); err != nil {
 		m.logger.WarnContext(ctx, "retry session notice read", "session", n.Session, "err", err)
 		select {
 		case <-m.idleQuit:
@@ -41,21 +41,24 @@ func (m *Manager) notifyDone(ctx context.Context, live *liveSession, reply strin
 	m.replyReads.CompareAndDelete(n.Session, p)
 }
 
-func (m *Manager) routeReply(ctx context.Context, n Notice) error {
-	prompts, err := m.store.NoticePrompts(ctx, n.Session)
+type replyReader interface {
+	NoticePrompts(context.Context, string) ([]store.NoticePrompt, error)
+	DeferredReply(context.Context, string, int64) (string, error)
+}
+
+func (m *Manager) routeReply(ctx context.Context, n Notice, reader replyReader) error {
+	prompts, err := reader.NoticePrompts(ctx, n.Session)
 	if err != nil {
 		return errors.Join(err)
 	}
 	if len(prompts) > 0 {
-		first := slices.IndexFunc(prompts, func(p store.NoticePrompt) bool {
-			return !internalPrompt(p.Sender, p.PromptID)
-		})
+		first := firstVisiblePrompt(prompts)
 		if first < 0 {
 			return nil
 		}
 		if prompts[first].TurnSeq != prompts[0].TurnSeq {
 			// An internal turn followed the owner's turn. Keep its text private.
-			n.Body, err = m.store.DeferredReply(ctx, n.Session, prompts[first].TurnSeq)
+			n.Body, err = reader.DeferredReply(ctx, n.Session, prompts[first].TurnSeq)
 			if err != nil {
 				return errors.Join(err)
 			}
@@ -81,7 +84,7 @@ func (m *Manager) armReply(ctx context.Context, p *replyRead, delay time.Duratio
 		if current, _ := m.replyReads.Load(id); current != p {
 			return
 		}
-		if err := m.routeReply(ctx, p.notice); err != nil {
+		if err := m.routeReply(ctx, p.notice, m.store); err != nil {
 			p.stop = m.armReply(ctx, p, min(delay+delay, time.Second))
 			return
 		}
@@ -93,8 +96,27 @@ func (m *Manager) armReply(ctx context.Context, p *replyRead, delay time.Duratio
 	return m.afterFunc(delay, retry)
 }
 
-// NoticePrompts describes the latest turn. Before recording another end,
-// make one last attempt while the earlier text still has its own audience.
+// Fall back to the writer only when another commit would change the
+// audience under a pending read. The next turn needs this same writer.
+type replyWriter struct{ writer *Writer }
+
+func (r replyWriter) NoticePrompts(ctx context.Context, id string) ([]store.NoticePrompt, error) {
+	snapshot := &store.NoticeSnapshot{ID: id}
+	if err := r.writer.Commit(ctx, id, snapshot); err != nil {
+		return nil, errors.Join(err)
+	}
+	return snapshot.Prompts, nil
+}
+
+func (r replyWriter) DeferredReply(ctx context.Context, id string, seq int64) (string, error) {
+	snapshot := &store.NoticeSnapshot{ID: id, TurnSeq: seq}
+	if err := r.writer.Commit(ctx, id, snapshot); err != nil {
+		return "", errors.Join(err)
+	}
+	return snapshot.Body, nil
+}
+
+// NoticePrompts describes the latest turn. Finish reading before a new end.
 // Seen and superseding state changes simply retire the retry.
 func (m *Manager) finishReply(ctx context.Context, id string, deliver bool) {
 	value, _ := m.replyReads.Load(id)
@@ -112,7 +134,11 @@ func (m *Manager) finishReply(ctx context.Context, id string, deliver bool) {
 	if !deliver {
 		return
 	}
-	if err := m.routeReply(ctx, p.notice); err != nil {
+	err := m.routeReply(ctx, p.notice, m.store)
+	if err != nil && m.writer != nil {
+		err = m.routeReply(ctx, p.notice, replyWriter{m.writer})
+	}
+	if err != nil {
 		m.logger.WarnContext(ctx, "session notice unreadable at final attempt", "session", id, "err", err)
 	}
 }
@@ -139,5 +165,28 @@ func internalPrompt(sender, promptID string) bool {
 func (m *Manager) promptChanged(ctx context.Context, prompt store.EnginePrompt) {
 	if !internalPrompt(prompt.Sender, prompt.PromptID) {
 		m.changed(ctx, prompt.ID)
+	}
+}
+
+func firstVisiblePrompt(prompts []store.NoticePrompt) int {
+	return slices.IndexFunc(prompts, func(p store.NoticePrompt) bool {
+		return !internalPrompt(p.Sender, p.PromptID)
+	})
+}
+
+// A background agent can reopen a held turn without a new prompt. Its
+// continuation inherits the audience of the committed answers. If that
+// audience is unknown, keep the pending notice until a new notice or Seen.
+func (m *Manager) openedTurnChanged(ctx context.Context, id string) {
+	if m.notifier == nil {
+		return
+	}
+	prompts, err := m.store.NoticePrompts(ctx, id)
+	if err != nil {
+		m.logger.WarnContext(ctx, "read reopened turn audience", "session", id, "err", err)
+		return
+	}
+	if len(prompts) == 0 || firstVisiblePrompt(prompts) >= 0 {
+		m.changed(ctx, id)
 	}
 }
