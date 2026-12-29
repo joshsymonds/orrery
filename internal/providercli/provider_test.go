@@ -159,7 +159,8 @@ func TestInterruptQueuedSuccessor(t *testing.T) {
 				in: json.NewEncoder(&in), out: json.NewEncoder(&out)}
 			for _, id := range []string{"goal", "ordinary"} {
 				var c command
-				if err := json.Unmarshal([]byte(`{"type":"user","uuid":"`+id+`","message":{"content":[{"text":"work"}]}}`), &c); err != nil {
+				raw := `{"type":"user","uuid":"` + id + `","message":{"content":[{"text":"work"}]}}`
+				if err := json.Unmarshal([]byte(raw), &c); err != nil {
 					t.Fatal(err)
 				}
 				if err := b.handle(c); err != nil {
@@ -167,11 +168,21 @@ func TestInterruptQueuedSuccessor(t *testing.T) {
 				}
 			}
 			var stop command
-			stop.Request.Subtype = "interrupt"
-			stop.Request.MessageUUID = "goal"
+			raw := `{"type":"control_request","request":{"subtype":"interrupt","message_uuid":"goal"}}`
+			if err := json.Unmarshal([]byte(raw), &stop); err != nil {
+				t.Fatal(err)
+			}
 			// A stalled Goal can be interrupted even with another write queued.
 			if err := b.handle(stop); err != nil || !b.cancel || len(b.pending) != 1 {
 				t.Fatalf("current: cancel=%t pending=%d err=%v", b.cancel, len(b.pending), err)
+			}
+			if h == "muse" {
+				receipt := packet{ID: json.RawMessage("4"), Result: json.RawMessage(`{"turnId":"first"}`)}
+				if err := b.reply(receipt); err != nil || !strings.Contains(in.String(), `"turnId":"first"`) {
+					t.Fatalf("stalled turn was not interrupted: %s, %v", in.String(), err)
+				}
+			} else if !strings.Contains(in.String(), "session/cancel") {
+				t.Fatalf("missing cancel in %s", in.String())
 			}
 			if err := b.finish(completed); err != nil {
 				t.Fatal(err)
@@ -182,7 +193,8 @@ func TestInterruptQueuedSuccessor(t *testing.T) {
 				t.Fatal(err)
 			}
 			if h == "muse" {
-				if err := b.reply(packet{ID: json.RawMessage("4"), Result: json.RawMessage(`{"turnId":"next"}`)}); err != nil {
+				receipt := packet{ID: json.RawMessage("4"), Result: json.RawMessage(`{"turnId":"next"}`)}
+				if err := b.reply(receipt); err != nil {
 					t.Fatal(err)
 				}
 			}

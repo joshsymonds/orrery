@@ -163,7 +163,8 @@ func TestGoalUsageRunningPriority(t *testing.T) {
 		t.Helper()
 		got, err := l.GoalTurnUsage(ctx, id, 1, owned, running...)
 		if err != nil || got.Tokens != tokens || got.Requests != requests || got.ProvisionalTokens != provisional {
-			t.Fatalf("running %v: %+v %v, want %d tokens in %d requests (%d provisional)", running, got, err, tokens, requests, provisional)
+			t.Fatalf("running %v: %+v %v, want %d tokens in %d requests (%d provisional)",
+				running, got, err, tokens, requests, provisional)
 		}
 	}
 	if err := l.RecordClaude(ctx, id, 5, &session.Report{
