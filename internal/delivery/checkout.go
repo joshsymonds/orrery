@@ -85,8 +85,8 @@ func watchGitEntry(w *inotify.Inotify, dir, name, prefix, expected string) error
 		}
 		dir = filepath.Dir(dir)
 		// All ancestors already have self watches from the root walk.
-		if err = watchGitChildren(w, dir); err != nil {
-			return err
+		if problem := watchGitChildren(w, dir); problem != nil {
+			return problem
 		}
 	}
 	actual, err := watchCheckoutPath(w, dir, name)
