@@ -1,0 +1,89 @@
+package io.github.joshsymonds.vada.ui
+
+import androidx.compose.animation.core.Animatable
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.SemanticsPropertyKey
+import androidx.compose.ui.semantics.SemanticsPropertyReceiver
+import io.github.joshsymonds.vada.api.Pane
+import io.github.joshsymonds.vada.ui.theme.Move
+import io.github.joshsymonds.vada.ui.theme.spec
+
+/**
+ * The line of the inbox a conversation is drawn on: its tree under a project, the project's ended line, or the archived
+ * view.
+ */
+internal enum class RowLine { TREE, ENDED, ARCHIVED }
+
+/** Where a conversation is drawn: the project it sits under, by its key and name, and the line it is drawn on. */
+internal data class Spot(val project: String /* Project.key */, val name: String /* Project.name */, val line: RowLine)
+
+/** A conversation's pane, with the [spot] it is drawn at. */
+internal data class Placed(val pane: Pane, val spot: Spot)
+
+/**
+ * A conversation found in both reads whose spot differs: [key] is its Convo.key, [pane] its pane in the later read, and
+ * [from] and [to] the spots it was drawn at before and after.
+ */
+internal data class Moved(val key: String, val pane: Pane, val from: Spot, val to: Spot)
+
+/**
+ * Where each conversation is drawn, keyed by its Convo.key: a conversation in [inbox] is on the tree line
+ * of its project, or on the ended line; one in [archived] is on the archived line.
+ */
+internal fun spotsOf(inbox: List<Project>, archived: List<Project>): Map<String, Placed> {
+    val spots = LinkedHashMap<String, Placed>()
+    fun place(project: Project, convos: List<Convo>, line: RowLine) {
+        for (convo in convos) {
+            spots[convo.key] = Placed(convo.pane, Spot(project.key, project.name, line))
+        }
+    }
+    for (project in inbox) {
+        place(project, project.convos, RowLine.TREE)
+        place(project, project.ended, RowLine.ENDED)
+    }
+    for (project in archived) {
+        place(project, project.convos, RowLine.ARCHIVED)
+    }
+    return spots
+}
+
+/**
+ * The rows found in both [before] and [after] whose spot differs, in [after]'s order. A row found in only one of the two
+ * maps is not a move.
+ */
+internal fun movesBetween(before: Map<String, Placed>, after: Map<String, Placed>): List<Moved> = buildList {
+    for ((key, placed) in after) {
+        val previous = before[key] ?: continue
+        if (previous.spot != placed.spot) add(Moved(key, placed.pane, previous.spot, placed.spot))
+    }
+}
+
+/** The semantics flag a moving row or ended line carries. */
+internal val Moving = SemanticsPropertyKey<Boolean>("Moving")
+
+/** Whether a row or ended line carries [Moving]: it is moving to a new place. */
+internal var SemanticsPropertyReceiver.moving by Moving
+
+/**
+ * The arrival of a row or ended line that is [moving]: it fades in to full over Move.LAYOUT's spec, from the moment the mark
+ * is set. A line that is not moving is drawn in full, and clearing the mark finishes the fade at once, so a fade cut short
+ * by the mark's clearing does not leave the row faint.
+ */
+@Composable
+internal fun Modifier.arrival(moving: Boolean): Modifier {
+    val shown = remember { Animatable(1f) }
+    LaunchedEffect(moving) {
+        if (moving) {
+            shown.snapTo(0f)
+            // A mark is only set while animations are on, so the layout move always runs.
+            shown.animateTo(1f, Move.LAYOUT.spec(animated = true))
+        } else {
+            shown.snapTo(1f)
+        }
+    }
+    return graphicsLayer { alpha = shown.value }
+}

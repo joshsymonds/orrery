@@ -10,7 +10,7 @@
              them, so the open conversation, its draft and its place in the list stay; a recreated activity would start
              again at the inbox. -->
         <activity
-            android:name=".MainActivity"
+            android:name="io.github.joshsymonds.orrery.MainActivity"
             android:exported="true"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|density|uiMode"
             android:launchMode="singleTop"
@@ -21,7 +21,7 @@
             </intent-filter>
         </activity>
         <receiver
-            android:name=".push.ReplyReceiver"
+            android:name="io.github.joshsymonds.orrery.push.ReplyReceiver"
             android:exported="false">
             <intent-filter>
                 <action android:name="io.github.joshsymonds.orrery.action.KEY" />
@@ -29,10 +29,10 @@
             </intent-filter>
         </receiver>
         <receiver
-            android:name=".push.AlertSeenReceiver"
+            android:name="io.github.joshsymonds.orrery.push.AlertSeenReceiver"
             android:exported="false" />
         <service
-            android:name=".push.OrreryPushService"
+            android:name="io.github.joshsymonds.orrery.push.OrreryPushService"
             android:exported="false">
             <intent-filter>
                 <action android:name="org.unifiedpush.android.connector.PUSH_EVENT" />

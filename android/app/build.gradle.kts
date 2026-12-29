@@ -6,7 +6,7 @@ plugins {
 }
 
 android {
-    namespace = "io.github.joshsymonds.orrery"
+    namespace = "io.github.joshsymonds.vada"
     compileSdk {
         version = release(37) {
             minorApiLevel = 0

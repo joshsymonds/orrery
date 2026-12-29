@@ -12,7 +12,7 @@ dependencies {
 }
 
 val output = layout.buildDirectory.get().asFile
-val source = file("../app/src/main/kotlin/io/github/joshsymonds/orrery/ui/ActivityPresentation.kt")
+val source = file("../app/src/main/kotlin/io/github/joshsymonds/vada/ui/ActivityPresentation.kt")
 val exported = output.resolve("ActivityPresentation.kt")
 val compile = tasks.register<JavaExec>("compile") {
     classpath = compiler
