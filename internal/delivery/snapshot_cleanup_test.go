@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
@@ -163,6 +164,82 @@ func TestRemoteSnapshotLease(t *testing.T) {
 	})
 }
 
+// Redirect the gitfile or commondir through an external symlink without
+// touching either checkout. Both identity reads see the original clone.
+func TestSnapshotGitRedirect(t *testing.T) {
+	for _, marker := range []string{".git", "commondir"} {
+		t.Run(marker, func(t *testing.T) {
+			root := t.TempDir()
+			repo := replacementRepos(t, root, true)
+			want := strings.TrimSpace(roleGit(t, repo, "rev-parse", "HEAD"))
+			dir := filepath.Join(root, "work")
+			if err := os.Mkdir(dir, 0700); err != nil {
+				t.Fatal(err)
+			}
+			link := filepath.Join(root, "current")
+			if err := os.Symlink(repo, link); err != nil {
+				t.Fatal(err)
+			}
+			admin := filepath.Join(dir, ".git")
+			write := func(name, data string) {
+				t.Helper()
+				if err := os.WriteFile(name, []byte(data), 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if marker == ".git" {
+				write(admin, "gitdir: ../current/.git\n")
+			} else {
+				if err := os.Mkdir(admin, 0700); err != nil {
+					t.Fatal(err)
+				}
+				write(filepath.Join(admin, "HEAD"), "ref: "+roleGit(t, repo, "symbolic-ref", "HEAD"))
+				write(filepath.Join(admin, marker), link+"/.git\n")
+			}
+			before, err := identifyCheckout(t.Context(), dir)
+			if err != nil || before.CommonId != sourceID(filepath.Join(repo, ".git")) {
+				t.Fatalf("initial identity %v, %v", before, err)
+			}
+			installGitRedirect(t, root, repo, link)
+			answer, err := NodeCommand(t.Context(), root, "", &wire.CommandWork{
+				Operation: snapshotCommand, Execution: "redirect", Directory: dir, Snapshot: &v1.Schedule{},
+			})
+			src := answer.GetSource()
+			if err != nil || !exists(root, "restored") || src.GetRevision() != want ||
+				src.GetCheckout().GetCommonId() != before.CommonId || src.GetCheckout().GetAdminId() != before.AdminId {
+				t.Fatalf("want %s under %v, got %v, %v", want, before, src, err)
+			}
+		})
+	}
+}
+
+func installGitRedirect(t *testing.T, root, repo, link string) {
+	t.Helper()
+	git, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("REAL_GIT", git)
+	t.Setenv("REPO", repo)
+	t.Setenv("LINK", link)
+	t.Setenv("PATH", root+":"+os.Getenv("PATH"))
+	if err := os.WriteFile(filepath.Join(root, "git"), []byte(`#!/bin/sh
+set -e
+case " $* " in
+  *" --is-inside-work-tree "*) ln -sfn "$REPO-new" "$LINK";;
+esac
+"$REAL_GIT" "$@"
+case " $* " in
+  *" pack-objects "*)
+    test "$(readlink "$LINK")" = "$REPO-new"
+    ln -sfn "$REPO" "$LINK"
+    touch "$REPO/../restored";;
+esac
+`), 0700); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // Replace the checkout after Git writes the last bytes of the pack.
 func TestSnapshotCheckoutReplacement(t *testing.T) {
 	t.Run("one way", func(t *testing.T) { checkCheckoutReplacement(t, false, false) })
@@ -170,9 +247,8 @@ func TestSnapshotCheckoutReplacement(t *testing.T) {
 	t.Run("nested", func(t *testing.T) { checkCheckoutReplacement(t, true, true) })
 }
 
-func checkCheckoutReplacement(t *testing.T, restore, nested bool) {
+func replacementRepos(t *testing.T, root string, distinct bool) string {
 	t.Helper()
-	root := t.TempDir()
 	repo := filepath.Join(root, "repo")
 	roleGit(t, root, "init", "-q", repo)
 	roleGit(
@@ -188,11 +264,7 @@ func checkCheckoutReplacement(t *testing.T, restore, nested bool) {
 		"base",
 	)
 	roleGit(t, root, "clone", "-q", repo, repo+"-new")
-	git, err := exec.LookPath("git")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if restore {
+	if distinct {
 		roleGit(
 			t,
 			repo+"-new",
@@ -205,6 +277,19 @@ func checkCheckoutReplacement(t *testing.T, restore, nested bool) {
 			"-qm",
 			"other",
 		)
+	}
+	return repo
+}
+
+func checkCheckoutReplacement(t *testing.T, restore, nested bool) {
+	t.Helper()
+	root := t.TempDir()
+	repo := replacementRepos(t, root, restore)
+	git, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if restore {
 		t.Setenv("SWAP_BACK", "yes")
 	}
 	dir := repo
