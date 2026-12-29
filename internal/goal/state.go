@@ -29,16 +29,18 @@ type Spec struct {
 // Command is a caller operation on one execution.
 type Command struct {
 	Spec
-	Session     string `json:"session,omitempty"`
-	Operation   string `json:"operationId,omitempty"`
-	Expected    int64  `json:"expectedRevision,omitempty"`
-	Instruction string `json:"ownerInstruction,omitempty"`
-	Action      string `json:"action,omitempty"`
-	Status      string `json:"status,omitempty"`
-	Progress    string `json:"progress,omitempty"`
-	Evidence    string `json:"evidence,omitempty"`
-	Dependency  string `json:"dependency,omitempty"`
-	Reason      string `json:"reason,omitempty"`
+	Session      string `json:"session,omitempty"`
+	Operation    string `json:"operationId,omitempty"`
+	Expected     int64  `json:"expectedRevision,omitempty"`
+	Instruction  string `json:"ownerInstruction,omitempty"`
+	Action       string `json:"action,omitempty"`
+	Status       string `json:"status,omitempty"`
+	Progress     string `json:"progress,omitempty"`
+	Evidence     string `json:"evidence,omitempty"`
+	Dependency   string `json:"dependency,omitempty"`
+	WakeID       string `json:"wakeId,omitempty"`
+	ReconsiderAt string `json:"reconsiderAt,omitempty"`
+	Reason       string `json:"reason,omitempty"`
 }
 
 // Entry captures the evidence at a transition.
@@ -82,6 +84,8 @@ type State struct {
 	Progress      string            `json:"progress"`
 	Evidence      string            `json:"evidence"`
 	Dependency    string            `json:"dependency"`
+	WakeID        string            `json:"wakeId,omitempty"`
+	ReconsiderAt  time.Time         `json:"reconsiderAt,omitzero"`
 	Empty         int               `json:"empty"`
 	Reported      bool              `json:"reported"`
 	Settling      bool              `json:"settling,omitempty"`
@@ -151,6 +155,12 @@ func (g *State) Change(status, reason string, now time.Time) {
 		g.Waiting += elapsed
 	}
 	g.Status, g.Reason, g.Updated = status, reason, now
+	if status != active {
+		g.Ready = false
+	}
+	if status == active || !g.Open() {
+		g.Dependency, g.WakeID, g.ReconsiderAt = "", "", time.Time{}
+	}
 	g.Revision++
 	g.History = append(
 		g.History,
@@ -198,15 +208,7 @@ func (g *State) Control(c Command, now time.Time) error {
 	case "pause":
 		g.Change(paused, "paused by caller", now)
 	case "resume":
-		if g.Status != paused && g.Status != blocked {
-			return errors.New("resume a paused or blocked goal")
-		}
-		g.Ready, g.Empty = true, 0
-		if g.Dependency != "" {
-			g.Change(waiting, g.Dependency, now)
-		} else {
-			g.Change(active, "explicit resume", now)
-		}
+		return g.resume(now)
 	case "cancel":
 		g.Change("cancelled", "cancelled by caller", now)
 	case "extend":
@@ -260,10 +262,9 @@ func (g *State) Report(c Command, now time.Time) error {
 			return errors.New("completion requires evidence")
 		}
 	case waiting:
-		if c.Dependency == "" {
-			return errors.New("name the dependent step")
+		if err := g.wait(c, now); err != nil {
+			return err
 		}
-		g.Dependency = c.Dependency
 	case blocked:
 		if strings.TrimSpace(reason) == "" {
 			return errors.New("describe the blocker")
@@ -288,7 +289,7 @@ func (g *State) Report(c Command, now time.Time) error {
 	return nil
 }
 
-// End observes a turn independently of its prose.
+// End accounts for one Goal turn, including a turn that armed a wait.
 func (g *State) End(failed, interrupted bool, now time.Time) {
 	if !g.Open() {
 		return
@@ -297,7 +298,7 @@ func (g *State) End(failed, interrupted bool, now time.Time) {
 		g.Change(paused, "owner interrupted", now)
 		return
 	}
-	if g.Status != active {
+	if g.Status != active && g.Status != waiting {
 		return
 	}
 	if failed {
@@ -314,6 +315,11 @@ func (g *State) End(failed, interrupted bool, now time.Time) {
 		g.Change(blocked, "three turns without progress", now)
 		return
 	}
+	// A result can arrive before the reporting turn ends. Keep the wake
+	// reason for dispatch, and leave a pending wait asleep.
+	if g.Status == waiting || g.Ready {
+		return
+	}
 	g.Ready = true
 	g.Change(active, "turn ended without completion", now)
 }
@@ -328,7 +334,7 @@ func (g *State) Prompt(now time.Time) string {
 		budget += fmt.Sprintf(", %d tokens left", g.TokenBudget-g.Allocated-g.Tokens)
 	}
 	return fmt.Sprintf(
-		"Goal %s (%s): %s\n%s. Progress: %.400s. Evidence: %.400s. Continue useful work. Report via goal_update with operationId and progress, status waiting with dependency step ID, blocked with reason, or complete with evidence. Preserve partial results before limits: %s",
+		"Goal %s (%s): %s\n%s. Progress: %.400s. Evidence: %.400s. Continue useful work. Report via goal_update with operationId and progress, blocked with reason, or complete with evidence. To wait, choose a future RFC3339 reconsiderAt suited to the work. Use wake_when or report status waiting with that time and optionally a dependency step ID or wakeId. Preserve partial results before limits: %s",
 		g.ID,
 		budget,
 		g.Objective,
