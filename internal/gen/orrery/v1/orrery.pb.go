@@ -3641,7 +3641,10 @@ type EngineChanged struct {
 	// The current revision of the session's Goal.
 	GoalRevision *string `protobuf:"bytes,9,opt,name=goal_revision,json=goalRevision,proto3,oneof" json:"goal_revision,omitempty"`
 	// Explicit owner authorization to resume after interruption.
-	GoalResumed   *string `protobuf:"bytes,10,opt,name=goal_resumed,json=goalResumed,proto3,oneof" json:"goal_resumed,omitempty"`
+	GoalResumed *string `protobuf:"bytes,10,opt,name=goal_resumed,json=goalResumed,proto3,oneof" json:"goal_resumed,omitempty"`
+	// On the first Goal revision, "true" if the Goal was set at session launch,
+	// "false" if it was set later. Earlier events may omit this marker.
+	GoalLaunch    *string `protobuf:"bytes,11,opt,name=goal_launch,json=goalLaunch,proto3,oneof" json:"goal_launch,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -3742,6 +3745,13 @@ func (x *EngineChanged) GetGoalRevision() string {
 func (x *EngineChanged) GetGoalResumed() string {
 	if x != nil && x.GoalResumed != nil {
 		return *x.GoalResumed
+	}
+	return ""
+}
+
+func (x *EngineChanged) GetGoalLaunch() string {
+	if x != nil && x.GoalLaunch != nil {
+		return *x.GoalLaunch
 	}
 	return ""
 }
@@ -8565,7 +8575,7 @@ const file_orrery_v1_orrery_proto_rawDesc = "" +
 	"\vEngineAdded\x12\x10\n" +
 	"\x03dir\x18\x01 \x01(\tR\x03dir\x12\x14\n" +
 	"\x05state\x18\x02 \x01(\tR\x05state\x12#\n" +
-	"\rmanaged_goals\x18\x03 \x01(\bR\fmanagedGoals\"\xec\x03\n" +
+	"\rmanaged_goals\x18\x03 \x01(\bR\fmanagedGoals\"\xa2\x04\n" +
 	"\rEngineChanged\x12\x19\n" +
 	"\x05state\x18\x01 \x01(\tH\x00R\x05state\x88\x01\x01\x12\x1d\n" +
 	"\achanged\x18\x02 \x01(\tH\x01R\achanged\x88\x01\x01\x12\x17\n" +
@@ -8577,7 +8587,10 @@ const file_orrery_v1_orrery_proto_rawDesc = "" +
 	"\rnative_thread\x18\b \x01(\tH\aR\fnativeThread\x88\x01\x01\x12(\n" +
 	"\rgoal_revision\x18\t \x01(\tH\bR\fgoalRevision\x88\x01\x01\x12&\n" +
 	"\fgoal_resumed\x18\n" +
-	" \x01(\tH\tR\vgoalResumed\x88\x01\x01B\b\n" +
+	" \x01(\tH\tR\vgoalResumed\x88\x01\x01\x12$\n" +
+	"\vgoal_launch\x18\v \x01(\tH\n" +
+	"R\n" +
+	"goalLaunch\x88\x01\x01B\b\n" +
 	"\x06_stateB\n" +
 	"\n" +
 	"\b_changedB\a\n" +
@@ -8588,7 +8601,8 @@ const file_orrery_v1_orrery_proto_rawDesc = "" +
 	"\x06_modelB\x10\n" +
 	"\x0e_native_threadB\x10\n" +
 	"\x0e_goal_revisionB\x0f\n" +
-	"\r_goal_resumed\"\x85\x01\n" +
+	"\r_goal_resumedB\x0e\n" +
+	"\f_goal_launch\"\x85\x01\n" +
 	"\fEnginePrompt\x12\x12\n" +
 	"\x04text\x18\x01 \x01(\tR\x04text\x12\x1b\n" +
 	"\tprompt_id\x18\x02 \x01(\tR\bpromptId\x12\x16\n" +

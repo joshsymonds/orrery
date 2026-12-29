@@ -821,6 +821,10 @@ message EngineChanged {
 
   // Explicit owner authorization to resume after interruption.
   optional string goal_resumed = 10;
+
+  // On the first Goal revision, "true" if the Goal was set at session launch,
+  // "false" if it was set later. Earlier events may omit this marker.
+  optional string goal_launch = 11;
 }
 
 // EnginePrompt carries a prompt sent to a headless session.

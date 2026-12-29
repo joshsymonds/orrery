@@ -299,4 +299,36 @@ public interface EngineChangedOrBuilder extends
    */
   com.google.protobuf.ByteString
       getGoalResumedBytes();
+
+  /**
+   * <pre>
+   * On the first Goal revision, "true" if the Goal was set at session launch,
+   * "false" if it was set later. Earlier events may omit this marker.
+   * </pre>
+   *
+   * <code>optional string goal_launch = 11 [json_name = "goalLaunch"];</code>
+   * @return Whether the goalLaunch field is set.
+   */
+  boolean hasGoalLaunch();
+  /**
+   * <pre>
+   * On the first Goal revision, "true" if the Goal was set at session launch,
+   * "false" if it was set later. Earlier events may omit this marker.
+   * </pre>
+   *
+   * <code>optional string goal_launch = 11 [json_name = "goalLaunch"];</code>
+   * @return The goalLaunch.
+   */
+  java.lang.String getGoalLaunch();
+  /**
+   * <pre>
+   * On the first Goal revision, "true" if the Goal was set at session launch,
+   * "false" if it was set later. Earlier events may omit this marker.
+   * </pre>
+   *
+   * <code>optional string goal_launch = 11 [json_name = "goalLaunch"];</code>
+   * @return The bytes for goalLaunch.
+   */
+  com.google.protobuf.ByteString
+      getGoalLaunchBytes();
 }

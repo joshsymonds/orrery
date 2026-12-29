@@ -4,6 +4,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/store/pgtest"
 
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -378,6 +379,46 @@ func TestWatchEndsInternalOnMalformedEnginePayload(t *testing.T) {
 				t.Fatalf("engine_added before the malformed event: seq %d, want 1", got)
 			}
 			wantCode(t, w.finish(t), connect.CodeInternal)
+		})
+	}
+}
+
+func TestWatchGoalEstablishment(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name   string
+		launch bool
+	}{
+		{"existing session", false},
+		{"new session", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			path := filepath.Join(t.TempDir(), "orrery.db")
+			s := openEventStore(t, path)
+			applyEngineOps(t, s,
+				store.EngineAdd{ID: eventEngine, Dir: "/a", State: "working", ManagedGoals: true},
+				store.EnginePrompt{ID: eventEngine, Text: "keep this prompt"},
+				store.GoalWrite{
+					ID: eventEngine, Version: 1, Launch: tc.launch, Active: true,
+					Data: []byte(`{"status":"active","objective":"finish the task"}`),
+				},
+			)
+
+			client := sessionsWatchClient(t, sessionsHandler(t, store.NewReader(path), s, nil, 0))
+			stream := openSessionStream(t, client, sessionReq(eventEngine, 0, 0))
+			got := stream.nextDelta(t)
+			if got.GetSeq() != 3 || len(got.GetItems()) != 1 || got.GetItems()[0].GetText() != "keep this prompt" ||
+				!strings.Contains(got.GetState().GetSession().GetGoalSummary(), "finish the task") {
+				t.Fatalf("conversation after setting goal: %v", got)
+			}
+
+			events := orreryv1connect.NewEventsClient(guardedHTTPClient(), startServer(t, path, nil))
+			w := openWatch(t, events, 2)
+			changed := w.next(t).GetEngineChanged()
+			if changed.GetGoalRevision() != "1" || changed.GetGoalLaunch() != strconv.FormatBool(tc.launch) {
+				t.Fatalf("goal event: %v", changed)
+			}
 		})
 	}
 }

@@ -29,6 +29,7 @@ public  final class EngineChanged extends
     nativeThread_ = "";
     goalRevision_ = "";
     goalResumed_ = "";
+    goalLaunch_ = "";
   }
   private int bitField0_;
   public static final int STATE_FIELD_NUMBER = 1;
@@ -819,6 +820,91 @@ public  final class EngineChanged extends
     checkByteStringIsUtf8(value);
     goalResumed_ = value.toStringUtf8();
     bitField0_ |= 0x00000200;
+  }
+
+  public static final int GOAL_LAUNCH_FIELD_NUMBER = 11;
+  private java.lang.String goalLaunch_;
+  /**
+   * <pre>
+   * On the first Goal revision, "true" if the Goal was set at session launch,
+   * "false" if it was set later. Earlier events may omit this marker.
+   * </pre>
+   *
+   * <code>optional string goal_launch = 11 [json_name = "goalLaunch"];</code>
+   * @return Whether the goalLaunch field is set.
+   */
+  @java.lang.Override
+  public boolean hasGoalLaunch() {
+    return ((bitField0_ & 0x00000400) != 0);
+  }
+  /**
+   * <pre>
+   * On the first Goal revision, "true" if the Goal was set at session launch,
+   * "false" if it was set later. Earlier events may omit this marker.
+   * </pre>
+   *
+   * <code>optional string goal_launch = 11 [json_name = "goalLaunch"];</code>
+   * @return The goalLaunch.
+   */
+  @java.lang.Override
+  public java.lang.String getGoalLaunch() {
+    return goalLaunch_;
+  }
+  /**
+   * <pre>
+   * On the first Goal revision, "true" if the Goal was set at session launch,
+   * "false" if it was set later. Earlier events may omit this marker.
+   * </pre>
+   *
+   * <code>optional string goal_launch = 11 [json_name = "goalLaunch"];</code>
+   * @return The bytes for goalLaunch.
+   */
+  @java.lang.Override
+  public com.google.protobuf.ByteString
+      getGoalLaunchBytes() {
+    return com.google.protobuf.ByteString.copyFromUtf8(goalLaunch_);
+  }
+  /**
+   * <pre>
+   * On the first Goal revision, "true" if the Goal was set at session launch,
+   * "false" if it was set later. Earlier events may omit this marker.
+   * </pre>
+   *
+   * <code>optional string goal_launch = 11 [json_name = "goalLaunch"];</code>
+   * @param value The goalLaunch to set.
+   */
+  private void setGoalLaunch(
+      java.lang.String value) {
+    java.util.Objects.requireNonNull(value);
+    bitField0_ |= 0x00000400;
+    goalLaunch_ = value;
+  }
+  /**
+   * <pre>
+   * On the first Goal revision, "true" if the Goal was set at session launch,
+   * "false" if it was set later. Earlier events may omit this marker.
+   * </pre>
+   *
+   * <code>optional string goal_launch = 11 [json_name = "goalLaunch"];</code>
+   */
+  private void clearGoalLaunch() {
+    bitField0_ = (bitField0_ & ~0x00000400);
+    goalLaunch_ = getDefaultInstance().getGoalLaunch();
+  }
+  /**
+   * <pre>
+   * On the first Goal revision, "true" if the Goal was set at session launch,
+   * "false" if it was set later. Earlier events may omit this marker.
+   * </pre>
+   *
+   * <code>optional string goal_launch = 11 [json_name = "goalLaunch"];</code>
+   * @param value The bytes for goalLaunch to set.
+   */
+  private void setGoalLaunchBytes(
+      com.google.protobuf.ByteString value) {
+    checkByteStringIsUtf8(value);
+    goalLaunch_ = value.toStringUtf8();
+    bitField0_ |= 0x00000400;
   }
 
   public static io.github.joshsymonds.orrery.gen.orrery.v1.EngineChanged parseFrom(
@@ -1732,6 +1818,93 @@ public  final class EngineChanged extends
       return this;
     }
 
+    /**
+     * <pre>
+     * On the first Goal revision, "true" if the Goal was set at session launch,
+     * "false" if it was set later. Earlier events may omit this marker.
+     * </pre>
+     *
+     * <code>optional string goal_launch = 11 [json_name = "goalLaunch"];</code>
+     * @return Whether the goalLaunch field is set.
+     */
+    @java.lang.Override
+    public boolean hasGoalLaunch() {
+      return instance.hasGoalLaunch();
+    }
+    /**
+     * <pre>
+     * On the first Goal revision, "true" if the Goal was set at session launch,
+     * "false" if it was set later. Earlier events may omit this marker.
+     * </pre>
+     *
+     * <code>optional string goal_launch = 11 [json_name = "goalLaunch"];</code>
+     * @return The goalLaunch.
+     */
+    @java.lang.Override
+    public java.lang.String getGoalLaunch() {
+      return instance.getGoalLaunch();
+    }
+    /**
+     * <pre>
+     * On the first Goal revision, "true" if the Goal was set at session launch,
+     * "false" if it was set later. Earlier events may omit this marker.
+     * </pre>
+     *
+     * <code>optional string goal_launch = 11 [json_name = "goalLaunch"];</code>
+     * @return The bytes for goalLaunch.
+     */
+    @java.lang.Override
+    public com.google.protobuf.ByteString
+        getGoalLaunchBytes() {
+      return instance.getGoalLaunchBytes();
+    }
+    /**
+     * <pre>
+     * On the first Goal revision, "true" if the Goal was set at session launch,
+     * "false" if it was set later. Earlier events may omit this marker.
+     * </pre>
+     *
+     * <code>optional string goal_launch = 11 [json_name = "goalLaunch"];</code>
+     * @param value The goalLaunch to set.
+     * @return This builder for chaining.
+     */
+    public Builder setGoalLaunch(
+        java.lang.String value) {
+      copyOnWrite();
+      instance.setGoalLaunch(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * On the first Goal revision, "true" if the Goal was set at session launch,
+     * "false" if it was set later. Earlier events may omit this marker.
+     * </pre>
+     *
+     * <code>optional string goal_launch = 11 [json_name = "goalLaunch"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearGoalLaunch() {
+      copyOnWrite();
+      instance.clearGoalLaunch();
+      return this;
+    }
+    /**
+     * <pre>
+     * On the first Goal revision, "true" if the Goal was set at session launch,
+     * "false" if it was set later. Earlier events may omit this marker.
+     * </pre>
+     *
+     * <code>optional string goal_launch = 11 [json_name = "goalLaunch"];</code>
+     * @param value The bytes for goalLaunch to set.
+     * @return This builder for chaining.
+     */
+    public Builder setGoalLaunchBytes(
+        com.google.protobuf.ByteString value) {
+      copyOnWrite();
+      instance.setGoalLaunchBytes(value);
+      return this;
+    }
+
     // @@protoc_insertion_point(builder_scope:orrery.v1.EngineChanged)
   }
   @java.lang.Override
@@ -1759,11 +1932,12 @@ public  final class EngineChanged extends
             "nativeThread_",
             "goalRevision_",
             "goalResumed_",
+            "goalLaunch_",
           };
           java.lang.String info =
-              "\u0000\n\u0000\u0001\u0001\n\n\u0000\u0000\u0000\u0001\u1208\u0000\u0002\u1208\u0001" +
-              "\u0003\u1208\u0002\u0004\u1208\u0003\u0005\u1208\u0004\u0006\u1208\u0005\u0007\u1208" +
-              "\u0006\b\u1208\u0007\t\u1208\b\n\u1208\t";
+              "\u0000\u000b\u0000\u0001\u0001\u000b\u000b\u0000\u0000\u0000\u0001\u1208\u0000\u0002" +
+              "\u1208\u0001\u0003\u1208\u0002\u0004\u1208\u0003\u0005\u1208\u0004\u0006\u1208\u0005" +
+              "\u0007\u1208\u0006\b\u1208\u0007\t\u1208\b\n\u1208\t\u000b\u1208\n";
           return newMessageInfo(DEFAULT_INSTANCE, info, objects);
       }
       case GET_DEFAULT_INSTANCE: {
