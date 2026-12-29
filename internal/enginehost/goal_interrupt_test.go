@@ -1,0 +1,157 @@
+package enginehost
+
+import (
+	"io"
+	"strings"
+	"testing"
+
+	"github.com/joshsymonds/orrery/internal/engine/session"
+	"github.com/joshsymonds/orrery/internal/roles"
+	"github.com/joshsymonds/orrery/internal/store"
+)
+
+type goalProcess struct {
+	*cronCodexProcess
+	prefix string
+}
+
+func (p *goalProcess) Stdout() io.ReadCloser {
+	return struct {
+		io.Reader
+		io.Closer
+	}{io.MultiReader(strings.NewReader(p.prefix), p.pr), p.pr}
+}
+
+func readoptGoal(t *testing.T, live *liveSession, harness, prefix string, written ...string) *goalProcess {
+	t.Helper()
+	p := &goalProcess{&cronCodexProcess{cursorProcess: newCursorProcess(nil)}, prefix}
+	row := store.EngineRow{ID: live.id, Harness: harness, NativeThread: "thread"}
+	opts := session.ReadoptOptions{From: 1, Consumed: 1 + int64(len(prefix)), Written: written, Owed: len(written)}
+	s, lines, err := savedSelection(row).readopt(t.Context(), p, row, opts, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { s.Stop() })
+	live.sess = s
+	if prefix != "" {
+		want := session.Lifecycle{CommandUUID: "goal", State: session.LifecycleStarted}
+		if len(lines) != 1 || len(lines[0].Events) != 1 || lines[0].Events[0] != want {
+			t.Fatalf("replay %+v", lines)
+		}
+	}
+	return p
+}
+
+func (p *goalProcess) feed(t *testing.T, live *liveSession, raw string) session.Line {
+	t.Helper()
+	if _, err := io.WriteString(p.pw, raw+"\n"); err != nil {
+		t.Fatal(err)
+	}
+	line, ok := <-live.sess.Lines()
+	if !ok {
+		t.Fatal("driver closed")
+	}
+	return line
+}
+
+// The controller committed the Goal start before detaching. The holder keeps
+// running. On reattachment the driver can see the end and the next start
+// before the manager has recorded either one.
+func TestGoalInterruptAfterReadopt(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		harness, start, end, next string
+	}{
+		{
+			roles.HarnessClaude,
+			`{"type":"command_lifecycle","command_uuid":"goal","state":"started"}`,
+			`{"type":"result","subtype":"success","result":"done","user_message_uuids":["goal"]}`,
+			`{"type":"command_lifecycle","command_uuid":"ordinary","state":"started"}`,
+		},
+		{
+			roles.HarnessMuse,
+			`{"lifecycle":{"commandUuid":"goal","state":"started"}}`,
+			`{"end":{"answered":["goal"],"subtype":"completed"}}`,
+			`{"lifecycle":{"commandUuid":"ordinary","state":"started"}}`,
+		},
+		{
+			roles.HarnessCodex,
+			`{"id":"start:goal","result":{"turn":{"id":"t1"}}}`,
+			`{"method":"turn/completed","params":{"turn":{"id":"t1","status":"completed"}}}`,
+			`{"id":"start:ordinary","result":{"turn":{"id":"t2"}}}`,
+		},
+	} {
+		t.Run(tc.harness, func(t *testing.T) {
+			t.Parallel()
+			c, g, _ := limitFixture(t)
+			limitOps(t, c, limitPrompt(g), limitStart("goal"),
+				store.EnginePrompt{ID: limitSession, WriteID: "ordinary", Sender: store.PromptSenderOwner})
+			live := c.Manager.sessions[limitSession]
+			p := readoptGoal(t, live, tc.harness, tc.start+"\n", "goal", "ordinary")
+			for _, raw := range []string{tc.end, tc.next} {
+				line := p.feed(t, live, raw)
+				if len(line.Events) == 0 {
+					t.Fatalf("no events for %s", raw)
+				}
+			}
+			if live.sess.UnansweredPrompts() != 1 {
+				t.Fatal("expected only ordinary work to remain")
+			}
+			if err := c.interruptGoal(t.Context(), g); err != nil {
+				t.Fatal(err)
+			}
+			if live.interrupting || p.writes.Len() != 0 {
+				t.Fatalf("stale Goal interrupted next turn: marked=%t writes=%s", live.interrupting, p.writes.String())
+			}
+		})
+	}
+}
+
+// An owner Say has been recorded but not transmitted. The Goal finishes
+// at the driver while its end is still waiting for the manager's order lock.
+// A plain interrupt here would arm Codex to interrupt the next turn/start.
+func TestGoalInterruptBetweenCodexTurns(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	c, g, _ := limitFixture(t)
+	live := c.Manager.sessions[limitSession]
+	delete(c.Manager.sessions, limitSession)
+	limitOps(t, c, store.EngineLaunch{ID: limitSession}, limitPrompt(g),
+		store.EnginePromptState{ID: limitSession, WriteID: "goal", State: store.PromptQueued})
+	due, err := c.reconcile(ctx, limitSession, g.Until)
+	if err != nil || due.IsZero() {
+		t.Fatalf("waiting for attachment: due=%v err=%v", due, err)
+	}
+	p := readoptGoal(t, live, roles.HarnessCodex, "")
+	c.Manager.sessions[limitSession] = live
+	if err = c.Manager.sendUnwritten(ctx, live, []store.HolderPrompt{{WriteID: "goal", Text: "verify"}}); err != nil {
+		t.Fatal(err)
+	}
+	start := p.feed(t, live, `{"id":"start:goal","result":{"turn":{"id":"t1"}}}`)
+	want := session.Lifecycle{CommandUUID: "goal", State: session.LifecycleStarted}
+	if len(start.Events) != 1 || start.Events[0] != want {
+		t.Fatalf("start %+v", start)
+	}
+	limitOps(t, c, limitStart("goal"))
+	live.sess.ExpectPrompt("ordinary")
+	limitOps(t, c, store.EnginePrompt{ID: limitSession, WriteID: "ordinary", Sender: store.PromptSenderOwner})
+	p.feed(t, live, `{"method":"turn/completed","params":{"turn":{"id":"t1","status":"completed"}}}`)
+	if live.sess.UnansweredPrompts() != 1 {
+		t.Fatal("expected only ordinary work to remain")
+	}
+	if due, err = c.reconcile(ctx, limitSession, due); err != nil || due.IsZero() {
+		t.Errorf("waiting for recorded end: due=%v err=%v", due, err)
+	}
+	if err = c.Manager.transmit(live, "new question", "ordinary"); err != nil {
+		t.Fatal(err)
+	}
+	p.feed(t, live, `{"method":"turn/started","params":{"turn":{"id":"t2"}}}`)
+	limitOps(t, c, store.EngineTurnEnded{ID: limitSession, Answered: []string{"goal"}}, limitStart("ordinary"))
+	if due, err = c.reconcile(ctx, limitSession, due); err != nil || !due.IsZero() {
+		t.Errorf("settle: due=%v err=%v", due, err)
+	}
+	writes := p.writes.String()
+	if live.interrupting || strings.Contains(writes, "turn/interrupt") || strings.Count(writes, "turn/start") != 2 {
+		t.Fatalf("marked=%t writes=%s", live.interrupting, p.writes.String())
+	}
+}

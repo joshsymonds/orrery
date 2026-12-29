@@ -291,11 +291,21 @@ func (c *Goals) goalUsage(ctx context.Context, g *goal.State, claimed ...string)
 	return usage, errors.Join(err)
 }
 
+func (t *goalTurns) ownedStarts() []string {
+	var started []string
+	for _, id := range t.running {
+		if t.owns(id) {
+			started = append(started, id)
+		}
+	}
+	return started
+}
+
 var errGoalStartPending = errors.New("waiting for Goal start receipt")
 
-// interruptGoal serializes the ownership check and plain interrupt with
-// turn boundaries and incoming prompts. A Goal limit must not quiet the
-// whole conversation or cancel the owner's queue.
+// live.order serializes the recorded turn boundaries, but the driver can
+// already be processing a later turn. Only send for an owned write the
+// driver still recognizes in its current turn.
 func (c *Goals) interruptGoal(ctx context.Context, g *goal.State, claimed ...string) error {
 	m := c.Manager
 	defer m.calls.enter()()
@@ -311,22 +321,32 @@ func (c *Goals) interruptGoal(ctx context.Context, g *goal.State, claimed ...str
 	if err != nil {
 		return err
 	}
-	started := slices.ContainsFunc(turns.running, turns.owns)
-	if live == nil || !started {
-		// A tracked holder may still be attaching. Retry only while it
-		// can have work for this Goal, including a late start receipt.
-		if g.Settling && (live != nil || turns.tracked) && (started || slices.ContainsFunc(turns.queued, turns.owns)) {
-			return errGoalStartPending
+	started := turns.ownedStarts()
+	if live != nil && len(started) != 0 {
+		sent, interruptErr := m.interruptGoalTurn(ctx, live, started)
+		if sent || interruptErr != nil {
+			return interruptErr
 		}
-		return nil
 	}
-	if err = m.declineLocked(context.WithoutCancel(ctx), live); err != nil {
-		return fmt.Errorf("decline goal request: %w", err)
-	}
-	m.setInterrupting(live, true)
-	if err = live.sess.Interrupt(); err != nil {
-		m.setInterrupting(live, false)
-		return fmt.Errorf("interrupt goal: %w", err)
+	// Retry while an owned write may still be active, including during
+	// attachment or while the manager catches up with the driver.
+	if g.Settling && (live != nil || turns.tracked) &&
+		(len(started) > 0 || slices.ContainsFunc(turns.queued, turns.owns)) {
+		return errGoalStartPending
 	}
 	return nil
+}
+
+func (m *Manager) interruptGoalTurn(ctx context.Context, live *liveSession, started []string) (bool, error) {
+	if err := m.declineLocked(context.WithoutCancel(ctx), live); err != nil {
+		return false, fmt.Errorf("decline goal request: %w", err)
+	}
+	sent, err := live.sess.InterruptTurn(started)
+	if err != nil {
+		return false, fmt.Errorf("interrupt goal: %w", err)
+	}
+	if sent {
+		m.setInterrupting(live, true)
+	}
+	return sent, nil
 }

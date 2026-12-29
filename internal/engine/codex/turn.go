@@ -185,6 +185,22 @@ func (d *Driver) Interrupt() error {
 	return d.interrupt(id)
 }
 
+// InterruptTurn pins the matching server turn before releasing mu. Unlike
+// Interrupt it cannot defer to the next activation, even with open prompts.
+func (d *Driver) InterruptTurn(writes []string) (bool, error) {
+	d.mu.Lock()
+	id := d.active
+	matched := slices.ContainsFunc(writes, func(write string) bool {
+		return slices.Contains(d.activePrompts, write)
+	})
+	d.mu.Unlock()
+	if id == "" || !matched {
+		return false, nil
+	}
+	err := d.interrupt(id)
+	return err == nil, err
+}
+
 func (d *Driver) interrupt(id string) error {
 	key, err := transport.RandomUUID()
 	if err != nil {
@@ -196,6 +212,7 @@ func (d *Driver) interrupt(id string) error {
 func (d *Driver) activate(id string) []session.Event {
 	d.mu.Lock()
 	d.active = id
+	d.activePrompts = d.turns[id].prompts
 	interrupt := d.interruptPending
 	d.interruptPending = false
 	d.mu.Unlock()
@@ -348,6 +365,7 @@ func (d *Driver) finish(result wireTurn) []session.Event {
 	d.mu.Lock()
 	if result.ID == d.active {
 		d.active = ""
+		d.activePrompts = nil
 		clear(d.requests)
 	}
 	unanswered := d.answerLocked(current.prompts)
