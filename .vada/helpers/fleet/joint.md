@@ -31,7 +31,7 @@ Site rendering changes fleet.json. Verify the rendered file independently.
 | File | SHA-256 |
 |---|---|
 | vada-fleet | `ead698b809c9248eb2eb2aca63c25df0ce87d7ccfc074f4c9cd209ca71708dd3` |
-| vada-joint | `4e962467a61a9400aa58ea50462278facfeeab400b36b87a35dea246de6a6bce` |
+| vada-joint | `852848a3fc7c7e544ff3f9e5b41d6a651e121bb538c82d9b5a6c456c2b233bee` |
 | fleet.json source | `fcaa45fd271758fd33d97089473c7fe8d00450dfa78d361d73180bfca792934a` |
 | vada-site | `9baadb07ca28304dda5acdd85aad046f19aa28a85c8167c9b11beae29b8e9506` |
 | nix | `0ff82f014ca7f29681e8d4037422042bd0824b67e146cbf43615a822436a8dcd` |
@@ -51,7 +51,7 @@ Use a private staging directory outside the tree. Do not upload through a build 
 ```sh
 git verify-commit HEAD
 out=$(nix-build --option post-build-hook '' --no-out-link .vada/helpers/fleet/joint.nix)
-test "$out" = /nix/store/r7whxfi6mzb9iln9nqsba6fvzz6w49v4-vada-joint
+test "$out" = /nix/store/c2ccq41al8jmb8vqp3c02knbv07di8jv-vada-joint
 nix-store --query --hash "$out"
 nix-hash --type sha256 --base32 "$out"
 nix-store --query --requisites "$out" | LC_ALL=C sort | sha256sum
@@ -60,12 +60,12 @@ sha256sum "$out"/bin/*
 TMPDIR=/tmp scripts/in-devenv -c ".vada/helpers/fleet/exercise-joint $out/bin"
 ```
 
-Expect NAR hash `sha256:0nnyvdfx6f3b4q4bdw56ymzvfbpfw25i9zzp55ihqf9nrrm96ik9`.
-The sorted closure path list has SHA-256 `d62288ede4cb15f8dd191d6b8ca1810654d8ee7f6305437f35b7f3bc3c365f64`.
+Expect NAR hash `sha256:1pv9f0m6vk7bxia7h13yfbv1aq9vsfqsf1b9hs6lx63196pbpjmr`.
+The sorted closure path list has SHA-256 `a3e9681e7268161fcc821d9f2036283a437d77a168990d93c79031690672cebb`.
 The fleet link resolves to `/nix/store/6j9w7kr8ah3bpygdwjimxjni8gz7k9ns-vada-fleet/libexec/vada-fleet`.
 Keep the verified closure rooted on both hosts via the existing approved maintenance route.
 The wrapper pins the probe and schema sources at
-`/nix/store/m8dinihv801y7ms16a6xl37ld05b9dl6-source`. Check their inputs against the final assembly,
+`/nix/store/rlv2zl02rj1vxavc0bvr4i72843vaipj-source`. Check their inputs against the final assembly,
 including changes.sql, baseline.sql, roles.sql, protocol and the service layout. The Vada namespace requires protocol v9 with fingerprint
 `0d499534a710f8ac5f8f9e4ace7a7393b2aa91e58d271828a69a7d1b52e0eb5b`. Rebuild and review again
 if they diverge. Verify both hosts against the independently reviewed rendered manifest.
