@@ -379,9 +379,10 @@ func (c *Goals) visibleResults(ctx context.Context, w *wakeSchedule) ([]wake.Res
 			case connect.CodePermissionDenied:
 				revoked = err
 				continue
-			}
-			if err != nil {
-				return nil, fmt.Errorf("confirm command access: %w", err)
+			default:
+				if err != nil {
+					return nil, fmt.Errorf("confirm command access: %w", err)
+				}
 			}
 		}
 		visible = append(visible, result)

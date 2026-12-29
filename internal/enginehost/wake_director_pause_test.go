@@ -233,15 +233,17 @@ func TestWakeMixedPause(t *testing.T) {
 				if err != nil || repeated.Reason != v.Reason || !slices.Equal(repeated.Results, v.Results) {
 					t.Fatalf("retry during pause %+v, err %v", repeated, err)
 				}
-				if tc.transfer {
-					paused, revoked = false, true
-					pass(now)
-					pass(due)
-					if !slices.Equal(sent, []string{"command:ordinary"}) {
-						t.Fatalf("after transfer %v", sent)
-					}
-					return
+			}
+			if tc.transfer {
+				paused, revoked = false, true
+				pass(now)
+				pass(due)
+				if !slices.Equal(sent, []string{"command:ordinary"}) {
+					t.Fatalf("after transfer %v", sent)
 				}
+				return
+			}
+			if tc.mode == "all" {
 				pass(due)
 				reason = "at " + req.At
 			}
