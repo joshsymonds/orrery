@@ -39,19 +39,11 @@ func (v *variant) assignment() string {
 // decide returns what to start now. When feasible plans differ in ways policy does not settle, it starts what they
 // agree on and records an Offer for the rest.
 func (pl *planner) decide() ([]start, string) {
-	first, rest := pl.contested()
-	if len(first) == 0 {
-		return nil, ""
+	options, rest, why := pl.choices()
+	if len(options) == 0 {
+		return pl.fill(rest, nil), why
 	}
-	chosen := pl.variant(first, false)
-	options := []*variant{chosen}
-	why := "ranked first among work that fits"
-	if slices.Contains(chosen.plan.started, false) || chosen.metrics.CeilingMicros > 0 {
-		options = pl.alternatives(chosen, first)
-	}
-	if options[0] != chosen {
-		chosen, why = options[0], "starts more waiting work than strict arrival order"
-	}
+	chosen := options[0]
 	starts := chosen.plan.starts
 	var others []*planner
 	if len(options) > 1 {
@@ -70,6 +62,49 @@ func (pl *planner) decide() ([]start, string) {
 	pl.replay(chosen.order, chosen.plan, chosen.free)
 	pl.free = false
 	return append(slices.Clone(starts), pl.fill(rest, others)...), why
+}
+
+// A preference can bring a job into the search window ahead of an
+// earlier peer. If it would start or hold a different host, return it
+// to the ordinary queue before offering any plan. Each retry shrinks
+// the window, and fill still considers every deferred job.
+func (pl *planner) choices() ([]*variant, []*job, string) {
+	const ranked = "ranked first among work that fits"
+	first, rest := pl.contested()
+	for len(first) > 0 {
+		chosen := pl.variant(first, false)
+		options := []*variant{chosen}
+		if slices.Contains(chosen.plan.started, false) || chosen.metrics.CeilingMicros > 0 {
+			options = pl.alternatives(chosen, first)
+		}
+		if j := crossedFallback(options, first, rest); j != nil {
+			first = slices.DeleteFunc(first, func(candidate *job) bool { return candidate == j })
+			i, _ := slices.BinarySearchFunc(rest, j, compareRank)
+			rest = slices.Insert(rest, i, j)
+			continue
+		}
+		if options[0] != chosen {
+			return options, rest, "starts more waiting work than strict arrival order"
+		}
+		return options, rest, ranked
+	}
+	pl.free = false
+	return nil, rest, ranked
+}
+
+func crossedFallback(options []*variant, first, rest []*job) *job {
+	if len(rest) == 0 || compareRank(first[len(first)-1], rest[0]) <= 0 {
+		return nil
+	}
+	// Only the oversized first turn can straddle the cut out of rank
+	// order. All its contenders are from distinct projects.
+	crossed := func(j *job) bool { return compareRank(j, rest[0]) > 0 }
+	for _, v := range options {
+		if j := v.plan.fallback(crossed); j != nil {
+			return j
+		}
+	}
+	return nil
 }
 
 func (pl *planner) variant(order []*job, free bool) *variant {
@@ -95,7 +130,7 @@ func (pl *planner) prefer(order []*job, free bool) *variant {
 			slices.SortStableFunc(turn, func(a, b *job) int { return compareBool(promote[a], promote[b]) })
 		}
 		p := pl.solve(ranked, free)
-		if j := p.fallback(promote); j != nil {
+		if j := p.fallback(func(j *job) bool { return promote[j] }); j != nil {
 			promote[j] = false
 			continue
 		}
@@ -105,13 +140,13 @@ func (pl *planner) prefer(order []*job, free bool) *variant {
 
 // Restore only the first misplaced turn. An earlier fallback can be the
 // very reason another contender lost access to its preferred host.
-func (p *plan) fallback(promote map[*job]bool) *job {
+func (p *plan) fallback(promoted func(*job) bool) *job {
 	for _, st := range p.starts {
-		if promote[st.job] && !st.seat.preferred {
+		if !st.seat.preferred && promoted(st.job) {
 			return st.job
 		}
 	}
-	if h := p.protected; h != nil && promote[h.job] && !h.seat.preferred {
+	if h := p.protected; h != nil && !h.seat.preferred && promoted(h.job) {
 		return h.job
 	}
 	return nil

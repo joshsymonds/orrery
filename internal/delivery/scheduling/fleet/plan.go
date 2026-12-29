@@ -431,8 +431,20 @@ func (pl *planner) contested() (first, rest []*job) {
 		if !slices.ContainsFunc(turn, func(j *job) bool { return j.preferred }) {
 			n = window
 		} else if n == 0 {
-			slices.SortStableFunc(turn, func(a, b *job) int { return compareBool(a.preferred, b.preferred) })
-			n = window
+			// Select contenders by preference, but preserve ordinary rank
+			// on both sides so a fallback can reclaim its original turn.
+			rest = ready[:0]
+			for i, j := range ready {
+				if i < len(turn) && j.preferred && len(first) < window {
+					first = append(first, j)
+				} else {
+					rest = append(rest, j)
+				}
+			}
+			n = window - len(first)
+			first = append(first, rest[:n]...)
+			slices.SortFunc(first, compareRank)
+			return first, rest[n:]
 		}
 		break
 	}
