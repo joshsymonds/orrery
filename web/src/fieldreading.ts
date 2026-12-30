@@ -62,11 +62,9 @@ export function fieldReading(scope: string, session: string, copy: string, activ
   if (!current || (desktop && current.saved && current.frame === undefined)) {
     const data = load(storage, id);
     const anchor = load(storage, anchorKey);
-    current = {
-      value: typeof data?.draft === "string" ? data : { draft: "" },
-      saved: !!storage,
-      anchor: typeof anchor?.entry === "string" && Number.isFinite(anchor.offset) ? anchor : null,
-    };
+    current ??= {value:{draft:""}, saved:!!storage, anchor:null};
+    current.value = typeof data?.draft === "string" ? data : { draft: "" };
+    current.anchor = typeof anchor?.entry === "string" && Number.isFinite(anchor.offset) ? anchor : null;
     copies.set(id, current);
   }
   const journal = current;

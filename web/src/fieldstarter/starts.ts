@@ -43,10 +43,11 @@ export class FieldStarts {
 
   constructor(
     private clients: Clients, scope: string, private confirmed: Confirmed, private changed: () => void,
-    storage?: Storage,
+    storage?: Storage | null,
   ) {
     this.prefix = "vada.field.starts.v2." + JSON.stringify(scope) + ".";
     try {
+      if (storage === null) return;
       const store = storage ?? window.localStorage;
       const drafts = new Map<string, FieldDraft>();
       const legacy = "vada.field.starts.v1." + scope;
@@ -230,7 +231,7 @@ function validDraft(key: string, draft: FieldDraft) {
 
 // Mount once above the tab switch. Scope must include the principal, server and
 // workspace window. A remount loads pending attempts without sending anything.
-export function useFieldStarts(clients: Clients, scope: string, onConfirmed: Confirmed, storage?: Storage): FieldStarts {
+export function useFieldStarts(clients: Clients, scope: string, onConfirmed: Confirmed, storage?: Storage | null): FieldStarts {
   const callback = useRef(onConfirmed);
   callback.current = onConfirmed;
   const [, redraw] = useState(0);

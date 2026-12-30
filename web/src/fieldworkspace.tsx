@@ -1,3 +1,5 @@
+import type { ComponentChildren } from "preact";
+import { memo } from "preact/compat";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { App } from "./app";
 import { DesktopContext, type AppInputs, type DesktopSession } from "./desktop/context";
@@ -59,7 +61,6 @@ interface Inputs {
 function Access(props: Inputs) {
   const {app,leave,desktop} = props;
   const [origin] = useState(desktop?.window.selected);
-  useLayoutEffect(() => { app.onViewing?.(viewingOf(null)); }, []);
   const returnToInbox = () => {
     if (!desktop || !desktop.window.tabs.length) return leave();
     const inboxes = desktop.window.tabs.filter(t => selectedPane(t).target.kind === "inbox");
@@ -71,7 +72,10 @@ function Access(props: Inputs) {
   };
   const [status, setStatus] = useState<HostStatusResponse | null>();
   const [attempt,retry] = useState(0);
-  const owner = app.host?.ownerScope;
+  // A failed ordinary poll must not undo a previously observed owner switch.
+  const lastOwner = useRef<string>();
+  if (app.host) lastOwner.current = app.host.ownerScope;
+  const owner = lastOwner.current;
   const reachable = JSON.stringify(liveHosts(app.host ?? null,app.now).sort());
   useEffect(() => {
     const refresh = () => retry(attempt => attempt + 1);
@@ -104,8 +108,11 @@ function Access(props: Inputs) {
       vp.removeEventListener("scroll",measure);
     };
   }, []);
-  const scope = status?.ownerScope && (!owner || owner === status.ownerScope)
+  const scope = status?.ownerScope && (owner === undefined || owner === status.ownerScope)
     ? JSON.stringify([status.ownerScope, desktop?.window.id ? window.vadaDesktop?.scope.profile : null]) : "";
+  useLayoutEffect(() => {
+    if (!scope) app.onViewing?.(viewingOf(null));
+  }, [scope]);
   return <div class="field-workspace" ref={root}>
     {scope && status ? <Workspace {...props} key={scope} scope={scope} status={status} returnToInbox={returnToInbox} refresh={() => retry(n => n+1)} /> :
       <div class="fw-error" role="status">
@@ -152,6 +159,15 @@ function overlay() {
   )).some(visible);
 }
 
+// Keep the mounted Dock and backscroll. As in desktop/retained, hidden
+// readers receive the pause transition, then catch up on selection.
+const RetainedReader = memo(({draw}: {
+  active: boolean;
+  clients: AppInputs["clients"];
+  draw(): ComponentChildren;
+}) => <>{draw()}</>, (previous,next) =>
+  !previous.active && !next.active && previous.clients === next.clients);
+
 type Catalog = ReturnType<typeof useConversationModels>;
 
 // Keep one discovery request per machine while its drafts remain open.
@@ -163,8 +179,8 @@ function HostCatalog({clients,host,publish}: {
 }) {
   const catalog = useConversationModels(clients,host);
   useLayoutEffect(() => {
-    if (!catalog.loading) publish(catalog);
-  }, [catalog]);
+    publish(catalog);
+  }, [catalog.loading,catalog.failed,catalog.host,catalog.loading ? undefined : catalog.groups]);
   return null;
 }
 
@@ -250,7 +266,7 @@ function Workspace({app,desktop,source,leave,scope,status,refresh,returnToInbox}
   function confirmed(start: FieldStart, edited: boolean) {
     const {id,host,dir,prompt,model,harness,project,square} = start;
     // A newly selected destination might not have had a listed conversation.
-    const repositoryId = projects.get(project)?.targets[0]?.repositoryId ?? mappedRepository(project);
+    const repositoryId = start.expectedRepositoryId ?? mappedRepository(project);
     const row = app.rows.find(row => row.kind === "session" && row.id === id) ??
       {...startedSession(id,now),host,project:dir,label:prompt.trim().slice(0,512).split("\n")[0],repositoryId,model,harness};
     const home = checkout({host,dir,repositoryId});
@@ -261,7 +277,11 @@ function Workspace({app,desktop,source,leave,scope,status,refresh,returnToInbox}
     if (edited) notify("Started the original question. Your edits are still in the draft.");
     app.onRetry?.();
   }
-  const starts = useFieldStarts(clients,localScope,confirmed,desktop ? window.localStorage : window.sessionStorage);
+  const storage = useMemo(() => {
+    try { return desktop ? window.localStorage : window.sessionStorage; }
+    catch { return null; }
+  }, [!!desktop]);
+  const starts = useFieldStarts(clients,localScope,confirmed,storage);
   useLayoutEffect(() => {
     starts.reconcile(app.rows.filter(r => r.kind === "session" && r.archiveKind === "headless").map(r => r.id));
   }, [app.rows,starts]);
@@ -400,41 +420,44 @@ function Workspace({app,desktop,source,leave,scope,status,refresh,returnToInbox}
         const entry = sessions.get(session);
         const subject = byTab.get(item.id);
         if (!entry || !subject) return;
-        const {home} = entry;
-        const row = entry.row.kind === "pane" ? {...entry.row,expectedSession:session} : entry.row;
         const active = selected?.id === item.id && !picker;
-        const name = projects.get(home.id)!.name;
-        const badge = badges.get(subject);
-        const reading = fieldReading(scope,session,copyKey(item.id,subject),active && desktop?.active !== false,!!desktop);
-        reading.inputTime = () => activity.current?.inputTime();
-        reading.director = subject.director;
-        const by = subject.director ? "Director · "+subject.title : name;
-        return <article class="fw-thread" hidden={!active} key={JSON.stringify([item.id,subject.id,row.key])}
-            data-session={session} style={{"--v-accent":badge === undefined ? "var(--v-four)" : colors[badge % colors.length]}}>
-          <header>
-            <button class="fw-home" onClick={() => menu(!projectMenu)}>{logo()}<span>{name}</span>{icon("down")}</button>
-            <h1>{subject.title}</h1>
-            <button class="fw-place" onClick={() => {
-              if (hasMarker) { show(subject.id); tabs.select(null); }
-              else setPick({tab:item.id,project:home.id,session});
-            }}>{icon(hasMarker ? "focus" : "pin")}{hasMarker ? "Show on Field" : "Place on Field"}</button>
-          </header>
-          <replyAuthor.Provider value={<span class="fw-author">{seal(32,badge)}{by}</span>}>
-            <DesktopContext.Provider value={null}>
-            <App rows={[row]} restoredRow={row} clients={clients} now={now} host={app.host}
-              fieldThread={reading}
-              onSeen={row => setSeen(previous => {
-                const mark = previous.get(row.archiveId);
-                return mark !== undefined && mark >= row.changed ? previous : new Map(previous).set(row.archiveId,row.changed);
-              })}
-              onTargetChanged={() => {
-                invalidate({id:session,rows:app.rows});
-                app.onRetry?.();
-              }} onViewing={app.onViewing} seenClock={app.seenClock}
-              seenWindow={app.seenWindow} onRetry={app.onRetry} />
-            </DesktopContext.Provider>
-          </replyAuthor.Provider>
-        </article>;
+        return <RetainedReader active={active} clients={clients} key={JSON.stringify([item.id,subject.id,entry.row.key])}
+          draw={() => {
+            const {home} = entry;
+            const row = entry.row.kind === "pane" ? {...entry.row,expectedSession:session} : entry.row;
+            const name = projects.get(home.id)!.name;
+            const badge = badges.get(subject);
+            const reading = fieldReading(scope,session,copyKey(item.id,subject),active && desktop?.active !== false,!!desktop);
+            reading.inputTime = () => activity.current?.inputTime();
+            reading.director = subject.director;
+            const by = subject.director ? "Director · "+subject.title : name;
+            return <article class="fw-thread" hidden={!active}
+                data-session={session} style={{"--v-accent":badge === undefined ? "var(--v-four)" : colors[badge % colors.length]}}>
+              <header>
+                <button class="fw-home" onClick={() => menu(!projectMenu)}>{logo()}<span>{name}</span>{icon("down")}</button>
+                <h1>{subject.title}</h1>
+                <button class="fw-place" onClick={() => {
+                  if (hasMarker) { show(subject.id); tabs.select(null); }
+                  else setPick({tab:item.id,project:home.id,session});
+                }}>{icon(hasMarker ? "focus" : "pin")}{hasMarker ? "Show on Field" : "Place on Field"}</button>
+              </header>
+              <replyAuthor.Provider value={<span class="fw-author">{seal(32,badge)}{by}</span>}>
+                <DesktopContext.Provider value={null}>
+                <App rows={[row]} restoredRow={row} clients={clients} now={now} host={app.host}
+                  fieldThread={reading}
+                  onSeen={row => setSeen(previous => {
+                    const mark = previous.get(row.archiveId);
+                    return mark !== undefined && mark >= row.changed ? previous : new Map(previous).set(row.archiveId,row.changed);
+                  })}
+                  onTargetChanged={() => {
+                    invalidate({id:session,rows:app.rows});
+                    app.onRetry?.();
+                  }} onViewing={app.onViewing} seenClock={app.seenClock}
+                  seenWindow={app.seenWindow} onRetry={app.onRetry} />
+                </DesktopContext.Provider>
+              </replyAuthor.Provider>
+            </article>;
+          }} />;
       })}
       {projectMenu && <div class="fw-projects" role="menu">
         {[...projects.values()].map(p => <button onClick={() => switchTo(p.id)}>{p.name}</button>)}
