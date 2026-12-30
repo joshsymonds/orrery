@@ -73,17 +73,20 @@ func (c *Controller) remoteRepositoryTurn(
 		fmt.Fprintf(&status, "\nGuidance %s at %s", guidance.Guide, project.Revision)
 		view.Guide = capture.Sanitize(data).Text
 	}
-	view.Status = status.String() + c.repositoryScheduling(ctx, id)
+	view.Status = status.String() + c.repositoryScheduling(ctx, &view)
 	facts := shipFacts{rows: []string{"Shipping unconfigured · no verified mapping to a release queue"}}
 	return c.consultShipper(ctx, view, nil, facts, message, words, history)
 }
 
-func (c *Controller) repositoryScheduling(ctx context.Context, id string) string {
-	facts, err := c.projectSchedulingFacts(ctx, id)
+// Keep the snapshot shown to the Shipper as the basis for a mixed answer.
+// A concurrent owner decision during either model call must win.
+func (c *Controller) repositoryScheduling(ctx context.Context, view *repositoryContext) string {
+	snap, err := c.schedulingSnapshot(ctx)
 	if err != nil {
-		facts = "Current preferences unavailable."
+		return "\nScheduler · Current preferences unavailable."
 	}
-	return "\nScheduler · " + facts
+	view.Scheduling = &snap
+	return "\nScheduler · " + projectScheduleSummary(snap, view.Project)
 }
 
 func writeProjectSettings(out *strings.Builder, data string) {

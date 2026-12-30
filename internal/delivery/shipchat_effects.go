@@ -1,6 +1,7 @@
 package delivery
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -115,6 +116,11 @@ func (c *Controller) applyShipDecision(
 	if d.Plan != nil {
 		return c.applyRepository(ctx, d, messageID)
 	}
+	return c.applyShipTarget(ctx, d, messageID)
+}
+
+func (c *Controller) applyShipTarget(ctx context.Context, d shipDecision, messageID string) (string, string, error) {
+	words, repository := d.Words, d.Repository
 	t := d.Target
 	m := &v1.ControlRequest{DesignId: t.Design, Generation: t.Generation, OperationId: "shipchat-" + messageID}
 	var reply string
@@ -201,10 +207,10 @@ func answerData(word string) bool {
 
 // Withdrawing and replacing is one controller operation. Copy only terms
 // independent of the hold. Copying its effects would turn them into grants.
-func (f *shipFacts) offerLift(s *state, i *v1.ShippingInstruction, all []*v1.ShippingInstruction) bool {
+func (f *shipFacts) offerLift(s *state, i *v1.ShippingInstruction, conflict bool) bool {
 	t := shipTarget{Action: shipLift, ID: i.Id, Design: s.id, Generation: s.Generation}
 	if !plainHold(i) {
-		if i.Binding != nil || i.Mandate || i.Dissolve != "" || newerTerms(i, all) {
+		if i.Binding != nil || i.Mandate || i.Dissolve != "" || conflict {
 			return false
 		}
 		t.Compound = true
@@ -228,13 +234,55 @@ func (f *shipFacts) offerLift(s *state, i *v1.ShippingInstruction, all []*v1.Shi
 	return true
 }
 
-func newerTerms(i *v1.ShippingInstruction, all []*v1.ShippingInstruction) bool {
-	return slices.ContainsFunc(all, func(other *v1.ShippingInstruction) bool {
-		if other.Id == i.Id || other.Recorded < i.Recorded || other.Design != i.Design ||
-			other.Change != i.Change || other.Destination != i.Destination {
-			return false
+// A lift reissues each timing term with a fresh timestamp. Only decisions
+// still capable of applying during the hold's remaining lifetime can lose
+// precedence. Treat simultaneous decisions conservatively.
+func newerTerms(all []*v1.ShippingInstruction, withdrawn map[string]bool, now int64) map[string]bool {
+	type term struct{ design, change, destination, field string }
+	groups := make(map[term][]*v1.ShippingInstruction)
+	seen := make(map[string]bool)
+	for _, i := range all {
+		if withdrawn[i.Id] || seen[i.Id] || i.Until != 0 && i.Until <= now {
+			continue
 		}
-		return i.WaitSeconds != nil && other.WaitSeconds != nil || i.Limit != nil && other.Limit != nil ||
-			(i.IgnoreWindows || len(i.Windows) > 0) && (other.IgnoreWindows || len(other.Windows) > 0)
+		seen[i.Id] = true
+		add := func(field string) {
+			key := term{i.Design, i.Change, i.Destination, field}
+			groups[key] = append(groups[key], i)
+		}
+		if i.WaitSeconds != nil {
+			add("wait")
+		}
+		if i.Limit != nil {
+			add("limit")
+		}
+		if i.IgnoreWindows || len(i.Windows) > 0 {
+			add("windows")
+		}
+	}
+	conflicts := make(map[string]bool)
+	for _, group := range groups {
+		if len(group) > 1 {
+			markConflicts(group, conflicts)
+		}
+	}
+	return conflicts
+}
+
+func markConflicts(group []*v1.ShippingInstruction, conflicts map[string]bool) {
+	// Newest first. Among ties the earliest start comes first, so
+	// looking one ahead also catches a tie with the first member.
+	slices.SortFunc(group, func(a, b *v1.ShippingInstruction) int {
+		return cmp.Or(cmp.Compare(b.Recorded, a.Recorded), cmp.Compare(a.From, b.From))
 	})
+	earliest := group[0].From
+	for n, i := range group {
+		if n > 0 && (i.Until == 0 || earliest < i.Until) {
+			conflicts[i.Id] = true
+		}
+		if n+1 < len(group) && group[n+1].Recorded == i.Recorded && (i.Until == 0 || group[n+1].From < i.Until) {
+			conflicts[i.Id] = true
+		}
+		earliest = min(earliest, i.From)
+	}
 }

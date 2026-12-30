@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/joshsymonds/vada/internal/delivery/scheduling/fleet"
 	"github.com/joshsymonds/vada/internal/delivery/workspace"
 	"github.com/joshsymonds/vada/internal/hostexec"
 
@@ -111,6 +112,19 @@ func TestRepositoryTiming(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "project") {
 		t.Fatal(reply, err)
 	}
+	words = "Resume the configured batch limit, wait zero seconds"
+	y.chat("inherit", words, "[]", shipEdit("defaults", "", words, `{"inheritLimit":true,"waitSeconds":0}`))
+	p, err := y.repositoryDefaults(t.Context(), y.repo)
+	if err != nil || !p.Schedule.Hold || p.Schedule.Limit != nil || p.Schedule.WaitSeconds == nil ||
+		*p.Schedule.WaitSeconds != 0 {
+		t.Error(p.Schedule, err)
+	}
+	words = "Use the project policy wait again"
+	y.chat("clear", words, "[]", shipEdit("defaults", "", words, `{"inheritWait":true}`))
+	p, err = y.repositoryDefaults(t.Context(), y.repo)
+	if err != nil || !p.Schedule.Hold || p.Schedule.WaitSeconds != nil {
+		t.Error(p.Schedule, err)
+	}
 	words = "Release the project hold"
 	y.chat("release", words, "[]", shipEdit("defaults", "", words, `{"hold":false}`))
 	_, err = y.permit(t.Context(), s, s.release("list-candidate"), k, y.target("app"), false)
@@ -121,7 +135,8 @@ func TestRepositoryTiming(t *testing.T) {
 
 func TestRepositoryExactQueue(t *testing.T) {
 	y := newYard(t)
-	y.singleton(shippedList, "app")
+	y.agree()
+	y.design("list", y.base, nil)
 	original := y.repo
 	linked := y.target("linked")
 	y.git("worktree", "add", "-q", "--detach", linked, y.base)
@@ -135,16 +150,76 @@ func TestRepositoryExactQueue(t *testing.T) {
 	if !p.conflicting {
 		t.Fatal("two queues silently merged")
 	}
-	for _, words := range []string{"hold", "queue-" + identity(original) + " and queue-" + identity(linked), "queue-" + identity(linked) + "-other"} {
-		if got := p.selectedQueue(words); got != "" {
-			t.Fatal("ambiguous", words, got)
+	turn := func(key, words string) string {
+		t.Helper()
+		reply, _, err := y.repositoryTurn(t.Context(), p, key, words, "[]")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return reply
+	}
+	y.ShipperChat = chatScript(func(string) string {
+		t.Fatal("asked the model to choose a queue")
+		return ""
+	})
+	choices := turn("ambiguous", "hold")
+	ids := make(map[string]string)
+	for line := range strings.SplitSeq(choices, "\n") {
+		if id, path, ok := strings.Cut(line, " · "); ok {
+			ids[path] = id
 		}
 	}
-	if got := p.selectedQueue("hold notes in queue-" + identity(linked)); got != linked {
-		t.Fatal(got)
+	if ids[original] == "" || ids[linked] == "" || ids[original] == ids[linked] {
+		t.Fatal("missing distinct queue choices", choices)
 	}
-	if !strings.Contains(p.queueChoices(), original) || !strings.Contains(p.queueChoices(), linked) {
-		t.Fatal(p.queueChoices())
+	for _, words := range []string{ids[original] + " and " + ids[linked], ids[linked] + "-other", "queue-000000000000"} {
+		if got := turn(words, "hold "+words); got != choices {
+			t.Fatalf("unexpected reply for %q: %s", words, got)
+		}
+	}
+	hold := func(design, path string) {
+		t.Helper()
+		words := "Hold " + design + " in " + ids[path]
+		y.ShipperChat = chatScript(func(string) string {
+			return shipEdit("shipping", design, words, `{"hold":true}`)
+		})
+		reply := turn("hold-"+design, words)
+		if ins := y.state(design).Instructions; len(ins) != 1 || !ins[0].Hold {
+			t.Fatalf("hold for %s: %s, instructions %v", path, reply, ins)
+		}
+	}
+	hold("notes", linked)
+	if ins := y.state("list").Instructions; len(ins) != 0 {
+		t.Fatal("linked hold affected original queue", ins)
+	}
+	hold("list", original)
+
+	ctx := t.Context()
+	status := "Why held in " + ids[linked] + "?"
+	y.ShipperChat = chatScript(func(string) string { return `{"action":"status"}` })
+	reply, refs, err := y.repositoryTurn(ctx, p, "held", status, "[]")
+	if err != nil || !strings.Contains(reply, "notes/shipchat-hold-notes") {
+		t.Fatal(reply, err)
+	}
+	history := `[{"owner":` + stringQuoted(status) + `,"references":` + stringQuoted(refs) + `}]`
+	for _, path := range []string{original, linked} {
+		words := "Lift that one in " + ids[path]
+		y.ShipperChat = chatScript(func(string) string { return shipEdit("lift", "", words, "") })
+		if _, _, err := y.repositoryTurn(ctx, p, "lift-"+ids[path], words, history); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if ins := y.state(
+		"notes",
+	).Instructions; len(ins) != 2 || ins[1].Withdraw != ins[0].Id ||
+		len(y.state("list").Instructions) != 1 {
+		t.Error("observed hold did not lift only in the selected queue")
+	}
+	p.conflicting, p.repository, p.queues = false, original, []string{original}
+	stale := "Hold list (" + ids[linked] + ")"
+	y.ShipperChat = chatScript(func(string) string { return shipEdit("shipping", "list", stale, `{"hold":true}`) })
+	if got := turn("stale", stale); !strings.Contains(got, ids[original]) || len(y.state("list").Instructions) != 1 {
+		t.Fatal("stale queue redirected", got)
 	}
 }
 
@@ -349,6 +424,19 @@ func TestRepositoryOwnerInstructions(t *testing.T) {
 		s.Instructions[3].Binding.GetId() != "inspect" {
 		t.Fatal(s.Audience, s.Instructions)
 	}
+	members := s.Audience[0].Members
+	window := s.Instructions[1].Windows[0]
+	if len(members) != 2 || members[0].Target != "west" ||
+		members[0].State != v1.AudienceState_AUDIENCE_STATE_REQUIRED ||
+		members[1].Target != "east" ||
+		members[1].State != v1.AudienceState_AUDIENCE_STATE_EXCLUDED ||
+		window.Start != "09:00" ||
+		window.End != "17:00" ||
+		window.Zone != "UTC" ||
+		s.Instructions[1].GetWaitSeconds() != 20 ||
+		!slices.Equal(s.Instructions[3].Binding.Command, []string{"git", "status"}) {
+		t.Fatal(members, s.Instructions)
+	}
 	for _, words := range []string{"For list bind inspect to ls", "For other bind inspect to git status"} {
 		reply, _ := y.chat(
 			identity(words),
@@ -403,5 +491,171 @@ func TestRepositoryLiftOnlyHold(t *testing.T) {
 		ins[2].GetLimit() != 2 ||
 		!slices.Contains(inEffect(ins), "list/other") {
 		t.Fatal(reply, ins)
+	}
+}
+
+func TestRepositoryExactDestination(t *testing.T) {
+	y := newYard(t)
+	y.agree()
+	for _, words := range []string{"Exclude westwest", "Exclude westwest, keep east"} {
+		reply, _ := y.chat(identity(words), words, "[]", shipEdit("defaults", "", words, `{"exclusions":["west"]}`))
+		if !strings.Contains(reply, "No change") {
+			t.Errorf("accepted shortened name in %q: %s", words, reply)
+		}
+	}
+	words := "Keep westwest and exclude west"
+	reply, _ := y.chat("exact", words, "[]", shipEdit("defaults", "", words, `{"exclusions":["west"]}`))
+	p, err := y.repositoryDefaults(t.Context(), y.repo)
+	if err != nil || !slices.Equal(p.Exclusions, []string{"west"}) {
+		t.Fatal(reply, err)
+	}
+}
+
+func TestRepositoryPendingFileRollout(t *testing.T) {
+	y := newYard(t)
+	y.singleton(shippedList, "app")
+	edit := func(id, words, details string) {
+		t.Helper()
+		reply, _ := y.chat(id, words, "[]", shipEdit("defaults", "", words, details))
+		if strings.Contains(reply, "No change") {
+			t.Fatal(reply)
+		}
+	}
+	edit("stop", "Revoke delivery for this repository", `{"revoked":true}`)
+	y.Controller = y.restarted()
+	y.publish("list")
+	y.settle()
+	y.holds("app", "")
+	dest := y.target("app")
+	edit("exclude", "Allow delivery except "+dest, `{"revoked":false,"exclusions":[`+stringQuoted(dest)+`]}`)
+	y.settle()
+	y.holds("app", "")
+	edit("restore", "Remove exclusion for "+dest, `{"removeExclusions":[`+stringQuoted(dest)+`]}`)
+	y.settle()
+	y.holds("app", shippedList)
+}
+
+func mixedEdit(action, target, words, details string) string {
+	return strings.TrimSuffix(shipEdit(action, target, words, details), "}") + `,"scheduling":true}`
+}
+
+func TestRepositoryMixedLift(t *testing.T) {
+	y := newYard(t)
+	y.agree()
+	y.design("list", y.base, nil)
+	y.tell("list", "pause", &v1.ShippingInstruction{Hold: true, Text: "wait"})
+	if err := y.ledger.SetHost(t.Context(), schedulerBuilder()); err != nil {
+		t.Fatal(err)
+	}
+	const words = "Lift the hold on list/pause and prefer builder for this project"
+	y.Scheduler = scriptedScheduling(projectAnswer(preferProject, "", words))
+	reply, _ := y.chat("both", words, "[]", mixedEdit("lift", "list/pause", words, ""))
+	if !strings.Contains(reply, "Lifted hold") || !strings.Contains(reply, "Preferred by owner") ||
+		len(y.state("list").Instructions) != 2 {
+		t.Fatal(reply)
+	}
+	y.Controller = y.restarted()
+	y.chat("both", words, "[]", "")
+	if len(y.state("list").Instructions) != 2 || len(schedulerSnapshot(t, y.Controller).Hosts[0].Owner.Preferred) != 1 {
+		t.Fatal("mixed lift replay")
+	}
+}
+
+func TestRepositoryLateLimit(t *testing.T) {
+	y := newYard(t)
+	y.agree()
+	ctx := t.Context()
+	id, err := y.localRepositoryID(ctx, y.repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const words = "Limit scheduling for this project to $10 total"
+	y.Scheduler = scriptedScheduling(`{"action":"limit","intent":` + stringQuoted(words) + `,"total":"$10"}`)
+	y.ShipperChat = chatScript(func(string) string {
+		if failure := y.ledger.ApplyPolicy(
+			ctx,
+			fleet.PolicyChange{Message: "newer", Project: id, Limit: new(int64), Action: "limit"},
+		); failure != nil {
+			t.Fatal(failure)
+		}
+		return mixedEdit("schedule", "", words, "")
+	})
+	reply, _, err := y.shipperTurn(ctx, y.repo, "older", words, "[]")
+	if got := schedulerSnapshot(t, y.Controller).ProjectLimits[id]; err != nil || got.Message != "newer" ||
+		got.Total != 0 {
+		t.Fatal(got, reply, err)
+	}
+}
+
+// Stop just after shipping commits. Recovery must recognize that commit
+// after another edit and must never rebase an old ceiling on a newer one.
+func TestRepositoryDefaultsReceipt(t *testing.T) {
+	y := newYard(t)
+	y.agree()
+	ctx := t.Context()
+	id, err := y.localRepositoryID(ctx, y.repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = y.ledger.SetHost(ctx, schedulerBuilder()); err != nil {
+		t.Fatal(err)
+	}
+	const words = "Deliver to west by default and prefer builder for this project"
+	y.Scheduler = scriptedScheduling(projectAnswer(preferProject, "", words))
+	y.interruptedDefaults(id, "first", words, repositoryEdit{Destinations: []string{"west"}, Mandate: new(true)})
+	const next = "Verify smoke"
+	y.chat("next", next, "[]", shipEdit("defaults", "", next, `{"verification":"smoke"}`))
+	y.Controller = y.restarted()
+	reply, _ := y.chat("first", words, "[]", "")
+	if !strings.Contains(reply, "west") || !strings.Contains(reply, "smoke") ||
+		!strings.Contains(reply, "Preferred by owner") || strings.Contains(reply, "No change") {
+		t.Fatal(reply)
+	}
+	const limit = "Restore on failure and use a $10 scheduling cap"
+	y.Scheduler = scriptedScheduling(`{"action":"limit","intent":` + stringQuoted(limit) + `,"total":"$10"}`)
+	y.interruptedDefaults(id, "cap", limit, repositoryEdit{Recovery: new("Restore on failure")})
+	lower := fleet.PolicyChange{Message: "lower", Project: id, Action: "limit", Limit: new(int64(1000000))}
+	if err = y.ledger.ApplyPolicy(ctx, lower); err != nil {
+		t.Fatal(err)
+	}
+	y.Controller = y.restarted()
+	reply, _ = y.chat("cap", limit, "[]", "")
+	if got := schedulerSnapshot(t, y.Controller).ProjectLimits[id]; got.Message != "lower" ||
+		got.Total != *lower.Limit {
+		t.Fatal(reply, got)
+	}
+}
+
+func (y *yard) interruptedDefaults(id, message, words string, edit repositoryEdit) {
+	y.t.Helper()
+	ctx := y.t.Context()
+	current, err := y.readRepository(ctx, id)
+	if err != nil {
+		y.t.Fatal(err)
+	}
+	next, err := current.update(edit, words, message, y.now().UnixMilli())
+	if err != nil {
+		y.t.Fatal(err)
+	}
+	schedule, err := y.interpretSchedule(ctx, "scheduler.project."+digestOf(message), words, "[]",
+		schedulerSnapshot(y.t, y.Controller), y.schedulerProjects(ctx), roster{}, id)
+	if err != nil || schedule.Change == nil {
+		y.t.Fatal(schedule, err)
+	}
+	d := shipDecision{
+		Repository: y.repo,
+		Words:      words,
+		Plan:       &repositoryDecision{Project: id, Defaults: &next, Schedule: true, Scheduler: &schedule},
+	}
+	data, err := json.Marshal(d)
+	if err != nil {
+		y.t.Fatal(err)
+	}
+	row := store.DeliveryRecord{ID: "shipchat/" + message, Version: 1, Closed: true, Data: data}
+	if err = y.db.SaveDeliveryVersion(ctx, row, nil, nil); err != nil {
+		y.t.Fatal(err)
+	}
+	if _, err = y.applyDefaults(ctx, y.repo, next); err != nil {
+		y.t.Fatal(err)
 	}
 }

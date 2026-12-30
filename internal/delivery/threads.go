@@ -82,7 +82,7 @@ type projectView struct {
 
 type threadDirectory struct {
 	retained     map[projectLocation]map[string]string
-	originals    map[string][]*v1.ProjectCheckout // original checkouts by retained repository, including closed Designs
+	originals    checkoutOrigins // original checkouts by retained repository, including closed Designs
 	projects     map[string]*projectView
 	aliases      map[string]projectLocation
 	roots        map[projectLocation]projectLocation
@@ -263,7 +263,7 @@ func (c *Controller) hostDirectory(
 	d := &threadDirectory{
 		checkouts:    map[string]map[string]string{},
 		retained:     map[projectLocation]map[string]string{},
-		originals:    map[string][]*v1.ProjectCheckout{},
+		originals:    checkoutOrigins{},
 		projects:     map[string]*projectView{},
 		aliases:      map[string]projectLocation{},
 		roots:        map[projectLocation]projectLocation{},
@@ -549,9 +549,20 @@ func (d *threadDirectory) indexSources(c *Controller, sources map[string]threadR
 	}
 }
 
+// Keep checkout provenance separate from live work and address discovery.
+// A targeted Shipper read needs only this part of the directory.
+type checkoutOrigins map[string][]*v1.ProjectCheckout
+
+func (origins checkoutOrigins) index(c *Controller, design *v1.Design) (projectLocation, string, bool) {
+	loc, repo, ok := c.checkoutLocation(design)
+	if ok {
+		origins[repo] = append(origins[repo], design.Checkout)
+	}
+	return loc, repo, ok
+}
+
 func (d *threadDirectory) indexRetainedSource(c *Controller, design *v1.Design) {
-	if loc, repo, ok := c.checkoutLocation(design); ok {
-		d.originals[repo] = append(d.originals[repo], design.Checkout)
+	if loc, repo, ok := d.originals.index(c, design); ok {
 		if loc.host == "" {
 			if workspace.CheckoutID(loc.dir) == design.Checkout.CheckoutId {
 				d.mapWorkspace(loc, localProject(repo))
