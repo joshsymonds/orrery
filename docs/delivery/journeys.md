@@ -181,18 +181,17 @@ and scripted role decisions. Run them with
 
 | Test | First failure or control | Result |
 |---|---|---|
-| TestMagnumConfiguredFailure | The failed interface check queued an Engineer without a Finding. | One routed Finding cites the failed attempt. The submitted resolution earns a new check after restart. |
-| TestMagnumShipperFailure | The combined Director got no local question about the Shipper's probe. | One decision returns that Finding to the combination Engineer. The new Shipper compares the probe with a passing readback. |
-| TestMagnumMovesDuringCorrection | Advancing main abandoned the active correction. | The new target includes both the fix and main and passes its own check. |
-| TestMagnumMovedRetest | Replanning lost the Shipper's counterexample. | The old assembly cannot dispatch. The new one carries the original evidence and requires a fresh comparison. |
-| TestMagnumNoChange | An unchanged failing commit could be submitted again under a new ID. | An unanswered failure blocks that submission. |
+| TestMagnumConfiguredFailure | The failed check queued an Engineer without a Finding and allowed an unchanged submission. | One routed Finding cites the failed attempt. An unchanged submission fails. The resolution earns a new check after restart. |
+| TestMagnumShipperFailure | A withheld command blocked correction. A later Director attachment missed the pending question. | The restored Director receives one question and routes the Finding. A lost receipt or live command still prevents replacement. The new Shipper compares the probe with a passing readback. |
+| TestMagnumMovesDuringCorrection | Removing the primary destination marked the batch released during correction. | The Engineer finishes once. The new target includes the fix and main, passes its own check and owes only the remaining destination. |
+| TestMagnumMovedRetest | Narrowing the secondary audience lost the counterexample on replanning. | The old assembly cannot dispatch. The new one retains the fix and original evidence, requires a fresh comparison and publishes only to the remaining destination. |
 | TestMagnumShipperDecision | Retrospective controls with a stale Finding and recorded source publication. | Neither can discard the Release. Answering a procedural question keeps the accepted revision. |
 
 Retrospective extensions exercise a reader that rejects the producer's new empty list, a source
 hold, a late Engineer commit, duplicate requests, one push to a bare repository despite a lost
 acknowledgement and a restart before the second destination. A further control first let the prior
 Shipper vouch for the replacement's retest. That comparison now has to come from a Shipper of the
-corrected Release. Each source keeps one Review and receives the shared revision and both confirmations.
+corrected Release. Each source keeps one Review and receives the shared revision and each owed confirmation.
 
 ### Corrections after the combined Review · 25 December 2026
 

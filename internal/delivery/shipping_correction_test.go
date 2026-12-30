@@ -22,7 +22,12 @@ const (
 	emptyReader  = "#!/bin/sh\ngrep -Fxq -e null -e '[]' && echo empty\n"
 )
 
-func (y *yard) magnum(configured bool, configure func(*v1.Design)) string {
+func (y *yard) magnum(configured bool) string {
+	y.t.Helper()
+	return y.magnumDesigns(configured, intended(publicationRequired))
+}
+
+func (y *yard) magnumDesigns(configured bool, configure func(*v1.Design)) string {
 	y.t.Helper()
 	y.policy = map[string]any{"limit": 2, "base": "refs/heads/main"}
 	if configured {
@@ -38,12 +43,7 @@ func (y *yard) magnum(configured bool, configure func(*v1.Design)) string {
 		if id == "list" {
 			value = shippedList
 		}
-		y.design(id, y.commit(y.base, map[string]string{id: value}), func(d *v1.Design) {
-			intended(publicationRequired)(d)
-			if configure != nil {
-				configure(d)
-			}
-		})
+		y.design(id, y.commit(y.base, map[string]string{id: value}), configure)
 		if err := y.allowDelivery(id); err != nil {
 			y.t.Fatal(err)
 		}
@@ -58,7 +58,7 @@ func (y *yard) magnum(configured bool, configure func(*v1.Design)) string {
 
 func TestMagnumConfiguredFailure(t *testing.T) {
 	y := newYard(t)
-	id := y.magnum(true, nil)
+	id := y.magnum(true)
 	y.restart(nil)
 	y.settle()
 	s := y.state(id)
@@ -122,7 +122,13 @@ func (y *yard) fixAssembly(id string) string {
 
 func TestMagnumShipperFailure(t *testing.T) {
 	y := newYard(t)
-	id := y.magnum(false, nil)
+	id := y.magnumDesigns(false, func(d *v1.Design) {
+		intended(publicationRequired)(d)
+		d.DirectorSession = ""
+	})
+	if y.state(id).DirectorSession != "" {
+		t.Fatal("expected unbound combination")
+	}
 	// Withhold the command after submission but before host acceptance.
 	file := y.target("forbidden")
 	y.deliveryStep(id, "withheld", fmt.Sprintf(`{"capture":{"argv":["touch",%q],"async":true}}`, file))
@@ -130,7 +136,7 @@ func TestMagnumShipperFailure(t *testing.T) {
 	y.pass(id)
 	y.tell("list", "resume", &v1.ShippingInstruction{Withdraw: "pause"})
 	y.restart(nil)
-	if a := y.state(id).attempt("withheld"); a.Ended == 0 || a.Status.Phase == passed {
+	if a := y.state(id).attempt("withheld"); a.Ended == 0 || a.Status.Phase != dispatchWithheld {
 		t.Fatal("write was not withheld", a)
 	}
 	if _, err := os.Stat(file); !os.IsNotExist(err) {
@@ -156,7 +162,7 @@ func TestMagnumShipperFailure(t *testing.T) {
 
 func TestMagnumMovedRetest(t *testing.T) {
 	y := newYard(t)
-	id := y.magnum(false, nil)
+	id := y.magnum(false)
 	check := y.shipperDefect(id)
 	y.routeAdapter(id)
 	for _, member := range []string{"list", "notes"} {
@@ -214,10 +220,11 @@ func (y *yard) shipperDefect(id string) string {
 		sh.State, sh.Status = ended, blocked
 		s.shipped(t.Context(), sh)
 	})
-	if y.state(id).DirectorSession == "" {
-		y.restoreCombinationDirector(id)
-	}
 	s := y.state(id)
+	if s.DirectorSession == "" {
+		y.restoreCombinationDirector(id)
+		s = y.state(id)
+	}
 	var questions []string
 	for _, n := range s.Notices {
 		if n.Recipient == s.DirectorSession && n.QuestionId == "route" {
@@ -275,9 +282,8 @@ func (y *yard) publishAdapter(id, fixed, check string) {
 		y.target("pushes"),
 		remote,
 	)
-	if _, err := y.deliveryAction(id, "untested", write); err == nil {
-		y.t.Fatal("published without independent retest")
-	}
+	_, err = y.deliveryAction(id, "untested", write)
+	refusedWith(y.t, err, "retest "+s.Findings[0].Id)
 	got := y.deliveryStep(id, "retest", check).Observation
 	if got.GetExitCode() != 0 || got.Revision != fixed || strings.TrimSpace(got.Evidence.Text) != "empty" {
 		y.t.Fatal("wrong retest", got)
@@ -317,7 +323,7 @@ func (y *yard) publishAdapter(id, fixed, check string) {
 
 func TestMagnumMovesDuringCorrection(t *testing.T) {
 	y := newYard(t)
-	id := y.magnum(true, nil)
+	id := y.magnum(true)
 	for _, member := range []string{"list", "notes"} {
 		y.amend(member, "app-only", "artifact:source", v1.AudienceState_AUDIENCE_STATE_EXCLUDED)
 	}
@@ -333,6 +339,7 @@ func TestMagnumMovesDuringCorrection(t *testing.T) {
 	y.wantStates("dissolved list notes; active list notes")
 	current := y.state(y.lane().Batches[1].Id)
 	if len(current.Releases) != 1 || len(current.Reviews) != 0 || len(current.Candidates[0].Checks) != 1 ||
+		current.attempt(current.Candidates[0].Checks[0]).Status.Phase != passed ||
 		!slices.Equal(current.Releases[0].Destinations, []string{"service:app"}) {
 		t.Fatal("missing new checks or lost correction", current.Releases, current.Findings)
 	}
@@ -346,6 +353,9 @@ func (y *yard) deliverAdapter(id, fixed, write, remote string) {
 	y.restart(nil)
 	y.deliveryStep(id, "push", write)
 	y.holds("pushes", fixed+"\n")
+	if s := y.state(id); s.beforePublication(s.Releases[0]) {
+		y.t.Fatal("accepted push allowed replacement before confirmation")
+	}
 	got := y.deliveryStep(
 		id,
 		"read-source",
@@ -365,9 +375,11 @@ func (y *yard) deliverAdapter(id, fixed, write, remote string) {
 	y.restart(nil)
 	y.settle()
 	if len(y.released("list").Destinations) == 1 {
-		if _, err := y.deliveryAction(id, "excluded", `{"confirm":{"destination":"service:app","observation":"read-source","explanation":"excluded"}}`); err == nil {
-			y.t.Fatal("confirmed excluded destination")
-		}
+		_, err := y.deliveryAction(
+			id, "excluded",
+			`{"confirm":{"destination":"service:app","observation":"read-source","explanation":"excluded"}}`,
+		)
+		refusedWith(y.t, err, "owed destination")
 		return
 	}
 	if y.released("list").Released || y.released("notes").Released {
@@ -410,7 +422,7 @@ func (y *yard) rejectUnchanged(id string) {
 
 func TestMagnumShipperDecision(t *testing.T) {
 	y := newYard(t)
-	id := y.magnum(false, func(d *v1.Design) { d.DirectorSession = "" })
+	id := y.magnum(false)
 	y.shipperDefect(id)
 	s := y.state(id)
 	d := s.invocation(s.DirectorSession)
@@ -479,13 +491,23 @@ func (y *yard) restoreCombinationDirector(id string) {
 	const words = "Attach Design list to this conversation"
 	if err := y.db.ApplyEngine(t.Context(), []store.EngineOp{
 		store.EngineAdd{ID: controlSession, Kind: store.KindEngine, Host: y.host, Dir: y.repo},
-		store.EnginePrompt{ID: controlSession, PromptID: "attach", Text: words, OwnerVerified: true, Sender: store.PromptSenderOwner},
+		store.EnginePrompt{
+			ID:            controlSession,
+			PromptID:      "attach",
+			Text:          words,
+			OwnerVerified: true,
+			Sender:        store.PromptSenderOwner,
+		},
 	}, y.now()); err != nil {
 		t.Fatal(err)
 	}
 	req := withControlSession(&v1.ControlRequest{
-		DesignId: "list", Generation: 1, ExpectedVersion: y.state("list").version, OperationId: "attach", OwnerInstruction: words,
-		Action: &v1.ControlRequest_DirectorSession{DirectorSession: controlSession},
+		DesignId:         "list",
+		Generation:       1,
+		ExpectedVersion:  y.state("list").version,
+		OperationId:      "attach",
+		OwnerInstruction: words,
+		Action:           &v1.ControlRequest_DirectorSession{DirectorSession: controlSession},
 	})
 	if _, err := y.Control(commandPeer(t, y.Controller, controlSession), req); err != nil {
 		t.Fatal(err)

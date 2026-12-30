@@ -97,6 +97,9 @@ In this example the probe is `reader` and the Finding operation ID is `missing-f
 3. The combined Director inspects the evidence. For a confirmed defect use
    `{"correct":{"change":"combination","finding":"missing-field"}}` here. This ends the question and
    withdraws the unwritten Release. To keep the same revision and clarify the procedure, use `answer`.
+   If this Design has no Director yet, the pending question follows the Director restored from a
+   source conversation. A command the controller durably cancelled before offering it to a worker
+   leaves the Release unwritten. An accepted write or uncertain dispatch still prevents replacement.
    Reconcile any publication already attempted before changing software.
 4. The Engineer starts at the failed assembly. Preserve all sources, reproduce the failure, correct
    the interaction and submit the tested commit under a new Candidate ID before returning ready.
@@ -109,10 +112,12 @@ In this example the probe is `reader` and the Finding operation ID is `missing-f
    The Shipper judges what the probe establishes and must withhold publication if the defect remains.
 
 If main moves during correction, finish the active correction and its checks before replanning.
-For the same ordered sources the original counterexample follows the correction under its batch ID.
-Use the qualified Observation ID in the comparison and retest on the new revision. Check the current
-target, all source mandates, holds and remaining destinations again. Recover a lost response with
-the same operation ID. Inspect uncertain effects before any further write.
+For the same ordered Designs, generations, Candidates, Changes and revisions, the original
+counterexample follows the correction under its batch ID. A narrower audience preserves the fix and
+the need to retest. Dropping the first destination leaves any others outstanding. Use the qualified
+Observation ID in the comparison and retest on the new revision. Check the current target, all source
+mandates, holds and remaining destinations again. Recover a lost response with the same operation ID.
+Inspect uncertain effects before any further write.
 
 ### A commit that the project prepared
 
