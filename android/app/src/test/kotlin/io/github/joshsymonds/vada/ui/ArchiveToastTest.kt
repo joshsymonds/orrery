@@ -1,5 +1,6 @@
 package io.github.joshsymonds.vada.ui
 
+import androidx.test.core.app.ApplicationProvider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.MutableState
@@ -10,6 +11,7 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
@@ -300,6 +302,80 @@ class ArchiveToastTest {
         val root = composeRule.onRoot().fetchSemanticsNode().boundsInRoot
         assertTrue("the toast sits in the lower half of the page", toast.top > root.bottom / 2f)
         assertTrue("the toast ends above the dock", toast.bottom <= dock.top + 1f)
+    }
+
+    private fun mountWorkspace(server: FakeVadaServer, initial: Destination?): WorkspaceBook {
+        val book = WorkspaceBook(ApplicationProvider.getApplicationContext(), server.baseUrl)
+        book.select(initial ?: Destination(TMUX_PANE, HOST))
+        book.select(initial)
+        val selected = mutableStateOf(initial)
+        val state = PaneListState()
+        val client = VadaClient(server.baseUrl)
+        composeRule.setContent {
+            val target = selected.value
+            Workspace(book, client, state, target, { selected.value = it }, {}) {
+                if (target == null) PaneListScreen(client, {}, {}, {}, now = { NOW }, state = state)
+                else SessionScreen(target.id, client, clock = { NOW })
+            }
+        }
+        return book
+    }
+
+    @Test fun archiveFromTheReaderClosesTheLastTabAndLeavesUndoInInbox() {
+        FakeVadaServer().use { server ->
+            serveRows(server, archivedSet(), pane(TMUX_PANE, TMUX_SESSION))
+            serveSession(server)
+            val book = mountWorkspace(server, Destination(HEADLESS))
+            awaitTag("head-more")
+            composeRule.onNodeWithTag("head-more").performClick()
+            tapSheet("head-menu-archive")
+            awaitTag(convoTag(TMUX_PANE))
+            composeRule.onNodeWithContentDescription("Open tabs, 0").assertExists()
+            assertTrue(book.tabs.isEmpty())
+            awaitTag("archive-toast-undo")
+            undo()
+            composeRule.awaitUntil { countNodes("archive-toast") == 0 }
+            assertEquals(listOf("headless" to HEADLESS), unarchivesSent(server))
+        }
+    }
+
+    @Test fun refusedReaderArchiveKeepsTheTabAndSelection() {
+        FakeVadaServer().use { server ->
+            serveSession(server)
+            server.fail(CONTROL_ARCHIVE, Code.FAILED_PRECONDITION, "still running")
+            val book = mountWorkspace(server, Destination(HEADLESS))
+            awaitTag("head-more")
+            composeRule.onNodeWithTag("head-more").performClick()
+            tapSheet("head-menu-archive")
+            awaitTag("head-note")
+            composeRule.onNodeWithContentDescription("Open tabs, 1").assertExists()
+            assertEquals(Destination(HEADLESS), book.selected)
+            assertEquals(0, countNodes("archive-toast"))
+        }
+    }
+
+    @Test fun archiveFromAStaleQuestionAlsoClosesTheTab() {
+        FakeVadaServer().use { server ->
+            serveRows(server, archivedSet(), pane(TMUX_PANE, TMUX_SESSION))
+            serveSession(server)
+            val book = mountWorkspace(server, Destination(HEADLESS))
+            archiveFromAsk()
+            awaitTag(convoTag(TMUX_PANE))
+            awaitTag("archive-toast-undo")
+            assertTrue(book.tabs.isEmpty())
+        }
+    }
+
+    @Test fun archiveFromInboxClosesAnOpenPaneWithoutLeavingInbox() {
+        FakeVadaServer().use { server ->
+            serveRows(server, archivedSet(), pane(TMUX_PANE, TMUX_SESSION))
+            val book = mountWorkspace(server, null)
+            awaitTag(convoTag(TMUX_PANE))
+            archiveFromSheet(TMUX_PANE)
+            awaitTag("archive-toast")
+            composeRule.onNodeWithContentDescription("Open tabs, 0").assertExists()
+            assertTrue(book.tabs.isEmpty())
+        }
     }
 
     @Test

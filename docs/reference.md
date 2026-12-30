@@ -1823,6 +1823,8 @@ Electron and Android use `Tabs.Sync` to share conversation and Inbox tabs under 
 
 Clients send the previous and edited lists after a change and read the current list about every two seconds while active. The server applies changes by tab identity so a stale client cannot close a tab it has never seen or revive an unchanged tab another device closed. A pinned tab must be unpinned before it can be closed. Phone opens appear in the first desktop window.
 
+On Android, once the server confirms an archive, the phone removes that conversation from the shared tabs. A split keeps its other side and its pin. A tab with no remaining conversation closes, unpinning first if needed. The last tab returns to Inbox. **Undo** restores the conversation to Inbox. Drafts stay on the phone.
+
 ### Push payload
 
 When [Notice routing](#notice-routing) pushes a pane's `waiting` or `done` notice, `vadad` posts it to each registered subscription. An alert notice (see [Alert intake](#alert-intake)) is posted the same way too.

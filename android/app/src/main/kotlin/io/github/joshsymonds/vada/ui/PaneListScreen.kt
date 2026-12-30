@@ -300,7 +300,7 @@ internal fun PaneListScreen(
                     InboxSheet(
                         pane = pane,
                         client = client,
-                        onArchived = { title, kind, id -> toast.showArchive(title, kind, id, rowKey) },
+                        onArchived = { title, kind, id -> toast.archived(pane, kind, id, title, rowKey) },
                         onLanded = {
                             // A row the owner archived or marked here is not a move: the next answer leaves it out.
                             state.handMoved = state.handMoved + rowKey

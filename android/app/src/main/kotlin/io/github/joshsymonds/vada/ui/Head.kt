@@ -115,7 +115,7 @@ internal fun headArchiveOf(
         scope.launch {
             val failed = archiveFromHead(client, kind, id)
             onNote(failed.orEmpty())
-            if (failed == null) toast.show(shown.label.ifEmpty { shown.command }, kind, id)
+            if (failed == null) toast.archived(shown, kind, id)
         }
     }
 }

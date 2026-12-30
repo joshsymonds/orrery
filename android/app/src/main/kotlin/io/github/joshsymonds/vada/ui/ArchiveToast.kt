@@ -11,6 +11,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -21,6 +22,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.platform.testTag
 import io.github.joshsymonds.vada.api.CallResult
+import io.github.joshsymonds.vada.api.Pane
 import io.github.joshsymonds.vada.api.VadaClient
 import io.github.joshsymonds.vada.ui.theme.VadaTokens
 import kotlinx.coroutines.CoroutineScope
@@ -44,21 +46,16 @@ internal class ArchivedRow(val title: String, val kind: String, val id: String, 
 
 /**
  * The toast's state: the archive the foot shows, null when none shows, and the line a failed Undo left under it. A
- * [show] replaces both, so one archive's failure never carries over to another. An answer that moved rows shows nothing
+ * [archived] replaces both, so one archive's failure never carries over to another. An answer that moved rows shows nothing
  * here: the moved rows are marked in the list, and nothing is drawn over the page.
  */
-class ArchiveToastState internal constructor() {
+class ArchiveToastState internal constructor(private val onArchived: (Pane) -> Unit = {}) {
     internal var shown by mutableStateOf<ArchivedRow?>(null)
     internal var failure by mutableStateOf<String?>(null)
 
-    /** Shows the toast for the archive of the row titled [title], which Control.Unarchive names by [kind] and [id]. */
-    fun show(title: String, kind: String, id: String) = showArchive(title, kind, id, key = "")
-
-    /**
-     * Shows the toast for the archive of the row titled [title], drawn at [key], which Control.Unarchive names by [kind] and
-     * [id].
-     */
-    internal fun showArchive(title: String, kind: String, id: String, key: String) {
+    /** Called only after Control.Archive succeeds. Keep the original target for Undo. */
+    internal fun archived(pane: Pane, kind: String, id: String, title: String = pane.label.ifEmpty { pane.command }, key: String = "") {
+        onArchived(pane)
         shown = ArchivedRow(title, kind, id, key)
         failure = null
     }
@@ -77,9 +74,12 @@ class ArchiveToastState internal constructor() {
     }
 }
 
-/** The toast state the composition remembers, for the page that shows the toast. */
+// The workspace hands Undo to the screen selected after closing the archived tab.
+internal val LocalArchiveToast = compositionLocalOf<ArchiveToastState?> { null }
+
 @Composable
-fun rememberArchiveToast(): ArchiveToastState = remember { ArchiveToastState() }
+internal fun rememberArchiveToast(vararg keys: Any?) =
+    LocalArchiveToast.current ?: remember(*keys) { ArchiveToastState() }
 
 /**
  * The toast an archive from a row's sheet shows: one line, `Archived “<title>”.`, and Undo at its end. Undo makes

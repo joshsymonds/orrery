@@ -223,10 +223,9 @@ internal fun SessionScreen(
     // The stream redraws the session once its answer lands, so the Ask needs no refresh of its own.
     // The Ask's answer lives per session, outside the footer item that draws the Ask, so scrolling that item away keeps it.
     val askLife = rememberAskLife(sessionId)
-    // The archive toast a stale Ask's Archive this session shows; it leaves with this page's composition.
-    val toast = remember(sessionId) { ArchiveToastState() }
+    val toast = rememberArchiveToast(sessionId)
     val onArchived: (kind: String, id: String) -> Unit = { kind, id ->
-        pane?.let { toast.show(it.label.ifEmpty { it.command }, kind, id) }
+        pane?.let { toast.archived(it, kind, id) }
     }
     val footer: @Composable () -> Unit = {
         AskHost(

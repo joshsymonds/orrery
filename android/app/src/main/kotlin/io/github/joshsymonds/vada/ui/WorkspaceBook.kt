@@ -183,6 +183,42 @@ internal class WorkspaceBook(context: Context, private val controller: String) {
         }
     }
 
+    // Archive names the durable session. Older pane tabs can have only a host and pane address.
+    fun archived(pane: Pane) {
+        val (_, id) = archiveTargetOf(pane)
+        if (id.isBlank()) return
+        val index = tabs.indexOfFirst { it.id == selectedId }
+        val previous = tabs.take(index.coerceAtLeast(0))
+        val next = tabs.mapNotNull { tab ->
+            val kept = tab.shared.targetsList.filterNot { side ->
+                when {
+                    side.inbox -> false
+                    side.session.isNotEmpty() -> side.session == id
+                    pane.headless -> false
+                    side.pane != pane.id -> false
+                    side.host != pane.host -> false
+                    tab.target == pane.destination && tab.session.isNotEmpty() -> tab.session == id
+                    else -> true
+                }
+            }
+            when (kept.size) {
+                tab.shared.targetsCount -> tab
+                0 -> null
+                else -> {
+                    val layout = tab.shared.toBuilder().clearTargets().addAllTargets(kept).build()
+                    tab.withLayout(layout, tab.tint)
+                }
+            }
+        }
+        if (next == tabs) return
+        tabs = next
+        if (index >= 0 && active == null) {
+            selectedId = previous.lastOrNull { old -> tabs.any { it.id == old.id } }?.id ?: tabs.firstOrNull()?.id
+        }
+        save()
+        edits.trySend(Unit)
+    }
+
     fun close(target: Destination) {
         tabs.firstOrNull { it.target == target }?.let { close(it) }
     }
@@ -207,6 +243,26 @@ internal class WorkspaceBook(context: Context, private val controller: String) {
             .addAllBefore(base?.tabsList.orEmpty()).addAllAfter(sent).build()
     }
 
+    // Sync protects pinned tabs from deletion. Only an archive can remove one locally.
+    // Derive the unpin from the saved checkpoint so a restart can finish either step.
+    fun unpinBeforeClose(sent: List<SharedTab>): TabsSyncRequest? {
+        val before = checkpoint?.tabsList ?: return null
+        val dropping = before.filter { old -> old.pinned && sent.none { it.id == old.id } }
+        if (dropping.isEmpty()) return null
+        return TabsSyncRequest.newBuilder().addAllBefore(dropping)
+            .addAllAfter(dropping.map { it.toBuilder().setPinned(false).build() }).build()
+    }
+
+    private fun OpenTab?.withLayout(item: SharedTab, tint: Int): OpenTab {
+        val targets = item.targetsList.map { it.address(rows) }
+        val target = this?.target?.takeIf { it in targets } ?: targets.first()
+        val old = this?.takeIf { it.target == target }
+        val fallback = old?.title ?: if (target.id.isEmpty()) "Inbox" else "Conversation"
+        val tab = OpenTab(target, tint, item.label.ifBlank { fallback }, old?.directory.orEmpty(),
+            item.targetsList[targets.indexOf(target)].session, item)
+        return rows?.panes?.find { it.destination == target }?.let(tab::describe) ?: tab
+    }
+
     // Apply only to the layout we sent. A close while the request was in
     // flight must be sent on the next pass, even if the app restarts first.
     fun receive(sent: List<SharedTab>, reply: TabsSyncResponse) {
@@ -221,14 +277,8 @@ internal class WorkspaceBook(context: Context, private val controller: String) {
         val reading = selected
         val index = tabs.indexOfFirst { it.id == selectedId }
         tabs = reply.tabsList.mapIndexed { i, item ->
-            val old = previous[item.id]
-            val targets = item.targetsList.map { it.address(rows) }
-            val target = old?.target?.takeIf { it in targets } ?: targets.first()
             val tint = tabAccents.indexOf(item.accent.lowercase()).takeIf { it >= 0 } ?: (i % tabPalette.size)
-            val fallback = old?.title?.takeIf { old.target == target } ?: if (target.id.isEmpty()) "Inbox" else "Conversation"
-            val tab = OpenTab(target, tint, item.label.ifBlank { fallback }, old?.directory.orEmpty(),
-                item.targetsList[targets.indexOf(target)].session, item)
-            rows?.panes?.find { it.destination == target }?.let(tab::describe) ?: tab
+            previous[item.id].withLayout(item, tint)
         }
         if (index >= 0 && active == null) {
             selectedId = (tabs.firstOrNull { it.target == reading } ?: tabs.getOrNull(index - 1) ?: tabs.firstOrNull())?.id

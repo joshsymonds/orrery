@@ -91,6 +91,61 @@ class WorkspaceTest {
         assertEquals(second, restored.selected)
     }
 
+    @Test fun archiveRemovesCopiesAndOnlyTheMatchingSideOfASplitEvenAcrossARestart() {
+        val book = open()
+        val sent = book.projection()
+        val split = sent.first().toBuilder().setPinned(true).addTargets(sent.last().getTargets(0)).build()
+        val copy = sent.first().toBuilder().setId("copy").setPinned(true).build()
+        val reply = TabsSyncResponse.newBuilder().addTabs(split).addTabs(copy).build()
+        book.receive(sent, reply)
+        book.draft(first).change("save me")
+        book.archived(conversation("one", "Review"))
+        assertEquals(second, book.selected)
+        assertEquals("Release", book.active?.title)
+        assertTrue(book.active!!.shared.pinned)
+        assertEquals(listOf(split.getTargets(1)), book.tabs.single().shared.targetsList)
+        book.receive(reply.tabsList, reply)
+        val restored = WorkspaceBook(context, "server")
+        assertEquals(second, restored.selected)
+        assertEquals("save me", restored.draft(first).text)
+        val unpin = restored.unpinBeforeClose(restored.projection())!!
+        assertEquals(listOf(copy), unpin.beforeList)
+        assertEquals(listOf(copy.toBuilder().setPinned(false).build()), unpin.afterList)
+        val request = restored.request(restored.projection())
+        assertEquals(reply.tabsList, request.beforeList)
+        assertEquals(book.projection(), request.afterList)
+    }
+
+    @Test fun archiveFromInboxRespectsHostAndDurableIdentityWhenPaneNumbersAreReused() {
+        val book = WorkspaceBook(context, "server")
+        val pane = conversation("%1", "First").copy(headless = false, vadaId = "original")
+        val other = pane.copy(host = "other", vadaId = "other-session")
+        book.select(pane.destination)
+        book.select(other.destination)
+        book.select(null)
+        book.refresh(rows(pane, other))
+        book.archived(pane.copy(vadaId = "previous"))
+        assertEquals(2, book.tabs.size)
+        book.archived(pane)
+        assertNull(book.selected)
+        assertEquals(other.destination, book.tabs.single().target)
+    }
+
+    @Test fun archiveSwitchesToANeighborThenInboxAndKeepsTheCloseThroughALateSync() {
+        val book = open()
+        val sent = book.projection()
+        book.archived(conversation("one", "Review"))
+        assertEquals(second, book.selected)
+        book.receive(sent, TabsSyncResponse.newBuilder().addAllTabs(sent).build())
+        assertEquals(listOf(second), book.tabs.map { it.target })
+        book.archived(conversation("two", "Release"))
+        assertTrue(book.tabs.isEmpty())
+        assertNull(book.selected)
+        val restored = WorkspaceBook(context, "server")
+        assertTrue(restored.tabs.isEmpty())
+        assertEquals(sent, restored.request(emptyList()).beforeList)
+    }
+
     @Test fun pickerShowsDesktopOrderAcrossTheWireWithLocalTabsAndLateRows() {
         FakeVadaServer().use { server ->
             val book = WorkspaceBook(context, server.baseUrl)

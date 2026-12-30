@@ -66,16 +66,32 @@ internal fun Workspace(
 ) {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val live = LocalLiveStreams.current
-    LaunchedEffect(book, target) { book.select(target) }
     val currentNavigate by rememberUpdatedState(navigate)
     val currentTarget by rememberUpdatedState(target)
+    var undoTarget by remember(book) { mutableStateOf<Destination?>(null) }
+    val toast = remember(book) {
+        ArchiveToastState { pane ->
+            val previous = book.selected
+            book.archived(pane)
+            undoTarget = book.selected
+            if (previous == currentTarget && previous != book.selected) currentNavigate(book.selected)
+        }
+    }
+    LaunchedEffect(book, target) {
+        book.select(target)
+        if (target != undoTarget) toast.shown?.let(toast::ended)
+    }
     LaunchedEffect(book, client, lifecycle, live) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             while (isActive) {
                 val sent = book.projection()
                 val request = book.request(sent)
                 try {
-                    val reply = withContext(Dispatchers.IO) { client.syncTabs(request) }
+                    val unpin = book.unpinBeforeClose(sent)
+                    val reply = withContext(Dispatchers.IO) {
+                        unpin?.let { client.syncTabs(it) }
+                        client.syncTabs(request)
+                    }
                     val previous = book.selected
                     book.receive(sent, reply)
                     // Opening a tab on desktop need not trigger a conversation event.
@@ -109,6 +125,7 @@ internal fun Workspace(
     CompositionLocalProvider(
         LocalDensity provides Density(density.density, density.fontScale * book.scale),
         LocalWorkspace provides book,
+        LocalArchiveToast provides toast,
         LocalWorkSheetOpen provides overlay,
         LocalOpenTab provides active,
     ) {

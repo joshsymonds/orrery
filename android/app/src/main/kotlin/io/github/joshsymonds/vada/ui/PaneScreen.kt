@@ -340,10 +340,9 @@ internal fun PaneScreen(
     val listState = remember(paneId, host) { LazyListState() }
     // The Ask's answer lives per pane, outside the footer item that draws the Ask, so scrolling that item away keeps it.
     val askLife = rememberAskLife(paneId)
-    // The archive toast a stale Ask's Archive this session shows; it leaves with this page's composition.
-    val toast = remember(paneId, host) { ArchiveToastState() }
+    val toast = rememberArchiveToast(paneId, host)
     val onArchived: (kind: String, id: String) -> Unit = { kind, id ->
-        current?.let { toast.show(it.label.ifEmpty { it.command }, kind, id) }
+        current?.let { toast.archived(it, kind, id) }
     }
     var endRequests by remember(paneId, host) { mutableIntStateOf(0) }
     var headHeightPx by remember { mutableIntStateOf(0) }
