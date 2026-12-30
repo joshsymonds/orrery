@@ -16,13 +16,36 @@ import (
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/encoding/protojson"
 
+	"github.com/joshsymonds/vada/internal/cli"
 	engine "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
+	"github.com/joshsymonds/vada/internal/gen/vada/engine/v1/enginev1connect"
 	v1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
 	api "github.com/joshsymonds/vada/internal/gen/vada/v1/vadav1connect"
 	"github.com/joshsymonds/vada/internal/waittest"
 )
 
 func TestFieldProof(t *testing.T) {
+	fieldProof(t, os.Getenv("FIELD_PROOF_DRIVER"))
+}
+
+func TestFieldProofClient(t *testing.T) {
+	fieldProof(t, proofPath(t, "../../scripts/field-proof/web-client.mjs"))
+}
+
+func TestFieldProofUI(t *testing.T) {
+	fieldProof(t, proofPath(t, "../../web/field-test/drive.mjs"))
+}
+
+func proofPath(t *testing.T, path string) string {
+	t.Helper()
+	name, err := filepath.Abs(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return name
+}
+
+func fieldProof(t *testing.T, driverPath string) {
 	p := newDeliveryProject(t)
 	secret := p.destination(t)
 	start, addr := portableController(t, p, secret)
@@ -87,24 +110,26 @@ func TestFieldProof(t *testing.T) {
 		}
 	}
 	check()
-	driver := openProofDriver(t, p, base, ids)
+	driver := openProofDriver(t, p, base, ids, driverPath)
 	control := api.NewControlClient(&http.Client{}, base)
 	id := ids["list"]
 	for i, question := range []string{"Why did we pick an empty array?", "Does that decision still hold after moving?"} {
 		if i == 1 {
 			wantExit(t, p.vada(t, "session", "move", id, "--host", "destination"), 0)
 			t.Cleanup(func() { clearHolder(t, filepath.Join(p.root, "destination", "vada", "holders", id)) })
+			client := enginev1connect.NewSessionPlacementClient(p.client, cli.SessionBaseURL)
 			waittest.Until(t, node.done, "moved Director", func() bool {
-				out := p.vada(t, "session", "inspect", id)
-				wantExit(t, out, 0)
-				var placement engine.Placement
-				if err := protojson.Unmarshal([]byte(out.stdout), &placement); err != nil {
+				res, err := client.InspectSession(
+					t.Context(),
+					connect.NewRequest(&engine.InspectSessionRequest{Id: id}),
+				)
+				if err != nil {
 					t.Fatal(err)
 				}
-				if placement.GetActual().GetHost() != "destination" {
+				if res.Msg.Placement.GetActual().GetHost() != "destination" {
 					return false
 				}
-				t.Log(out.stdout)
+				t.Log(res.Msg.Placement)
 				return true
 			})
 			check()
@@ -177,10 +202,7 @@ func proofOrdinary(t *testing.T, p *deliveryProject, base string, driver *proofD
 	if err != nil {
 		t.Fatal(err)
 	}
-	script, err := filepath.Abs("../../scripts/field-proof/testdata/busy.py")
-	if err != nil {
-		t.Fatal(err)
-	}
+	script := proofPath(t, "../../scripts/field-proof/testdata/busy.py")
 	log := filepath.Join(p.root, "busy.jsonl")
 	writeFile(t, p.fakeClaude, fmt.Sprintf("#!%s\nexec %q %q %q\n", p.shell, python, script, log), 0700)
 	req := &v1.StartRequest{
@@ -305,8 +327,7 @@ type proofDriver struct {
 	receive *json.Decoder
 }
 
-func openProofDriver(t *testing.T, p *deliveryProject, base string, ids map[string]string) *proofDriver {
-	name := os.Getenv("FIELD_PROOF_DRIVER")
+func openProofDriver(t *testing.T, p *deliveryProject, base string, ids map[string]string, name string) *proofDriver {
 	if name == "" {
 		return nil
 	}

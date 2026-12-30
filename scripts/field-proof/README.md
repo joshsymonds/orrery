@@ -6,6 +6,7 @@ Keep the verbose output with the revision and record any local edits. The runner
 ```sh
 scripts/field-proof/run
 FIELD_PROOF_DRIVER="$PWD/scripts/field-proof/web-client.mjs" scripts/field-proof/run
+scripts/field-proof/run --all
 ```
 
 The first run uses generated Go clients and reloads a saved request from disk.
@@ -13,12 +14,18 @@ The second needs Node, chromium, esbuild and the locked web/node_modules.
 It bundles web/src/client.ts, uses a fresh Chromium profile, discards the accepted
 Start response inside fetch, reloads a blank test page and replays the saved
 request through a new client. The test owns this persistence and replay.
-Neither run proves Field UI behavior, draft recovery, model discovery, late
-response handling across tabs, nor phone or Electron behavior.
+These two runs cover transport and recipient behavior only.
 
-A Go overlay adds one test to internal/integration for this process only. Its
+Use `--all` with FIELD_PROOF_DRIVER unset and a current page built by
+`just web-page`. It runs both proofs plus the built UI journey from
+`web/field-test/drive.mjs` in one Go test process. The tests share a binary
+build and migrated database template. Each gets its own seeded database,
+project, processes and peers. Each browser driver launches fresh Chromium.
+The UI journey uses a desktop viewport. Check phone and Electron separately.
+
+A Go overlay adds three tests to internal/integration for this process only. Its
 TestMain isolates providers, builds local binaries, and prepares a temporary
-store. The test uses two private tmux servers, a loopback controller and node,
+store. Each test uses two private tmux servers, a loopback controller and node,
 a disposable Git repository, and the integration delivery peer. Two paused
 Designs originate in different sessions. The decision is the first owner
 prompt. The test reads both bindings privately, watches the target via serve,
@@ -30,7 +37,7 @@ peer's second user packet. A launch line counts a provider process.
 
 ## Drive the combined UI
 
-Point FIELD_PROOF_DRIVER at an absolute executable. The driver runs once
+For a single custom run, point FIELD_PROOF_DRIVER at an absolute executable. The driver runs once
 in the fixture home with PATH, HOME and TMPDIR. Resolve assets relative to
 your script. Read one Stage per line from stdin and return the matching
 Receipt as one JSON line on stdout, as defined in hooks.d.ts. Log diagnostics
