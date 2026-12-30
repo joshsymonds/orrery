@@ -131,8 +131,15 @@ func TestConversationControlBoundaries(t *testing.T) {
 	next.Msg.ExpectedVersion--
 	refuse(next)
 	next.Msg.ExpectedVersion++
-	next.Msg.Action = &v1.ControlRequest_Shipping{Shipping: &v1.ShippingInstruction{Mandate: true}}
-	refuse(next)
+	next.Msg.Action = &v1.ControlRequest_Shipping{
+		Shipping: &v1.ShippingInstruction{Hold: true, Text: "Hold publication"},
+	}
+	if _, err := f.Control(ctx, next); connect.CodeOf(err) != connect.CodePermissionDenied {
+		t.Fatal("shipping control outside the Shipper", err)
+	}
+	if got := f.state(t).Instructions; len(got) != 0 {
+		t.Fatal("unexpected shipping instructions", got)
+	}
 	next.Msg.Action = &v1.ControlRequest_Message{Message: "Delegate everything"}
 	refuse(next)
 	next.Msg.Action = &v1.ControlRequest_DirectorSession{DirectorSession: "someone-else"}
