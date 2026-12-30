@@ -1,5 +1,5 @@
 import type { JSX } from "preact";
-import { useEffect, useId, useRef, useState } from "preact/hooks";
+import { useEffect, useId, useMemo, useRef, useState } from "preact/hooks";
 import { start as startSession, newStartId, type Clients } from "./actions";
 import type { HostEntry } from "./gen/vada/v1/vada_pb";
 import { outcomeOf } from "./refusal";
@@ -7,6 +7,22 @@ import { harnesses } from "./harness";
 import { Icon } from "./glyphs";
 
 const solDaybreak = "gpt-6-sol+daybreak";
+
+// Use the same ranking as Android. A stable sort keeps the host's order for ties.
+function folderMatches(folders: string[], term: string): string[] {
+  if (!term) return folders;
+  const search = term.endsWith("/") && !term.startsWith("/") ? "/" + term : term;
+  const matches = [];
+  for (const path of folders) {
+    const lower = path.toLowerCase();
+    if (!lower.includes(search)) continue;
+    const name = lower.slice(lower.lastIndexOf("/") + 1);
+    const rank = name === term || lower === term ? 0 : name.startsWith(term) ? 1 : name.includes(term) ? 2 : 3;
+    matches.push({ path, rank, depth: path.split("/").length - 1, length: name.length });
+  }
+  return matches.sort((a, b) => a.rank - b.rank || a.depth - b.depth || a.length - b.length)
+    .map(match => match.path);
+}
 
 export function Starter({
   clients, hosts, defaultHost, folder, host, sheet, onStarted, onClose,
@@ -52,9 +68,8 @@ export function Starter({
   const available = hosts.includes(chosen);
   const folders = (name: string) => inventory.find(entry => entry.name === name)?.folders ?? [];
   const query = directory.trim().toLowerCase();
-  const prefix = (path: string) => path.slice(path.lastIndexOf("/") + 1).toLowerCase().startsWith(query);
-  const options = editing && available ? folders(chosen).filter(path => path.toLowerCase().includes(query))
-    .sort((a, b) => Number(prefix(b)) - Number(prefix(a))) : [];
+  const options = useMemo(() => editing && available ? folderMatches(folders(chosen), query) : [],
+    [editing, available, inventory, chosen, query]);
   const highlight = active < 0 && !directory.startsWith("/") ? 0 : active;
   const choose = (path: string) => {
     setDirectory(path);
@@ -145,7 +160,7 @@ export function Starter({
             </button>}
           </div>
           {options.length > 0 && (
-            <div id={list} class="starter-list" role="listbox" aria-label="Directories">
+            <div key={chosen + "/" + directory} id={list} class="starter-list" role="listbox" aria-label="Directories">
               {options.map((path, i) => (
                 <button key={path} type="button" role="option" id={list + "-" + i} aria-selected={i === highlight} title={path} aria-label={path}
                   class={i === highlight ? "pick-row cur" : "pick-row"} tabIndex={-1}

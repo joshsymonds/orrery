@@ -27,13 +27,14 @@ const unreachable = { host: "brine", dir: "/work/ops" };
 const prompt = "fix the flaky api test";
 
 class FakeServices {
+  constructor(private readonly folders?: string[]) {}
   readonly proposeCalls: string[] = [];
   readonly startCalls: StartRequest[] = [];
   startError: ConnectError | null = null;
   readonly clients: Clients = createClients(createRouterTransport(router => {
     router.service(Host, {
       status: request => ({ hosts: [api, web, unreachable].map(({host, dir}) => ({
-        name: host, reachable: reachable.includes(host), folders: request.includeFolders ? [dir] : [],
+        name: host, reachable: reachable.includes(host), folders: request.includeFolders ? this.folders ?? [dir] : [],
       })) }),
     });
     router.service(Picker, { propose: request => { this.proposeCalls.push(request.text); return {}; } });
@@ -49,6 +50,7 @@ class FakeServices {
 
 // Opening is what the Starter is opened with: a folder and a host given, whether it is a sheet, and what it reports.
 interface Opening {
+  folders?: string[];
   defaultHost?: string;
   folder?: string;
   host?: string;
@@ -74,7 +76,7 @@ async function withStarter(
     container.remove();
     await removeTestDom(window);
   });
-  const services = new FakeServices();
+  const services = new FakeServices(opening.folders);
   try {
     await act(() => {
       render(
@@ -226,6 +228,33 @@ test("Starter: harness and model are independent overrides, editable after refus
     assert.equal(new Set(services.startCalls.map((call) => call.id)).size, 1);
     assert.deepEqual(alertTexts(container), []);
   }));
+
+test("Starter ranks names before worktrees and parent matches and resets a scrolled list", (t) => {
+  const folders = ["/work/archive/tide-a", "/work/my-tide", "/work/tide-runner", "/work/tide.dev",
+    "/work/Tide/tools", "/work/Tide/ui", "/work/archive/tide", "/work/Tide", "/work/my-tide/bin"];
+  return withStarter(t.signal, { folders }, async container => {
+    const field = folderBox(container);
+    const paths = () => optionsOf(container).map(option => option.title);
+    const list = () => container.querySelector<HTMLElement>('[role="listbox"]')!;
+    await typeInto(field, "");
+    await untilTurn(t.signal, () => paths().length === folders.length, "all folders");
+    assert.deepEqual(paths(), folders);
+    await typeInto(field, "tid");
+    assert.equal(paths()[0], "/work/Tide");
+    list().scrollTop = 120;
+    await pressKey(field, "ArrowDown");
+    await typeInto(field, " TIDE ");
+    assert.equal(list().scrollTop, 0);
+    assert.deepEqual(paths(), ["/work/Tide", "/work/archive/tide", "/work/tide.dev", "/work/tide-runner",
+      "/work/archive/tide-a", "/work/my-tide", "/work/Tide/ui", "/work/my-tide/bin", "/work/Tide/tools"]);
+    await pressKey(field, "Enter");
+    assert.equal(field.value, "/work/Tide");
+    await typeInto(field, "tide/");
+    assert.deepEqual(paths(), ["/work/Tide/ui", "/work/Tide/tools"]);
+    await typeInto(field, "/work/Tide/to");
+    assert.deepEqual(paths(), ["/work/Tide/tools"]);
+  });
+});
 
 test("Starter completes on the selected machine and Enter sends one prompt without a proposal", (t) =>
   withStarter(t.signal, {}, async (container, services) => {

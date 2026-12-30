@@ -6,6 +6,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
@@ -116,12 +117,25 @@ private fun HarnessField(choice: HarnessChoice, enabled: Boolean, onSelect: (Har
     }
 }
 
-/** Filter the selected node's inventory locally. An absolute path can go deeper than its heartbeat. */
+/** Rank on the selected machine only. Keep inventory order for ties and for an empty query. */
 internal fun folderMatches(folders: List<String>, query: String): List<String> {
-    val term = query.trim()
+    val term = query.trim().lowercase()
     if (term.isEmpty()) return folders
-    return folders.filter { it.contains(term, ignoreCase = true) }
-        .sortedBy { !it.substringAfterLast('/').startsWith(term, ignoreCase = true) }
+    // A trailing slash asks for descendants of that directory, including with a relative path.
+    val search = if (term.endsWith('/') && !term.startsWith('/')) "/$term" else term
+    data class Match(val path: String, val rank: Int, val depth: Int, val length: Int)
+    return folders.mapNotNull { path ->
+        val lower = path.lowercase()
+        if (search !in lower) return@mapNotNull null
+        val name = lower.substringAfterLast('/')
+        val rank = when {
+            name == term || lower == term -> 0
+            name.startsWith(term) -> 1
+            term in name -> 2
+            else -> 3
+        }
+        Match(path, rank, path.count { it == '/' }, name.length)
+    }.sortedWith(compareBy(Match::rank, Match::depth, Match::length)).map { it.path }
 }
 
 @Composable
@@ -165,7 +179,9 @@ private fun DirectoryField(
                 }),
             )
             if (show && choices.isNotEmpty()) {
-                LazyColumn(Modifier.fillMaxWidth().heightIn(max = height).testTag("folder-options")) {
+                // Keyed items would otherwise keep a previously visible match at the top.
+                val results = remember(folders, folder) { LazyListState() }
+                LazyColumn(Modifier.fillMaxWidth().heightIn(max = height).testTag("folder-options"), state = results) {
                     items(choices, key = { it }) { path ->
                         Column {
                             HorizontalDivider(color = T.Line.soft)

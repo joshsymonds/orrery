@@ -115,6 +115,34 @@ class HostsDroidStarterTest {
         }
     }
 
+    @Test fun projectNamesBeatWorktreesAndParentMatches() {
+        val folders = listOf("/work/archive/tide-a", "/work/my-tide", "/work/tide-runner", "/work/tide.dev",
+            "/work/Tide/tools", "/work/Tide/ui", "/work/archive/tide", "/work/Tide", "/work/my-tide/bin")
+        assertEquals(listOf("/work/Tide", "/work/archive/tide", "/work/tide.dev", "/work/tide-runner",
+            "/work/archive/tide-a", "/work/my-tide", "/work/Tide/ui", "/work/my-tide/bin", "/work/Tide/tools"),
+            folderMatches(folders, " TIDE "))
+        assertEquals("/work/Tide", folderMatches(folders, "tid").first())
+        assertEquals(listOf("/work/Tide/ui", "/work/Tide/tools"), folderMatches(folders, "tide/"))
+        assertEquals(listOf("/work/Tide/tools"), folderMatches(folders, "/work/Tide/to"))
+    }
+
+    @Test fun refiningAScrolledSearchBringsTheBestMatchBackIntoView() {
+        FakeVadaServer().use { server ->
+            val folders = listOf("/work/Alpha") + (1..12).map { "/work/archive/alpha-$it" }
+            server.respond("/vada.v1.Host/Status", HostStatusResponse.newBuilder().setHost("box")
+                .addHosts(HostEntry.newBuilder().setName("box").setReachable(true).addAllFolders(folders)).build())
+            val client = VadaClient(server.baseUrl)
+            rule.setContent { PickerPanel(client, {}, {}) }
+            val field = rule.onNodeWithTag("start-dir")
+            field.performTextInput("al")
+            rule.awaitUntil { exists("folder-option:/work/Alpha") }
+            rule.onNodeWithTag("folder-options").performScrollToIndex(8)
+            rule.onNodeWithTag("folder-option:/work/Alpha").assertIsNotDisplayed()
+            field.performTextReplacement("alpha")
+            rule.onNodeWithTag("folder-option:/work/Alpha").assertIsDisplayed()
+        }
+    }
+
     @Test fun matchesKeepFullPathsAndPreferFolderNames() {
         val paths = listOf("/code/alpha/other", "/work/Alpha", "/work/other")
         assertEquals(listOf("/work/Alpha", "/code/alpha/other"), folderMatches(paths, "alpha"))
