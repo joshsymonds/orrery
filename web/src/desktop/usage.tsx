@@ -9,7 +9,7 @@ import { Icon } from "../glyphs";
 import { QuotaRows, accountName, providerName, quotaPercent } from "../usageband";
 import { type BandRow, dollarsText, type SpendTotals } from "../usagemodel";
 import { SpendFoot, resetTip, untilText } from "../usagepopover";
-import type { QuotaRowView, QuotaView } from "../usagequotaview";
+import { inUsageBand, type QuotaRowView, type QuotaView } from "../usagequotaview";
 
 interface Gauge {
   label: string;
@@ -30,10 +30,13 @@ interface UsageItem {
   current?: boolean;
   isDefault?: boolean;
   source?: string;
+  age?: number;
+  unattributed?: boolean;
+  nativeSample?: boolean;
 }
 
 interface Group extends Pick<UsageItem, "provider" | "account" | "windows" | "note"> {
-  extra: number;
+  passed?: number;
   items: UsageItem[];
 }
 
@@ -49,7 +52,10 @@ function snapshotItem(row: QuotaRowView, view: QuotaView, now: number, stored?: 
   })).sort((a,b) => a.slot - b.slot);
   return {
     key: row.key, provider: providerName(row.provider),
-    account: row.kind === "account" ? accountName(row, view) : row.label,
+    account: stored?.account.name ?? (row.kind === "account" ? accountName(row, view) : row.label),
+    age: Math.min(...row.windows.map(w => quotaPercent(w) === null ? Infinity : w.age ?? Infinity)),
+    unattributed: !inUsageBand(row),
+    nativeSample: row.provider === "codex" && row.kind === "account" && !row.storedAccountId && !row.current && !row.isDefault,
     source: row.sources.map(s => [s.host,s.seat].filter(Boolean).join(" · ")).filter(Boolean).join(", "),
     note: row.unavailable ? "Unavailable" : undefined,
     windows, stored, current: row.kind === "account" && row.current,
@@ -58,23 +64,39 @@ function snapshotItem(row: QuotaRowView, view: QuotaView, now: number, stored?: 
 }
 
 function priority(item: UsageItem): number {
+  if (item.unattributed) return 0;
   if (item.current) return 4;
   if (item.isDefault) return 3;
   return item.windows.some(w => w.percent !== null) ? 2 : 1;
+}
+
+function preferred(a: UsageItem, b: UsageItem): UsageItem {
+  const difference = priority(b) - priority(a);
+  if (difference !== 0) return difference > 0 ? b : a;
+  return (b.age ?? Infinity) < (a.age ?? Infinity) ? b : a;
 }
 
 // Only a verified link to a still-listed account can put actions beside a sample.
 // Keep unlinked stored accounts reachable even before their first successful ping.
 export function usageGroups(rows: readonly BandRow[], view: QuotaView | undefined, now: number): Group[] {
   const byID = new Map(rows.map(row => [row.account.id, row]));
+  const linked = new Map<string, UsageItem>();
   const items: UsageItem[] = [];
   if (view) for (const row of view.rows) {
-    const stored = row.kind === "account" && row.storedAccountId ? byID.get(row.storedAccountId) : undefined;
-    if (stored) byID.delete(stored.account.id);
-    items.push(snapshotItem(row, view, now, stored));
+    const id = row.kind === "account" && row.storedAccountId;
+    const item = snapshotItem(row, view, now, id ? byID.get(id) : undefined);
+    if (!id) items.push(item);
+    else {
+      // Multiple quota keys may refer to one stored account. Pick a whole
+      // reading without splicing windows or duplicating management controls.
+      const previous = linked.get(id);
+      linked.set(id, previous ? preferred(previous, item) : item);
+    }
   }
+  items.push(...linked.values());
   for (const stored of byID.values()) {
     const {id,name,provider} = stored.account;
+    if (linked.has(id)) continue;
     const display = provider === "openai" ? "Codex" : providerName(provider === "anthropic" || !provider ? "claude" : provider);
     items.push({
       key: "stored:"+id, provider: display,
@@ -85,9 +107,28 @@ export function usageGroups(rows: readonly BandRow[], view: QuotaView | undefine
   }
   return [...new Set(items.map(item => item.provider))].sort().map(provider => {
     const members = items.filter(item => item.provider === provider);
-    const selected = members.reduce((a,b) => priority(b) > priority(a) ? b : a);
-    return {...selected, extra:members.length-1, items:members};
+    // Quota keys can change while the stored account and its controls stay
+    // the same. Disambiguate names only after consolidating those links.
+    const names = members.map(i => i.account);
+    for (const item of members) {
+      if (item.stored && names.indexOf(item.account) !== names.lastIndexOf(item.account)) {
+        item.account += " · " + item.stored.account.id.slice(-8);
+      }
+    }
+    const selected = members.reduce(preferred);
+    const checks = members.filter(i => i.stored?.account.lastPingAt !== undefined);
+    const passed = checks.length ? checks.filter(i => i.stored?.account.accessStatus === "active").length : undefined;
+    // Native observations do not constitute a list of signed-in accounts.
+    // The breakdown still exposes every scope and unattributed source.
+    const visible = members.filter(i => i === selected || (!i.unattributed && !i.nativeSample));
+    return {...selected, passed, items:visible};
   });
+}
+
+function CheckCount({passed}: {passed?: number}) {
+  if (passed === undefined) return null;
+  const label = passed + (passed === 1 ? " account passed its latest check" : " accounts passed their latest check");
+  return <small title={label} aria-label={label}>{passed}</small>;
 }
 
 interface Readout {
@@ -155,7 +196,7 @@ export function UsageStrip({groups, now, spend, status, open, selected, toggle}:
           aria-haspopup="dialog" aria-expanded={open && selected === group.provider} onClick={() => toggle(group.provider)}>
           <ProviderMark name={group.provider}/>
           <span class="u-name" title={group.account}>
-            <b>{group.provider}{group.extra > 0 && <small>{group.extra+1}</small>}</b>
+            <b>{group.provider}<CheckCount passed={group.passed}/></b>
             <span class="u-account">{group.account}</span>
           </span>
           <span class="u-gauges">
@@ -213,8 +254,8 @@ function AccountLine({item, now, ask}: {item: UsageItem; now:number; ask:(prompt
     <div class="u-actions">
       {item.isDefault ? <strong><Icon name="check"/> Default</strong> :
         account && state !== "Expired" && state !== "Rejected" &&
-          <button type="button" class="u-use" aria-label={"Use "+account.name} onClick={() => ask({kind:"use",item})}>Use</button>}
-      {account && <button type="button" class="u-delete" aria-label={"Remove "+account.name} title={"Remove "+account.name}
+          <button type="button" class="u-use" aria-label={"Use "+item.account} onClick={() => ask({kind:"use",item})}>Use</button>}
+      {account && <button type="button" class="u-delete" aria-label={"Remove "+item.account} title={"Remove "+item.account}
         onClick={() => ask({kind:stored.isDefault ? "clear" : "remove",item})}>
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7"/></svg>
       </button>}
@@ -235,9 +276,11 @@ export function UsageDetail({groups, selected, select, status, now, spend, clien
   const overage = group?.windows.find(w => w.label === "overage");
   const target = prompt && prompt.kind !== "add" ? prompt.item : undefined;
   const account = target?.stored?.account;
+  const name = target?.account;
   // Do not transfer a confirmation to a new link, a renamed account or a changed default.
   const invalid = target && !items.some(i => i.key === target.key && i.stored && i.stored.account.id === account?.id &&
-    i.stored.account.name === account.name && i.isDefault === target.isDefault && i.stored.account.accessStatus === account.accessStatus);
+    i.account === target.account && i.stored.account.name === account.name &&
+    i.isDefault === target.isDefault && i.stored.account.accessStatus === account.accessStatus);
   useEffect(() => {
     if (!prompt || (invalid && !busy)) {
       dialog.current?.close();
@@ -269,13 +312,13 @@ export function UsageDetail({groups, selected, select, status, now, spend, clien
     if (prompt.kind === "remove") {
       const note = await removeAccount(clients,account,() => {},reread);
       if (!note) await refresh();
-      setNotice(note?.text ?? account.name+" removed.");
+      setNotice(note?.text ?? name+" removed.");
     } else {
       const clear = prompt.kind === "clear";
       const outcome = await setDefault(clients.accounts,clear ? "" : account.id);
       await refresh();
       setNotice(outcome.kind === "refused" ? outcome.reason+" "+nothingChanged : outcome.kind === "unknown" ? couldNotTell :
-        clear ? "Default cleared. You can now remove "+account.name+"." : account.name+" is the default account.");
+        clear ? "Default cleared. You can now remove "+name+"." : name+" is the default account.");
     }
     setBusy(false);
     setPrompt(null);
@@ -291,7 +334,7 @@ export function UsageDetail({groups, selected, select, status, now, spend, clien
     <div class="u-tabs">
       {groups.map(g => <button type="button" key={g.provider} data-provider={g.provider} aria-pressed={provider === g.provider}
         onClick={() => {setNotice("");select(g.provider);}}>
-        <ProviderMark name={g.provider}/>{g.provider}<small>{g.extra+1}</small>
+        <ProviderMark name={g.provider}/>{g.provider}<CheckCount passed={g.passed}/>
       </button>)}
     </div>
     {status && <p role="status">{status}</p>}
@@ -322,10 +365,10 @@ export function UsageDetail({groups, selected, select, status, now, spend, clien
         <AccountAdd clients={clients} added={() => {select("Claude"); void refresh();}} reread={reread}
           close={note => { setPrompt(null); setNotice(note ?? ""); }}/>
       </> : account && <>
-        <h2 id="usage-action">{remove ? "Remove "+account.name+"?" : clear ? "Clear the default account?" : "Use "+account.name+" by default?"}</h2>
+        <h2 id="usage-action">{remove ? "Remove "+name+"?" : clear ? "Clear the default account?" : "Use "+name+" by default?"}</h2>
         <p>{remove ? "This removes the account from Vada." : clear ?
-          account.name+" is the default. Choose another account first or clear the default to use your own login. This step keeps the account." :
-          "New requests from unpinned directories will use "+account.name+". Pinned directories stay as they are."}</p>
+          name+" is the default. Choose another account first or clear the default to use your own login. This step keeps the account." :
+          "New requests from unpinned directories will use "+name+". Pinned directories stay as they are."}</p>
         <div class="u-buttons">
           <button type="button" disabled={busy} onClick={() => setPrompt(null)}>Cancel</button>
           <button type="button" disabled={busy || !!invalid} class={remove ? "u-danger" : "u-primary"} onClick={() => void confirm()}>

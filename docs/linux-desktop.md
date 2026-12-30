@@ -125,10 +125,17 @@ window leaves them unread. Send failures still appear beside the draft.
 Use the conversation's **⋯** to show the optional Inbox sidebar, find text,
 set the background or close one side of a split. Pick **Split conversation**
 from the tab menu, drag the divider to resize and double-click it to center.
-The usage strip at the top shows each provider’s account, percent used and
-next known reset, plus the seven-day billed total when space allows. Hover
-over the countdown to see which limit resets and when. Click the strip
-for local reset times and all accounts.
+The usage strip shows percent used, the next known reset and, when space
+allows, the seven-day billed total. A number beside a provider counts stored
+accounts that passed their latest access check. Providers without recorded
+checks have no badge. Click the strip to see each stored account once,
+including accounts with failed or missing checks.
+
+The strip prefers a provider's current account, then the routing default.
+When neither is marked, it prefers the most recently observed usable
+verified reading. For native Codex this is a quota sample, not a count of
+logins. Open **Window details and billing** for the other observations,
+including reports whose account could not be verified.
 
 Shell rows show the command for both Codex and Claude. Press a row to see its original invocation and available output, including while the command runs.
 

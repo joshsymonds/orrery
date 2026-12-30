@@ -45,7 +45,7 @@ test("the strip uses current accounts, stable window order, reported periods, lo
     assert.deepEqual(text(".u-metric"), ["5h64%","7d32%","Fable18%","4h31%","7d48%"]);
     assert.deepEqual(text(".u-clock"), ["1h 32m","1h 32m"]);
     assert.deepEqual(text(".u-total b"), ["$128.60"]);
-    assert.deepEqual(text(".u-name small"), ["2"]);
+    assert.deepEqual(text(".u-name small"), []);
     // Claude may only supply weekly windows. Codex can reverse the primary and secondary durations.
     const weekly = {...reading("7d","7d",42), reset:4*86400+20*3600};
     const missing = {...reading("5h","5h",0), reset:"Expired" as const, freshness:"Expired" as const};
@@ -66,12 +66,72 @@ test("the strip uses current accounts, stable window order, reported periods, lo
     assert.deepEqual(text(".u-note"), ["Reset unknown"]);
     render(<UsageDetail {...props} clients={createFixtureTransport().clients} select={() => {}} refresh={async () => {}} onAccounts={() => {}} close={() => {}}/>,root);
     assert.ok(root.querySelector('.u-reset[title^="5h resets"]'));
-    assert.deepEqual(text(".u-tabs button"),["Claude2","Codex1"]);
+    assert.deepEqual(text(".u-tabs button"),["Claude","Codex"]);
     assert.equal(root.querySelectorAll(".u-use,.u-delete").length,0);
   } finally {
     render(null, root);
     await removeTestDom(win);
   }
+});
+
+test("the latest usable verified Codex reading wins independently of source and key order", () => {
+  const sample = (key:string, percent:number, age:number): QuotaRowView => ({
+    ...row("codex","Account",{...reading("primary","Primary 7d",percent),age}),
+    kind:"account", key:key as QuotaKey, accountKey:key, current:undefined,
+  });
+  const old = sample("old",55,28800);
+  const latest = sample("latest",1,25);
+  const unknown: QuotaRowView = {
+    ...sample("source",57,1), kind:"source", sourceKey:"source", actions:[],
+  };
+  const expired = sample("expired",90,2);
+  expired.windows = [{...expired.windows[0],reset:"Expired",freshness:"Expired"}];
+  for (const rows of [[old,unknown,expired,latest],[latest,expired,unknown,old]]) {
+    const [group] = usageGroups([],{mode:"Complete",rows},now);
+    assert.equal(group.windows[0].percent,1);
+    assert.deepEqual(group.items.map(item => item.key),["latest"]);
+    assert.equal(group.passed,undefined);
+    assert.equal(rows.length,4);
+  }
+  const [fallback] = usageGroups([],{mode:"Complete",rows:[unknown]},now);
+  assert.equal(fallback.windows[0].percent,57);
+  assert.equal(fallback.passed,undefined);
+});
+
+test("one control per stored ID, only successful checks count, all readings remain inspectable", async () => {
+  const accounts = ["active","active","unknown","rejected","expired",""].map((accessStatus,i) =>
+    create(AccountSchema,{id:String(i),name:"Shared",accessStatus,lastPingAt:i<5 ? BigInt(now-5) : undefined}));
+  const rows = bandRows({...noUsage,accounts,defaultAccount:"0"},now);
+  const sample = (key:string, id:string, age:number, percent:number): QuotaRowView => ({
+    ...row("claude","Shared",{...reading("5h","5h",percent),age}),
+    kind:"account", key:key as QuotaKey, accountKey:key, storedAccountId:id, current:undefined,
+  });
+  const source: QuotaRowView = {
+    ...row("claude","Unknown",reading("5h","5h",99)), kind:"source",sourceKey:"unknown",actions:[],
+  };
+  const quota = {mode:"Complete" as const,rows:[source,sample("old","0",500,55),sample("new","0",25,0),sample("other","1",1,72)]};
+  const groups = usageGroups(rows,quota,now);
+  assert.equal(groups[0].windows[0].percent,0);
+  assert.equal(groups[0].items.length,accounts.length);
+  const win = installTestDom();
+  const root = document.createElement("div");
+  const props = {groups,now,spend:null,status:""};
+  try {
+    render(<UsageStrip {...props} open={false} toggle={() => {}}/>,root);
+    assert.equal(root.querySelector(".u-name small")?.textContent,"2");
+    render(<UsageDetail {...props} quota={quota} clients={createFixtureTransport().clients}
+      select={() => {}} refresh={async () => {}} onAccounts={() => {}} close={() => {}}/>,root);
+    assert.equal(root.querySelector(".u-tabs small")?.textContent,"2");
+    assert.equal(root.querySelectorAll(".u-record[data-account='0']").length,1);
+    assert.equal(root.querySelectorAll(".u-breakdown .quota-row").length,4);
+    assert.equal(root.querySelector('[data-account="0"] .u-who b')?.textContent,"Shared · 0");
+    assert.equal(root.querySelector('[data-account="1"] .u-delete')?.getAttribute("aria-label"),"Remove Shared · 1");
+    assert.equal(root.querySelectorAll(".u-rows .u-delete").length,accounts.length);
+  } finally {
+    render(null,root);
+    await removeTestDom(win);
+  }
+  assert.equal(usageGroups(rows.slice(2),undefined,now)[0].passed,0);
 });
 
 test("expired and absent readings never become zero usage and legacy accounts still show their meters", () => {
@@ -100,8 +160,8 @@ test("desktop usage links controls only by stored ID and distinguishes access fr
   const linked: QuotaRowView = {...row("claude","spare",oldWindow),kind:"account",accountKey:"other",
     storedAccountId:"spare",current:false};
   const unlinked = {...row("claude","main"),key:"unlinked" as QuotaKey};
-  const draw = (samples:QuotaRowView[]) => act(() => {
-    render(<UsageDetail groups={usageGroups(rows,{mode:"Complete",rows:samples},now)} now={now} spend={null} status=""
+  const draw = (samples:QuotaRowView[], listing = rows) => act(() => {
+    render(<UsageDetail groups={usageGroups(listing,{mode:"Complete",rows:samples},now)} now={now} spend={null} status=""
       clients={clients} close={() => {}} select={() => {}} refresh={async () => {}} onAccounts={() => {}}/>,root);
   });
   const click = async (selector:string) => {
@@ -120,6 +180,14 @@ test("desktop usage links controls only by stored ID and distinguishes access fr
     await click(".u-use");
     await draw([unlinked]);
     assert.equal(root.querySelectorAll("dialog[open]").length,0,"confirmation dropped when link disappears");
+    await draw([linked,unlinked]);
+    await click(".u-use");
+    const duplicate = create(AccountSchema,{id:"another",name:"spare",provider:"anthropic"});
+    await draw([linked,unlinked],bandRows({...noUsage,accounts:[...accounts,duplicate],defaultAccount:"main"},now));
+    assert.equal(root.querySelectorAll("dialog[open]").length,0,"confirmation dropped when the displayed name changes");
+    await click('[data-account="spare"] .u-use');
+    assert.equal(root.querySelector("#usage-action")?.textContent,"Use spare · spare by default?");
+    await click("dialog .u-buttons button");
     await draw([linked,unlinked]);
     await click(".u-use");
     assert.equal(fake.calls.length,0);
