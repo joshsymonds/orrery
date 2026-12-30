@@ -951,6 +951,8 @@ message Design {
 
 // Controller-only persistence envelope. Never served as an Inspect response.
 message DeliveryRecord {
+  // Local Git registration of an absolute-path draft, independent of the active agreement.
+  string draft_checkout_id = 44;
   // Substantive state covered by the latest mandatory Director notice.
   bytes director_notice_digest = 43;
   // Retired historical Candidate command obligations without changing the agreement.
@@ -1013,6 +1015,8 @@ enum DesignDecision {
 }
 
 message DesignSubmission {
+  // Concrete routes named by the owner to replace this Design's destination limit.
+  repeated string destinations = 102;
   DesignReviewRequest review = 13;
   DesignSynthesis synthesis = 14;
   string operation_id = 1;

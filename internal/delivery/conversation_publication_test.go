@@ -157,7 +157,7 @@ func TestConversationScopeDecisions(t *testing.T) {
 func TestConversationFileSettings(t *testing.T) {
 	y := newYard(t)
 	y.agree()
-	y.design("list", y.commit(y.base, map[string]string{"list": shippedList}), func(d *v1.Design) {
+	y.design("list", y.base, func(d *v1.Design) {
 		a := d.Agreements[0]
 		a.Intent = "Print lists"
 		a.SingleReviewer = true
@@ -167,7 +167,11 @@ func TestConversationFileSettings(t *testing.T) {
 		OperationId:        "change",
 		ExpectedGeneration: 1,
 		Decision:           startDecision,
-		OwnerInstruction:   "Continue printing lists. Stop at acceptance.",
+		OwnerInstruction:   "Print all lists. Stop at acceptance.",
+		Intent:             "Print all lists",
+		Repository:         y.repo,
+		Base:               y.base,
+		Blueprints:         []*v1.Blueprint{{Id: "empty", Expected: "list prints []"}},
 		Publication:        acceptanceOnly,
 	}
 	y.ownerDecision(m)
@@ -176,9 +180,8 @@ func TestConversationFileSettings(t *testing.T) {
 	}
 	s := y.state("list")
 	a := s.agreement()
-	if s.mandate() != nil || len(a.Destinations) != 0 || !a.SingleReviewer || a.Profiles[shipper] != "test" ||
-		a.Artifact != "list" ||
-		a.CheckTimeoutSeconds != 0 {
+	if a.Intent != "Print all lists" || s.mandate() != nil || len(a.Destinations) != 0 ||
+		!a.SingleReviewer || a.Profiles[shipper] != "test" || a.Artifact != "list" || a.CheckTimeoutSeconds != 0 {
 		t.Fatalf("wrong amended settings %v", a)
 	}
 }

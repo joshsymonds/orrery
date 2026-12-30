@@ -105,11 +105,19 @@ func Decisions(d *v1.Design) []*v1.AudienceDecision {
 // Members is the resolved audience with every later decision applied, in the order in which members were named.
 func Members(d *v1.Design) []*v1.AudienceMember {
 	var out []*v1.AudienceMember
-	for _, e := range Decisions(d) {
+	decisions := Decisions(d)
+	if len(decisions) == 0 {
+		return nil
+	}
+	size := len(decisions[0].Members)
+	positions := make(map[string]int, size)
+	out = slices.Grow(out, size)
+	for _, e := range decisions {
 		for _, m := range e.Members {
-			if n := position(out, m.Target); n >= 0 {
+			if n, ok := positions[m.Target]; ok {
 				out[n] = amended(out[n], m)
 			} else {
+				positions[m.Target] = len(out)
 				out = append(out, m)
 			}
 		}
@@ -143,6 +151,44 @@ func Destinations(m *v1.AudienceMember) []string {
 func Guarded(destination string) bool {
 	kind, id, found := strings.Cut(destination, ":")
 	return found && id != "" && kind != "" && !strings.ContainsAny(kind, "/ \t\n")
+}
+
+// RequiredDestinations indexes the routes needed by at least one member.
+// A nil index means the audience is unresolved and imposes no restriction.
+func RequiredDestinations(members []*v1.AudienceMember) map[string]bool {
+	if len(members) == 0 {
+		return nil
+	}
+	routes := make(map[string]bool)
+	for _, m := range members {
+		if m.State == required {
+			for _, dest := range Destinations(m) {
+				routes[dest] = true
+			}
+		}
+	}
+	return routes
+}
+
+// Targets lists the routes owed by a Candidate in first mention order.
+// An excluded member can name a route before a required member shares it.
+func Targets(d *v1.Design, candidate string) []string {
+	members := Members(d)
+	needed := RequiredDestinations(members)
+	work, _ := owing(d, nil)
+	var out []string
+	for _, m := range members {
+		for _, dest := range Destinations(m) {
+			if !needed[dest] {
+				continue
+			}
+			delete(needed, dest)
+			if meant(d, work, candidate, dest) {
+				out = append(out, dest)
+			}
+		}
+	}
+	return out
 }
 
 // Needs reports whether the Design wants a publication attempted at a destination. Until an audience is resolved, only

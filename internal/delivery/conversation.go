@@ -95,11 +95,8 @@ func (c *Controller) submit(
 	m *v1.DesignSubmission,
 	out *v1.DesignReceipt,
 ) error {
-	if m.ExpectedGeneration != s.Generation || m.ExpectedDraft != s.Draft.GetOperationId() {
-		return stale("revision changed; inspect the current agreement and draft")
-	}
-	if invalidReviewRequest(m) {
-		return invalid("use review or synthesis only on a draft")
+	if err := s.validateSubmission(m); err != nil {
+		return err
 	}
 	source, err := c.instruction(ctx, s, actor, m.OwnerInstruction, m.Synthesis != nil)
 	if err != nil {
@@ -110,6 +107,9 @@ func (c *Controller) submit(
 		return err
 	}
 	if failure := c.resolveSubmission(ctx, s, actor, m, a); failure != nil {
+		return failure
+	}
+	if failure := amendRoutes(m, a); failure != nil {
 		return failure
 	}
 	switch m.Decision {
@@ -144,6 +144,19 @@ func (c *Controller) submit(
 	if m.Decision != draftDecision {
 		out.Publication = obligation.Decision(s.Design)
 		out.Mandate = s.mandate().GetId()
+	}
+	return nil
+}
+
+func (s *state) validateSubmission(m *v1.DesignSubmission) error {
+	if m.ExpectedGeneration != s.Generation || m.ExpectedDraft != s.Draft.GetOperationId() {
+		return stale("revision changed; inspect the current agreement and draft")
+	}
+	if invalidReviewRequest(m) {
+		return invalid("use review or synthesis only on a draft")
+	}
+	if m.Decision != draftDecision && !directInstruction(m.OwnerInstruction, m.OwnerInstruction, s.id) {
+		return denied("use a direct owner instruction for agreement or START, excluding quotations and examples")
 	}
 	return nil
 }
@@ -306,6 +319,7 @@ func (c *Controller) sessionInstruction(
 	// conversation has no later owner instruction.
 	if allowPrivate && actor == s.DirectorSession && actor != "" && seq == s.record.InstructionSeq {
 		if source, failure := s.directorInstruction(actor, words); failure == nil {
+			s.ownerPrompt = &store.DeliveryInstruction{Session: actor, Seq: seq, AllowAbsent: seq == 0}
 			return source, nil
 		}
 	}

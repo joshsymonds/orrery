@@ -89,15 +89,7 @@ func deliveryAttempt(a *v1.CommandAttempt) bool {
 }
 
 func (s *state) deliveryTargets(k *v1.Candidate) []string {
-	var out []string
-	for _, m := range obligation.Members(s.Design) {
-		for _, d := range obligation.Destinations(m) {
-			if obligation.Owes(s.Design, k.Submission.Id, d) && !slices.Contains(out, d) {
-				out = append(out, d)
-			}
-		}
-	}
-	return out
+	return obligation.Targets(s.Design, k.Submission.Id)
 }
 
 func (s *state) resumeDelivery(ctx context.Context) {
@@ -263,6 +255,9 @@ func (c *Controller) deliveryTerms(
 		d := find(a.designs, m.Design)
 		if d.finishedDelivery(m, r.Batch) {
 			// Its confirmed effects stand. A closed Design grants no further work.
+			if err := d.combinedBounds(r); err != nil {
+				return err
+			}
 			continue
 		}
 		grant, failure := d.deliveryGrant(m, now)
@@ -274,9 +269,7 @@ func (c *Controller) deliveryTerms(
 		}
 		covered = covered || servesDestination(m, confirming)
 		grants = append(grants, grant.Id)
-		if until := grant.Until; until != 0 && (cmd.Guard == nil || until < cmd.Guard.StartBy) {
-			cmd.Guard = &v1.CommandGuard{StartBy: until}
-		}
+		guardMandate(cmd, grant.Until)
 		if err := d.checkDestinations(ctx, a, m, r, now); err != nil {
 			return err
 		}
@@ -291,6 +284,26 @@ func (c *Controller) deliveryTerms(
 	return nil
 }
 
+func guardMandate(cmd *v1.CommandAttempt, until int64) {
+	if until != 0 && (cmd.Guard == nil || until < cmd.Guard.StartBy) {
+		cmd.Guard = &v1.CommandGuard{StartBy: until}
+	}
+}
+
+func (s *state) allowedDestinations(candidate string) map[string]bool {
+	if s.owesPublication() && s.closed() {
+		return nil
+	}
+	needed := obligation.RequiredDestinations(obligation.Members(s.Design))
+	allowed := make(map[string]bool)
+	for _, dest := range s.authority(s.candidate(candidate)) {
+		if needed == nil || needed[dest] {
+			allowed[dest] = true
+		}
+	}
+	return allowed
+}
+
 func (s *state) checkDestinations(
 	ctx context.Context,
 	a *approvals,
@@ -298,7 +311,7 @@ func (s *state) checkDestinations(
 	r *v1.Release,
 	now time.Time,
 ) error {
-	if err := s.currentPublication(ctx, m, r); err != nil {
+	if err := s.dispatchPublication(ctx, a.lane, m, r); err != nil {
 		return err
 	}
 	// Nothing can mechanically infer an arbitrary command's indirect effects.
@@ -312,11 +325,15 @@ func (s *state) checkDestinations(
 	if len(targets) == 0 {
 		targets = []string{"discovery"}
 	}
+	var allowed map[string]bool
+	if !r.Discovery {
+		allowed = s.allowedDestinations(m.Candidate)
+	}
 	for _, dest := range targets {
 		if !servesDestination(m, dest) || slices.Contains(r.Dropped, dest) {
 			continue
 		}
-		if !r.Discovery && (!s.needs(dest) || !slices.Contains(s.authority(s.candidate(m.Candidate)), dest)) {
+		if !r.Discovery && !allowed[dest] {
 			return denied(s.id + " no longer authorizes delivery to " + dest)
 		}
 		in := a.lane.terms(a.policy, a.designs, dest, now)

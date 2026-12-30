@@ -198,6 +198,9 @@ func TestWorkIsOwedWhereItBelongs(t *testing.T) {
 		obligation.Owes(d, "w", "service:api") {
 		t.Fatal("a service that no work names has to get all of it")
 	}
+	if got := obligation.Targets(d, "w"); !slices.Equal(got, []string{"service:web", "service:jobs"}) {
+		t.Fatalf("web work should reach web and the unassigned service, got %v", got)
+	}
 }
 
 // TestReleasedIsNotHealthy keeps publication, health and a rollback apart.
