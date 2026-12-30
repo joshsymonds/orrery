@@ -16,6 +16,7 @@ func (s *state) unfit(m *member, q Request, need Resources, now time.Time) []Rea
 	add := func(code ReasonCode, format string, args ...any) {
 		out = append(out, Reason{Code: code, Host: h.ID, Detail: fmt.Sprintf(format, args...)})
 	}
+	h.checkMembership(q, add)
 	if q.Platform != h.Platform {
 		add(ReasonPlatform, "needs %s, host is %s", q.Platform, h.Platform)
 	}
@@ -103,6 +104,9 @@ func (s *state) unaffordable(m *member, q Request, need Resources) []Reason {
 	refuse := func(format string, args ...any) []Reason {
 		return []Reason{{Code: ReasonBudget, Host: h.ID, Detail: fmt.Sprintf(format, args...)}}
 	}
+	if left, ok := s.projectRemaining(q.Project, q.ID); ok && cost > left {
+		return refuse("may cost %d micros, owner project limit has %d after holds", cost, left)
+	}
 	b := s.Budgets[q.Budget]
 	switch {
 	case cost == math.MaxInt64 || cost <= 0:
@@ -113,8 +117,8 @@ func (s *state) unaffordable(m *member, q Request, need Resources) []Reason {
 		return refuse("may cost %d micros, request allows %d", cost, q.MaxMicros)
 	case cost > b.Limit-b.Spent:
 		return refuse("may cost %d micros, budget %s has %d", cost, q.Budget, b.Limit-b.Spent)
-	case h.BudgetMicros > 0 && cost > h.BudgetMicros-s.Spent[h.ID]:
-		short := refuse("may cost %d micros, host budget has %d", cost, h.BudgetMicros-s.Spent[h.ID])
+	case h.BudgetMicros > 0 && cost > h.BudgetMicros-s.Spent[h.account()]:
+		short := refuse("may cost %d micros, host budget has %d", cost, h.BudgetMicros-s.Spent[h.account()])
 		short[0].Code = ReasonHostBudget
 		return short
 	}
@@ -152,9 +156,9 @@ func (s *state) unready(p Policy, m *member, q Request, need Resources, now time
 			add(ReasonCommitted, s.commitmentDetail(cost, inBudget, "budget "+q.Budget, func(r *holding) bool {
 				return r.Request.Budget == q.Budget
 			}))
-		case h.BudgetMicros > 0 && cost > h.BudgetMicros-s.Spent[h.ID]-onHost[h.ID]:
-			add(ReasonCommitted, s.commitmentDetail(cost, onHost[h.ID], "host budget", func(r *holding) bool {
-				return r.Host == h.ID
+		case h.BudgetMicros > 0 && cost > h.BudgetMicros-s.Spent[h.account()]-onHost[h.account()]:
+			add(ReasonCommitted, s.commitmentDetail(cost, onHost[h.account()], "host budget", func(r *holding) bool {
+				return r.account() == h.account()
 			}))
 		}
 	}
@@ -182,13 +186,13 @@ func (s *state) committed(q Request) (inBudget int64, onHost map[string]int64) {
 		if id == q.ID {
 			continue
 		}
-		onHost[r.Host] = addCost(onHost[r.Host], r.CeilingMicros)
+		onHost[r.account()] = addCost(onHost[r.account()], r.CeilingMicros)
 		if r.Request.Budget == q.Budget {
 			inBudget = addCost(inBudget, r.CeilingMicros)
 		}
 	}
 	for _, r := range s.Unanswered {
-		onHost[r.Host] = addCost(onHost[r.Host], r.CeilingMicros)
+		onHost[r.account()] = addCost(onHost[r.account()], r.CeilingMicros)
 		if r.Request.Budget == q.Budget {
 			inBudget = addCost(inBudget, r.CeilingMicros)
 		}
@@ -251,7 +255,7 @@ func (s *state) refusals(p Policy, m *member, q Request, need Resources, now tim
 	// A reservation commits both a ceiling and the rate used at settlement.
 	// Requeue it if re-enrollment changed either, even if both prices fit.
 	if r := s.Live[q.ID]; r != nil && (r.Phase == Reserved || r.Phase == Launched) && r.Host == m.Host.ID &&
-		(r.Rate != rate(m.Host, need, q.Quiet) || r.CeilingMicros != ceiling(m.Host, q, need)) {
+		(r.Pool != m.Host.Pool || r.Rate != rate(m.Host, need, q.Quiet) || r.CeilingMicros != ceiling(m.Host, q, need)) {
 		out = append(
 			out,
 			Reason{Code: ReasonBudget, Host: m.Host.ID, Detail: "reservation price changed; reserve again"},
@@ -274,7 +278,7 @@ func (s *state) admit(p Policy, e *entry, m *member, now time.Time, why string) 
 			Phase: Reserved, Held: need, ReservedAt: now, LaunchBy: now.Add(p.LaunchWithin),
 			CeilingMicros: ceiling(m.Host, e.Request, need), Outcome: OutcomeUnknown, Why: why,
 		},
-		Rate: rate(m.Host, need, e.Request.Quiet), Entry: *e,
+		Pool: m.Host.Pool, Rate: rate(m.Host, need, e.Request.Quiet), Entry: *e,
 	}
 	r.Entry.Request = Request{}
 	r.Entry.Declined, r.Entry.DeclinedUntil, r.Entry.DeclinedWhy = nil, time.Time{}, ""
@@ -287,4 +291,16 @@ func (s *state) admit(p Policy, e *entry, m *member, now time.Time, why string) 
 		s.LastTurn[e.Request.Project] = s.Fence
 	}
 	return r
+}
+
+func (h Host) checkMembership(q Request, add func(ReasonCode, string, ...any)) {
+	if h.Unavailable {
+		add(ReasonTrust, "waiting for verified machine inventory")
+	}
+	if h.ForProject != "" && h.ForProject != q.Project {
+		add(ReasonProject, "machine enrolled only for %s", h.ForProject)
+	}
+	if h.SourceOnly && len(q.Trust) > 0 {
+		add(ReasonTrust, "machine enrolled without private bindings")
+	}
 }

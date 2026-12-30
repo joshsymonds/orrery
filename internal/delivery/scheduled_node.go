@@ -378,6 +378,9 @@ func (c *Controller) sendScheduled(
 	case f.Launch != "":
 		op = waitCommand
 	default:
+		if !c.machineCurrent(ctx, f.Target.Host, f.Target) {
+			return c.withdrawDispatch(ctx, dir, a, target, f, fleet.ErrFenced)
+		}
 		if err := c.beginScheduledProbe(ctx, f.Reservation, a.Manifest.Environment); err != nil {
 			return c.withdrawDispatch(ctx, dir, a, target, f, err)
 		}
@@ -768,7 +771,20 @@ func (c *Controller) verifyTarget(
 	if s.GetRoot() != want.Root || s.Platform != want.Platform || s.Boot == "" || root != "" && answer.Root != root {
 		return transport.ErrTarget
 	}
-	if start && (s.Boot != want.Boot || !member.Target.Expires.IsZero() && !c.now().Before(member.Target.Expires)) {
+	return c.verifyStart(ctx, member, want, s.Boot, start)
+}
+
+func (c *Controller) verifyStart(
+	ctx context.Context,
+	member enrolled,
+	want transport.Target,
+	boot string,
+	start bool,
+) error {
+	if start && member.Rule != "" && !c.machineCurrent(ctx, want.Host, want) {
+		return fleet.ErrFenced
+	}
+	if start && (boot != want.Boot || !member.Target.Expires.IsZero() && !c.now().Before(member.Target.Expires)) {
 		return fleet.ErrFenced
 	}
 	return nil
@@ -830,6 +846,9 @@ func (c *Controller) withTransfer(ctx context.Context, j *job, send func() error
 		return c.transferDecision(j, err)
 	}
 	// Both directory creation and the ledger commit may have blocked.
+	if !c.machineCurrent(ctx, j.Attempt.Host, j.scheduledTarget()) {
+		return c.transferDecision(j, fleet.ErrFenced)
+	}
 	if failure := c.checkScheduledGrant(j.Attempt.Host, j.Profile); failure != nil {
 		return failure
 	}

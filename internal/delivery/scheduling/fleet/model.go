@@ -14,6 +14,13 @@ type Resources struct {
 
 // Host is an owner-approved member of the fleet. Private inputs still require explicit trust.
 type Host struct {
+	// Additional owner bounds on conversational memberships. A missing
+	// membership constraint preserves the legacy placement rules.
+	ForProject  string `json:"forProject,omitempty"`
+	SourceOnly  bool   `json:"sourceOnly,omitempty"`
+	Unavailable bool   `json:"unavailable,omitempty"`
+	// Pool shares this host budget across all instances of an enrolled type.
+	Pool     string    `json:"pool,omitempty"`
 	ID       string    `json:"id"`
 	Platform string    `json:"platform"`
 	Capacity Resources `json:"capacity"`
@@ -410,6 +417,7 @@ type Totals struct {
 
 // Snapshot is a consistent read of the ledger.
 type Snapshot struct {
+	ProjectLimits map[string]ProjectLimit `json:"projectLimits,omitempty"`
 	// pinDemand keeps the planner's measured demand by request ID for local probe decisions.
 	pinDemand map[string]Resources
 	// PolicyDeadline includes elapsed reservations until reconciliation, even when idle.

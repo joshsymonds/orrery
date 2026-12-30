@@ -52,6 +52,8 @@ type entry struct {
 
 // holding is a live Reservation with what is needed to price it or return it to the queue.
 type holding struct {
+	// Preserve the account through removal, including unanswered starts.
+	Pool string `json:"pool,omitempty"`
 	// TransferProject identifies the source being sent under the spool's
 	// transfer lock. A legacy grant may still name a worktree instead.
 	TransferProject string    `json:"transferProject,omitempty"`
@@ -85,14 +87,15 @@ type settledChoice struct {
 
 // state is the whole fleet record. Epoch counts material changes: those that can alter a placement decision.
 type state struct {
-	Schema       int                 `json:"schema"`
-	Epoch        int64               `json:"epoch"`
-	Fence        int64               `json:"fence"`
-	Seq          int64               `json:"seq"`
-	PlacementOff bool                `json:"placementOff,omitempty"`
-	Hosts        map[string]*member  `json:"hosts"`
-	Queue        map[string]*entry   `json:"queue"`
-	Live         map[string]*holding `json:"live"`
+	ProjectLimits map[string]ProjectLimit `json:"projectLimits,omitempty"`
+	Schema        int                     `json:"schema"`
+	Epoch         int64                   `json:"epoch"`
+	Fence         int64                   `json:"fence"`
+	Seq           int64                   `json:"seq"`
+	PlacementOff  bool                    `json:"placementOff,omitempty"`
+	Hosts         map[string]*member      `json:"hosts"`
+	Queue         map[string]*entry       `json:"queue"`
+	Live          map[string]*holding     `json:"live"`
 	// LastTurn records the latest admission fence by project while work remains queued.
 	LastTurn map[string]int64 `json:"lastTurn,omitempty"`
 	// Unanswered holds budget, never capacity, until the lost host can account for a dispatch.
@@ -260,7 +263,7 @@ func (s *state) settle(r *holding, phase Phase, at time.Time) (Reservation, erro
 		}
 		r.CostMicros = r.cost(r.StartedAt, end)
 	}
-	s.Spent[r.Host] = addCost(s.Spent[r.Host], r.CostMicros)
+	s.chargeHost(r, r.CostMicros)
 	if b := s.Budgets[r.Request.Budget]; b != nil && r.Rate > 0 {
 		b.Spent = addCost(b.Spent, r.CostMicros)
 	}

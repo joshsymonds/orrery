@@ -9,6 +9,20 @@ direct `share` requests keep their existing execution rules.
 
 ## Talk to the Scheduler
 
+The project conversation also accepts a scheduling answer before a first Design.
+For example, “Ship to staging, and prefer builder for this project with a $2 scheduling cap.”
+The Scheduler binds that preference and ceiling to the current Git project in one edit.
+Linked worktrees share the decision. Use the fleet conversation for a change that affects
+other projects. In either conversation a question alone grants nothing.
+
+“Limit Common Frame scheduled work to $2 total” adds a ceiling across that project's
+Designs, worktrees and session accounts. A $0 limit allows free hosts only.
+Holds count before dispatch, including unanswered starts. Charges accumulate from
+the first ceiling, including work settled after it was set. Ask to lift the extra
+limit separately. Lifting or revising it preserves previous charges. A ceiling
+cannot fund work. Each priced run still needs its approved project account.
+
+
 Open the fleet Scheduler conversation to read enrolled hosts and the number of active and
 waiting commands. A host label describes scheduling policy. A fresh sample alone does
 not establish that a particular request has permission or fits. Opening the conversation
@@ -45,14 +59,82 @@ Ask to end the reservation early or remove a standing preference separately. Exp
 automatic across controller restarts, including when no conversation is open. Neither
 cancellation nor expiry lifts an operator drain.
 
-These rules govern scheduled commands, including those pinned to a host. Existing runs
-continue. The conversation cannot commission a capture, authorize access, move a session
-or change sharing, budgets or direct commands.
+These rules govern scheduled commands only. Existing runs continue. The Scheduler
+cannot commission a capture, move a session or change direct command access.
 A trusted message records one decision and absolute expiry before applying it to the
 observed host policy. Retrying the message cannot extend it or cancel a replacement.
 Ask “Why is this command waiting?” to see the current rules and the last placement
 decision. Active work keeps the reason recorded at admission across edits and restarts.
 Queued work shows a pending decision until the controller has planned it.
+
+### Enroll and operate machines
+
+Ask the Scheduler about available machines. It shows detected controller capacity,
+verified inventory offers, enrolled machines, owner decisions and waiting work.
+A free configured command node can join individually. For example,
+“Enroll builder for Common Frame with 4 CPUs and 8192 MiB.” For the controller
+you can omit both numbers to use detected capacity. Use the exact configured
+machine name. The controller checks the command endpoint and pins its root.
+If a remote node has no inventory capacity, supply both ceilings.
+
+An enrollment grants the named project scheduled source access, including any
+approved workspace snapshot. Choose only machines you trust with those bytes.
+By default even an existing project grant cannot send private bindings there.
+Explicitly include “allow private bindings” at enrollment to permit them, subject
+to both project consents below. Enrollment does not install dependencies, create
+an isolation boundary or authorize a new private binding. Keep secrets out of chat.
+Use removal and a new enrollment to replace terms.
+
+* “Drain builder” stops admissions. “Resume builder” checks its identity first.
+  A reservation or an exclusion still applies after resume.
+* “Interrupt builder, its boot is lost” confirms an actual loss. A disconnect
+  alone cannot release a running reservation. Retries name the original boot.
+* “Disable fleet sharing” and “Enable fleet reuse” control new opted-in result
+  sharing across the fleet. A fresh request still runs independently.
+* “Remove builder” ends membership once no work is held. For a type member
+  this excludes the provider instance from automatic return. “Remove type
+  spot-small” withdraws the type and its members together. Drain active members
+  and let them finish first.
+
+### Bounded provider inventory
+
+For an existing EC2 pool, say “Enroll type spot-small for Common Frame, source
+only, $0.20 per hour and $1 total.” The hourly ceiling applies to each instance.
+The total covers all instances together, even after disappearance or re-enrollment.
+Amounts are USD with up to six fractional digits. Omitting both permits free
+capacity only. Accounting covers scheduled work at the supplied rates. It cannot
+bound actual provider invoices, idle costs or charges from outside Vada.
+Vada does not contact a billing API, provision instances or terminate them.
+
+An operator or trusted provider adapter supplies **verified** bindings in the
+controller's private `delivery/machine-inventory.json`. This optional file is
+outside the repository. Replace it atomically, protect it like the private
+profile store and use a unique provider name per account and trust domain.
+The following synthetic row illustrates the fields. Replace the sample identifiers
+and expiry with independently established values for an authenticated command
+route. Never populate the file from host labels, chat or checkout data.
+
+```json
+[
+  {
+    "name": "spot-a", "provider": "ec2-test", "instance": "i-example",
+    "type": "spot-small", "root": "example-root", "boot": "example-boot",
+    "platform": "linux/amd64", "cpus": 2, "memoryMib": 4096,
+    "capabilities": ["build"], "hourlyMicros": 200000, "expires": 1800000000000
+  }
+]
+```
+
+The provider binding identifies the configured host route, provider instance,
+command storage root identity, boot and platform. Only the trusted inventory
+asserts membership in a type. The command endpoint must match before receiving
+inputs or starting work. Give every temporary or priced instance an absolute
+expiry in Unix milliseconds. Temporary machines accept repeatable work only.
+Use an unambiguous type name and include an eligible instance when enrolling.
+A missing, expired, mismatched or more expensive instance cannot start new work.
+The controller reconciles inventory during placement and while idle. Eligible
+new or returning members need no new owner message. Lost contact preserves
+commitments until reconciliation or confirmed loss.
 
 ## Owner controls
 
@@ -77,7 +159,7 @@ the operator has established on that host. They do not install tools or create a
 Admission reserves declared resources and accounts for sampled use and overruns. It does
 not impose per-process kernel quotas. Unmanaged activity can affect even a quiet measurement.
 
-For a preauthorized temporary worker, including one already running on EC2, set `transient`
+For an individual preauthorized temporary worker on the owner socket, set `transient`
 and an absolute `expires` in Unix milliseconds. Priced temporary capacity needs a host
 `budgetMicros`. Supply `hourlyMicros` in millionths of a dollar. No provisioning or provider
 billing API is involved. Only repeatable work fits transient membership. Drain stops admission
@@ -88,7 +170,8 @@ Disabling placement or sharing keeps history and existing work.
 
 ### Migrating existing projects
 
-Enrollment makes a compatible host eligible for public scheduled work from every project.
+Legacy owner-socket enrollment makes a compatible host eligible for public scheduled work from every project.
+Scheduler conversation enrollments add an independent named-project restriction.
 A saved `scheduling.hosts` list naming only A leaves newly enrolled B eligible. Removing A
 from that list withdraws its scheduling consent for private bindings. To restrict public
 work, ask the Scheduler to exclude a project or dedicate a host to one project. Pause
