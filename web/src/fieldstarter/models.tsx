@@ -39,7 +39,7 @@ export function modelChoices(
       <span class="field">
         <select aria-label="Model" value={selection} onChange={event => {
           // Provider-local model IDs can occur in more than one group.
-          const option = event.currentTarget.selectedOptions[0];
+          const option = event.currentTarget.options[event.currentTarget.selectedIndex];
           const owner = option.dataset.harness;
           if (owner) edit({ native: false, harness: owner, model: option.value });
           else edit({ native: option.value === "other", model: "" });
