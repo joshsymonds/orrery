@@ -37,7 +37,7 @@ func (f *shipFacts) resolve(choice shipChoice, words, history string) (shipTarge
 		return none, false
 	}
 	t, ok := lastShipTarget(history, choice.Action)
-	return t, ok && (choice.Target == "" || choice.Target == t.ID) && slices.Contains(f.targets, t)
+	return t, ok && !t.Compound && (choice.Target == "" || choice.Target == t.ID) && slices.Contains(f.targets, t)
 }
 
 // An explicit address takes precedence over a conversational reference.
@@ -93,21 +93,11 @@ func lastShipTarget(history, action string) (shipTarget, bool) {
 }
 
 type shipDecision struct {
-	Plan       *repositoryDecision `json:"plan,omitempty"`
-	Repository string              `json:"repository"`
-	Words      string              `json:"words"`
-	Target     shipTarget          `json:"target"`
-}
-
-// The operation ledger is per Design. Pin its address before the first write
-// so retrying after a lost reply cannot select another Design, even if the
-// original has since been Delivered and disappeared from the open index.
-func (c *Controller) commitShipDecision(
-	ctx context.Context,
-	key, repository, messageID, words string,
-	t shipTarget,
-) (string, string, error) {
-	return c.pinShipDecision(ctx, key, messageID, shipDecision{Repository: repository, Words: words, Target: t})
+	Keep       *v1.ShippingInstruction `json:"keep,omitempty"`
+	Plan       *repositoryDecision     `json:"plan,omitempty"`
+	Repository string                  `json:"repository"`
+	Words      string                  `json:"words"`
+	Target     shipTarget              `json:"target"`
 }
 
 func (c *Controller) applyShipDecision(
@@ -130,7 +120,12 @@ func (c *Controller) applyShipDecision(
 	var reply string
 	switch t.Action {
 	case shipLift:
-		m.Action = &v1.ControlRequest_Shipping{Shipping: &v1.ShippingInstruction{Text: words, Withdraw: t.ID}}
+		next := d.Keep
+		if next == nil {
+			next = new(v1.ShippingInstruction)
+		}
+		next.Text, next.Withdraw = words, t.ID
+		m.Action = &v1.ControlRequest_Shipping{Shipping: next}
 		reply = "Lifted hold " + t.ID + ". Other holds and publication requirements still apply."
 	case shipRetry:
 		m.Action = &v1.ControlRequest_Retry{Retry: t.Execution}
@@ -202,4 +197,44 @@ func answerData(word string) bool {
 	}
 	u, err := url.Parse(word)
 	return err == nil && (u.Scheme == "https" || u.Scheme == "http") && u.Host != ""
+}
+
+// Withdrawing and replacing is one controller operation. Copy only terms
+// independent of the hold. Copying its effects would turn them into grants.
+func (f *shipFacts) offerLift(s *state, i *v1.ShippingInstruction, all []*v1.ShippingInstruction) bool {
+	t := shipTarget{Action: shipLift, ID: i.Id, Design: s.id, Generation: s.Generation}
+	if !plainHold(i) {
+		if i.Binding != nil || i.Mandate || i.Dissolve != "" || newerTerms(i, all) {
+			return false
+		}
+		t.Compound = true
+		if f.keep == nil {
+			f.keep = make(map[string]*v1.ShippingInstruction)
+		}
+		f.keep[i.Id] = &v1.ShippingInstruction{
+			Repository:    i.Repository,
+			Change:        i.Change,
+			Destination:   i.Destination,
+			From:          i.From,
+			Until:         i.Until,
+			WaitSeconds:   i.WaitSeconds,
+			Limit:         i.Limit,
+			Windows:       i.Windows,
+			IgnoreWindows: i.IgnoreWindows,
+			Approve:       i.Approve,
+		}
+	}
+	f.targets = append(f.targets, t)
+	return true
+}
+
+func newerTerms(i *v1.ShippingInstruction, all []*v1.ShippingInstruction) bool {
+	return slices.ContainsFunc(all, func(other *v1.ShippingInstruction) bool {
+		if other.Id == i.Id || other.Recorded < i.Recorded || other.Design != i.Design ||
+			other.Change != i.Change || other.Destination != i.Destination {
+			return false
+		}
+		return i.WaitSeconds != nil && other.WaitSeconds != nil || i.Limit != nil && other.Limit != nil ||
+			(i.IgnoreWindows || len(i.Windows) > 0) && (other.IgnoreWindows || len(other.Windows) > 0)
+	})
 }

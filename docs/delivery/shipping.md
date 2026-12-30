@@ -119,8 +119,10 @@ If another reply has intervened or the sender saw none, the owner needs
 to identify the target explicitly. A duplicate send returns its original
 receipt. The model sees the preceding exchange and fresh queue facts.
 Clients can still read earlier turns from the transcript.
-For a compound instruction, name the whole instruction and which terms
-should change. Withdrawing it in full removes all its terms. A simple
+For a compound instruction, name its exact ID. “Lift just the hold on
+list/demo” keeps the batching, windows and approvals of that instruction.
+If replacing the timing would override a later decision, specify the new
+terms explicitly. Withdrawing it in full removes all its terms. A simple
 implicit lift never withdraws a compound instruction.
 
 Name the Design when granting a mandate, holding a Change, changing batch

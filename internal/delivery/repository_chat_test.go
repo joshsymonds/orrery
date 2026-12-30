@@ -362,3 +362,27 @@ func TestRepositoryDissolveBatch(t *testing.T) {
 		t.Fatal(b)
 	}
 }
+
+func TestRepositoryLiftOnlyHold(t *testing.T) {
+	y := newYard(t)
+	y.singleton(shippedList, "app")
+	y.tell(
+		"list",
+		"pause",
+		&v1.ShippingInstruction{
+			Hold:        true,
+			WaitSeconds: new(int64(40)),
+			Limit:       new(int64(2)),
+			Text:        "hold and keep batching",
+		},
+	)
+	y.tell("list", "other", &v1.ShippingInstruction{Hold: true, Text: "unrelated"})
+	const words = "Lift just the hold on list/pause"
+	reply, _ := y.chat("unpause", words, "[]", shipEdit("lift", "list/pause", words, ""))
+	ins := y.state("list").Instructions
+	if len(ins) != 3 || ins[2].Hold || ins[2].Withdraw != "list/pause" || ins[2].GetWaitSeconds() != 40 ||
+		ins[2].GetLimit() != 2 ||
+		!slices.Contains(inEffect(ins), "list/other") {
+		t.Fatal(reply, ins)
+	}
+}
