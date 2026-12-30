@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+python3 - "$work/overlay.json" <<'PY'
+import json, os, sys
+with open(sys.argv[1], "w") as out:
+    json.dump({"Replace": {os.path.abspath("internal/integration/field_proof_test.go"):
+                           os.path.abspath("scripts/field-proof/testdata/proof_test.go")}}, out)
+PY
+git rev-parse HEAD
+env -u TMUX -u TMUX_PANE -u VADA_TEST_PG_TMPDIR go test -overlay="$work/overlay.json" -count=1 -timeout=5m -v -run '^TestFieldProof$' ./internal/integration
