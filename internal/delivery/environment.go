@@ -15,9 +15,6 @@ import (
 	"slices"
 	"strings"
 	"syscall"
-	"time"
-
-	"golang.org/x/sys/unix"
 
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
@@ -110,43 +107,14 @@ func (c *Controller) source(ctx context.Context, s *state) *v1.ProjectEnvironmen
 	return env
 }
 
-// Older controllers queued authorized work until the owner selected a profile.
-// Only retire that initial choice, never a wait for an existing approval.
-func (s *state) waitingForEnvironmentChoice() bool {
-	e := s.Environment
-	return e != nil && e.Version == "" && e.Recipe == nil && e.Status.GetPhase() == waiting &&
-		e.Status.GetCondition().GetReason() == "configure environment for "+s.agreement().Repository+
-			" with owner control (activate host or approve project inputs)"
-}
-
-// The old wait stored paths but no inode IDs. Require the original Git pin
-// and evidence that both administrative directories predate the hold.
-func (s *state) retainedCheckout(ctx context.Context, current *v1.ProjectEnvironment) bool {
-	prior := s.Environment
-	if prior.Host != current.Host || prior.Repository != current.Repository || prior.Worktree != current.Worktree {
-		return false
-	}
-	for _, dir := range []string{current.Repository, current.Worktree} {
-		var st unix.Statx_t
-		if unix.Statx(unix.AT_FDCWD, dir, 0, unix.STATX_BTIME, &st) != nil || st.Mask&unix.STATX_BTIME == 0 ||
-			time.Unix(st.Btime.Sec, int64(st.Btime.Nsec)).UnixMilli() > prior.Status.Condition.UnixMillis {
-			return false
-		}
-	}
-	a := s.agreement()
-	return workspace.Pinned(ctx, a.Repository, a.Base)
-}
-
 func (c *Controller) discover(ctx context.Context, s *state) {
 	env := c.source(ctx, s)
 	repo := s.agreement().Repository
-	legacy := s.waitingForEnvironmentChoice()
-	if env.Repository == "" || legacy && !s.retainedCheckout(ctx, env) {
-		s.Environment = env
+	s.Environment = env
+	if env.Repository == "" {
 		c.prerequisite(s, "restore the agreed project checkout")
 		return
 	}
-	s.Environment = env
 	c.sourceMu.Lock()
 	defer c.sourceMu.Unlock()
 	if err := c.recoverSource(ctx, sourceKey(env)); err != nil {
@@ -160,11 +128,7 @@ func (c *Controller) discover(ctx context.Context, s *state) {
 		return
 	}
 	if err == nil && !c.refreshCheckout(s, &saved) {
-		if legacy {
-			c.rebind(s, &saved)
-		} else {
-			s.Environment = &saved
-		}
+		s.Environment = &saved
 		if s.Checkout != nil {
 			s.observedSource = &saved
 		}

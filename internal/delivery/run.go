@@ -1147,8 +1147,7 @@ func (c *Controller) upgrade(ctx context.Context, s *state) error {
 	if c.retireChecks(s) || c.recoverBinding(s) {
 		return c.save(ctx, s)
 	}
-	if c.steps != nil && s.Generation > 0 && !s.closed() && s.agreement().AuthorizeWork &&
-		(s.Environment == nil || s.waitingForEnvironmentChoice()) {
+	if c.steps != nil && s.Generation > 0 && !s.closed() && s.Environment == nil && s.agreement().AuthorizeWork {
 		c.discover(ctx, s)
 		if failure := c.save(ctx, s); failure != nil {
 			return failure
