@@ -183,7 +183,7 @@ export function App(props: AppProps) {
   // A focus change while restoration is pending cancels the same intent
   // that the eventual composer will consume.
   const [focus] = useState(() => new ReaderFocus());
-  const activeView = !props.suspended && (!view || !!selectedOwner(view));
+  const activeView = !props.suspended && props.fieldThread?.active !== false && (!view || !!selectedOwner(view));
   useLayoutEffect(() => {
     if (!activeView) return;
     document.addEventListener("focusin", focus.cancel);
@@ -638,9 +638,12 @@ function LiveApp({
     drawnOpen.current = cursorRow !== null && !cursorRow.archived ? cursorRow : null;
   });
 
+  const paused = suspended || fieldThread?.active === false;
+  const targetChanged = useRef(onTargetChanged);
+  targetChanged.current = onTargetChanged;
   // The cursor's row is followed while the cursor rests on it: a move to another row, or an unmount, stops the stream.
   useEffect(() => {
-    if (suspended || cursorRow === null) {
+    if (paused || cursorRow === null) {
       return undefined;
     }
     setTroubles((previous) => withoutKey(previous, cursorKey));
@@ -651,10 +654,10 @@ function LiveApp({
       (conversation, fromDelta) => {
         // A pane stream may announce reuse before the list catches up.
         const state = conversation.state;
-        if (restoredRow?.key === cursorKey && state && onTargetChanged &&
+        if (restoredRow?.key === cursorKey && state && targetChanged.current &&
             ((state.pane && state.pane.vadaId !== restoredRow.archiveId) ||
              (state.session && state.session.id !== restoredRow.archiveId))) {
-          onTargetChanged();
+          targetChanged.current();
           return;
         }
         // A queue or policy update can arrive without a transcript item.
@@ -674,11 +677,12 @@ function LiveApp({
           setSendingByRow((previous) => afterDelta(previous, cursorKey));
         }
       },
-      { onTrouble: (trouble) => setTroubles((previous) => new Map(previous).set(cursorKey, trouble)) },
+      { resume: latestStream.current?.key === cursorKey ? latestStream.current.conversation : undefined,
+        onTrouble: (trouble) => setTroubles((previous) => new Map(previous).set(cursorKey, trouble)) },
     );
     cursorOlder.current = followed.older;
     return followed.stop;
-  }, [cursorKey, clients, suspended]);
+  }, [cursorKey, clients, paused, restoredRow?.archiveId]);
 
   useEffect(() => {
     setVisited((previous) => keepEntries(previous, rows, cursorRow));
@@ -1981,7 +1985,7 @@ function LiveApp({
       }
       return;
     }
-    if (!plainEscape(event)) return;
+    if (fieldThread || !plainEscape(event)) return;
     if (pickerOpen) setPickerOpen(false);
     else if (starter !== null) setStarter(null);
     else if (noticesOpen) setNoticesOpen(false);
@@ -2009,7 +2013,7 @@ function LiveApp({
   // Transfer keyboard ownership in the same commit as composer focus. A passive effect
   // leaves the previous split pane listening during the first keystroke after a switch.
   useLayoutEffect(() => {
-    if (!activeView || fieldThread) return;
+    if (!activeView) return;
     const listener = (event: KeyboardEvent) => handler.current?.(event);
     document.addEventListener("keydown", listener);
     return () => document.removeEventListener("keydown", listener);

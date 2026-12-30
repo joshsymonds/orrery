@@ -441,6 +441,19 @@ test("older asks a session for the page before its reset's oldest, and prepends 
     assert.equal(seen[1].oldest, 8n);
     assert.equal(seen[1].more, true);
     assert.equal(seen[1].seq, 7n, "the page leaves the seq as it was");
+
+    stop();
+    const resumed = follow(clients, {kind:"session", id:"s1", host:""}, conversation => seen.push(conversation),
+      {resume:seen[1]});
+    try {
+      await until(t.signal, () => fake.served.length === 3, "resumed after Field", {step:turn});
+      assert.equal(Number(fake.served[2].body.after),7);
+      fake.emit(2,{transcript:"s-t",seq:"8",items:[{kind:"assistant",text:"ten"}]});
+      await until(t.signal, () => seen.length === 3, "first resumed update", {step:turn});
+      assert.deepEqual(texts(seen[2]),["eight","nine","ten"]);
+    } finally {
+      resumed.stop();
+    }
   } finally {
     stop();
   }

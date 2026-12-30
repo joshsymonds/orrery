@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { test, type TestContext } from "node:test";
 import { create } from "@bufbuild/protobuf";
 import { render } from "preact";
 import { act } from "preact/test-utils";
@@ -96,6 +96,12 @@ test("opening input counts towards Field dwell and a failed seen write can be re
     directorDesigns:["Design"],unseen:true,seen:0}];
   app.clients.host.status = async () => create(HostStatusResponseSchema,{ownerScope:"owner",
     hosts:[{name:"one",reachable:true,checkouts:[{dir:"/repo",repositoryId:"repo"}]}]});
+  const watches: AbortSignal[] = [];
+  const watch = app.clients.sessions.watchConversation;
+  app.clients.sessions.watchConversation = (request,options) => {
+    watches.push(options!.signal!);
+    return watch(request,options);
+  };
   const writes: string[] = [];
   app.clients.control.seen = async request => {
     writes.push(request.id!);
@@ -117,6 +123,15 @@ test("opening input counts towards Field dwell and a failed seen write can be re
   await act(async () => { render(renderClient(app),root); await turn(); });
   await click(".field-entry");
   await click(".fp-node");
+  const reader = root.querySelector<HTMLElement>(".fw-thread .reader")!;
+  Object.defineProperties(reader,{scrollHeight:{value:900},clientHeight:{value:300}});
+  reader.scrollTop = 600;
+  const composer = root.querySelector<HTMLTextAreaElement>(".fw-thread textarea")!;
+  composer.focus();
+  const page = new window.KeyboardEvent("keydown",{key:"PageUp",bubbles:true,cancelable:true});
+  await act(() => { composer.dispatchEvent(page); });
+  assert.ok(page.defaultPrevented && document.activeElement === composer);
+  assert.equal(reader.scrollTop,340);
   await act(() => t.mock.timers.tick(999));
   assert.deepEqual(writes,[]);
   await act(async () => { t.mock.timers.tick(1); await turn(); });
@@ -127,6 +142,7 @@ test("opening input counts towards Field dwell and a failed seen write can be re
   assert.ok(!root.querySelector(".fw-thread [role=alert]"));
   assert.ok(!root.querySelector(".ft-tab [data-unread]"));
   await click(".ft-field");
+  assert.ok(watches.length >= 2 && watches.every(signal => signal.aborted));
   await click(".fp-chats");
   assert.doesNotMatch(root.querySelector(".fp-panel")!.textContent!,/Unread/);
   const cycle = new window.KeyboardEvent("keydown",{key:"Tab",ctrlKey:true,bubbles:true,cancelable:true});
