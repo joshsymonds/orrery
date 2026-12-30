@@ -5,11 +5,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/joshsymonds/vada/internal/roles"
@@ -63,14 +65,49 @@ func (p Provider) inspect(ctx context.Context, args ...string) ([]byte, error) {
 	cmd := exec.CommandContext(ctx, p.Binary, args...)
 	cmd.Env = p.Env()
 	cmd.Dir = dir
-	// A CLI helper may inherit the pipes past cancellation. Bound the
-	// drain so one provider cannot withhold the other's model inventory.
-	cmd.WaitDelay = time.Second
-	out, err := cmd.Output()
+	out, err := queryOutput(cmd, cancel)
 	if err != nil {
 		return nil, fmt.Errorf("%s query failed, check the node's sign-in in %s: %w", p.Harness, p.Home, err)
 	}
 	return out, nil
+}
+
+// Match the gateway's model response ceiling. Short selectors can still
+// expand into millions of model structs and protobuf messages.
+const (
+	maxQueryBytes  = 4 << 20
+	maxQueryModels = 16384
+)
+
+// Read stdout through EOF under the query deadline, even if the CLI exits
+// before a helper finishes writing. Leave unused stderr on the null device.
+func queryOutput(cmd *exec.Cmd, cancel context.CancelFunc) ([]byte, error) {
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		return nil, fmt.Errorf("open provider stdout: %w", err)
+	}
+	cmd.Cancel = func() error {
+		// Closing the reader also unblocks a drain if a writer left the group.
+		return errors.Join(syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL), stdout.Close())
+	}
+	if err = cmd.Start(); err != nil {
+		return nil, fmt.Errorf("start provider query: %w", err)
+	}
+	out, readErr := io.ReadAll(io.LimitReader(stdout, maxQueryBytes+1))
+	if len(out) > maxQueryBytes {
+		readErr = fmt.Errorf("provider output exceeds %d bytes", maxQueryBytes)
+	}
+	if readErr != nil {
+		cancel()
+	}
+	waitErr := cmd.Wait()
+	// Helpers that closed stdout may still be running after a successful exit.
+	killErr := syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+	if errors.Is(killErr, syscall.ESRCH) {
+		killErr = nil
+	}
+	return out, errors.Join(readErr, waitErr, killErr)
 }
 
 // Model is an exact CLI model selector and its optional display name.
@@ -93,6 +130,9 @@ func (p Provider) Models(ctx context.Context) ([]Model, error) {
 	for line := range strings.Lines(string(out)) {
 		id, name, _ := strings.Cut(strings.TrimSpace(line), "\t")
 		if id != "" && !strings.ContainsAny(id, " \t") {
+			if len(models) == maxQueryModels {
+				return nil, fmt.Errorf("provider listing exceeds %d models", maxQueryModels)
+			}
 			models = append(models, Model{id, name})
 		}
 	}
