@@ -112,11 +112,14 @@ func pqAssertQuiet(t *testing.T, tmux *tmuxctl.Client, pane, file string) {
 }
 
 // pqCall runs Panes.PullQueued for pane in a goroutine, and returns the channel its result arrives on.
-func pqCall(t *testing.T, client vadav1connect.PanesClient, pane string) <-chan pqResult {
+func pqCall(t *testing.T, client vadav1connect.PanesClient, pane, expected string) <-chan pqResult {
 	t.Helper()
 	ch := make(chan pqResult, 1)
 	go func() {
-		resp, err := client.PullQueued(t.Context(), connect.NewRequest(&vadav1.PullQueuedRequest{Pane: pane}))
+		resp, err := client.PullQueued(
+			t.Context(),
+			connect.NewRequest(&vadav1.PullQueuedRequest{Pane: pane, ExpectedSession: expected}),
+		)
 		if err != nil {
 			ch <- pqResult{err: err}
 			return
@@ -150,7 +153,10 @@ func TestPanesPullQueuedTakesQueuedMessages(t *testing.T) {
 	pane, file := pqPane(t, tmux, "s1", pqDim, transcript)
 	client := hostPanesClient(t, tmux, "synthetic-host")
 
-	pullEnded, ch := waittest.Closed(pqCall(t, client, pane))
+	if err := tmux.SetPaneOption(t.Context(), pane, protocol.OptionID, "current"); err != nil {
+		t.Fatal(err)
+	}
+	pullEnded, ch := waittest.Closed(pqCall(t, client, pane, "current"))
 	// The pull answers only after the test appends its popAll, so a pull that ends first has failed.
 	pqAwait(
 		t,
@@ -178,7 +184,7 @@ func TestPanesPullQueuedHoldsTextLock(t *testing.T) {
 	pane, file := pqPane(t, tmux, "s1", pqDim, transcript)
 	client := hostPanesClient(t, tmux, "synthetic-host")
 
-	pullEnded, pulled := waittest.Closed(pqCall(t, client, pane))
+	pullEnded, pulled := waittest.Closed(pqCall(t, client, pane, ""))
 	// The pull answers only after the test appends its popAll, so a pull that ends first has failed.
 	pqAwait(
 		t,
@@ -221,7 +227,7 @@ func TestPanesPullQueuedFailedClearAnswersAborted(t *testing.T) {
 	pane, file := pqPane(t, tmux, "s1", pqDim, transcript)
 	client := hostPanesClient(t, tmux, "synthetic-host")
 
-	pullEnded, ch := waittest.Closed(pqCall(t, client, pane))
+	pullEnded, ch := waittest.Closed(pqCall(t, client, pane, ""))
 	// The pull answers only after the test appends its popAll, so a pull that ends first has failed.
 	pqAwait(
 		t,

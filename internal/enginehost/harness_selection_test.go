@@ -8,7 +8,10 @@ import (
 	"testing"
 	"time"
 
+	"connectrpc.com/connect"
+
 	"github.com/joshsymonds/vada/internal/engine/session"
+	v1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
 	"github.com/joshsymonds/vada/internal/holderhost"
 	"github.com/joshsymonds/vada/internal/roles"
 	"github.com/joshsymonds/vada/internal/store"
@@ -120,6 +123,25 @@ effort = "high"
 		sp, routeErr := m.sessionSpawn(tc.harness, tc.model)
 		if routeErr != nil || sp.harness != tc.wantHarness || sp.model != tc.wantModel || sp.effort != "" {
 			t.Errorf("override %q/%q = %+v, %v", tc.harness, tc.model, sp, routeErr)
+		}
+	}
+	// A registry edit after the picker opened must not change an explicit pair.
+	write("[models]\nsonnet = 'gpt-replacement'\ngpt-6-sol = 'gpt-replacement'")
+	svc := service{commands: m}
+	for _, tc := range []struct{ harness, model string }{{"claude", "sonnet"}, {"codex", "gpt-6-sol"}} {
+		request := &v1.StartRequest{
+			Dir: start.Dir, Host: start.Host, Prompt: start.Prompt,
+			Harness: tc.harness, Model: tc.model, ExactModel: true,
+		}
+		res, failure := svc.Start(t.Context(), connect.NewRequest(request))
+		if failure != nil {
+			t.Fatal(failure)
+		}
+		saved, failure := m.engineRow(t.Context(), res.Msg.Id)
+		if failure != nil || saved.Harness != tc.harness || saved.Model != tc.model ||
+			host.spec.Harness != tc.harness || host.spec.Model != tc.model {
+			t.Errorf("requested %v, stored %s/%s, launched %s/%s: %v", tc,
+				saved.Harness, saved.Model, host.spec.Harness, host.spec.Model, failure)
 		}
 	}
 	write("[conversation]\nharness = 'claude'\nmodel = 'sonnet'\neffort = 'medium'")

@@ -188,6 +188,7 @@ func newServiceMux(cfg ServeConfig) (*http.ServeMux, []connect.HandlerOption) {
 	}
 	mux.Handle(enginev1connect.NewEngineHandler(
 		&service{
+			threads:   cfg.Threads,
 			goals:     cfg.Goals,
 			commands:  cfg.Commands,
 			rows:      cfg.Rows,
@@ -350,6 +351,7 @@ func takeContext(request, server context.Context) (context.Context, context.Canc
 // service implements the Engine RPCs over commands, and its archive RPCs over rows. steps, when set, names the step ids
 // the engine refuses.
 type service struct {
+	threads   enginev1connect.ServiceThreadsHandler
 	goals     *Goals
 	ownerPeer func(context.Context) bool
 	commands  Commands
@@ -401,8 +403,10 @@ func (s *service) Start(
 	id, err := s.commands.Start(ctx, StartRequest{
 		Goal:          req.Msg.Goal,
 		OwnerVerified: s.ownerPeer != nil && s.ownerPeer(ctx),
-		Dir:           cmp.Or(req.Msg.GetPageDir(), req.Msg.GetDir()),
-		PageFolder:    req.Msg.GetPageDir() != "",
+		Dir:           cmp.Or(req.Msg.GuardedDir, req.Msg.PageDir, req.Msg.Dir),
+		PageFolder:    req.Msg.GuardedDir != "" || req.Msg.PageDir != "",
+		project:       projectGuard{expected: req.Msg.ExpectedRepositoryId, threads: s.threads},
+		ExactModel:    req.Msg.ExactModel,
 		Prompt:        req.Msg.GetPrompt(),
 		Harness:       req.Msg.GetHarness(),
 		Model:         req.Msg.GetModel(),

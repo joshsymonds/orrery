@@ -10,6 +10,8 @@ import (
 	"sync"
 	"time"
 
+	"golang.org/x/sync/singleflight"
+
 	fleetv1 "github.com/joshsymonds/vada/internal/gen/vada/fleet/v1"
 	"github.com/joshsymonds/vada/internal/holder"
 	"github.com/joshsymonds/vada/internal/holderhost"
@@ -76,7 +78,8 @@ type AgentConfig struct {
 // Agent runs the host work of this machine's holders: Answer runs the work that needs no connection, and Follow the
 // work that follows a holder's stdout.
 type Agent struct {
-	cfg AgentConfig
+	cfg          AgentConfig
+	modelQueries singleflight.Group
 	// mu guards tenders.
 	mu sync.Mutex
 	// tenders holds the tender of each follow Work that is running, by the Work's id.

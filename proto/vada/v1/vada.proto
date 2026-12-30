@@ -568,6 +568,12 @@ message StartRequest {
 
   // The requested harness (claude or codex). Empty selects the default harness.
   string harness = 13;
+
+  // When set, dir must remain canonical and belong to this repository at admission.
+  string expected_repository_id = 14;
+
+  // When true, preserve the explicit harness and native model without registry substitution.
+  bool exact_model = 15;
 }
 
 // StartResponse carries the id of the started session.
@@ -1580,6 +1586,9 @@ message SendTextRequest {
   // controller's host while hosts.toml lists no other host, and is invalid_argument once one does. A name with no
   // agent is not_found. The call waits until the host answers or the client goes.
   string host = 3;
+
+  // When set, act only if the pane still belongs to this Vada session.
+  string expected_session = 4;
 }
 
 // SendTextResponse is the reply to a SendText.
@@ -1605,6 +1614,9 @@ message SendKeysRequest {
   // controller's host while hosts.toml lists no other host, and is invalid_argument once one does. A name with no
   // agent is not_found. The call waits until the host answers or the client goes.
   string host = 4;
+
+  // When set, act only if the pane still belongs to this Vada session.
+  string expected_session = 5;
 }
 
 // SendKeysResponse is the reply to a SendKeys.
@@ -1627,6 +1639,9 @@ message MarkSeenRequest {
   // controller's host while hosts.toml lists no other host, and is invalid_argument once one does. A name with no
   // agent is not_found. The call waits until the host answers or the client goes.
   string host = 3;
+
+  // When set, act only if the pane still belongs to this Vada session.
+  string expected_session = 4;
 }
 
 // MarkSeenResponse is the reply to a MarkSeen.
@@ -1645,6 +1660,9 @@ message PullQueuedRequest {
   // controller's host while hosts.toml lists no other host, and is invalid_argument once one does. A name with no
   // agent is not_found. The call waits until the host answers or the client goes.
   string host = 2;
+
+  // When set, act only if the pane still belongs to this Vada session.
+  string expected_session = 3;
 }
 
 // PullQueuedResponse is the reply to a PullQueued.
@@ -1688,6 +1706,9 @@ message ResolveProjectResponse {
 message HostStatusRequest {
   // Include the directory inventory for session creation. Ordinary status reads omit it.
   bool include_folders = 1;
+
+  // Project identities for suggested checkouts. Also includes folders.
+  bool include_checkouts = 2;
 }
 
 // HostStatusResponse carries the host's name and its stats.
@@ -1707,7 +1728,7 @@ message HostStatusResponse {
 
   // Configured default even when offline. Empty uses the controller.
   string default_host = 5;
-  // Opaque signed-in principal for client state, included with folder inventory.
+  // Opaque signed-in principal for client state, included even on ordinary polls.
   string owner_scope = 6;
 }
 

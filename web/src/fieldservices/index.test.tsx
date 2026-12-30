@@ -30,6 +30,20 @@ test("directory validation keeps machine and canonical path and fails closed on 
   await assert.rejects(resolveProject(clients, "second", "/unknown"));
 });
 
+test("superseding a directory lookup cancels the RPC and rejects a late identity", async () => {
+  const cancel = new AbortController();
+  let aborted = false;
+  const clients = createClients(createRouterTransport(router => router.service(Host, {
+    resolveProject: (_, context) => {
+      cancel.abort();
+      aborted = context.signal.aborted;
+      return { dir: "/old", repositoryId: "old" };
+    },
+  })));
+  await assert.rejects(resolveProject(clients, "first", "/old", cancel.signal));
+  assert.equal(aborted, true);
+});
+
 test("a slow host cannot overwrite a partial catalog, failed host or offline choice", async t => {
   const window = installTestDom();
   const container = document.createElement("div");

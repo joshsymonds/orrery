@@ -737,15 +737,46 @@ func (p *paneLocks) lock(id string) *sync.Mutex {
 	return mu
 }
 
+// checkPaneAction validates the pane number and any durable owner supplied by the caller.
+func checkPaneAction(ctx context.Context, tmux *tmuxctl.Client, id, expected string) error {
+	pane, err := checkPane(ctx, tmux, id)
+	if err != nil {
+		return paneRouteError(err)
+	}
+	return checkSession(pane.VadaID, expected)
+}
+
+func checkSession(current, expected string) error {
+	if expected != "" && current != expected {
+		return routeError{status: http.StatusConflict, message: "pane session changed"}
+	}
+	return nil
+}
+
+// A pane can change owners while an action waits for a lock. Legacy callers target only the pane number.
+func recheckSession(ctx context.Context, tmux *tmuxctl.Client, id, expected string) error {
+	if expected == "" {
+		return nil
+	}
+	current, _, err := tmux.PaneOption(ctx, id, protocol.OptionID)
+	if err != nil {
+		return internalError(err)
+	}
+	return checkSession(current, expected)
+}
+
 // sendText sends text to pane id as `vada send --text` does: typed into a Claude pane showing its input box, else
 // pasted, then Enter. The send holds the pane's lock, so two texts to one pane never interleave. A pane whose Claude no
 // longer runs is 409 and is sent nothing, and a tmux failure is internalError. The caller has checked that the pane
 // exists.
-func sendText(ctx context.Context, tmux *tmuxctl.Client, locks *paneLocks, id, text string) error {
+func sendText(ctx context.Context, tmux *tmuxctl.Client, locks *paneLocks, id, text, expected string) error {
 	mu := locks.lock(id)
 	mu.Lock()
+	defer mu.Unlock()
+	if err := recheckSession(ctx, tmux, id, expected); err != nil {
+		return err
+	}
 	err := cli.Send(ctx, tmux, []string{flagPane, id, "--text", text}, io.Discard)
-	mu.Unlock()
 	switch {
 	case errors.Is(err, cli.ErrClaudeGone):
 		return claudeGoneError()
@@ -764,7 +795,14 @@ func claudeGoneError() routeError {
 // on the pane's question: when that question does not match, nothing is sent and the answer is 409. A pane whose Claude
 // no longer runs is 409 too, and is sent nothing. An empty key list is 400. A tmux failure is internalError. The caller
 // has checked that the pane exists.
-func sendKeys(ctx context.Context, tmux *tmuxctl.Client, id string, keys []string, expectQuestion *string) error {
+func sendKeys(
+	ctx context.Context,
+	tmux *tmuxctl.Client,
+	id string,
+	keys []string,
+	expectQuestion *string,
+	expected string,
+) error {
 	if len(keys) == 0 {
 		return routeError{status: http.StatusBadRequest, message: badRequestMessage}
 	}
@@ -775,6 +813,9 @@ func sendKeys(ctx context.Context, tmux *tmuxctl.Client, id string, keys []strin
 	// The -- ends flag parsing, so a key spelled like a flag is typed into the pane as a key.
 	args = append(args, "--keys", "--")
 	args = append(args, keys...)
+	if err := recheckSession(ctx, tmux, id, expected); err != nil {
+		return err
+	}
 	switch err := cli.Send(ctx, tmux, args, io.Discard); {
 	case errors.Is(err, cli.ErrQuestionRefused):
 		return routeError{status: http.StatusConflict, message: "question refused"}
@@ -799,17 +840,21 @@ func markPaneSeen(
 	report cli.SeenReporter,
 	id string,
 	readUpTo *int64,
+	expected string,
 ) error {
 	if readUpTo != nil && *readUpTo < 0 {
 		return routeError{status: http.StatusBadRequest, message: badRequestMessage}
 	}
 	mu := locks.lock(id)
 	mu.Lock()
+	defer mu.Unlock()
+	if err := recheckSession(ctx, tmux, id, expected); err != nil {
+		return err
+	}
 	seen, err := markSeen(ctx, tmux, id, readUpTo)
 	if err == nil && report != nil && seen > 0 {
 		err = report(id, seen)
 	}
-	mu.Unlock()
 	if err != nil {
 		return internalError(err)
 	}
@@ -896,20 +941,20 @@ func unregisterSubscription(store *push.Store, endpoint string) error {
 
 // checkPane returns the pane tmux lists with id. It returns errMalformedPaneID unless id is % followed by
 // digits, and errPaneNotFound unless tmux lists a pane with id. Any other failure is the wrapped tmux error.
-func checkPane(ctx context.Context, tmux *tmuxctl.Client, id string) (protocol.Pane, error) {
+func checkPane(ctx context.Context, tmux *tmuxctl.Client, id string) (tmuxctl.Listed, error) {
 	if !validPaneID(id) {
-		return protocol.Pane{}, errMalformedPaneID
+		return tmuxctl.Listed{}, errMalformedPaneID
 	}
-	panes, err := tmux.ListPanes(ctx)
+	panes, err := tmux.List(ctx)
 	if err != nil {
-		return protocol.Pane{}, fmt.Errorf("server: list panes: %w", err)
+		return tmuxctl.Listed{}, fmt.Errorf("server: list panes: %w", err)
 	}
 	for _, pane := range panes {
 		if pane.ID == id {
 			return pane, nil
 		}
 	}
-	return protocol.Pane{}, errPaneNotFound
+	return tmuxctl.Listed{}, errPaneNotFound
 }
 
 // validPaneID reports whether id is % followed by one or more decimal digits.

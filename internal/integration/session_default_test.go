@@ -107,9 +107,7 @@ func TestSessionDefaultPlacement(t *testing.T) {
 	localID := strings.TrimSpace(local.stdout)
 	p.waitForBlock(t, localID, "fake reply 1")
 	const named = "2234567890abcdef1234567890abcdef"
-	if err := send(named, "destination", dir); err != nil {
-		t.Fatal(err)
-	}
+	checkFieldStart(t, host, control, named, dir, keys["destination"])
 	p.waitForBlock(t, named, "fake reply 1")
 	stepID := p.defaultStep(t, daemon, localID)
 	witness, err := os.ReadFile(filepath.Join(dir, "peers"))

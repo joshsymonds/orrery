@@ -3,7 +3,9 @@ package server_test
 import (
 	"context"
 	"path/filepath"
+	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"connectrpc.com/connect"
@@ -15,12 +17,13 @@ import (
 	"github.com/joshsymonds/vada/internal/store"
 )
 
-type directoryProjection struct{}
+type directoryProjection struct{ calls atomic.Int32 }
 
-func (directoryProjection) Project(
+func (p *directoryProjection) Project(
 	_ context.Context,
 	req *connect.Request[engine.ProjectRequest],
 ) (*connect.Response[engine.ProjectResponse], error) {
+	p.calls.Add(1)
 	out := new(engine.ProjectResponse)
 	for _, d := range req.Msg.Directories {
 		key := d.Host + "-" + filepath.Base(d.Dir)
@@ -42,12 +45,13 @@ func TestHostDiscovery(t *testing.T) {
 	makeHostFolder(t, filepath.Join(repo, ".git"))
 	startRootedHost(t, rig, root)
 	rig.awaitHost(t)
+	home := t.TempDir()
 	client := hostClient(t, statusHandler(t, server.Config{
 		HostName: routingController,
 		Hosts:    []string{routingHost},
 		Fleet:    rig.fleet,
-		Home:     t.TempDir(),
-		Threads:  directoryProjection{},
+		Home:     home,
+		Threads:  &directoryProjection{},
 	}))
 	for _, host := range []string{"", "missing"} {
 		_, err := client.ConversationModels(t.Context(), connect.NewRequest(&v1.ConversationModelsRequest{Host: host}))
@@ -74,6 +78,17 @@ func TestHostDiscovery(t *testing.T) {
 	if err != nil || resolved.Msg.Dir != resolvedPath(t, dir) || resolved.Msg.RepositoryId != routingHost+"-app" {
 		t.Fatalf("manual path: %v %v", resolved, err)
 	}
+	local, err := client.ResolveProject(
+		t.Context(),
+		connect.NewRequest(&v1.ResolveProjectRequest{Host: routingController, Dir: home}),
+	)
+	if err != nil || local.Msg.Dir != resolvedPath(t, home) {
+		t.Fatalf("controller home: %v %v", local, err)
+	}
+	_, err = client.ResolveProject(t.Context(), connect.NewRequest(&v1.ResolveProjectRequest{Dir: home}))
+	if connect.CodeOf(err) != connect.CodeInvalidArgument {
+		t.Fatalf("empty host with valid home: %v", err)
+	}
 	for _, host := range []string{routingHost, routingController, "", "unknown"} {
 		_, err = client.ResolveProject(
 			t.Context(),
@@ -92,6 +107,7 @@ func TestHostCheckoutInventory(t *testing.T) {
 		Checkouts: map[string]string{"/work/empty": "/work/empty", "/hidden": "/hidden"},
 	}
 	path := seedReports(t, storedReport{host: statusHostB, heard: reportNow(), heartbeat: beat})
+	projection := new(directoryProjection)
 	client := hostClient(
 		t,
 		statusHandler(
@@ -99,24 +115,32 @@ func TestHostCheckoutInventory(t *testing.T) {
 			server.Config{
 				HostName: routingController,
 				Hosts:    []string{statusHostB},
-				Threads:  directoryProjection{},
+				Threads:  projection,
 				Sessions: store.NewReader(path),
 				Now:      reportNow,
 			},
 		),
 	)
-	read := func() *v1.HostStatusResponse {
+	read := func(msg *v1.HostStatusRequest) *v1.HostStatusResponse {
 		t.Helper()
-		res, err := client.Status(t.Context(), connect.NewRequest(&v1.HostStatusRequest{IncludeFolders: true}))
+		res, err := client.Status(t.Context(), connect.NewRequest(msg))
 		if err != nil {
 			t.Fatal(err)
 		}
 		return res.Msg
 	}
-	first := read()
-	if first.OwnerScope == "" || first.OwnerScope != read().OwnerScope ||
-		strings.Contains(first.String(), allowedLogin) {
-		t.Fatal(first)
+	poll := read(&v1.HostStatusRequest{}).Hosts[1]
+	if len(poll.Folders) != 0 || len(poll.Checkouts) != 0 || projection.calls.Load() != 0 {
+		t.Errorf("ordinary poll: %v, calls %d", poll, projection.calls.Load())
+	}
+	want := []string{"/work", "/work/empty", "/work/ordinary"}
+	legacy := read(&v1.HostStatusRequest{IncludeFolders: true}).Hosts[1]
+	if !slices.Equal(legacy.Folders, want) || len(legacy.Checkouts) != 0 || projection.calls.Load() != 0 {
+		t.Errorf("folders only: %v, calls %d", legacy, projection.calls.Load())
+	}
+	first := read(&v1.HostStatusRequest{IncludeCheckouts: true})
+	if !slices.Equal(first.Hosts[1].Folders, want) || projection.calls.Load() != 1 {
+		t.Errorf("checkout inventory: %v, calls %d", first, projection.calls.Load())
 	}
 	got := first.Hosts[1].Checkouts
 	if len(got) != 1 || got[0].Dir != "/work/empty" || got[0].RepositoryId != statusHostB+"-empty" {

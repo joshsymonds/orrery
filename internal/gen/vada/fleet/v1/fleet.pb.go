@@ -926,6 +926,9 @@ type Work struct {
 	// The controller's inbox id of the item, in decimal. A host-work item, one of the kinds from launch on, has the id 'h'
 	// followed by decimal: the controller holds that id in memory and never stores it.
 	Id string `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	// On Take, carry a session-guarded action's pane number only here.
+	// Older hosts see an invalid empty pane instead of ignoring the guard.
+	GuardedPane string `protobuf:"bytes,82,opt,name=guarded_pane,json=guardedPane,proto3" json:"guarded_pane,omitempty"`
 	// The kind of work the item asks the host to do.
 	//
 	// Types that are valid to be assigned to Kind:
@@ -995,6 +998,13 @@ func (*Work) Descriptor() ([]byte, []int) {
 func (x *Work) GetId() string {
 	if x != nil {
 		return x.Id
+	}
+	return ""
+}
+
+func (x *Work) GetGuardedPane() string {
+	if x != nil {
+		return x.GuardedPane
 	}
 	return ""
 }
@@ -7168,9 +7178,10 @@ const file_vada_fleet_v1_fleet_proto_rawDesc = "" +
 	"\x19vada/fleet/v1/fleet.proto\x12\rvada.fleet.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x1dvada/engine/v1/delivery.proto\x1a\x1dvada/engine/v1/commands.proto\x1a\x12vada/v1/vada.proto\"\r\n" +
 	"\vTakeRequest\"7\n" +
 	"\fTakeResponse\x12'\n" +
-	"\x04work\x18\x01 \x01(\v2\x13.vada.fleet.v1.WorkR\x04work\"\x95\x0e\n" +
+	"\x04work\x18\x01 \x01(\v2\x13.vada.fleet.v1.WorkR\x04work\"\xb8\x0e\n" +
 	"\x04Work\x12\x0e\n" +
-	"\x02id\x18\x01 \x01(\tR\x02id\x120\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12!\n" +
+	"\fguarded_pane\x18R \x01(\tR\vguardedPane\x120\n" +
 	"\x06screen\x18\x03 \x01(\v2\x16.vada.v1.ScreenRequestH\x00R\x06screen\x12B\n" +
 	"\fconversation\x18\x04 \x01(\v2\x1c.vada.v1.ConversationRequestH\x00R\fconversation\x127\n" +
 	"\tsend_text\x18\x05 \x01(\v2\x18.vada.v1.SendTextRequestH\x00R\bsendText\x127\n" +
