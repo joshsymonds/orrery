@@ -98,11 +98,12 @@ func (s hostServer) Status(
 		return nil, connectError(err)
 	}
 	var scope string
-	if req.Msg.GetIncludeFolders() {
-		if login := req.Header().Get(HeaderLogin); login != "" {
-			scope = fmt.Sprintf("%x", sha256.Sum256([]byte("field/"+login)))
-		}
-		if folderErr := s.addFolders(ctx, entries); folderErr != nil {
+	if login := req.Header().Get(HeaderLogin); login != "" {
+		scope = fmt.Sprintf("%x", sha256.Sum256([]byte("field/"+login)))
+	}
+	checkouts := req.Msg.GetIncludeCheckouts()
+	if req.Msg.GetIncludeFolders() || checkouts {
+		if folderErr := s.addFolders(ctx, entries, checkouts); folderErr != nil {
 			return nil, folderErr
 		}
 	}
@@ -115,7 +116,7 @@ func (s hostServer) Status(
 	}), nil
 }
 
-func (s hostServer) addFolders(ctx context.Context, entries []*v1.HostEntry) error {
+func (s hostServer) addFolders(ctx context.Context, entries []*v1.HostEntry, checkouts bool) error {
 	var dirs []*enginev1.ProjectDirectory
 	reports, readErr := hostReports(ctx, s.reader)
 	if readErr != nil {
@@ -129,6 +130,9 @@ func (s hostServer) addFolders(ctx context.Context, entries []*v1.HostEntry) err
 		paths := slices.Concat(beat.GetRoots(), beat.GetFolders())
 		slices.Sort(paths)
 		entry.Folders = slices.Compact(paths)
+		if !checkouts {
+			continue
+		}
 		for _, dir := range entry.Folders {
 			if beat.GetCheckouts()[dir] != "" {
 				dirs = append(dirs, &enginev1.ProjectDirectory{Host: entry.Name, Dir: dir})
