@@ -31,6 +31,8 @@ type PlacementInput struct {
 
 // SessionPlacement retains the checkpoint independently of the latest requested move.
 type SessionPlacement struct {
+	InstructionSeq       int64            `json:"instructionSeq,omitempty"`
+	RequestDigest        []byte           `json:"requestDigest,omitempty"`
 	PlacementReason      string           `json:"-"`
 	Seq                  int64            `json:"-"`
 	State                string           `json:"-"`
@@ -104,12 +106,38 @@ func (op SavePlacement) applyEngine(ctx context.Context, q *sqlcgen.Queries, now
 	if prev.Seq != p.Seq {
 		return errors.New("stale placement cursor")
 	}
+	if failure := p.checkInstruction(ctx, q, prev); failure != nil {
+		return failure
+	}
 	if op.Switch {
 		if failure := p.switchHost(ctx, q, now); failure != nil {
 			return failure
 		}
 	}
 	return appendEnginePayload(ctx, q, p.ID, "session_placement", p, now)
+}
+
+func (p *SessionPlacement) checkInstruction(
+	ctx context.Context,
+	q *sqlcgen.Queries,
+	prev sqlcgen.LatestPlacementRow,
+) error {
+	if len(p.RequestDigest) == 0 {
+		return nil
+	}
+	var prior SessionPlacement
+	if prev.Seq != 0 {
+		if err := json.Unmarshal([]byte(prev.Payload), &prior); err != nil {
+			return fmt.Errorf("read move instruction: %w", err)
+		}
+	}
+	if p.Generation != prior.Generation {
+		seq, _, err := designInstruction(ctx, q, p.ID)
+		if err != nil || seq != p.InstructionSeq || seq <= prior.InstructionSeq {
+			return errors.New("owner instruction changed before recording the move")
+		}
+	}
+	return nil
 }
 
 func (p *SessionPlacement) switchHost(ctx context.Context, q *sqlcgen.Queries, now time.Time) error {

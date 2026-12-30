@@ -14,6 +14,18 @@ recorded, the Step owns the outcome and cannot be launched again by a placement 
 Design, including a draft at generation zero, to another configured host. The controller's
 own name selects local execution. Check the destination's roots before moving.
 
+In the originating conversation, say “Move Design list to build.” The conversation reads
+`delivery_inspect` first. With generation 1 and version 18 its `delivery_control` call looks like this.
+
+```json
+{"designId":"list","generation":1,"expectedVersion":18,"operationId":"place-on-build",
+ "ownerInstruction":"Move Design list to build.","moveHost":"build"}
+```
+
+An explicit move names the configured host. If the Design changed, inspect again and check the decision
+against what changed. To move the chat itself use [session placement](../session-placement.md).
+The private command remains available.
+
 ```sh
 vada delivery move list --host build
 echo '{"designId":"list","part":"index"}' | vada delivery inspect

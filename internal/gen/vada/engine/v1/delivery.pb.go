@@ -1396,6 +1396,9 @@ func (x *DesignPlacement) GetReason() string {
 
 type ControlRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
+	// Conversation only. Cite the latest verified message and the inspected Design version.
+	OwnerInstruction string `protobuf:"bytes,62,opt,name=owner_instruction,json=ownerInstruction,proto3" json:"owner_instruction,omitempty"`
+	ExpectedVersion  int64  `protobuf:"varint,63,opt,name=expected_version,json=expectedVersion,proto3" json:"expected_version,omitempty"`
 	// On explicit rebind, the owner has assessed this version's checks as still applicable.
 	PreserveChecksFrom string `protobuf:"bytes,43,opt,name=preserve_checks_from,json=preserveChecksFrom,proto3" json:"preserve_checks_from,omitempty"`
 	OperationId        string `protobuf:"bytes,1,opt,name=operation_id,json=operationId,proto3" json:"operation_id,omitempty"`
@@ -1455,6 +1458,20 @@ func (x *ControlRequest) ProtoReflect() protoreflect.Message {
 // Deprecated: Use ControlRequest.ProtoReflect.Descriptor instead.
 func (*ControlRequest) Descriptor() ([]byte, []int) {
 	return file_vada_engine_v1_delivery_proto_rawDescGZIP(), []int{11}
+}
+
+func (x *ControlRequest) GetOwnerInstruction() string {
+	if x != nil {
+		return x.OwnerInstruction
+	}
+	return ""
+}
+
+func (x *ControlRequest) GetExpectedVersion() int64 {
+	if x != nil {
+		return x.ExpectedVersion
+	}
+	return 0
 }
 
 func (x *ControlRequest) GetPreserveChecksFrom() string {
@@ -15682,8 +15699,10 @@ const file_vada_engine_v1_delivery_proto_rawDesc = "" +
 	"\x04host\x18\x01 \x01(\tR\x04host\x12#\n" +
 	"\robserved_host\x18\x02 \x01(\tR\fobservedHost\x12\x16\n" +
 	"\x06status\x18\x03 \x01(\tR\x06status\x12\x16\n" +
-	"\x06reason\x18\x04 \x01(\tR\x06reason\"\xf5\b\n" +
-	"\x0eControlRequest\x120\n" +
+	"\x06reason\x18\x04 \x01(\tR\x06reason\"\xcd\t\n" +
+	"\x0eControlRequest\x12+\n" +
+	"\x11owner_instruction\x18> \x01(\tR\x10ownerInstruction\x12)\n" +
+	"\x10expected_version\x18? \x01(\x03R\x0fexpectedVersion\x120\n" +
 	"\x14preserve_checks_from\x18+ \x01(\tR\x12preserveChecksFrom\x12!\n" +
 	"\foperation_id\x18\x01 \x01(\tR\voperationId\x12\x1b\n" +
 	"\tdesign_id\x18\x02 \x01(\tR\bdesignId\x12\x1e\n" +

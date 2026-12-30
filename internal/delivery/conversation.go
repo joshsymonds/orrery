@@ -212,8 +212,8 @@ func (c *Controller) ownDesigns(ctx context.Context, actor string) (*connect.Res
 	return connect.NewResponse(out), nil
 }
 
-// ReadDesign scopes every read, including the index, to the originating conversation. The release queue of such a
-// Design also names the other Designs that compete for its target.
+// ReadDesign scopes ordinary reads to the originating conversation. A named
+// handoff can also inspect the revision needed to attach an unbound Design.
 func (c *Controller) ReadDesign(
 	ctx context.Context,
 	r *connect.Request[v1.ReadDesignRequest],
@@ -240,6 +240,15 @@ func (c *Controller) ReadDesign(
 	if err != nil {
 		return nil, err
 	}
+	return c.conversationPart(ctx, s, actor, m)
+}
+
+func (c *Controller) conversationPart(
+	ctx context.Context, s *state, actor string, m *v1.ReadDesignRequest,
+) (*connect.Response[v1.ReadDesignResponse], error) {
+	if m.Part == handoffPart && !m.Await {
+		return c.handoffView(ctx, s, actor)
+	}
 	if s.record.Conversation != actor {
 		return nil, denied("select a Design from this conversation")
 	}
@@ -251,6 +260,10 @@ func (c *Controller) ReadDesign(
 		return nil, invalid("await deliberation")
 	}
 	req := &v1.InspectRequest{DesignId: m.DesignId, Part: part, Id: m.Id, Await: m.Await}
+	switch part {
+	case environmentPart, attemptPart, batchPart, pressurePart:
+		return c.readExecution(ctx, s, req)
+	}
 	view, err := c.view(ctx, s, "", req)
 	if errors.Is(err, errAwait) && m.Await {
 		view, err = c.inspect(ctx, "", req)
@@ -276,13 +289,22 @@ func (c *Controller) instruction(ctx context.Context, s *state, actor, words str
 	if s.version != 0 && s.record.Conversation != actor {
 		return "", denied("choose a new Design ID or use the originating conversation")
 	}
+	return c.sessionInstruction(ctx, s, actor, words, synthesis, true)
+}
+
+func (c *Controller) sessionInstruction(
+	ctx context.Context,
+	s *state,
+	actor, words string,
+	synthesis, allowPrivate bool,
+) (string, error) {
 	seq, text, err := c.db.DesignInstruction(ctx, actor)
 	if err != nil {
 		return "", fmt.Errorf("check owner instruction: %w", err)
 	}
 	// A private Director message can authorize a decision only while the
 	// conversation has no later owner instruction.
-	if actor == s.DirectorSession && actor != "" && seq == s.record.InstructionSeq {
+	if allowPrivate && actor == s.DirectorSession && actor != "" && seq == s.record.InstructionSeq {
 		if source, failure := s.directorInstruction(actor, words); failure == nil {
 			return source, nil
 		}

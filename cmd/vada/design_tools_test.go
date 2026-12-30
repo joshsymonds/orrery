@@ -27,6 +27,12 @@ func TestConversationDesignTools(t *testing.T) {
 			"designId",
 			enginev1connect.DesignsSubmitDesignsProcedure,
 		},
+		{
+			"delivery_control",
+			`{"designId":"list","operationId":"hold","generation":2,"expectedVersion":8,"ownerInstruction":"Pause list","execution":"EXECUTION_INTENT_PAUSED"}`,
+			"expectedVersion",
+			enginev1connect.DeliveryControlProcedure,
+		},
 		{"delivery_inspect", `{}`, "designId", enginev1connect.DesignsReadDesignProcedure},
 		{
 			"delivery_inspect",

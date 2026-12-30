@@ -15,6 +15,8 @@ import (
 
 // The JSON Schema key of a type, and the types of the objects and strings of a delivery request.
 const (
+	controlName     = "ControlRequest"
+	observeField    = "observe"
 	runCommandName  = "RunCommandRequest"
 	rolloutField    = "rollout"
 	audienceSource  = "source"
@@ -72,6 +74,7 @@ func deliveryRequired() map[protoreflect.Name][]string {
 	const explanation = "explanation"
 	return map[protoreflect.Name][]string{
 		runCommandName:         {operationField},
+		controlName:            {operationField, designIDField, generationField, "expectedVersion"},
 		"SubmitDesignsRequest": {"designs"},
 		"ProjectExcerpt":       {"path", "quote"},
 		"DesignReviewRequest":  {"ownerWords"},
@@ -228,7 +231,10 @@ func messageSchema(message protoreflect.MessageDescriptor, role string) (map[str
 	schema := map[string]any{
 		typeKey: objectType, "properties": properties, "required": required, "additionalProperties": false,
 	}
-	if message.Oneofs().Len() > 0 {
+	if message.Name() == controlName {
+		const actionAndOptions = 3 // One action plus ownerInstruction and preserveChecksFrom.
+		schema["minProperties"], schema["maxProperties"] = len(required)+1, len(required)+actionAndOptions
+	} else if message.Oneofs().Len() > 0 {
 		schema["minProperties"], schema["maxProperties"] = len(required)+1, len(required)+1
 	}
 	return schema, nil
@@ -322,7 +328,9 @@ func valueSchema(field protoreflect.FieldDescriptor) (map[string]any, error) {
 			return map[string]any{enumKey: deliveryParts()}, nil
 		}
 		if field.FullName() == "vada.engine.v1.ReadDesignRequest.part" {
-			return map[string]any{enumKey: append(designParts(), draftRole)}, nil
+			return map[string]any{
+				enumKey: append(designParts(), draftRole, "handoff", "environment", "attempt", "batch", "pressure"),
+			}, nil
 		}
 		return map[string]any{typeKey: stringType}, nil
 	case protoreflect.BoolKind:
@@ -416,6 +424,8 @@ func offered(role, name string) bool {
 // session without a role hint leaves out what only some roles decide, so that it stays small.
 func hidden(message protoreflect.MessageDescriptor, field, role string) bool {
 	switch message.Name() {
+	case controlName, "ProjectRecipe":
+		return !controlInput(string(message.Name()), field)
 	case runCommandName:
 		return !commandField(role, field)
 	case "Schedule":
@@ -502,7 +512,7 @@ func sharedForm(key string, nested, repeated map[string]any) string {
 	case name != "":
 	case key == subjectField:
 		name = key
-	case key == "observe" || key == findingField && nested["properties"] != nil:
+	case key == observeField || key == findingField && nested["properties"] != nil:
 		name = evidenceField
 	}
 	return name
@@ -556,7 +566,7 @@ func shareCopies(schema map[string]any, inFinding bool) {
 			shareCopies(nested, true)
 		case answerKey:
 			schema[key] = map[string]any{refKey: "#/properties/ask"}
-		case "observe":
+		case observeField:
 			schema[key] = map[string]any{refKey: "#/properties/finding"}
 		case "accounted":
 			nested[itemsKey] = map[string]any{refKey: "#/properties/retain"}

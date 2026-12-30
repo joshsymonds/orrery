@@ -70,6 +70,38 @@ func (s *Store) SaveDeliveryVersion(
 	history []byte,
 	outputs map[string][]byte,
 ) error {
+	return s.SaveDeliveryDecision(ctx, record, history, outputs, nil)
+}
+
+// DeliveryInstruction identifies the verified prompt used by a pending decision.
+type DeliveryInstruction struct {
+	Session string
+	Seq     int64
+}
+
+func (instruction *DeliveryInstruction) check(ctx context.Context, queries *sqlcgen.Queries) error {
+	if instruction == nil {
+		return nil
+	}
+	seq, _, err := designInstruction(ctx, queries, instruction.Session)
+	if err != nil {
+		return err
+	}
+	if seq == 0 || seq != instruction.Seq {
+		return fmt.Errorf("%w: owner instruction changed before commit", ErrDeliveryConflict)
+	}
+	return nil
+}
+
+// SaveDeliveryDecision also checks the owner's instruction within the write
+// transaction, so an interrupt, withdrawal or newer prompt can supersede it.
+func (s *Store) SaveDeliveryDecision(
+	ctx context.Context,
+	record DeliveryRecord,
+	history []byte,
+	outputs map[string][]byte,
+	instruction *DeliveryInstruction,
+) error {
 	if record.ID == "" {
 		return fmt.Errorf("delivery: %w", ErrEmptyRowID)
 	}
@@ -81,6 +113,9 @@ func (s *Store) SaveDeliveryVersion(
 		record.Data = []byte{}
 	}
 	return s.write(ctx, func(queries *sqlcgen.Queries) error {
+		if failure := instruction.check(ctx, queries); failure != nil {
+			return failure
+		}
 		var saved int64
 		var err error
 		if record.Version == 1 {
@@ -135,7 +170,11 @@ func (s *Store) DeliveryOutput(ctx context.Context, design, observation string) 
 // DesignInstruction identifies the latest owner message in an ordinary conversation.
 // Engine events, step results and withdrawn messages cannot supply a decision.
 func (s *Store) DesignInstruction(ctx context.Context, session string) (int64, string, error) {
-	row, err := sqlcgen.New(s.read).LatestDesignInstruction(ctx, session)
+	return designInstruction(ctx, sqlcgen.New(s.read), session)
+}
+
+func designInstruction(ctx context.Context, q *sqlcgen.Queries, session string) (int64, string, error) {
+	row, err := q.LatestDesignInstruction(ctx, session)
 	if errors.Is(err, sql.ErrNoRows) {
 		return 0, "", nil
 	}

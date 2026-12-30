@@ -25,6 +25,7 @@ var errMoving = fmt.Errorf("%w: waiting for session placement", ErrSessionBusy)
 
 // MoveRequest names the generation the owner inspected and a retry-stable operation.
 type MoveRequest struct {
+	instruction                         string
 	ID, Host, Harness, Model, Operation string
 	ExpectedGeneration                  int64
 }
@@ -147,8 +148,11 @@ func (m *Manager) Move(ctx context.Context, r MoveRequest) (store.SessionPlaceme
 	if err != nil {
 		return empty, err
 	}
+	if failure := m.moveInstruction(ctx, &p, r); failure != nil {
+		return empty, failure
+	}
 	if p.Operation == r.Operation {
-		if r.Host != p.Desired.Host || r.Harness != p.RequestHarness || r.Model != p.RequestModel {
+		if !r.matchesPlacement(p) {
 			return empty, errors.New("operation already used for different placement")
 		}
 		return p, nil

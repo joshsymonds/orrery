@@ -2,7 +2,8 @@ package delivery
 
 import (
 	"strings"
-	"unicode"
+
+	"github.com/joshsymonds/vada/internal/delivery/ownerintent"
 )
 
 // The decision supplies a verbatim clause, never a paraphrase or an
@@ -62,7 +63,7 @@ func checkInstruction(clause, target string) bool {
 			return false
 		}
 	}
-	return !reportedClause(strings.Join(tokens, " "))
+	return !ownerintent.Reported(strings.Join(tokens, " "))
 }
 
 func questionPrefix(before string) bool {
@@ -85,37 +86,7 @@ func questionSuffix(intent, after string) bool {
 	return tail == "" || strings.HasSuffix(tail, "?")
 }
 
-func reportedClause(clause string) bool {
-	// A reporting verb may introduce the instruction with a colon.
-	normalized := " " + strings.ToLower(strings.ReplaceAll(clause, ": ", " ")) + " "
-	for _, cue := range []string{" said ", " wrote ", " asked me to ", " example:", " example ", " or the other ", " told me to "} {
-		if strings.Contains(normalized, cue) {
-			return true
-		}
-	}
-	return false
-}
-
-// The model judges meaning. Delimited quotations and examples cannot be
-// evidence of a direct instruction, even if the model treats them as one.
-func quotedTurn(words string) bool {
-	if strings.ContainsAny(words, "\"“”`‘«»「」『』") {
-		return true
-	}
-	for line := range strings.Lines(words) {
-		if strings.HasPrefix(strings.TrimSpace(line), ">") {
-			return true
-		}
-	}
-	var previous rune
-	for _, r := range words {
-		if (r == '\'' || r == '’') && !unicode.IsLetter(previous) && !unicode.IsDigit(previous) {
-			return true
-		}
-		previous = r
-	}
-	return false
-}
+func quotedTurn(words string) bool { return ownerintent.Quoted(words) }
 
 func unquoteTarget(intent, target string) string {
 	return replaceQuotedTarget(intent, target, target)

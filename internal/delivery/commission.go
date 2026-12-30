@@ -583,11 +583,16 @@ func (c *Controller) Control(
 	ctx context.Context,
 	r *connect.Request[v1.ControlRequest],
 ) (*connect.Response[v1.ControlResponse], error) {
-	if err := c.authorize(ctx, ""); err != nil {
+	actor := owner
+	conversation := r.Header().Get(protocol.HeaderSession) != ""
+	if conversation {
+		id, err := c.conversation(ctx, r.Header())
+		if err != nil {
+			return nil, err
+		}
+		actor = id
+	} else if err := c.authorize(ctx, ""); err != nil {
 		return nil, err
-	}
-	if r.Header().Get(protocol.HeaderSession) != "" {
-		return nil, denied("only the owner can control execution")
 	}
 	m := r.Msg
 	if m.GetEnvironment() != nil {
@@ -595,22 +600,27 @@ func (c *Controller) Control(
 		defer c.profileMu.Unlock()
 	}
 	out := new(v1.ControlResponse)
-	err := c.write(ctx, owner, m, out, func(s *state) error {
+	err := c.write(ctx, actor, m, out, func(s *state) error {
 		draftControl := s.Draft != nil &&
 			(m.GetMoveHost() != "" || m.GetExecution() == withdrawn || s.invocation(m.GetStop()).GetReviewTask().GetDraft() != "")
 		if s.Generation != m.Generation || s.Generation == 0 && !draftControl {
 			return stale("unknown Design revision")
 		}
-		if err := c.control(ctx, s, m, out); err != nil {
+		decision := proto.CloneOf(m)
+		if conversation {
+			if err := c.conversationControl(ctx, s, actor, decision, out); err != nil {
+				return err
+			}
+		} else if err := c.control(ctx, s, decision, out); err != nil {
 			return err
 		}
 		out.Version = s.version + 1
 		c.history(
 			s,
-			owner,
+			actor,
 			m.OperationId,
-			actionName(m),
-			controlDetail(m),
+			actionName(decision),
+			controlDetail(decision),
 			subject(designKind, s.id),
 		)
 		return nil
