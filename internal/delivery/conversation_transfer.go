@@ -101,7 +101,7 @@ func handoffName(address string) (string, bool) {
 	}
 	for _, kind := range []string{"chat ", "session ", "conversation "} {
 		if name, ok := strings.CutPrefix(strings.TrimPrefix(strings.TrimPrefix(address, "the "), "other "), kind); ok {
-			if called, ok := strings.CutPrefix(name, "called "); ok {
+			if called, found := strings.CutPrefix(name, "called "); found {
 				return called, false
 			}
 			return strings.TrimPrefix(name, "named "), false
