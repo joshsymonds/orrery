@@ -8,16 +8,17 @@ Moving the conversation that submitted it leaves its execution policy alone.
 When adding a project, open its [Shipper](shipping.md#talking-to-the-shipper) and the
 [Scheduler](fleet-scheduling.md) before the first Design. Ask what they found and what still needs
 a decision. One reply to the project Shipper can cover both. For example, “Prefer workstation for
-this project with a $0 scheduling cap. Ship to staging after acceptance, exclude production, check
-the running version and restore the previous build if that check fails.” Use the actual host and
+this project. Keep private inputs there. Ship to staging after acceptance, exclude production,
+check the running version and restore the previous build if that check fails.” Use the actual host and
 destination names. Inspect both saved decisions in the reply. Opening a checkout and reading
 project guidance grant nothing.
 
-A preference gives the project priority on that host. Other eligible hosts retain their existing
-access to private inputs. Before running private work, check the [scheduling permissions](fleet-scheduling.md#migrating-existing-projects)
-and ask the Director to inspect the [source profile](durable-execution.md#execution-settings).
-To restrict additional private input destinations, tell the Director which binding hosts to keep
-or ask to revoke them all. Check the updated profile before resuming.
+A preference gives the project priority on that host. “Keep private inputs there” separately
+restricts new direct and scheduled commands with private bindings to that host. Other eligible
+hosts can still run public checks. The restriction grants no access. If the named host lacks
+permission, private work cannot run there. Check the saved restriction, the
+[scheduling permissions](fleet-scheduling.md#migrating-existing-projects) and the
+[source profile](durable-execution.md#execution-settings) before running private work.
 
 Tell the Director what to record in an ordinary held conversation. One message can cover several Designs
 and give each a different mandate. For example, “Keep search as a draft, agree the catalog Design without
