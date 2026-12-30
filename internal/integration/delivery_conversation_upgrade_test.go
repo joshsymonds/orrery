@@ -51,6 +51,7 @@ func (f *probeFleet) upgradeController(t *testing.T) {
 	a := f.agreement()
 	a["designId"], a["publication"], a["audience"] = id, "PUBLICATION_REQUIRED", "test controller"
 	a["intent"] = "Upgrade the isolated controller and node"
+	a["blueprints"] = []fields{{"id": "install", "expected": "Both processes run the accepted binaries"}}
 	delete(a, "artifact")
 	delete(a, "destinations")
 	f.agreed(t, a)
@@ -67,7 +68,7 @@ func (f *probeFleet) upgradeController(t *testing.T) {
 	}
 	d := f.role(t, id, "Director", "agreement")
 	d.act(t, "commission", "commission", fields{"id": "package", "objective": "Pin release binaries",
-		"blueprints": []string{"empty", "populated"}, "owned": []string{"."}})
+		"blueprints": []string{"install"}, "owned": []string{"manifest"}, "target": "Released"})
 	d.finish(t, "done", "Commissioned")
 	bin := os.Getenv(binDirEnv)
 	rev := f.accepted(t, f.role(t, id, "Engineer", "commission"),
@@ -177,12 +178,12 @@ func (f *probeFleet) conversationRelease(t *testing.T, publish bool) {
 		r.finish(t, "done", "No gaps")
 	}
 	f.next(t, "Reviewer", "materiality").finish(t, "done", "Conforms")
-	s := f.await(t, id, func(s *v1.Design) bool {
+	f.await(t, id, func(s *v1.Design) bool {
 		return len(s.Reviews) == 1 && s.Reviews[0].Conclusion == v1.Conclusion_CONCLUSION_ACCEPTED
 	})
 	if !publish {
 		d.act(t, "done", "fulfill", fields{"explanation": "Acceptance only"})
-		s = f.design(t, id)
+		s := f.design(t, id)
 		if s.Delivered == nil || len(s.Releases) != 0 || len(s.Grants) != 0 || s.Agreements[0].DelegateDelivery ||
 			slices.ContainsFunc(s.Invocations, func(i *v1.Invocation) bool { return i.Role == "Shipper" }) {
 			t.Fatal("acceptance-only control", s)
@@ -191,8 +192,9 @@ func (f *probeFleet) conversationRelease(t *testing.T, publish bool) {
 		return
 	}
 	ship := f.role(t, id, "Shipper", "discover")
-	if !strings.Contains(ship.Prompt, "mandate") {
-		t.Fatal("START did not convey publication authority", ship.Prompt)
+	inspect := upgradeCapture(t, ship, "source", true, "git rev-parse HEAD")
+	if strings.TrimSpace(inspect.Observation.Evidence.Text) != rev || len(inspect.Attempt.GetDeliveryMandates()) == 0 {
+		t.Fatal("START did not authorize discovery on the accepted revision", inspect)
 	}
 	f.admitUpgrade(t, ship, "service:list")
 	f.rolloutList(t, ship, rev)
