@@ -438,35 +438,17 @@ wrong package revision. This tests planning and host authority only. It never di
 
 ## Coordinated protocol and schema change
 
-**Hold publication until the installed route is proven.** Protocol 9 changes the service names,
-RPC paths, store identity and clients together. The [standing pair](../../.vada/helpers/fleet/joint.md)
-is a rehearsal build. Its Vada endpoints cannot capture or recover a running v0.107.0 fleet.
+For incompatible changes, prove the installed coordinator and independent recovery route on
+every selected host before publication. Verify the source and destination with observers that
+understand their respective protocols. Fence writers and restarts, preserve the source and
+compare the complete image on the serving socket before enabling writes. Verify session
+continuity, command retrieval and recovery from a fresh backup.
 
-### Moving from v0.107.0 to protocol 9
-
-1. Rehearse the complete selected inventory with a coordinator and independent observer outside the
-   services being replaced. Require a matching v8 observer for the source and a v9 observer for the
-   destination. Exercise the loss of either controller and recover the same receipts. Require actual
-   installed routes, a tested restore and separate authorization for any desktop replacement.
-2. Record the [host inventory](../../scripts/migration/host/README.md#before-fencing), controller
-   image and locator, working clients, release pins, backup locations and exact service generations.
-   Let switching sessions finish naturally. Never move the files of a live controller session.
-   Confirm the work queue is settled. Fence new work, restarts and all writers across the fleet.
-3. Follow the [offline host sequence](../../scripts/migration/host/README.md#offline-sequence) and
-   [stage tmux options](../../scripts/migration/host/README.md#tmux-state) before creating the new store.
-   On the controller use the [offline importer](../../internal/store/postgres/README.md#one-time-offline-import-from-v01070).
-   Compare the whole image on the selected socket with writes disabled. Verify every host's receipt,
-   thread identities, prompt IDs, cursors and provider history. Preserve the unmodified source.
-4. Before the first seal and with writes still fenced, a failed check requires returning tmux metadata
-   and host state, verifying the original locator and database, then restoring the matching fleet.
-   Once any seal or possible write occurs, keep evidence and recover forward. Never serve a stale copy.
-   Seal each verified host, retire staged source options and enable the verified Vada generation.
-5. Verify registration on every selected host, paired command retrieval, sessions, provider resume,
-   new MCP tools and a fresh backup and restore. Replace clients against the new endpoints. The Android
-   package ID changed, so verify settings, notifications and access on the new install before retiring
-   its predecessor. [Import each closed desktop workspace](../../scripts/migration/desktop/README.md)
-   before first launch. Check drafts before retiring old profiles. Complete host
-   cleanup only after all old processes have exited. Record outstanding destinations separately.
+The one-time transition to protocol 9 is complete. Its instructions and tools are in Git at
+`v0.108.0`. Preserve any live holder paths until the original processes and their descendants
+have exited. After sealing a handoff or allowing writes, recover forward. Never serve the
+pre-switch copy. The [standing pair](../../.vada/helpers/fleet/joint.md) remains a rehearsal
+tool for this transition.
 
 ### Historical v7 to v8 procedure
 

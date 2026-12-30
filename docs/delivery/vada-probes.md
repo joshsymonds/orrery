@@ -298,8 +298,8 @@ it requires v9 registration, the selected processes and revision, a fresh typed 
 original results. It compares releases, sessions, holders and outstanding commands with the original snapshot.
 The standing executor must run the follow phase independently for outstanding results. A coordinated record
 cannot satisfy an ordinary supervised promotion. The current simulation uses Vada endpoints on both
-sides. It cannot observe a v0.107.0 controller in place. The [fleet transition](vada-fleet.md#moving-from-v01070-to-protocol-9)
-requires separate proof across service names, sockets and state paths.
+sides. A change of service names, sockets or state paths requires separate evidence from
+observers that can reach each installation.
 
 New command evidence retains the full first terminal CLI response. Replay and retrieval must agree with it.
 An older record containing only selected fields cannot establish that comparison. Keep the original evidence

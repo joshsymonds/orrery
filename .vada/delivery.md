@@ -53,9 +53,9 @@ establish recovery before publication. Stop the source, prevent competing writes
 verify the complete copy at the serving endpoint before allowing writes. Preserve the
 original data. Prove safe return before writes and forward recovery once writes become
 possible. The observer and recovery path must survive the controller and Shipper going away.
-For the combined v8 to v9 and database namespace change, hold publication until the installed
+When a protocol and store identity change together, prove the installed
 [coordinated executor and recovery route](../docs/delivery/vada-fleet.md#coordinated-protocol-and-schema-change)
-are proven for the selected hosts. The ordinary rolling canary cannot promote that pair.
+for the selected hosts before publication. A rolling canary requires compatible endpoints.
 
 ## What counts as delivery?
 
