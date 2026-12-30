@@ -29,7 +29,7 @@ func (s *state) changeLimit(change PolicyChange) error {
 	}
 	for _, m := range s.Hosts {
 		for _, t := range s.pendingProbes(m) {
-			if s.Live[t.Request].Request.Project == id {
+			if r := s.Live[t.Request]; r.Request.Project == id && r.CeilingMicros > 0 {
 				return ErrBusy
 			}
 		}

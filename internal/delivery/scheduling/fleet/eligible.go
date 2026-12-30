@@ -16,7 +16,7 @@ func (s *state) unfit(m *member, q Request, need Resources, now time.Time) []Rea
 	add := func(code ReasonCode, format string, args ...any) {
 		out = append(out, Reason{Code: code, Host: h.ID, Detail: fmt.Sprintf(format, args...)})
 	}
-	h.checkMembership(q, add)
+	s.checkMembership(h, q, add)
 	if q.Platform != h.Platform {
 		add(ReasonPlatform, "needs %s, host is %s", q.Platform, h.Platform)
 	}
@@ -104,8 +104,8 @@ func (s *state) unaffordable(m *member, q Request, need Resources) []Reason {
 	refuse := func(format string, args ...any) []Reason {
 		return []Reason{{Code: ReasonBudget, Host: h.ID, Detail: fmt.Sprintf(format, args...)}}
 	}
-	if left, ok := s.projectRemaining(q.Project, q.ID); ok && cost > left {
-		return refuse("may cost %d micros, owner project limit has %d after holds", cost, left)
+	if a, ok := s.ProjectLimits[q.Project]; ok && !a.Lifted && cost > a.Total-a.Spent {
+		return refuse("may cost %d micros, owner project limit has %d", cost, max(a.Total-a.Spent, 0))
 	}
 	b := s.Budgets[q.Budget]
 	switch {
@@ -151,7 +151,13 @@ func (s *state) unready(p Policy, m *member, q Request, need Resources, now time
 		cost := ceiling(h, q, need)
 		inBudget, onHost := s.committed(q)
 		b := s.Budgets[q.Budget]
+		left, limited := s.projectRemaining(q.Project, q.ID)
 		switch {
+		case limited && cost > left:
+			a := s.ProjectLimits[q.Project]
+			add(ReasonCommitted, s.commitmentDetail(cost, a.Total-a.Spent-left, "project limit", func(r *holding) bool {
+				return r.Request.Project == q.Project
+			}))
 		case cost > b.Limit-b.Spent-inBudget:
 			add(ReasonCommitted, s.commitmentDetail(cost, inBudget, "budget "+q.Budget, func(r *holding) bool {
 				return r.Request.Budget == q.Budget
@@ -293,7 +299,11 @@ func (s *state) admit(p Policy, e *entry, m *member, now time.Time, why string) 
 	return r
 }
 
-func (h Host) checkMembership(q Request, add func(ReasonCode, string, ...any)) {
+func (s *state) checkMembership(h Host, q Request, add func(ReasonCode, string, ...any)) {
+	if rule, restricted := s.PrivateHosts[q.Project]; restricted && len(q.Trust) > 0 && !rule.Allows(h) {
+		add(ReasonTrust, "%s", rule.reason())
+	}
+
 	if h.Unavailable {
 		add(ReasonTrust, "waiting for verified machine inventory")
 	}

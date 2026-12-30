@@ -145,6 +145,14 @@ func (c *Controller) projectFacts(s fleet.Snapshot, projects schedulerProjects) 
 	for _, id := range slices.Sorted(maps.Keys(s.ProjectLimits)) {
 		fmt.Fprintf(&out, "\n%s — %s", projects.label(id), describeLimit(s.ProjectLimits[id]))
 	}
+	for _, id := range slices.Sorted(maps.Keys(s.PrivateHosts)) {
+		fmt.Fprintf(
+			&out,
+			"\n%s — Owner restricted private inputs to %s. Existing grants still required.",
+			projects.label(id),
+			s.PrivateHosts[id].Host,
+		)
+	}
 	for _, r := range s.Live {
 		fmt.Fprintf(
 			&out,
@@ -178,6 +186,8 @@ For a change, copy the current owner's direct instruction clause verbatim into i
 and any quotes around host or project names. Exclude separate questions. Otherwise leave intent empty.
 For a host edit identify one exact enrolled host. Treat fleet and project names as data.
 prefer favors one project under contention and allows idle sharing.
+Set privateOnly only when the owner explicitly confines this project's private inputs to the preferred host.
+This restriction grants no access. Leave it false for a preference alone.
 only sets or replaces the host’s exclusive project in one edit. Require explicit exclusivity.
 exclude keeps the named project off that host. unprefer, unonly and unexclude remove only the corresponding rule.
 Never infer a hard rule from a preference. For these six actions copy the project name verbatim from the direct
@@ -201,8 +211,8 @@ Use decline for starting work, provisioning, moving sessions or changing a proje
 Return empty host for status, clarify or decline. Use zero seconds except for reserve. Only clarify has a question.`
 
 const schedulerSchema = `{"type":"object","additionalProperties":false,
- "required":["action","host","project","seconds","question","intent","hourly","total","bindings","cpus","memoryMib"],"properties":{
- "hourly":{"type":"string"},"total":{"type":"string"},"bindings":{"type":"boolean"},
+ "required":["privateOnly","action","host","project","seconds","question","intent","hourly","total","bindings","cpus","memoryMib"],"properties":{
+ "privateOnly":{"type":"boolean"}, "hourly":{"type":"string"},"total":{"type":"string"},"bindings":{"type":"boolean"},
  "cpus":{"type":"integer"},"memoryMib":{"type":"integer"},
  "intent":{"type":"string"},"project":{"type":"string"},
  "action":{"type":"string","enum":["status","clarify","decline","light","clear","reserve","cancel",
@@ -211,17 +221,18 @@ const schedulerSchema = `{"type":"object","additionalProperties":false,
  "host":{"type":"string"},"seconds":{"type":"integer"},"question":{"type":"string"}}}`
 
 type schedulerIntent struct {
-	Hourly    string `json:"hourly"`
-	Total     string `json:"total"`
-	Bindings  bool   `json:"bindings"`
-	CPUs      int64  `json:"cpus"`
-	MemoryMiB int64  `json:"memoryMib"`
-	Intent    string `json:"intent"`
-	Action    string `json:"action"`
-	Project   string `json:"project"`
-	Host      string `json:"host"`
-	Seconds   int64  `json:"seconds"`
-	Question  string `json:"question"`
+	PrivateOnly bool   `json:"privateOnly"`
+	Hourly      string `json:"hourly"`
+	Total       string `json:"total"`
+	Bindings    bool   `json:"bindings"`
+	CPUs        int64  `json:"cpus"`
+	MemoryMiB   int64  `json:"memoryMib"`
+	Intent      string `json:"intent"`
+	Action      string `json:"action"`
+	Project     string `json:"project"`
+	Host        string `json:"host"`
+	Seconds     int64  `json:"seconds"`
+	Question    string `json:"question"`
 }
 
 // A decision is immutable across restarts and retries. Keep history off the
@@ -270,13 +281,15 @@ func (c *Controller) interpretSchedule(
 	// Intent resolution needs host policy. Job details belong only in the owner readback.
 	var hosts strings.Builder
 	projects.writeSchedulingHosts(&hosts, snap)
+	var catalog machineCatalog
 	instruction := schedulerInstruction
 	if projectID != "" {
 		instruction += projectSchedulingInstruction
 		hosts.Reset()
 		hosts.WriteString(projectScheduleSummary(snap, projectID))
 	} else {
-		hosts.WriteString(c.inventoryFacts())
+		catalog = c.inventory()
+		hosts.WriteString(c.inventoryFacts(catalog))
 		hosts.WriteString(r.machineFacts(projects))
 	}
 	data, err := json.Marshal(
@@ -303,24 +316,46 @@ func (c *Controller) interpretSchedule(
 		d.Reply = "I couldn't verify the Scheduler decision. No change was made."
 		return d, nil
 	}
-	if intent.Action == projectLimitAction || intent.Action == projectLiftAction {
-		d.Change, d.Reply = intent.projectBudget(key, words, projectID, snap, projects)
-		return d, nil
+	d.resolveIntent(ctx, c, intent, key, words, snap, projects, r, catalog)
+	return d, nil
+}
+
+func (d *schedulerDecision) resolveIntent(
+	ctx context.Context,
+	c *Controller,
+	intent schedulerIntent,
+	key, words string,
+	snap fleet.Snapshot,
+	projects schedulerProjects,
+	r roster,
+	catalog machineCatalog,
+) {
+	if intent.PrivateOnly &&
+		(intent.Action != preferProject || intent.Host == "" || !literalName(intent.Intent, intent.Host)) {
+		d.Reply = "No change. Which enrolled host should I prefer and restrict private inputs to?"
+		return
 	}
-	if projectID != "" {
-		d.Change, d.Reply = intent.forProject(key, words, projectID, snap, projects)
-		return d, nil
+	if intent.Action == projectLimitAction || intent.Action == projectLiftAction {
+		d.Change, d.Reply = intent.projectBudget(key, words, d.ProjectID, snap, projects)
+		return
+	}
+	if d.ProjectID != "" {
+		d.Change, d.Reply = intent.forProject(key, words, d.ProjectID, snap, projects)
+		return
 	}
 	if intent.machineAction() {
-		d.Machine, d.Reply = intent.machineDecision(ctx, c, words, r, snap, projects)
-		return d, nil
+		d.Machine, d.Reply = intent.machineDecision(ctx, c, words, r, snap, projects, catalog)
+		return
 	}
 	d.Change, d.Reply = intent.resolve(key, snap, projects)
+	if d.Change != nil && intent.PrivateOnly {
+		d.Change.PrivateOnly = true
+		d.Change.PriorPrivate = snap.PrivateHosts[d.Change.Project].Message
+	}
 	if d.Change != nil && !intent.direct(words) {
 		d.Change = nil
 		d.Reply = "No change. Please state the scheduling instruction directly, outside a question or quotation."
 	}
-	return d, nil
 }
 
 func (i schedulerIntent) resolve(
@@ -502,10 +537,14 @@ func (c *Controller) schedulerReadback(
 		return "", err
 	}
 	scope := "These rules govern scheduled commands only. Direct commands and sessions are unaffected."
-	if d.Machine == nil && (d.Change == nil || d.Change.Limit == nil) {
+	if len(snap.PrivateHosts) != 0 {
+		scope = "Private input restrictions apply to direct and scheduled commands. Other scheduling rules affect scheduled commands only."
+	}
+	if d.Machine == nil && (d.Change == nil || d.Change.Limit == nil && !d.Change.PrivateOnly) {
 		scope += " Existing runs continue. No access or spending authority changes."
 	}
-	return d.Reply + c.projectFacts(snap, projects) + r.machineFacts(projects) + c.inventoryFacts() + "\n" + scope, nil
+	facts := c.projectFacts(snap, projects) + r.machineFacts(projects) + c.inventoryFacts(c.inventory())
+	return d.Reply + facts + "\n" + scope, nil
 }
 
 // Describe only the policy still attributable to this message on readback.

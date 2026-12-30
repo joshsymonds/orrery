@@ -59,8 +59,14 @@ Ask to end the reservation early or remove a standing preference separately. Exp
 automatic across controller restarts, including when no conversation is open. Neither
 cancellation nor expiry lifts an operator drain.
 
-These rules govern scheduled commands only. Existing runs continue. The Scheduler
-cannot commission a capture, move a session or change direct command access.
+“Prefer builder for Common Frame and keep private inputs there” also restricts
+private bindings to that enrolled machine for the project. Existing grants are
+still required. This applies to both direct and scheduled commands. Public
+commands remain eligible elsewhere. Replacing the machine under the same
+display name cannot redirect private inputs.
+
+Other scheduling rules govern scheduled commands only. Existing runs continue.
+The Scheduler cannot commission a capture, move a session or grant access.
 A trusted message records one decision and absolute expiry before applying it to the
 observed host policy. Retrying the message cannot extend it or cancel a replacement.
 Ask “Why is this command waiting?” to see the current rules and the last placement
@@ -73,7 +79,8 @@ Ask the Scheduler about available machines. It shows detected controller capacit
 verified inventory offers, enrolled machines, owner decisions and waiting work.
 A free configured command node can join individually. For example,
 “Enroll builder for Common Frame with 4 CPUs and 8192 MiB.” For the controller
-you can omit both numbers to use detected capacity. Use the exact configured
+you can omit both numbers to use detected capacity. Detection accounts for
+visible cgroup v2 memory limits and current use. Use the exact configured
 machine name. The controller checks the command endpoint and pins its root.
 If a remote node has no inventory capacity, supply both ceilings.
 
@@ -92,7 +99,8 @@ Use removal and a new enrollment to replace terms.
 * “Disable fleet sharing” and “Enable fleet reuse” control new opted-in result
   sharing across the fleet. A fresh request still runs independently.
 * “Remove builder” ends membership once no work is held. For a type member
-  this excludes the provider instance from automatic return. “Remove type
+  this excludes the provider instance from automatic return, even if it also
+  has an individual enrollment. “Remove type
   spot-small” withdraws the type and its members together. Drain active members
   and let them finish first.
 
@@ -129,7 +137,10 @@ The provider binding identifies the configured host route, provider instance,
 command storage root identity, boot and platform. Only the trusted inventory
 asserts membership in a type. The command endpoint must match before receiving
 inputs or starting work. Give every temporary or priced instance an absolute
-expiry in Unix milliseconds. Temporary machines accept repeatable work only.
+expiry in Unix milliseconds. Permanent free machines can belong to a type
+without an expiry. Extending an otherwise unchanged lease preserves active
+work. An expired inventory row still reserves the route, so it cannot become
+a free configured node. Temporary machines accept repeatable work only.
 Use an unambiguous type name and include an eligible instance when enrolling.
 A missing, expired, mismatched or more expensive instance cannot start new work.
 The controller reconciles inventory during placement and while idle. Eligible
