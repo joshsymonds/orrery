@@ -9,6 +9,7 @@ import { renderClient } from "./fieldworkspace";
 import { subjects } from "./fieldsubjects";
 import { HostStatusResponseSchema, SeenResponseSchema, ResolveProjectResponseSchema, StartResponseSchema, WatchConversationResponseSchema } from "./gen/vada/v1/vada_pb";
 import { startedSession } from "./started";
+import { mockTimers } from "./testclock";
 import { installTestDom, removeTestDom } from "./testdom";
 import { turn } from "./testwait";
 
@@ -110,7 +111,7 @@ test("opening input counts towards Field dwell and a failed seen write can be re
     return create(SeenResponseSchema);
   };
   Object.defineProperty(document,"hasFocus",{value:() => true});
-  t.mock.timers.enable({apis:["setTimeout","Date"]});
+  mockTimers(t, ["setTimeout", "Date"]);
   const click = async (selector: string) => {
     const button = root.querySelector<HTMLElement>(selector);
     assert.ok(button,selector);
