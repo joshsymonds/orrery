@@ -9,7 +9,11 @@ import { chromium } from "playwright-core";
 
 const browser = await chromium.launch({executablePath:execFileSync("which",["chromium"],{encoding:"utf8"}).trim(),
   args:["--disable-background-networking","--no-proxy-server"]});
-const page = await browser.newPage({viewport:{width:1400,height:880},serviceWorkers:"block"});
+const phone = process.argv.includes("--phone");
+const page = await browser.newPage({serviceWorkers:"block",...(phone ?
+  {viewport:{width:390,height:844},hasTouch:true,isMobile:true,colorScheme:"dark"} :
+  {viewport:{width:1400,height:880}})});
+const go = locator => phone ? locator.tap() : locator.click();
 page.setDefaultTimeout(15000);
 const errors = [];
 page.on("pageerror",e => { errors.push(e.message); console.error(e.message); });
@@ -57,7 +61,7 @@ async function open(step) {
   });
   await page.goto(base);
   await page.locator(".inbox .row").first().waitFor();
-  await page.locator(".field-entry").click();
+  await go(page.locator(".field-entry"));
   await page.locator(".fp-board").waitFor();
   return {};
 }
@@ -69,7 +73,7 @@ async function reply(step) {
       await page.reload();
     } else {
       watches.length = 0;
-      await page.getByText("Director · list",{exact:true}).click();
+      await go(page.getByText("Director · list",{exact:true}));
     }
     await current.getByText("Agree to represent list as an empty array.",{exact:true}).first().waitFor();
     assert.ok(watches.includes(step.session));
@@ -79,7 +83,7 @@ async function reply(step) {
   assert.equal(await current.getAttribute("data-session"),step.session);
   await composer.fill(step.text);
   const send = page.waitForResponse(r => r.url().endsWith("Inbox/Send"));
-  await current.locator("button.go").click();
+  await go(current.locator("button.go"));
   const result = await send;
   const {say} = body(result.request()).message;
   assert.ok(result.ok(),await result.text());
@@ -88,22 +92,24 @@ async function reply(step) {
   return {session:say.id,watch:watches.find(id => id === step.session),promptId:say.promptId};
 }
 async function start(step) {
-  await field.click();
+  await go(field);
   const checkout = page.locator(".fw-back select");
   if (await checkout.count()) await checkout.selectOption({label:step.host+" · "+step.dir});
-  await plus.click();
+  await go(plus);
   const setup = page.locator(".field-starter");
   assert.equal(await setup.locator('[aria-label="Host"]').inputValue(),step.host);
   assert.equal(await setup.locator('[aria-label="Folder"]').inputValue(),step.dir);
   await setup.locator('[aria-label="Harness"]').selectOption(step.harness);
   await prompt.fill(step.prompt);
-  await setup.locator("button.primary").click();
+  await go(setup.locator("button.primary"));
   // Leave A only once the server accepted it, with its receipt still held.
   const timeout = setTimeout(() => acceptance.reject(new Error("Start acceptance timed out")),15000);
   const accepted = await acceptance.promise.finally(() => clearTimeout(timeout));
   assert.ok(accepted);
   assert.equal(accepted,started[0].id);
-  await plus.click();
+  const originalEdit = "Unsent change to A";
+  await prompt.fill(originalEdit);
+  await go(plus);
   const edit = "Unsent after the first start";
   await prompt.fill(edit);
   await page.reload();
@@ -112,10 +118,14 @@ async function start(step) {
   release();
   await page.locator(".ft-open").filter({hasText:step.prompt}).waitFor();
   assert.equal(await prompt.inputValue(),edit);
+  const drafts = page.locator(".ft-open").filter({hasText:"New conversation"});
+  assert.equal(await drafts.count(),2);
+  await go(drafts.first());
+  assert.equal(await prompt.inputValue(),originalEdit);
   const [req] = started;
   assert.equal(started.length,1);
   assert.deepEqual([req.id,req.host,req.dir,req.harness,req.prompt],[accepted,step.host,step.dir,step.harness,step.prompt]);
-  await page.locator(".ft-open").filter({hasText:step.prompt}).click();
+  await go(page.locator(".ft-open").filter({hasText:step.prompt}));
   await composer.waitFor();
   const recovered = await current.getAttribute("data-session");
   assert.equal(recovered,accepted);
@@ -127,11 +137,11 @@ async function interrupt(step) {
   await composer.focus();
   await page.keyboard.press("Escape");
   await page.locator(".fp-board").waitFor();
-  await page.locator(".ft-open").filter({hasText:started[0].prompt}).click();
+  await go(page.locator(".ft-open").filter({hasText:started[0].prompt}));
   await current.locator(".tray").waitFor();
   assert.equal(started.length,count);
   const interrupt = page.waitForResponse(r => r.url().endsWith("Control/Interrupt"));
-  await current.getByRole("button",{name:/^Interrupt/}).click();
+  await go(current.getByRole("button",{name:/^Interrupt/}));
   const answer = await interrupt;
   return {session:body(answer.request()).id,texts:(await answer.json()).texts};
 }

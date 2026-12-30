@@ -21,7 +21,7 @@ Use `--all` with FIELD_PROOF_DRIVER unset and a current page built by
 `web/field-test/drive.mjs` in one Go test process. The tests share a binary
 build and migrated database template. Each gets its own seeded database,
 project, processes and peers. Each browser driver launches fresh Chromium.
-The UI journey uses a desktop viewport. Check phone and Electron separately.
+The UI journey runs with a desktop viewport and again with Chromium touch input at 390×844 in dark mode. Check Electron separately.
 
 A Go overlay adds three tests to internal/integration for this process only. Its
 TestMain isolates providers, builds local binaries, and prepares a temporary

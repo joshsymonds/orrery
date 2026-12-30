@@ -33,7 +33,9 @@ func TestFieldProofClient(t *testing.T) {
 }
 
 func TestFieldProofUI(t *testing.T) {
-	fieldProof(t, proofPath(t, "../../web/field-test/drive.mjs"))
+	driver := proofPath(t, "../../web/field-test/drive.mjs")
+	t.Run("desktop", func(t *testing.T) { fieldProof(t, driver) })
+	t.Run("phone", func(t *testing.T) { fieldProof(t, driver, "--phone") })
 }
 
 func proofPath(t *testing.T, path string) string {
@@ -45,7 +47,7 @@ func proofPath(t *testing.T, path string) string {
 	return name
 }
 
-func fieldProof(t *testing.T, driverPath string) {
+func fieldProof(t *testing.T, driverPath string, args ...string) {
 	p := newDeliveryProject(t)
 	secret := p.destination(t)
 	start, addr := portableController(t, p, secret)
@@ -110,7 +112,7 @@ func fieldProof(t *testing.T, driverPath string) {
 		}
 	}
 	check()
-	driver := openProofDriver(t, p, base, ids, driverPath)
+	driver := openProofDriver(t, p, base, ids, driverPath, args...)
 	control := api.NewControlClient(&http.Client{}, base)
 	id := ids["list"]
 	for i, question := range []string{"Why did we pick an empty array?", "Does that decision still hold after moving?"} {
@@ -327,14 +329,14 @@ type proofDriver struct {
 	receive *json.Decoder
 }
 
-func openProofDriver(t *testing.T, p *deliveryProject, base string, ids map[string]string, name string) *proofDriver {
+func openProofDriver(t *testing.T, p *deliveryProject, base string, ids map[string]string, name string, args ...string) *proofDriver {
 	if name == "" {
 		return nil
 	}
 	if !filepath.IsAbs(name) {
 		t.Fatal("FIELD_PROOF_DRIVER must be absolute")
 	}
-	cmd := exec.CommandContext(t.Context(), name)
+	cmd := exec.CommandContext(t.Context(), name, args...)
 	cmd.Dir = filepath.Join(p.root, "home")
 	cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + cmd.Dir, "TMPDIR=" + p.root}
 	cmd.Stderr = os.Stderr

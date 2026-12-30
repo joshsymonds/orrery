@@ -154,6 +154,11 @@ try {
       await capture("04-thread");
       await message.fill("Unsent follow-up");
       await field();
+      await go(".fw-back button");
+      await page.locator(".field-entry").waitFor();
+      if (!mobile) assert.equal(await page.locator(".app .reply:not([hidden]) textarea").first().inputValue(),"Inbox draft");
+      await go(".field-entry");
+      await page.locator(".fp-board").waitFor();
       const view = await page.locator(".fp-viewport").boundingBox();
       const xy = [view.x+60,view.y+88];
       const square = await chooseSquare(page,mobile,...xy);

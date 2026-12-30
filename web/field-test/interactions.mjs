@@ -45,7 +45,6 @@ export async function interactions({page, go, width, height, log, rows, question
   };
   await go(".fw-back button");
   await page.locator(".field-entry").waitFor();
-  if (width >= 760) assert.equal(await page.locator(".app .reply:not([hidden]) textarea").first().inputValue(),"Inbox draft");
   await go(".field-entry");
   await go(plus);
   await prompt.fill("Retain me across projects");
