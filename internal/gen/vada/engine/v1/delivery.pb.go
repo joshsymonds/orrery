@@ -7784,6 +7784,8 @@ func (x *Design) GetIncidents() []*ReleaseIncident {
 // Controller-only persistence envelope. Never served as an Inspect response.
 type DeliveryRecord struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
+	// Local Git registration of an absolute-path draft, independent of the active agreement.
+	DraftCheckoutId string `protobuf:"bytes,44,opt,name=draft_checkout_id,json=draftCheckoutId,proto3" json:"draft_checkout_id,omitempty"`
 	// Substantive state covered by the latest mandatory Director notice.
 	DirectorNoticeDigest []byte `protobuf:"bytes,43,opt,name=director_notice_digest,json=directorNoticeDigest,proto3" json:"director_notice_digest,omitempty"`
 	// Retired historical Candidate command obligations without changing the agreement.
@@ -7847,6 +7849,13 @@ func (x *DeliveryRecord) ProtoReflect() protoreflect.Message {
 // Deprecated: Use DeliveryRecord.ProtoReflect.Descriptor instead.
 func (*DeliveryRecord) Descriptor() ([]byte, []int) {
 	return file_vada_engine_v1_delivery_proto_rawDescGZIP(), []int{63}
+}
+
+func (x *DeliveryRecord) GetDraftCheckoutId() string {
+	if x != nil {
+		return x.DraftCheckoutId
+	}
+	return ""
 }
 
 func (x *DeliveryRecord) GetDirectorNoticeDigest() []byte {
@@ -8112,23 +8121,25 @@ func (x *OperationReceipt) GetResponse() []byte {
 }
 
 type DesignSubmission struct {
-	state              protoimpl.MessageState `protogen:"open.v1"`
-	Review             *DesignReviewRequest   `protobuf:"bytes,13,opt,name=review,proto3" json:"review,omitempty"`
-	Synthesis          *DesignSynthesis       `protobuf:"bytes,14,opt,name=synthesis,proto3" json:"synthesis,omitempty"`
-	OperationId        string                 `protobuf:"bytes,1,opt,name=operation_id,json=operationId,proto3" json:"operation_id,omitempty"`
-	DesignId           string                 `protobuf:"bytes,2,opt,name=design_id,json=designId,proto3" json:"design_id,omitempty"`
-	Decision           DesignDecision         `protobuf:"varint,3,opt,name=decision,proto3,enum=vada.engine.v1.DesignDecision" json:"decision,omitempty"`
-	Intent             string                 `protobuf:"bytes,4,opt,name=intent,proto3" json:"intent,omitempty"`
-	Repository         string                 `protobuf:"bytes,5,opt,name=repository,proto3" json:"repository,omitempty"`
-	Base               string                 `protobuf:"bytes,6,opt,name=base,proto3" json:"base,omitempty"`
-	Blueprints         []*Blueprint           `protobuf:"bytes,7,rep,name=blueprints,proto3" json:"blueprints,omitempty"`
-	Constraints        string                 `protobuf:"bytes,8,opt,name=constraints,proto3" json:"constraints,omitempty"`
-	Checks             []string               `protobuf:"bytes,9,rep,name=checks,proto3" json:"checks,omitempty"`
-	ExpectedGeneration int64                  `protobuf:"varint,10,opt,name=expected_generation,json=expectedGeneration,proto3" json:"expected_generation,omitempty"`
-	ExpectedDraft      string                 `protobuf:"bytes,11,opt,name=expected_draft,json=expectedDraft,proto3" json:"expected_draft,omitempty"`
-	OwnerInstruction   string                 `protobuf:"bytes,12,opt,name=owner_instruction,json=ownerInstruction,proto3" json:"owner_instruction,omitempty"`
-	Publication        Publication            `protobuf:"varint,100,opt,name=publication,proto3,enum=vada.engine.v1.Publication" json:"publication,omitempty"`
-	Audience           string                 `protobuf:"bytes,101,opt,name=audience,proto3" json:"audience,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Concrete routes named by the owner to replace this Design's destination limit.
+	Destinations       []string             `protobuf:"bytes,102,rep,name=destinations,proto3" json:"destinations,omitempty"`
+	Review             *DesignReviewRequest `protobuf:"bytes,13,opt,name=review,proto3" json:"review,omitempty"`
+	Synthesis          *DesignSynthesis     `protobuf:"bytes,14,opt,name=synthesis,proto3" json:"synthesis,omitempty"`
+	OperationId        string               `protobuf:"bytes,1,opt,name=operation_id,json=operationId,proto3" json:"operation_id,omitempty"`
+	DesignId           string               `protobuf:"bytes,2,opt,name=design_id,json=designId,proto3" json:"design_id,omitempty"`
+	Decision           DesignDecision       `protobuf:"varint,3,opt,name=decision,proto3,enum=vada.engine.v1.DesignDecision" json:"decision,omitempty"`
+	Intent             string               `protobuf:"bytes,4,opt,name=intent,proto3" json:"intent,omitempty"`
+	Repository         string               `protobuf:"bytes,5,opt,name=repository,proto3" json:"repository,omitempty"`
+	Base               string               `protobuf:"bytes,6,opt,name=base,proto3" json:"base,omitempty"`
+	Blueprints         []*Blueprint         `protobuf:"bytes,7,rep,name=blueprints,proto3" json:"blueprints,omitempty"`
+	Constraints        string               `protobuf:"bytes,8,opt,name=constraints,proto3" json:"constraints,omitempty"`
+	Checks             []string             `protobuf:"bytes,9,rep,name=checks,proto3" json:"checks,omitempty"`
+	ExpectedGeneration int64                `protobuf:"varint,10,opt,name=expected_generation,json=expectedGeneration,proto3" json:"expected_generation,omitempty"`
+	ExpectedDraft      string               `protobuf:"bytes,11,opt,name=expected_draft,json=expectedDraft,proto3" json:"expected_draft,omitempty"`
+	OwnerInstruction   string               `protobuf:"bytes,12,opt,name=owner_instruction,json=ownerInstruction,proto3" json:"owner_instruction,omitempty"`
+	Publication        Publication          `protobuf:"varint,100,opt,name=publication,proto3,enum=vada.engine.v1.Publication" json:"publication,omitempty"`
+	Audience           string               `protobuf:"bytes,101,opt,name=audience,proto3" json:"audience,omitempty"`
 	unknownFields      protoimpl.UnknownFields
 	sizeCache          protoimpl.SizeCache
 }
@@ -8161,6 +8172,13 @@ func (x *DesignSubmission) ProtoReflect() protoreflect.Message {
 // Deprecated: Use DesignSubmission.ProtoReflect.Descriptor instead.
 func (*DesignSubmission) Descriptor() ([]byte, []int) {
 	return file_vada_engine_v1_delivery_proto_rawDescGZIP(), []int{66}
+}
+
+func (x *DesignSubmission) GetDestinations() []string {
+	if x != nil {
+		return x.Destinations
+	}
+	return nil
 }
 
 func (x *DesignSubmission) GetReview() *DesignReviewRequest {
@@ -16363,8 +16381,9 @@ const file_vada_engine_v1_delivery_proto_rawDesc = "" +
 	"\asources\x18\x17 \x03(\v2\x1e.vada.engine.v1.ShippingMemberR\asources\x12<\n" +
 	"\baudience\x18d \x03(\v2 .vada.engine.v1.AudienceDecisionR\baudience\x121\n" +
 	"\x05scope\x18e \x01(\v2\x1b.vada.engine.v1.DesignScopeR\x05scope\x12>\n" +
-	"\tincidents\x18\xb4\x01 \x03(\v2\x1f.vada.engine.v1.ReleaseIncidentR\tincidentsJ\x04\b\x11\x10\x12\"\xc3\r\n" +
-	"\x0eDeliveryRecord\x124\n" +
+	"\tincidents\x18\xb4\x01 \x03(\v2\x1f.vada.engine.v1.ReleaseIncidentR\tincidentsJ\x04\b\x11\x10\x12\"\xef\r\n" +
+	"\x0eDeliveryRecord\x12*\n" +
+	"\x11draft_checkout_id\x18, \x01(\tR\x0fdraftCheckoutId\x124\n" +
 	"\x16director_notice_digest\x18+ \x01(\fR\x14directorNoticeDigest\x12%\n" +
 	"\x0echecks_retired\x18* \x01(\bR\rchecksRetired\x12K\n" +
 	"\tconsumers\x18( \x03(\v2-.vada.engine.v1.DeliveryRecord.ConsumersEntryR\tconsumers\x12W\n" +
@@ -16421,8 +16440,9 @@ const file_vada_engine_v1_delivery_proto_rawDesc = "" +
 	"\x05since\x18\x05 \x01(\x03R\x05since\"P\n" +
 	"\x10OperationReceipt\x12 \n" +
 	"\vfingerprint\x18\x01 \x01(\fR\vfingerprint\x12\x1a\n" +
-	"\bresponse\x18\x02 \x01(\fR\bresponse\"\xab\x05\n" +
-	"\x10DesignSubmission\x12;\n" +
+	"\bresponse\x18\x02 \x01(\fR\bresponse\"\xcf\x05\n" +
+	"\x10DesignSubmission\x12\"\n" +
+	"\fdestinations\x18f \x03(\tR\fdestinations\x12;\n" +
 	"\x06review\x18\r \x01(\v2#.vada.engine.v1.DesignReviewRequestR\x06review\x12=\n" +
 	"\tsynthesis\x18\x0e \x01(\v2\x1f.vada.engine.v1.DesignSynthesisR\tsynthesis\x12!\n" +
 	"\foperation_id\x18\x01 \x01(\tR\voperationId\x12\x1b\n" +

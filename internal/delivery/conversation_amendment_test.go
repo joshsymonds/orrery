@@ -3,9 +3,9 @@ package delivery
 import (
 	"os"
 	"slices"
+	"testing"
 
 	"google.golang.org/protobuf/proto"
-	"testing"
 
 	v1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
 )
@@ -189,5 +189,96 @@ func TestDraftCannotRebindActiveCheckout(t *testing.T) {
 	p, err := y.submissionDefaults(t.Context(), s.agreement().Repository, s.Checkout)
 	if err != nil || !p.Revoked {
 		t.Fatalf("draft detached a live revocation: %v %v %v", p, err, draftErr)
+	}
+}
+
+func TestExplicitRouteChange(t *testing.T) {
+	y := newYard(t)
+	y.policy = nil
+	y.agree()
+	m := y.publicationProposal()
+	y.saveTerms(1, repositoryPolicy{Destinations: []string{"service:old"}})
+	y.ownerDecision(m)
+	if _, err := y.recordDecision(m); err != nil {
+		t.Fatal(err)
+	}
+	y.saveTerms(2, repositoryPolicy{Destinations: []string{"service:new"}})
+	next := &v1.DesignSubmission{
+		DesignId: "list", OperationId: "route", ExpectedGeneration: 1,
+		Decision: startDecision, OwnerInstruction: "Continue delivery on the same terms.",
+	}
+	y.ownerDecision(next)
+	if _, err := y.recordDecision(next); err == nil {
+		t.Fatal("silently changed destinations")
+	}
+	next.Destinations = []string{"service:new"}
+	if _, err := y.recordDecision(next); err == nil {
+		t.Fatal("role supplied a route change without owner words")
+	}
+	next.OperationId, next.OwnerInstruction = "replace", "Start delivery to the online services via service:new."
+	y.ownerDecision(next)
+	r, err := y.recordDecision(next)
+	if err != nil || r.Generation != 2 || r.Audience != m.Audience || r.Mandate != "list/replace" ||
+		!slices.Equal(r.DeliveryBounds.GetDestinations(), next.Destinations) {
+		t.Fatalf("explicit same-audience amendment: %v %v", r, err)
+	}
+}
+
+func TestCombinedPublicationExclusion(t *testing.T) {
+	y := newYard(t)
+	y.policy = nil
+	y.agree()
+	m := y.publicationProposal()
+	y.saveTerms(1, repositoryPolicy{Exclusions: []string{"artifact:public"}})
+	y.ownerDecision(m)
+	if _, err := y.recordDecision(m); err != nil {
+		t.Fatal(err)
+	}
+	y.saveTerms(2, repositoryPolicy{})
+	s := y.state("list")
+	member := &v1.ShippingMember{Design: "list", Destinations: []string{"artifact:internal"}}
+	r := &v1.Release{Destinations: []string{"artifact:internal", "artifact:public"}}
+	if err := s.currentPublication(t.Context(), member, r); err == nil {
+		t.Fatal("published a combined revision outside a source's agreed limits")
+	}
+	r.Dropped = []string{"artifact:public"}
+	if err := s.currentPublication(t.Context(), member, r); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestDispatchPolicyChange(t *testing.T) {
+	y := newYard(t)
+	y.policy = nil
+	y.agree()
+	y.design("list", y.base, intended(publicationRequired))
+	if err := y.allowDelivery("list"); err != nil {
+		t.Fatal(err)
+	}
+	y.settle()
+	y.admitService("list")
+	ctx := t.Context()
+	s := y.state("list")
+	r := s.release("list-candidate")
+	terms := func() *approvals {
+		t.Helper()
+		a, err := y.approvals(ctx, s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return a
+	}
+	check := func(a *approvals) error {
+		m := a.lane.members(s, r, s.candidate(r.Candidate))[0]
+		return s.checkDestinations(ctx, a, m, r, y.now())
+	}
+	if err := check(terms()); err != nil {
+		t.Fatal(err)
+	}
+	y.saveTerms(1, repositoryPolicy{Revoked: true})
+	before := terms()
+	y.saveTerms(2, repositoryPolicy{Schedule: repositorySchedule{Hold: true}, Provenance: "hold"})
+	if err := check(before); err == nil {
+		t.Fatal("mixed revoked and held versions to authorize dispatch")
 	}
 }
