@@ -104,7 +104,8 @@ be able to open the same test store. A schema change needs its own cutover rehea
 
 In `TestConversationAfterUpgrade` scripted peers use real sessions, a private database
 and a local bare Git remote. The predecessor's generation-specific mandate covers
-the bootstrap installation only. Look for readback of the running binaries, an
+the bootstrap installation only. The Shipper uses the advertised MCP `run_command`
+tool for installation, publication and readback. Look for the running binary checks, an
 acceptance-only Design with no Release, and a second Design that publishes with
 one owner message. After interruption the same push request must recover its receipt,
 the target must still be owed, and the installed command must run from the reviewed
