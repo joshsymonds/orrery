@@ -21,6 +21,7 @@ import (
 	"github.com/joshsymonds/vada/internal/enginehost"
 	v1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
 	private "github.com/joshsymonds/vada/internal/gen/vada/engine/v1/enginev1connect"
+	fleetv1 "github.com/joshsymonds/vada/internal/gen/vada/fleet/v1"
 	public "github.com/joshsymonds/vada/internal/gen/vada/v1"
 	api "github.com/joshsymonds/vada/internal/gen/vada/v1/vadav1connect"
 	"github.com/joshsymonds/vada/internal/push"
@@ -674,4 +675,46 @@ func TestThreadDirectorBindings(t *testing.T) {
 	check(map[string][]string{"origin": {"plan-two"}, "other": nil})
 	y.edit("plan-one", func(s *state) { s.record.Conversation = "other" })
 	check(map[string][]string{"origin": {"plan-two"}, "other": {"plan-one"}})
+}
+
+func TestDirectoryFreshCheckout(t *testing.T) {
+	y := newStoreYard(t)
+	const oldRoot, newRoot = "/work/A", "/work/B"
+	remoteRoots(t, y, map[string]string{remoteRepo: oldRoot})
+	dirs, err := y.Project(t.Context(), connect.NewRequest(&v1.ProjectRequest{Directories: []*v1.ProjectDirectory{
+		{Host: "worker", Dir: remoteChild, Checkout: remoteRepo, Root: newRoot},
+		{Host: "worker", Dir: remoteChild},
+		{Host: "worker", Dir: remoteChild, Checkout: remoteRepo, Root: "relative"},
+		{Host: "worker", Dir: remoteChild, Checkout: remoteRepo, Root: remoteRepo},
+	}}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	key := func(root string) string { return (projectLocation{"worker", root}).key() }
+	want := []string{key(newRoot), key(oldRoot), key(oldRoot), key(remoteRepo)}
+	if !slices.Equal(dirs.Msg.DirectoryKeys, want) {
+		t.Fatalf("directory keys %v, want %v", dirs.Msg.DirectoryKeys, want)
+	}
+}
+
+func TestDirectoryPaneSelection(t *testing.T) {
+	y := newStoreYard(t)
+	ctx := t.Context()
+	data, err := proto.Marshal(&fleetv1.Heartbeat{
+		Panes: []*fleetv1.HostPane{{Pane: &public.Pane{Cwd: y.repo}}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = y.db.SaveHostReport(ctx, y.host, y.now(), data); err != nil {
+		t.Fatal(err)
+	}
+	d, err := y.hostDirectory(ctx, nil, false)
+	if err != nil || len(d.resolved) != 0 || len(d.panes) != 0 {
+		t.Fatalf("unexpected pane resolution: %v, %v", d, err)
+	}
+	panes, err := y.Project(ctx, connect.NewRequest(&v1.ProjectRequest{PanesOnly: true}))
+	if err != nil || panes.Msg.PaneRepositories[y.host+"\x00"+y.repo] != localProject(y.repo).key() {
+		t.Fatalf("missing pane: %v, %v", panes, err)
+	}
 }

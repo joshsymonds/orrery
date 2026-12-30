@@ -85,6 +85,7 @@ type threadDirectory struct {
 	projects     map[string]*projectView
 	aliases      map[string]projectLocation
 	roots        map[projectLocation]projectLocation
+	checkouts    map[string]map[string]string
 	rows         map[string]store.ConversationProject
 	repositories map[string]string
 	directors    map[string]string
@@ -187,20 +188,9 @@ func (c *Controller) projectDirectory(ctx context.Context, id string, panesOnly 
 	if err != nil {
 		return nil, err
 	}
-	d := &threadDirectory{
-		retained:     map[projectLocation]map[string]string{},
-		originals:    map[string][]*v1.ProjectCheckout{},
-		projects:     map[string]*projectView{},
-		aliases:      map[string]projectLocation{},
-		roots:        map[projectLocation]projectLocation{},
-		rows:         map[string]store.ConversationProject{},
-		repositories: map[string]string{},
-		panes:        map[string]string{},
-		resolved:     map[projectLocation]projectLocation{},
-	}
-	d.indexSources(c, sources)
-	if failure := d.indexHosts(ctx, c, id == ""); failure != nil {
-		return nil, failure
+	d, err := c.hostDirectory(ctx, sources, id == "")
+	if err != nil {
+		return nil, err
 	}
 	if panesOnly {
 		return d, nil
@@ -264,6 +254,30 @@ func (c *Controller) discoverShippers(
 	return d, nil
 }
 
+func (c *Controller) hostDirectory(
+	ctx context.Context,
+	sources map[string]threadRecord,
+	panes bool,
+) (*threadDirectory, error) {
+	d := &threadDirectory{
+		checkouts:    map[string]map[string]string{},
+		retained:     map[projectLocation]map[string]string{},
+		originals:    map[string][]*v1.ProjectCheckout{},
+		projects:     map[string]*projectView{},
+		aliases:      map[string]projectLocation{},
+		roots:        map[projectLocation]projectLocation{},
+		rows:         map[string]store.ConversationProject{},
+		repositories: map[string]string{},
+		panes:        map[string]string{},
+		resolved:     map[projectLocation]projectLocation{},
+	}
+	d.indexSources(c, sources)
+	if failure := d.indexHosts(ctx, c, panes); failure != nil {
+		return nil, failure
+	}
+	return d, nil
+}
+
 // A host report can group its own checkouts but cannot grant access to a
 // controller queue. Only a recorded invocation binds a remote workspace.
 func (d *threadDirectory) indexHosts(ctx context.Context, c *Controller, panes bool) error {
@@ -278,7 +292,7 @@ func (d *threadDirectory) indexHosts(ctx context.Context, c *Controller, panes b
 		}
 		if report.Host != c.host && report.Host != "" {
 			d.indexRetained(report.Host, &hb)
-			d.indexCheckouts(report.Host, hb.Checkouts)
+			d.checkouts[report.Host] = hb.Checkouts
 		}
 		if panes {
 			for _, entry := range hb.Panes {
@@ -325,6 +339,9 @@ func (d *threadDirectory) root(p projectLocation) projectLocation {
 	for at := p; ; at.dir = filepath.Dir(at.dir) {
 		if root, ok := d.roots[at]; ok {
 			return root
+		}
+		if root := d.checkouts[at.host][at.dir]; filepath.IsAbs(root) {
+			return d.remoteRoot(at, root)
 		}
 		if at.host == "" {
 			if view := d.projects[at.threadID()]; view != nil && (view.lane != nil || len(view.designs) > 0) {
@@ -436,18 +453,18 @@ func (c *Controller) directoryKeys(
 	ctx context.Context,
 	dirs []*v1.ProjectDirectory,
 ) (*connect.Response[v1.ProjectResponse], error) {
-	d, err := c.projectDirectory(ctx, "", true)
+	sources, err := c.threadSources(ctx)
+	if err != nil {
+		return nil, refuse(connect.CodeUnavailable, "project identity unavailable")
+	}
+	d, err := c.hostDirectory(ctx, sources, false)
 	if err != nil {
 		return nil, refuse(connect.CodeUnavailable, "project identity unavailable")
 	}
 	out := new(v1.ProjectResponse)
 	for _, dir := range dirs {
 		at := c.location(dir.Host, dir.Dir)
-		if at.host != "" && filepath.IsAbs(dir.Checkout) && filepath.IsAbs(dir.Root) {
-			// A manual path can be deeper than the host's latest inventory.
-			d.indexCheckouts(at.host, map[string]string{dir.Checkout: dir.Root})
-		}
-		out.DirectoryKeys = append(out.DirectoryKeys, d.root(at).key())
+		out.DirectoryKeys = append(out.DirectoryKeys, d.directoryRoot(at, dir).key())
 	}
 	return connect.NewResponse(out), nil
 }
@@ -600,19 +617,31 @@ func (d *threadDirectory) indexRetained(host string, hb *fleetv1.Heartbeat) {
 	}
 }
 
-func (d *threadDirectory) indexCheckouts(host string, checkouts map[string]string) {
-	for path, root := range checkouts {
-		loc := projectLocation{host, path}
-		if _, mapped := d.roots[loc]; !mapped && filepath.IsAbs(root) {
-			target := projectLocation{host, root}
-			// The host cannot claim an address already bound to a controller
-			// repository by reporting it as another checkout's common root.
-			if bound, ok := d.roots[target]; ok && bound.host == "" {
-				target = loc
-			}
-			d.roots[loc] = target
+// CheckFolder describes just this selection. Do not change the inventory
+// used by subsequent suggestions, even for another path in the same checkout.
+func (d *threadDirectory) directoryRoot(at projectLocation, dir *v1.ProjectDirectory) projectLocation {
+	if at.host != "" && filepath.IsAbs(dir.Checkout) && filepath.IsAbs(dir.Root) {
+		if rel, err := filepath.Rel(dir.Checkout, at.dir); err == nil && filepath.IsLocal(rel) {
+			return d.remoteRoot(projectLocation{at.host, dir.Checkout}, dir.Root)
 		}
 	}
+	return d.root(at)
+}
+
+func (d *threadDirectory) remoteRoot(loc projectLocation, root string) projectLocation {
+	// Preserve a recorded workspace or retained worktree when the fresh
+	// checkout agrees with the report that supplied its identity.
+	if bound, ok := d.roots[loc]; ok {
+		if reported := d.checkouts[loc.host][loc.dir]; reported == "" || reported == root {
+			return bound
+		}
+	}
+	target := projectLocation{loc.host, root}
+	// A host cannot claim a controller repository via a common root.
+	if bound, ok := d.roots[target]; ok && bound.host == "" {
+		return loc
+	}
+	return target
 }
 
 func (d *threadDirectory) indexWorkspaces(c *Controller, r threadRecord) {
@@ -737,10 +766,8 @@ func checkoutChange(host string, previous, roots map[string]string) (bool, threa
 	changed := !maps.Equal(previous, roots)
 	var before, after threadDirectory
 	if changed {
-		before.roots = make(map[projectLocation]projectLocation)
-		after.roots = make(map[projectLocation]projectLocation)
-		before.indexCheckouts(host, previous)
-		after.indexCheckouts(host, roots)
+		before.checkouts = map[string]map[string]string{host: previous}
+		after.checkouts = map[string]map[string]string{host: roots}
 	}
 	return changed, before, after
 }
