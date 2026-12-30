@@ -84,7 +84,7 @@ function fixture() {
     }
     send({});
   });
-  return {server, log, rows};
+  return {server, log, rows, transcripts};
 }
 
 const browser = await chromium.launch({executablePath:process.env.CHROMIUM || "/run/current-system/sw/bin/chromium",args:["--disable-gpu"]});
@@ -95,7 +95,7 @@ try {
     const mobile = width < 760;
     const path = join(destination,profile);
     await mkdir(path,{recursive:true});
-    const {server,log,rows} = fixture();
+    const {server,log,rows,transcripts} = fixture();
     await new Promise(resolve => server.listen(0,"127.0.0.1",resolve));
     const page = await browser.newPage({viewport:{width,height},colorScheme,deviceScaleFactor:1,locale:"en-US",
       timezoneId:"UTC",reducedMotion:"reduce",isMobile:mobile,hasTouch:mobile});
@@ -170,7 +170,7 @@ try {
       assert.equal(starts.length,2);
       assert.deepEqual([starts[0].start.host,starts[0].start.dir,starts[0].start.harness,starts[0].start.model],
         [host,dir,"codex","gpt-6-sol+daybreak"]);
-      const steps = await interactions({page,go,width,height,log,rows,question});
+      const steps = await interactions({page,go,width,height,log,rows,question,transcripts});
       assert.ok(!log.some(e => e.unexpected));
       assert.deepEqual(issues,[]);
       await writeFile(join(path,"trace.json"),JSON.stringify({revision,browser:browser.version(),width,height,colorScheme,steps,log},null,2));

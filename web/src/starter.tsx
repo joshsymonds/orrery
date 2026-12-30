@@ -11,7 +11,8 @@ export type StarterSetup = { prompt: string; host: string; dir: string; harness:
 // Field renders this form inside its own dialog and owns the draft and
 // submission lifetime, including receipts that arrive after leaving that tab.
 interface FieldForm {
-  setup: StarterSetup;
+  setup: StarterSetup & {selection?: [number, number]};
+  select: (box: HTMLTextAreaElement) => void;
   edit: (patch: Partial<StarterSetup>) => void;
   picker: JSX.Element;
   status: JSX.Element;
@@ -51,6 +52,10 @@ export function Starter({
 
   useEffect(() => {
     (field || folder ? message : input).current?.focus();
+    const range = field?.setup.selection;
+    if (Array.isArray(range) && range.length === 2 && range.every(Number.isSafeInteger)) {
+      message.current?.setSelectionRange(...range);
+    }
     const cancel = new AbortController();
     setReadFailed(false);
     void clients.host.status({ includeFolders: true }, { signal: cancel.signal }).then(status => {
@@ -182,6 +187,8 @@ export function Starter({
         <label class="form-row">
           <span class="t-label">First prompt</span>
           <textarea class="field area" aria-label="Prompt" placeholder="What would you like to work on?" rows={3} ref={message} value={prompt}
+            onSelect={event => field?.select(event.currentTarget)}
+            onBlur={event => field?.select(event.currentTarget)}
             disabled={starting} onInput={event => edit({ prompt: event.currentTarget.value })}
             onKeyDown={event => {
               if (event.key === "Enter" && !event.isComposing && !event.shiftKey) {

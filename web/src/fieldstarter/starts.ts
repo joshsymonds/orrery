@@ -16,6 +16,7 @@ export type FieldDraft = Project & Setup & {
   off: boolean;
   native: boolean;
   acceptedProject?: string;
+  selection?: [number,number];
   pending?: FieldStart;
   edited?: boolean;
   error?: string;
@@ -89,6 +90,15 @@ export class FieldStarts {
     const next = { ...draft, ...patch, edited: !!draft.pending, error: undefined };
     if (next.host !== draft.host || next.dir !== draft.dir) next.acceptedProject = undefined;
     this.drafts.set(key, next);
+    this.save();
+  }
+
+  select(key: string, box: HTMLTextAreaElement) {
+    const draft = this.get(key);
+    if (!draft || draft.prompt !== box.value ||
+        (draft.selection?.[0] === box.selectionStart && draft.selection[1] === box.selectionEnd)) return;
+    // Selecting text is not an edit to the submitted question.
+    draft.selection = [box.selectionStart,box.selectionEnd];
     this.save();
   }
 

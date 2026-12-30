@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 
 // Continue from the last reference state. Input is dispatched in the
 // focused element, including shortcuts Chromium may reserve for its own UI.
-export async function interactions({page, go, width, height, log, rows, question}) {
+export async function interactions({page, go, width, height, log, rows, question, transcripts}) {
   const steps = [];
   const selected = page.locator(".fw-thread:visible");
   const message = selected.locator("textarea");
@@ -30,6 +30,7 @@ export async function interactions({page, go, width, height, log, rows, question
   await go(plus);
   await prompt.fill("Retain me across projects");
   assert.equal(await page.locator('.field-starter [aria-label="Folder"]').inputValue(),"/work/Common Frame");
+  await prompt.evaluate(el => el.setSelectionRange(3,8));
   await back();
   await active(sessions[1]);
   await cycle({key:"[",metaKey:true,shiftKey:true});
@@ -45,6 +46,8 @@ export async function interactions({page, go, width, height, log, rows, question
   await forward();
   await forward();
   assert.equal(await prompt.inputValue(),"Retain me across projects");
+  await page.waitForFunction(() => document.activeElement?.getAttribute("aria-label") === "Prompt");
+  assert.deepEqual(await prompt.evaluate(el => [el.selectionStart,el.selectionEnd]),[3,8]);
   await forward();
   await page.locator(".fp-empty").waitFor();
   steps.push("cross-project checkout, all four shortcut directions, focus, selection and draft");
@@ -112,6 +115,30 @@ export async function interactions({page, go, width, height, log, rows, question
   await go(field);
   assert.equal(await nodes.count(),5);
   steps.push("close and reopen, pick cancellation, starter recovery, definitive refusal without marker");
+  // Extend only the unopened third conversation after reference capture.
+  transcripts.get("director-2").answer = Array.from({length:80},(_,i) => "Observation "+i+". Repeat the packing measurement.").join("\n\n");
+  await go(".fp-chats");
+  await go(page.locator(".fp-row").filter({hasText:"Starpack"}));
+  await active("director-2");
+  const reader = selected.locator(".reader");
+  await page.waitForFunction(() => document.querySelector(".fw-thread:not([hidden]) .reader")?.scrollTop > 500);
+  await reader.evaluate(el => new Promise(resolve => {
+    el.addEventListener("scroll",() => resolve(),{once:true});
+    el.scrollTop = 241;
+  }));
+  const checkBackscroll = async () => {
+    await active("director-2");
+    await selected.getByText("Observation 0.",{exact:false}).first().waitFor();
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    const y = await reader.evaluate(el => el.scrollTop);
+    assert.ok(Math.abs(y-241) <= 1,"restored scrollTop "+y);
+  };
+  await back();
+  await forward();
+  await checkBackscroll();
+  await page.reload();
+  await checkBackscroll();
+  steps.push("long transcript retains its older reading position across cycling and reload");
   await go(tab("Starling"));
   await active("director-0");
   rows.find(row => row.id === "director-0").directorDesignIds = [];

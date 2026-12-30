@@ -100,7 +100,8 @@ function Form({
       </div>
       <div class="start-body">
         <Starter clients={clients} hosts={hosts} defaultHost={host} sheet={sheet} field={{
-          setup: draft, edit: patch => edit("harness" in patch ? { ...patch, native: false } : patch),
+          setup: draft, select: box => starts.select(draftKey, box),
+          edit: patch => edit("harness" in patch ? { ...patch, native: false } : patch),
           picker: models.picker, status,
           blocked: !!pending || models.blocked || (!original && !target) || (!!crossing && !switched),
           submit: () => starts.submit(draftKey, draft, target ?? origin),
