@@ -76,6 +76,10 @@ func publicationAudience(a *v1.AgreeRequest, p repositoryPolicy) error {
 	if a.Audience == "" && len(a.Destinations) > 0 {
 		a.Audience = strings.Join(a.Destinations, ", ")
 	}
+	// The owner may have named only concrete destinations in Shipper chat.
+	if a.Audience == "" && p.Mandate {
+		a.Audience = strings.Join(p.Destinations, ", ")
+	}
 	if a.AuthorizeWork && strings.TrimSpace(a.Audience) == "" {
 		return invalid("who should receive the accepted work? supply the agreed audience or end at acceptance")
 	}

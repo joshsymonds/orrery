@@ -40,11 +40,14 @@ func TestRepositoryPublicationStart(t *testing.T) {
 		r.DeliveryBounds.Provenance == "" {
 		t.Fatal("first agreement omitted project terms", r)
 	}
-	old := y.target("previous")
-	if err := os.Rename(y.repo, old); err != nil {
+	clone := y.target("clone")
+	y.git("clone", "-q", y.repo, clone)
+	if err := os.Rename(y.repo, y.target("previous")); err != nil {
 		t.Fatal(err)
 	}
-	y.git("clone", "-q", old, y.repo)
+	if err := os.Rename(clone, y.repo); err != nil {
+		t.Fatal(err)
+	}
 	if r = start("replacement"); r.Publication != acceptanceOnly || r.Mandate != "" || r.DeliveryBounds != nil {
 		t.Fatal("replacement inherited previous project terms", r)
 	}
