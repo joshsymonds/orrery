@@ -140,7 +140,7 @@ export function Dock(props: {
   sessionQueue?: QueuedMessage[]; // the session's queued messages, oldest first; none drawn when absent
   withdraw?: (promptId: string) => Promise<string[]>; // takes a session's queued message back, resolving its texts; no take back control when absent
   items?: ConversationItem[]; // the conversation's items, whose prompts end the queued messages sent here
-  onSending?: (entry: SentText) => void; // called as a send starts, before it is awaited
+  onSending?: (entry: SentText, restored?: boolean) => void; // called as a send starts, before it is awaited
   onUnsent?: (promptId: string) => void; // called when a send rejects, or its receipt fails later
   settled?: (promptId: string) => Promise<MessageReceipt>; // resolves the delivered or failed receipt of a message id
   onDelivered?: (promptId: string) => void; // called when a sent message's delivered receipt arrives
@@ -193,14 +193,27 @@ export function Dock(props: {
   // Pin the reply once, even when no reply was visible. A retained or
   // restored draft must never pick up a newer answer on edit or Send.
   const observed = useRef(desktop?.pane.draftPromptId);
-  const record = (value: string, returned?: string) => {
+  const revision = useRef(0);
+  const composing = useRef(false);
+  const saveSelection = (box: HTMLTextAreaElement) => {
+    if (!field) return;
+    const saved = field.saved;
+    field.select(box);
+    if (saved !== field.saved) redraw(n => n + 1);
+  };
+  const record = (value: string, returned?: string, box?: HTMLTextAreaElement) => {
     if (draft.current === value) return;
+    revision.current++;
     forgetRetry();
     if (!value) observed.current = undefined;
     else if (!draft.current) observed.current = returned ?? props.visiblePrompt?.();
     else if (returned !== undefined && returned !== observed.current) observed.current = "";
     draft.current = value;
-    desktop?.onDraft(value, observed.current);
+    if (field) {
+      const saved = field.saved;
+      field.onDraft(value, observed.current, box);
+      if (saved !== field.saved) redraw(n => n + 1);
+    } else desktop?.onDraft(value, observed.current);
   };
   const setText = (next: string | ((current: string) => string), returned?: string) => {
     if (!mounted.current) return;
@@ -282,6 +295,7 @@ export function Dock(props: {
       caret.current = null;
       const { box, at } = pendingCaret;
       box.setSelectionRange(at, at);
+      saveSelection(box);
       // A programmatic newline bypasses native caret scrolling.
       if (at === box.value.length) box.scrollTop = box.scrollHeight;
     }
@@ -330,6 +344,7 @@ export function Dock(props: {
   function confirm(id: string, delivered: boolean) {
     if (!mounted.current || retryable.current?.promptId !== id) return;
     forgetRetry();
+    if (!delivered) field?.onDelivery({ phase: "failed", promptId: id });
     setError("");
     setNote("");
     if (delivered) setText("");
@@ -373,7 +388,7 @@ export function Dock(props: {
             setError(dockLines.sendRefused);
             session.says.forget(say.id);
           } else {
-            onSending?.({ text: say.text, promptId: say.id });
+            onSending?.({ text: say.text, promptId: say.id }, true);
             follow(say.id, say.text, reference);
           }
           continue;
@@ -381,6 +396,8 @@ export function Dock(props: {
         // Other windows may have another unresolved send to this session.
         // Leave its entry alone when the box already holds a recovered draft.
         if (retryable.current) continue;
+        if (field && field.pending !== say.id) continue;
+        const version = revision.current;
         const saved = draft.current;
         const text = say.digest ? saved : say.text;
         if (say.digest && ((observed.current !== undefined && observed.current !== reference) ||
@@ -388,7 +405,7 @@ export function Dock(props: {
           session.says.forget(say.id);
           continue;
         }
-        if (!mounted.current || saved !== draft.current) return;
+        if (!mounted.current || version !== revision.current) return;
         // Leave the underlying pane draft intact until the owner edits or sends it.
         draft.current = text;
         observed.current = reference;
@@ -412,7 +429,8 @@ export function Dock(props: {
       return;
     }
     const reference = observed.current;
-    const unchanged = () => draft.current === sent && observed.current === reference;
+    const version = revision.current;
+    const unchanged = () => revision.current === version;
     flash();
     inFlight.current = true;
     let retry: SayDraft | undefined;
@@ -427,7 +445,11 @@ export function Dock(props: {
       retry = { pane: "", text: sent };
     }
     if (retryable.current?.text !== sent) forgetRetry();
-    const checking = [...accepted.current].find(([, say]) => say.text === sent && say.reference === reference)?.[0];
+    // Only a pending draft can retry in Field. Retyping an accepted
+    // message is a new send even if the earlier receipt is outstanding.
+    const checking = field ? undefined : [...accepted.current].find(
+      ([, say]) => say.text === sent && say.reference === reference,
+    )?.[0];
     const promptId = retryable.current?.promptId ?? checking ?? newPromptId();
     if (!checking) retryable.current = { text: sent, promptId };
     setError("");
@@ -591,7 +613,8 @@ export function Dock(props: {
   }
 
   function onKeyDown(event: JSX.TargetedKeyboardEvent<HTMLTextAreaElement>): void {
-    if (event.key === "Enter" && !event.isComposing && !event.ctrlKey && !event.metaKey) {
+    if (composing.current || event.isComposing || event.keyCode === 229) return;
+    if (event.key === "Enter" && !event.ctrlKey && !event.metaKey) {
       event.preventDefault();
       if (event.shiftKey || event.altKey) {
         lineBreakAt(event.currentTarget);
@@ -720,19 +743,26 @@ export function Dock(props: {
           <textarea
             ref={inputRef}
             aria-label={field ? "Message" : undefined}
-            onSelect={field && (event => field.select(event.currentTarget))}
+            onSelect={field && (event => saveSelection(event.currentTarget))}
             placeholder={field ? field.director ? "Message the Director…" : "Write a reply…" : placeholder(facts, narrow)}
             rows={1}
             value={draft.current}
             onInput={({ currentTarget: box, isComposing }) => {
-              record(box.value);
+              record(box.value, undefined, box);
               followCaret(box, isComposing);
             }}
+            onCompositionStart={() => { composing.current = true; }}
+            onCompositionEnd={() => { composing.current = false; }}
+            onKeyUp={field && (event => saveSelection(event.currentTarget))}
+            onPointerUp={field && (event => saveSelection(event.currentTarget))}
             onKeyDown={onKeyDown}
             onFocus={() => setFocused(true)}
-            onBlur={() => setFocused(false)}
+            onBlur={event => {
+              saveSelection(event.currentTarget);
+              setFocused(false);
+            }}
           />
-          {field && <small>{fieldIcon("chat",16)}Saved in Chats</small>}
+          {field && <small>{fieldIcon("chat",16)}{field.saved ? "Saved in Chats" : "Draft not saved"}</small>}
           <button type="button" class="go" aria-label="send" onClick={() => void submit()}>
             {field ? <>Send {fieldIcon("arrow")}</> : "↑"}
           </button>

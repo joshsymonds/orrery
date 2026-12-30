@@ -1701,3 +1701,19 @@ test("Late Shipper acceptance preserves a matching draft about a new reply", asy
     assert.equal(box.value, "lift that one");
   });
 });
+
+test("Enter committing composition never sends even when isComposing is false", async () => {
+  let sends = 0;
+  await withDock({ send: async () => { sends++; return accepted; } }, async box => {
+    box.dispatchEvent(new Event("compositionstart"));
+    await type(box, "文");
+    assert.equal(await press(box, "Enter"), false);
+    box.dispatchEvent(new Event("compositionend"));
+    const key = new KeyboardEvent("keydown", { key: "Enter" });
+    Object.defineProperty(key, "keyCode", { value: 229 });
+    box.dispatchEvent(key);
+    assert.equal(sends, 0);
+    await press(box, "Enter");
+    assert.equal(sends, 1);
+  });
+});

@@ -2,7 +2,7 @@ import type { ComponentChildren, JSX } from "preact";
 import type { FieldReading } from "./fieldreading";
 import { DesktopContext } from "./desktop/context";
 import { ownsRow } from "./desktop/restore";
-import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 
 import { currentIntent } from "./activity";
 import * as actions from "./actions";
@@ -204,13 +204,14 @@ export function ReaderColumn({
   const desktop = useContext(DesktopContext);
   const view = fieldThread ?? (column === "cursor" && row && ownsRow(desktop, row) ? desktop : undefined);
   const names = columnNames[column];
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!fieldThread?.active || !row) return;
     const box = inputs.current.get(row.key);
     if (!box) return;
-    box.focus({preventScroll:true});
+    box.focus({ preventScroll: true });
     fieldThread.restore(box);
-  }, [fieldThread?.active,row?.key]);
+    return () => fieldThread.select(box);
+  }, [fieldThread?.active, row?.key]);
   const rowKey = row?.key ?? "";
   const goal = conversation?.state?.session;
   const [goalIssue, setGoalIssue] = useState("");
@@ -378,8 +379,8 @@ export function ReaderColumn({
                 entry.kind === "session" ? (promptId) => actions.withdrawQueued(clients, entry, promptId) : undefined
               }
               items={entry.key === rowKey ? shown?.items : undefined}
-              onSending={(sent) => {
-                if (view && entry.key === rowKey) reader.current?.followLatest();
+              onSending={(sent, restored) => {
+                if (view && !restored && entry.key === rowKey) reader.current?.followLatest();
                 addSending(entry.key, sent);
               }}
               settled={(promptId) => clients.outbox.settled(promptId)}
