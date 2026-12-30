@@ -492,10 +492,12 @@ func (l *lane) terms(p *shippingPolicy, designs []*state, target string, now tim
 			}
 		}
 	}
-	in.Instructions = l.instructions(instructions)
+	// Specific owner instructions keep precedence over project defaults, even
+	// when an unrelated default was edited more recently.
 	if terms := l.defaults.timing(l.Repository); terms != nil {
 		in.Instructions = append(in.Instructions, *terms)
 	}
+	in.Instructions = append(in.Instructions, l.instructions(instructions)...)
 	return in
 }
 

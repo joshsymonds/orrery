@@ -13,7 +13,6 @@ import (
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 
-	"github.com/joshsymonds/vada/internal/delivery/capture"
 	v1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
 	"github.com/joshsymonds/vada/internal/store"
 )
@@ -51,7 +50,7 @@ func (c *Controller) planRepository(
 	message, words, history string,
 ) (string, string, error) {
 	clause, direct := instructionClause(words, choice.Intent, choice.Target)
-	if _, masked := capture.Prose(words); !direct || masked || v.Project == "" {
+	if !direct || v.Project == "" {
 		return "No change. Use a direct instruction for this verified checkout, without secrets.", "", nil
 	}
 	plan := &repositoryDecision{Project: v.Project, Checkout: v.Checkout, Schedule: choice.Scheduling}
@@ -273,6 +272,7 @@ func (c *Controller) applyShippingControl(ctx context.Context, repo string, p *r
 func shipRefusal(err error) (string, string, error) {
 	return "No change. " + err.Error(), "", nil
 }
+
 func (e *repositoryEdit) decode(dec *json.Decoder) bool {
 	return dec.Decode(e) == nil && errors.Is(dec.Decode(new(any)), io.EOF)
 }
@@ -297,7 +297,8 @@ func literalInstruction(i *v1.ShippingInstruction, words string) bool {
 		if b.Revision != "" {
 			names = append(names, b.Revision)
 		}
-		if !shipLiteral(words, strings.Join(b.Command, " ")) {
+		if !shipLiteral(words, strings.Join(b.Command, " ")) ||
+			!slices.Equal(b.Command, strings.Fields(strings.Join(b.Command, " "))) {
 			return false
 		}
 		for _, w := range b.Writes {

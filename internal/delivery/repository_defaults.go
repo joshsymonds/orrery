@@ -35,7 +35,6 @@ type repositorySchedule struct {
 	WaitSeconds *int64             `json:"waitSeconds,omitempty"`
 	Limit       *int               `json:"limit,omitempty"`
 	Windows     []selection.Window `json:"windows,omitempty"`
-	Recorded    int64              `json:"-"`
 }
 
 type repositoryEdit struct {
@@ -65,14 +64,7 @@ type repositoryRecord struct {
 // In particular a path or a familiar name is never a policy key.
 func (c *Controller) repositoryID(ctx context.Context, repo string, src *v1.ProjectCheckout) (string, error) {
 	if src != nil && src.Repository == "" {
-		if c.steps == nil || src.Directory != repo || src.Host == "" || src.Host == c.host {
-			return "", invalid("verify the original host")
-		}
-		current, err := c.readCheckout(ctx, src.Host, repo, checkoutCommand)
-		if err != nil || current.CheckoutId != src.CheckoutId || current.Checkout.GetCommonId() == "" {
-			return "", stale("verify the remote checkout")
-		}
-		return gitProject(src.Host, current.Checkout.CommonId), nil
+		return c.remoteRepositoryID(ctx, repo, src)
 	}
 	if src != nil && src.Repository == repo {
 		key := sourceKey(&v1.ProjectEnvironment{Host: src.Host, CheckoutId: src.CheckoutId})
@@ -92,11 +84,19 @@ func (c *Controller) repositoryID(ctx context.Context, repo string, src *v1.Proj
 		}
 		repo = src.Directory
 	}
-	if !filepath.IsAbs(repo) || workspace.CheckoutID(repo) == "" {
+	return c.localRepositoryID(ctx, repo)
+}
+
+func (c *Controller) localRepositoryID(ctx context.Context, repo string) (string, error) {
+	if !filepath.IsAbs(repo) {
+		return "", nil
+	}
+	before := workspace.CheckoutID(repo)
+	if before == "" {
 		return "", nil
 	}
 	common, admin, err := workspace.Source(ctx, repo)
-	if err != nil || workspace.RegistrationID(common, admin) != workspace.CheckoutID(repo) {
+	if err != nil || workspace.RegistrationID(common, admin) != before || workspace.CheckoutID(repo) != before {
 		return "", invalid("verify the project Git registration")
 	}
 	return gitProject(c.host, sourceID(common)), nil
@@ -142,7 +142,7 @@ func (c *Controller) readRepository(ctx context.Context, id string) (repositoryR
 	if err = json.Unmarshal(row.Data, &record); err != nil || record.Project != id || record.Version != row.Version {
 		return repositoryRecord{}, invalid("restore the project's recorded defaults")
 	}
-	record.Policy.Schedule.Recorded = record.Recorded
+
 	return record, nil
 }
 
@@ -294,7 +294,7 @@ func (p *repositoryPolicy) timing(repo string) *selection.Instruction {
 		ID:        "project defaults · " + p.Provenance,
 		Authority: owner,
 		Text:      p.Timing,
-		At:        moment(t.Recorded),
+
 		Scope: selection.Scope{
 			Repository: repo,
 		},

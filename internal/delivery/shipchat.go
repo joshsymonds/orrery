@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/joshsymonds/vada/internal/delivery/capture"
 	v1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
 )
 
@@ -270,6 +271,9 @@ func (c *Controller) consultShipper(
 	messageID, ownerText, history string,
 ) (string, string, error) {
 	repository := view.Repository
+	if _, redacted := capture.Prose(ownerText); redacted {
+		return "No change. Omit private credentials from this conversation.", "", nil
+	}
 	status := strings.Join(facts.rows, "\n") + view.Status
 	if c.ShipperChat == nil {
 		return "Shipper unavailable. No change.\n" + status, "", nil
@@ -298,7 +302,7 @@ func (c *Controller) consultShipper(
 		return c.planRepository(ctx, view, designs, choice, messageID, ownerText, history)
 	case shipClarify, "status":
 		if choice.Proposal != "" {
-			status += "\nSuggestion only · " + choice.Proposal
+			status += "\nSuggestion only · " + capture.Sanitize(choice.Proposal).Text
 		}
 		if choice.Action == shipClarify {
 			return "No change. " + status, "", nil

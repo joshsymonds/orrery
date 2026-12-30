@@ -306,3 +306,59 @@ func TestRepositoryRollback(t *testing.T) {
 	y.settle()
 	y.holds("app", oldList)
 }
+
+func TestRepositoryOwnerInstructions(t *testing.T) {
+	y := newYard(t)
+	y.agree()
+	y.design("list", y.commit(y.base, map[string]string{"notes": "update"}), intended(publicationRequired))
+	for _, edit := range []struct{ id, action, words, details string }{
+		{"destination", "audience", "For list require west and exclude east", `{"members":[{"target":"west","state":"AUDIENCE_STATE_REQUIRED"},{"target":"east","state":"AUDIENCE_STATE_EXCLUDED"}]}`},
+		{"deliver", "shipping", "Delegate delivery of list", `{"mandate":true}`},
+		{"timing", "shipping", "Release list from 09:00 to 17:00 UTC and wait 20 seconds", `{"windows":[{"start":"09:00","end":"17:00","zone":"UTC"}],"waitSeconds":20}`},
+		{"ack", "shipping", "Approve smoke for list", `{"approve":["smoke"]}`},
+		{"binding", "shipping", "For list bind inspect to git status", `{"binding":{"id":"inspect","command":["git","status"]}}`},
+	} {
+		reply, _ := y.chat(edit.id, edit.words, "[]", shipEdit(edit.action, "list", edit.words, edit.details))
+		if !strings.Contains(reply, "Recorded") {
+			t.Fatal(reply)
+		}
+	}
+	s := y.state("list")
+	if len(s.Audience) != 1 || s.Audience[0].Actor != owner || !s.delegated() || len(s.Instructions) != 4 ||
+		len(s.Instructions[1].Windows) != 1 ||
+		!slices.Equal(s.Instructions[2].Approve, []string{"smoke"}) ||
+		s.Instructions[3].Binding.GetId() != "inspect" {
+		t.Fatal(s.Audience, s.Instructions)
+	}
+	for _, words := range []string{"For list bind inspect to ls", "For other bind inspect to git status"} {
+		reply, _ := y.chat(
+			identity(words),
+			words,
+			"[]",
+			shipEdit("shipping", "list", words, `{"binding":{"id":"inspect","command":["git","status"]}}`),
+		)
+		if !strings.Contains(reply, "No change") || y.state("list").version != s.version {
+			t.Fatal(reply)
+		}
+	}
+}
+
+func TestRepositoryDissolveBatch(t *testing.T) {
+	y := newYard(t)
+	y.singleton(shippedList, "app")
+	id := y.lane().Batches[0].Id
+	words := "For list dissolve " + id
+	reply, _ := y.chat(
+		"dissolve",
+		words,
+		"[]",
+		shipEdit("shipping", "list", words, `{"dissolve":`+stringQuoted(id)+`}`),
+	)
+	if !strings.Contains(reply, "Recorded") {
+		t.Fatal(reply)
+	}
+	y.settle()
+	if b := y.lane().batch(id); b == nil || b.State != batchDissolved {
+		t.Fatal(b)
+	}
+}

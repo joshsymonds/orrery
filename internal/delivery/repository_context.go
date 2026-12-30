@@ -4,10 +4,12 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 
 	"google.golang.org/protobuf/encoding/protojson"
+	"google.golang.org/protobuf/proto"
 
 	"github.com/joshsymonds/vada/internal/delivery/capture"
 	"github.com/joshsymonds/vada/internal/delivery/guidance"
@@ -47,7 +49,7 @@ func (c *Controller) repositoryContext(ctx context.Context, l *lane, designs []*
 		status.WriteString(c.repositoryScheduling(ctx, id))
 	}
 	writeOwnerControls(&status, l, designs)
-	view.Status = status.String()
+	view.Status = capture.Sanitize(status.String()).Text
 	return view, nil
 }
 
@@ -81,30 +83,7 @@ func writeOwnerControls(out *strings.Builder, l *lane, designs []*state) {
 		if s.closed() {
 			continue
 		}
-		a := s.agreement()
-		fmt.Fprintf(
-			out,
-			"\nDesign %s · generation %d · %s · audience %s · destinations %v",
-			s.id,
-			s.Generation,
-			a.Publication,
-			a.Audience,
-			a.Destinations,
-		)
-		for _, k := range s.Candidates {
-			fmt.Fprintf(out, "\nCandidate %s/%s · destinations %v", s.id, k.Submission.Id, s.authority(k))
-		}
-		for _, grant := range s.Grants {
-			fmt.Fprintf(out, "\nOwner grant %s · %s", grant.Id, protojson.Format(grant.Grant))
-		}
-		for _, decision := range s.Audience {
-			fmt.Fprintf(out, "\nAudience · %s", protojson.Format(decision))
-		}
-		for _, incident := range s.Incidents {
-			if incident.Resolved == 0 {
-				fmt.Fprintf(out, "\nIncident %s · %s", incident.Id, incident.Observed)
-			}
-		}
+		writeDesignShipping(out, s)
 		all = merge(all, s.Instructions)
 	}
 	standing := inEffect(all)
@@ -112,7 +91,18 @@ func writeOwnerControls(out *strings.Builder, l *lane, designs []*state) {
 		if !slices.Contains(standing, i.Id) {
 			continue
 		}
-		fmt.Fprintf(out, "\nOwner instruction %s · %s · %s", i.Id, cmp.Or(i.Design, "repository"), protojson.Format(i))
+		summary := proto.CloneOf(i)
+		if summary.Binding != nil {
+			summary.Binding.Command = nil
+			summary.Text = "Approved command omitted"
+		}
+		fmt.Fprintf(
+			out,
+			"\nOwner instruction %s · %s · %s",
+			i.Id,
+			cmp.Or(i.Design, "repository"),
+			capture.Sanitize(protojson.Format(summary)).Text,
+		)
 	}
 	for _, batch := range l.Batches {
 		if unfinished(batch) {
@@ -182,9 +172,61 @@ func (p *projectView) selectedQueue(words string) string {
 
 func (p *projectView) queueChoices() string {
 	var out strings.Builder
-	out.WriteString("Multiple shipping queues share this checkout. Name one exact queue in your request.")
+	if p.conflicting {
+		out.WriteString("Multiple shipping queues share this checkout. Name one exact queue in your request.")
+	} else {
+		out.WriteString("That queue is no longer here. Check the current project before trying again.")
+	}
 	for _, repo := range p.queues {
 		fmt.Fprintf(&out, "\nqueue-%s · %s", identity(repo), repo)
 	}
 	return out.String()
+}
+
+var queueAddress = regexp.MustCompile(`(?:^|[[:space:]])queue-[0-9a-f]{12}\b`)
+
+func (c *Controller) repositoryTurn(
+	ctx context.Context,
+	p *projectView,
+	key, words, history string,
+) (string, string, error) {
+	if p.location.host != "" {
+		return c.remoteRepositoryTurn(ctx, p.location, key, words, history)
+	}
+	repo := p.repository
+	if p.conflicting || queueAddress.MatchString(words) {
+		repo = p.selectedQueue(words)
+		if repo == "" {
+			return p.queueChoices(), "", nil
+		}
+		history = "[]"
+	}
+	return c.shipperTurn(ctx, repo, key, words, history)
+}
+
+func writeDesignShipping(out *strings.Builder, s *state) {
+	a := s.agreement()
+	fmt.Fprintf(
+		out,
+		"\nDesign %s · generation %d · %s · audience %s · destinations %v",
+		s.id,
+		s.Generation,
+		a.Publication,
+		a.Audience,
+		a.Destinations,
+	)
+	for _, k := range s.Candidates {
+		fmt.Fprintf(out, "\nCandidate %s/%s · destinations %v", s.id, k.Submission.Id, s.authority(k))
+	}
+	for _, grant := range s.Grants {
+		fmt.Fprintf(out, "\nOwner grant %s · %s", grant.Id, protojson.Format(grant.Grant))
+	}
+	for _, decision := range s.Audience {
+		fmt.Fprintf(out, "\nAudience · %s", protojson.Format(decision))
+	}
+	for _, incident := range s.Incidents {
+		if incident.Resolved == 0 {
+			fmt.Fprintf(out, "\nIncident %s · %s", incident.Id, incident.Observed)
+		}
+	}
 }

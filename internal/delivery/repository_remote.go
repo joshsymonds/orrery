@@ -30,7 +30,14 @@ func (c *Controller) remoteRepositoryTurn(
 		return c.applyShipDecision(ctx, row, loc.dir, message, words)
 	}
 	project, failure := c.readCheckout(ctx, loc.host, loc.dir, projectCommand)
-	if failure != nil || project.CheckoutId == "" || project.Checkout.GetCommonId() == "" || project.Revision == "" {
+	if failure != nil {
+		return shipRefusal(
+			invalid(
+				"This checkout has no verified mapping. Check the source host and committed project configuration.",
+			),
+		)
+	}
+	if project.CheckoutId == "" || project.Checkout.GetCommonId() == "" || project.Revision == "" {
 		return unavailable, "", nil
 	}
 	id := gitProject(loc.host, project.Checkout.CommonId)
@@ -97,4 +104,15 @@ func writeProjectSettings(out *strings.Builder, data string) {
 		s.Memory,
 		config.Environment.Activate,
 	)
+}
+
+func (c *Controller) remoteRepositoryID(ctx context.Context, repo string, src *v1.ProjectCheckout) (string, error) {
+	if c.steps == nil || src.Directory != repo || src.Host == "" || src.Host == c.host {
+		return "", invalid("verify the original host")
+	}
+	current, err := c.readCheckout(ctx, src.Host, repo, checkoutCommand)
+	if err != nil || current.CheckoutId != src.CheckoutId || current.Checkout.GetCommonId() == "" {
+		return "", stale("verify the remote checkout")
+	}
+	return gitProject(src.Host, current.Checkout.CommonId), nil
 }
