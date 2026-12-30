@@ -21,7 +21,7 @@ const prompt = page.locator('.field-starter [aria-label="Prompt"]');
 const watches = [];
 const started = [];
 let release;
-let accepted;
+const acceptance = Promise.withResolvers();
 let fixture;
 function body(request) {
   const bytes = request.postDataBuffer();
@@ -48,7 +48,7 @@ async function open(step) {
       started.push(body(req));
       const response = await route.fetch({headers});
       if (!response.ok()) return route.fulfill({response});
-      accepted = (await response.json()).id;
+      acceptance.resolve((await response.json()).id);
       await held;
       return route.abort("failed");
     }
@@ -97,9 +97,12 @@ async function start(step) {
   assert.equal(await setup.locator('[aria-label="Folder"]').inputValue(),step.dir);
   await setup.locator('[aria-label="Harness"]').selectOption(step.harness);
   await prompt.fill(step.prompt);
-  const startedRequest = page.waitForRequest(r => r.url().endsWith("Control/Start"));
   await setup.locator("button.primary").click();
-  await startedRequest;
+  // Leave A only once the server accepted it, with its receipt still held.
+  const timeout = setTimeout(() => acceptance.reject(new Error("Start acceptance timed out")),15000);
+  const accepted = await acceptance.promise.finally(() => clearTimeout(timeout));
+  assert.ok(accepted);
+  assert.equal(accepted,started[0].id);
   await plus.click();
   const edit = "Unsent after the first start";
   await prompt.fill(edit);
