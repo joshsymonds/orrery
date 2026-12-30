@@ -18,7 +18,8 @@ func (c *Controller) relayQuestions(ctx context.Context, b *v1.ShippingBatch, ho
 	}
 	for _, w := range host.Waits {
 		q := w.Reason
-		if w.Satisfied || q.QuestionId == "" || w.Recipient != r.Execution {
+		if w.Satisfied || q.QuestionId == "" || w.Recipient != r.Execution ||
+			host.correctionQuestion(host.invocation(w.Recipient), q) {
 			continue
 		}
 		lead := b.Members[len(b.Members)-1]

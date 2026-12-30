@@ -172,6 +172,28 @@ a finished combination lost its check and Review counts in the view.
 A first controller sent every release through the queue. Existing delivery journeys then failed or hung, because a
 project that had stated no timing now waited for it. Only a policy, an instruction or a relation starts the queue now.
 
+### Magnum replay · 30 December 2026
+
+The [assembly correction](shipping-acceptance.md#correcting-an-assembly-before-publication) tests in
+`internal/delivery/shipping_correction_test.go` use the controller, PostgreSQL, disposable Git repositories
+and scripted role decisions. Run them with
+`scripts/in-devenv -c 'go test -count=1 -run "^TestMagnum" ./internal/delivery'`.
+
+| Test | First failure or control | Result |
+|---|---|---|
+| TestMagnumConfiguredFailure | The failed interface check queued an Engineer without a Finding. | One routed Finding cites the failed attempt. The submitted resolution earns a new check after restart. |
+| TestMagnumShipperFailure | The combined Director got no local question about the Shipper's probe. | One decision returns that Finding to the combination Engineer. The new Shipper compares the probe with a passing readback. |
+| TestMagnumMovesDuringCorrection | Advancing main abandoned the active correction. | The new target includes both the fix and main and passes its own check. |
+| TestMagnumMovedRetest | Replanning lost the Shipper's counterexample. | The old assembly cannot dispatch. The new one carries the original evidence and requires a fresh comparison. |
+| TestMagnumNoChange | An unchanged failing commit could be submitted again under a new ID. | An unanswered failure blocks that submission. |
+| TestMagnumShipperDecision | Retrospective controls with a stale Finding and recorded source publication. | Neither can discard the Release. Answering a procedural question keeps the accepted revision. |
+
+Retrospective extensions exercise a reader that rejects the producer's new empty list, a source
+hold, a late Engineer commit, duplicate requests, one push to a bare repository despite a lost
+acknowledgement and a restart before the second destination. A further control first let the prior
+Shipper vouch for the replacement's retest. That comparison now has to come from a Shipper of the
+corrected Release. Each source keeps one Review and receives the shared revision and both confirmations.
+
 ### Corrections after the combined Review · 25 December 2026
 
 Independent Review of `5adc6ea03` asked for 69 corrections. Component tests for the controller's part are in

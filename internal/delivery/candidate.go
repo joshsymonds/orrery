@@ -160,21 +160,34 @@ func (s *state) correct(i *v1.Invocation, m *v1.Correction) error {
 	if f.CorrectionChange != "" && int64(len(f.Dispositions)) == f.DispositionsBeforeCorrection {
 		return stale("select an open, unrouted Finding")
 	}
+	if err := s.prepareCorrection(i, ch, f); err != nil {
+		return err
+	}
 	f.CorrectionChange = m.Change
 	f.CorrectionActor = i.Id
 	f.DispositionsBeforeCorrection = int64(len(f.Dispositions))
-	if i.Role == reviewer {
-		if ch.Candidate != i.Subject.Id || !s.reviewFinding(i, f) {
-			return denied("route a Finding on the reviewed Candidate")
-		}
-		return nil
+	if i.Role != reviewer {
+		s.returnForCorrection(ch, f.Id, "correction")
 	}
+	return nil
+}
+
+func (s *state) prepareCorrection(i *v1.Invocation, ch *v1.Change, f *v1.Finding) error {
+	if i.Role == reviewer && (ch.Candidate != i.Subject.Id || !s.reviewFinding(i, f)) {
+		return denied("route a Finding on the reviewed Candidate")
+	}
+	if i.Role == director && s.combination() != nil && s.agreement().DelegateDelivery {
+		return s.returnCombination(i, ch, f)
+	}
+	return nil
+}
+
+func (s *state) returnForCorrection(ch *v1.Change, source, cause string) {
 	if k := s.candidate(ch.Candidate); k != nil {
 		s.correctionBase(ch, k)
 	}
 	ch.Candidate = ""
-	s.inform(ch, f.Id, "correction")
-	return nil
+	s.inform(ch, source, cause)
 }
 
 // A current Candidate can have an accepting Review while local release checks are still pending.

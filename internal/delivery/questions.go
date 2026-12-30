@@ -35,7 +35,7 @@ func (s *state) ask(i *v1.Invocation, q *v1.Signal) {
 	if s.Waits[len(s.Waits)-1].Satisfied {
 		return
 	}
-	if s.combination() != nil && i.Role == shipper && s.delegated() {
+	if s.combination() != nil && i.Role == shipper && s.delegated() && !s.correctionQuestion(i, q) {
 		return // The lane relays this wait to the lead source's Director.
 	}
 	cause := "question " + q.Event

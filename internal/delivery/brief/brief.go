@@ -309,6 +309,7 @@ func (p *page) reviewer(v view) {
 func (p *page) shipper(v view) {
 	id := v.i.GetSubject().GetId()
 	c := v.candidate(id)
+	joint := v.integrating() && obligation.Delegated(v.d, v.project)
 	// The synthetic agreement repeats the sources listed by constituents.
 	if !v.integrating() {
 		p.line("Intent", clip(v.agreement.GetIntent(), maxPrimary))
@@ -319,13 +320,20 @@ func (p *page) shipper(v view) {
 	p.blueprints(v.expected(c.GetSubmission().GetChanges()))
 	if v.integrating() {
 		p.line("Release revision", facts(id, c.GetRevision(), "target", v.agreement.GetBase()))
-		p.line("Integration", "Preserve accepted sources. Run required checks and test merge interactions here. "+
-			"Take concrete risks or conflicting requirements to the Director with evidence and a recommendation.")
+		if !joint {
+			p.line("Integration", "Preserve accepted sources. Run required checks and test merge interactions here. "+
+				"Take concrete risks or conflicting requirements to the Director with evidence and a recommendation.")
+		}
 	} else {
 		p.line("Candidate", facts(id, c.GetRevision(), "Review "+v.conclusion(id)))
 		p.line("Review", returned(v.last(Reviewer, v1.SubjectKind_SUBJECT_KIND_CANDIDATE, id)))
 	}
-	p.line("Evidence", "Weigh failures and pending work before publishing. Reuse applicable results and verify gaps.")
+	if !joint {
+		p.line(
+			"Evidence",
+			"Weigh failures and pending work before publishing. Reuse applicable results and verify gaps.",
+		)
+	}
 	var attempts []string
 	for _, a := range v.d.Attempts {
 		if about(a.Subject, v1.SubjectKind_SUBJECT_KIND_CANDIDATE, id) {
@@ -512,9 +520,10 @@ func (p *page) findings(v view, changes []string) {
 	var entries []string
 	for _, f := range v.d.GetFindings() {
 		settled := int64(len(f.GetDispositions())) > f.DispositionsBeforeCorrection
+		retesting := v.i.Role == Shipper && f.CorrectionChange != "" && len(v.d.Sources) > 0
 		if changes != nil && !slices.Contains(changes, f.GetCorrectionChange()) &&
 			!v.concerns(f.GetEvidence().GetSubject(), changes) ||
-			settled && !reviewing {
+			settled && !reviewing && !retesting {
 			continue
 		}
 		text := clip(f.GetEvidence().GetText(), maxExtract)
@@ -911,6 +920,7 @@ func quote(text string) string {
 // to repeat the result. The full texts stay on their original subjects.
 func Notice(d *v1.Design, n *v1.Notice) string {
 	var p page
+	p.correctionDecision(d, n)
 	p.line("Notice "+n.Id, clip(n.Cause, maxExtract))
 	p.out.WriteString("Recorded data follows. Inspect work by ID for detail and findings by subject.\n")
 	p.line("Source", clip(n.Source, maxExtract))
