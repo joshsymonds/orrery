@@ -102,25 +102,9 @@ func (s hostServer) Status(
 		if login := req.Header().Get(HeaderLogin); login != "" {
 			scope = fmt.Sprintf("%x", sha256.Sum256([]byte("field/"+login)))
 		}
-		var dirs []*enginev1.ProjectDirectory
-		reports, readErr := hostReports(ctx, s.reader)
-		if readErr != nil {
-			return nil, connectError(readErr)
+		if err = s.addFolders(ctx, entries); err != nil {
+			return nil, err
 		}
-		for _, entry := range entries {
-			if entry.GetReachable() {
-				beat := reports[entry.GetName()].heartbeat
-				paths := slices.Concat(beat.GetRoots(), beat.GetFolders())
-				slices.Sort(paths)
-				entry.Folders = slices.Compact(paths)
-				for _, dir := range entry.Folders {
-					if beat.GetCheckouts()[dir] != "" {
-						dirs = append(dirs, &enginev1.ProjectDirectory{Host: entry.Name, Dir: dir})
-					}
-				}
-			}
-		}
-		s.addCheckouts(ctx, entries, dirs)
 	}
 	return connect.NewResponse(&v1.HostStatusResponse{
 		OwnerScope: scope,
@@ -129,6 +113,30 @@ func (s hostServer) Status(
 		PageBuild: s.pageBuild,
 		Hosts:     entries,
 	}), nil
+}
+
+func (s hostServer) addFolders(ctx context.Context, entries []*v1.HostEntry) error {
+	var dirs []*enginev1.ProjectDirectory
+	reports, readErr := hostReports(ctx, s.reader)
+	if readErr != nil {
+		return connectError(readErr)
+	}
+	for _, entry := range entries {
+		if !entry.GetReachable() {
+			continue
+		}
+		beat := reports[entry.GetName()].heartbeat
+		paths := slices.Concat(beat.GetRoots(), beat.GetFolders())
+		slices.Sort(paths)
+		entry.Folders = slices.Compact(paths)
+		for _, dir := range entry.Folders {
+			if beat.GetCheckouts()[dir] != "" {
+				dirs = append(dirs, &enginev1.ProjectDirectory{Host: entry.Name, Dir: dir})
+			}
+		}
+	}
+	s.addCheckouts(ctx, entries, dirs)
+	return nil
 }
 
 // hostEntries returns the controller's entry, then the entry of each of s.hosts in order. Each entry is read from the

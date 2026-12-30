@@ -11,6 +11,7 @@ import (
 
 	"connectrpc.com/connect"
 
+	"github.com/joshsymonds/vada/internal/delivery/workspace"
 	fleetv1 "github.com/joshsymonds/vada/internal/gen/vada/fleet/v1"
 	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
 	"github.com/joshsymonds/vada/internal/gen/vada/v1/vadav1connect"
@@ -229,11 +230,7 @@ func checkFolderResult(id, build string, roots []string, check *fleetv1.CheckFol
 	result.Folder = folder
 	if check.GetIncludeCheckout() {
 		node.VisitFolders(roots, []string{folder}, func(_, resolved, boundary string) {
-			checkouts := map[string]string{}
-			new(reporter).indexCheckout(checkouts, resolved, boundary)
-			for path, root := range checkouts {
-				result.CheckoutDir, result.CheckoutRoot = path, root
-			}
+			result.CheckoutDir, result.CheckoutRoot = nearestCheckout(resolved, boundary, workspace.ProjectRoot)
 		})
 	}
 	return result
