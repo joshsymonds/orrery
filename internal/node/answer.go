@@ -60,7 +60,11 @@ func (a *Agent) carryOut(ctx context.Context, work *fleetv1.Work, result *fleetv
 func (a *Agent) carryOutHost(ctx context.Context, work *fleetv1.Work, result *fleetv1.Result) error {
 	switch kind := work.GetKind().(type) {
 	case *fleetv1.Work_ConversationModels:
-		result.Answer = &fleetv1.Result_ConversationModels{ConversationModels: a.conversationModels(ctx)}
+		models, err := a.conversationModels(ctx)
+		if err != nil {
+			return err
+		}
+		result.Answer = &fleetv1.Result_ConversationModels{ConversationModels: models}
 		return nil
 	case *fleetv1.Work_RunCommand:
 		return a.command(ctx, kind.RunCommand, result)
