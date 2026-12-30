@@ -59,7 +59,9 @@ host. A recorded Delivery workspace can identify a
 controller queue even after its Design closes if that queue still exists.
 When separate queues share a physical checkout, the Shipper lists each
 agreement path with a queue ID. Include one exact queue ID in each request
-while those paths share the conversation. History alone cannot select one.
+while those paths share the conversation. A follow-up can refer to a hold
+in the last answer you saw when you name that same queue again. A stale ID
+cannot redirect your request to a remaining queue.
 
 The controller maps a local repository, its subdirectories and linked Git
 worktrees to one project. Independent clones have distinct queues, even with
@@ -91,24 +93,40 @@ when present and asks the Scheduler for current capabilities and preferences.
 It can suggest terms. Opening a checkout, a suggestion or a project file
 grants nothing. No extra configuration file is required for this conversation.
 
+The Shipper can show a proposed set of changes. To accept the whole offer
+in the answer you just saw, say “Adopt those shipping defaults.” You can
+include a scheduling instruction in that reply. The offer applies only to
+that checkout and version of its defaults. Ask for a new offer if they change.
+
 One answer can address both services. For example, “Prefer builder for this
-project. Deliver future Designs to west, exclude east, verify the smoke test
-and restore on failure.” Name actual destinations. The reply separates
-the shipping decision from the Scheduler result. If either result is
-uncertain, ask about current settings before trying again.
+project. Keep private inputs there. Deliver future Designs to west, exclude
+east, verify the smoke test and restore on failure.” The private input
+restriction narrows existing grants to that enrolled machine. A preference
+alone leaves access unchanged. The reply separates the shipping decision
+from the Scheduler result. Vada records the two decisions before applying
+either. A retry uses the original decisions and cannot override newer limits.
+If either result is uncertain, ask about current settings before trying again.
 
 Project defaults follow the original Git project across linked worktrees
 and retained submissions. Another clone has separate terms. The owner can
 ask for the current terms, set a project hold, change batching or release
 windows, add or remove destinations and exclusions, change the verification
 or recovery requirements, or revoke project delivery. Revocation prevents a
-new automatic grant and stops pending delegated commands. Removing a preference leaves unrelated limits in place.
+new automatic grant and stops pending publication, including file installs.
+Rollback still needs its own approvals and respects holds. Ask to restore
+the configured wait or batch limit to remove a timing override. Setting zero
+instead requests no wait or an unlimited batch. Removing a preference leaves
+unrelated limits in place.
 A standing default is separate from authority for the current Design.
 The Shipper receives the current constraints on starting a Release.
 
 ### Operating the queue
 
 Ask “Why is publication held?” to see current instructions and next actions.
+For a large audience, ask about an exact member by name for the current
+decision, its source and destinations. If a member and a Design share a
+name, distinguish them explicitly, as in “For Design list require audience
+target west.”
 After a single eligible hold, “lift that one” refers to the hold in that
 reply, even after reconnecting. If several holds were shown, name the exact
 ID from the reply. A stale reference cannot withdraw a replacement hold.
@@ -129,7 +147,9 @@ implicit lift never withdraws a compound instruction.
 Name the Design when granting a mandate, holding a Change, changing batch
 size or wait, setting windows, approving an effect or command binding, or
 dissolving an unfinished batch. Specify the exact command and its effects
-for a binding. A binding alone grants no writes. For a publication grant,
+for a binding. Put the command last and quote each argument containing
+spaces, as in “For list bind inspect to git status -- ‘release notes.md’”.
+A binding alone grants no writes. For a publication grant,
 revocation or stopped rollout, name the Design/Candidate pair and the exact
 destinations involved. For example, “Revoke list/list-candidate at /srv/app.”
 A changed audience records what is owed. Existing checks and grants still

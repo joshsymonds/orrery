@@ -38,6 +38,8 @@ type repositorySchedule struct {
 }
 
 type repositoryEdit struct {
+	InheritLimit       bool               `json:"inheritLimit,omitempty"`
+	InheritWait        bool               `json:"inheritWait,omitempty"`
 	Audience           *string            `json:"audience,omitempty"`
 	Verification       *string            `json:"verification,omitempty"`
 	Recovery           *string            `json:"recovery,omitempty"`
@@ -111,7 +113,7 @@ func (c *Controller) repositoryDefaults(ctx context.Context, repository string) 
 	return r.Policy, err
 }
 
-func (c *Controller) submissionDefaults(
+func (c *Controller) readDefaults(
 	ctx context.Context,
 	repository string,
 	checkout *v1.ProjectCheckout,
@@ -152,7 +154,9 @@ func (c *Controller) saveRepository(ctx context.Context, r repositoryRecord) err
 		return fmt.Errorf("encode project defaults: %w", err)
 	}
 	row := store.DeliveryRecord{ID: "repository/" + r.Project, Closed: true, Version: r.Version, Data: data}
-	if err = c.db.SaveDeliveryVersion(ctx, row, nil, nil); err != nil {
+	// Recover a mixed turn even after another checkout has edited the defaults.
+	receipts := map[string][]byte{r.Policy.Provenance: []byte(fmt.Sprint(r.Version))}
+	if err = c.db.SaveDeliveryVersion(ctx, row, nil, receipts); err != nil {
 		if errors.Is(err, store.ErrDeliveryConflict) {
 			return stale("project defaults changed. Check the current terms")
 		}
@@ -239,8 +243,21 @@ func editTargets(words string, previous, add, remove []string) ([]string, error)
 	return next, nil
 }
 
+func (e *repositoryEdit) conflictingTiming() bool {
+	return e.InheritLimit && e.Limit != nil || e.InheritWait && e.WaitSeconds != nil
+}
+
 func (p *repositoryPolicy) applyTiming(e repositoryEdit) error {
+	if e.conflictingTiming() {
+		return invalid("either set a timing override or restore the policy value")
+	}
 	t := &p.Schedule
+	if e.InheritLimit {
+		t.Limit = nil
+	}
+	if e.InheritWait {
+		t.WaitSeconds = nil
+	}
 	if e.Hold != nil {
 		t.Hold = *e.Hold
 	}

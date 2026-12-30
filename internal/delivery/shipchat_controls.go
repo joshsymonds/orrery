@@ -2,6 +2,7 @@ package delivery
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -20,24 +21,32 @@ import (
 // The envelope pins both halves before either service commits. Replaying it
 // never asks a model to reinterpret the shipping half or selects a new project.
 type repositoryDecision struct {
-	Project  string              `json:"project,omitempty"`
-	Checkout *v1.ProjectCheckout `json:"checkout,omitempty"`
-	Defaults *repositoryRecord   `json:"defaults,omitempty"`
-	Schedule bool                `json:"schedule,omitempty"`
-	History  string              `json:"history,omitempty"`
-	Control  []byte              `json:"control,omitempty"`
-	Version  int64               `json:"version,omitempty"`
+	Project   string              `json:"project,omitempty"`
+	Checkout  *v1.ProjectCheckout `json:"checkout,omitempty"`
+	Defaults  *repositoryRecord   `json:"defaults,omitempty"`
+	Schedule  bool                `json:"schedule,omitempty"`
+	History   string              `json:"history,omitempty"` // Only present on older decisions.
+	Scheduler *schedulerDecision  `json:"scheduler,omitempty"`
+	Control   []byte              `json:"control,omitempty"`
+	Version   int64               `json:"version,omitempty"`
 }
 
 func shipLiteral(words, id string) bool {
 	if strings.TrimSpace(id) == "" {
 		return false
 	}
-	for before, after, found := strings.Cut(words, id); found; before, after, found = strings.Cut(after, id) {
-		if (before == "" || strings.ContainsAny(before[len(before)-1:], " \t\n(,")) &&
+	for start := 0; start < len(words); {
+		offset := strings.Index(words[start:], id)
+		if offset < 0 {
+			break
+		}
+		at := start + offset
+		after := words[at+len(id):]
+		if (at == 0 || strings.ContainsAny(words[at-1:at], " \t\n(,")) &&
 			(after == "" || strings.ContainsAny(after[:1], " \t\n),;:!") || after == "." || strings.HasPrefix(after, ". ")) {
 			return true
 		}
+		start = at + 1
 	}
 	return false
 }
@@ -49,14 +58,12 @@ func (c *Controller) planRepository(
 	choice shipChoice,
 	message, words, history string,
 ) (string, string, error) {
-	clause, direct := instructionClause(words, choice.Intent, choice.Target)
+	clause, direct := choice.repositoryInstruction(words)
 	if !direct || v.Project == "" {
 		return "No change. Use a direct instruction for this verified checkout, without secrets.", "", nil
 	}
 	plan := &repositoryDecision{Project: v.Project, Checkout: v.Checkout, Schedule: choice.Scheduling}
-	if plan.Schedule {
-		plan.History = history
-	}
+
 	var err error
 	switch choice.Action {
 	case "defaults":
@@ -80,12 +87,43 @@ func (c *Controller) planRepository(
 		return shipRefusal(err)
 	}
 	decision := shipDecision{Repository: v.Repository, Words: words, Plan: plan}
-	return c.pinShipDecision(ctx, "shipchat/"+message, message, decision)
+	return c.pinRepository(ctx, v, decision, message, history)
+}
+
+func (c *Controller) pinRepository(
+	ctx context.Context,
+	view repositoryContext,
+	d shipDecision,
+	message, history string,
+) (string, string, error) {
+	if d.Plan != nil && d.Plan.Schedule {
+		if view.Project == "" || view.Scheduling == nil {
+			return "No change. Verify the project and current Scheduler preferences first.", "", nil
+		}
+		key := "scheduler.project." + digestOf(message)
+		schedule, err := c.interpretSchedule(
+			ctx,
+			key,
+			d.Words,
+			history,
+			*view.Scheduling,
+			c.schedulerProjects(ctx),
+			roster{},
+			view.Project,
+		)
+		if err != nil {
+			return "", "", err
+		}
+		d.Plan.Scheduler = &schedule
+	}
+	return c.pinShipDecision(ctx, "shipchat/"+message, message, d)
 }
 
 func (e *repositoryEdit) specified() bool {
-	return e.Audience != nil || e.Verification != nil || e.Recovery != nil || e.Hold != nil ||
-		e.Mandate != nil || e.Revoked != nil ||
+	return e.InheritLimit || e.InheritWait || e.Audience != nil || e.Verification != nil || e.Recovery != nil ||
+		e.Hold != nil ||
+		e.Mandate != nil ||
+		e.Revoked != nil ||
 		e.Limit != nil ||
 		e.WaitSeconds != nil ||
 		e.Windows != nil ||
@@ -97,15 +135,10 @@ func (choice shipChoice) control(designs []*state, clause, message string) ([]by
 	if s == nil || s.closed() || !shipLiteral(clause, s.id) && !strings.Contains(" "+clause, " "+s.id+"/") {
 		return nil, 0, invalid("name the exact open Design in your instruction")
 	}
-	for _, other := range designs {
-		if other.id != s.id && (shipLiteral(clause, other.id) || strings.Contains(" "+clause, " "+other.id+"/")) {
-			return nil, 0, invalid("which Design should change?")
-		}
-	}
 	m := &v1.ControlRequest{DesignId: s.id, Generation: s.Generation, OperationId: "shipchat-" + message}
 	var body proto.Message
 	switch choice.Action {
-	case "shipping":
+	case shipControl:
 		i := new(v1.ShippingInstruction)
 		m.Action = &v1.ControlRequest_Shipping{Shipping: i}
 		body = i
@@ -113,7 +146,7 @@ func (choice shipChoice) control(designs []*state, clause, message string) ([]by
 		g := new(v1.PublicationGrant)
 		m.Action = &v1.ControlRequest_Grant{Grant: g}
 		body = g
-	case "audience":
+	case shipAudience:
 		a := new(v1.AudienceDecision)
 		m.Action = &v1.ControlRequest_Audience{Audience: a}
 		body = a
@@ -127,11 +160,57 @@ func (choice shipChoice) control(designs []*state, clause, message string) ([]by
 	if err := protojson.Unmarshal([]byte(choice.Details), body); err != nil {
 		return nil, 0, invalid("clarify the shipping settings")
 	}
+	if competingDesign(designs, m, clause) {
+		return nil, 0, invalid("which Design should change?")
+	}
 	if !literalControl(m, clause) {
 		return nil, 0, invalid("name the exact destinations, Candidate, instruction, batch or command in your request")
 	}
 	data, err := proto.Marshal(m)
 	return data, s.version, errors.Join(err)
+}
+
+func competingDesign(designs []*state, m *v1.ControlRequest, clause string) bool {
+	for _, other := range designs {
+		if other.id == m.DesignId {
+			continue
+		}
+		if strings.Contains(" "+clause, " "+other.id+"/") ||
+			shipLiteral(clause, other.id) && !audienceReference(m.GetAudience(), clause, other.id) {
+			return true
+		}
+	}
+	return false
+}
+
+// A member named in a distinct audience role need not be a second Design.
+// Never let the model erase a competing mention by adding it to members.
+func audienceReference(a *v1.AudienceDecision, clause, id string) bool {
+	if !slices.ContainsFunc(a.GetMembers(), func(member *v1.AudienceMember) bool {
+		return member.Target == id || slices.Contains(member.Destinations, id)
+	}) {
+		return false
+	}
+	fields := strings.Fields(clause)
+	for j, field := range fields {
+		if !shipLiteral(field, id) {
+			continue
+		}
+		if j == 0 {
+			return false
+		}
+		role := strings.TrimSuffix(strings.ToLower(fields[j-1]), ":")
+		if role == "to" && j >= 2 && strings.EqualFold(fields[j-2], shipAudience) {
+			role = shipAudience
+		}
+		switch role {
+		case "require", "exclude", "defer", "target", "destination", shipAudience:
+			return !shipLiteral(strings.Join(fields[j+1:], " "), id)
+		default:
+			return false
+		}
+	}
+	return false
 }
 
 func literalControl(m *v1.ControlRequest, words string) bool {
@@ -158,7 +237,10 @@ func literalControl(m *v1.ControlRequest, words string) bool {
 		for _, member := range a.Members {
 			names = append(names, member.Target)
 			names = append(names, member.Destinations...)
-			member.Reason = words
+			member.Reason = ""
+			if member.State != v1.AudienceState_AUDIENCE_STATE_REQUIRED {
+				member.Reason = "Owner instruction in audience decision source"
+			}
 		}
 	default:
 		return literalInstruction(m.GetShipping(), words)
@@ -196,6 +278,8 @@ func (c *Controller) applyRepository(ctx context.Context, d shipDecision, messag
 		reply, err = c.applyDefaults(ctx, d.Repository, *plan.Defaults)
 	case plan.Control != nil:
 		reply, err = c.applyShippingControl(ctx, d.Repository, plan)
+	case d.Target.Action != "":
+		reply, _, err = c.applyShipTarget(ctx, d, message)
 	}
 	if err != nil {
 		switch connect.CodeOf(err) {
@@ -209,7 +293,7 @@ func (c *Controller) applyRepository(ctx context.Context, d shipDecision, messag
 		}
 	}
 	if plan.Schedule {
-		answer, failure := c.projectSchedulingTurn(ctx, message, d.Words, plan.History, id)
+		answer, failure := c.applyProjectSchedule(ctx, message, d)
 		if failure != nil {
 			if ctx.Err() != nil {
 				return "", "", errors.Join(ctx.Err())
@@ -221,6 +305,30 @@ func (c *Controller) applyRepository(ctx context.Context, d shipDecision, messag
 	return reply, "", nil
 }
 
+func (c *Controller) applyProjectSchedule(ctx context.Context, message string, d shipDecision) (string, error) {
+	key := "scheduler.project." + digestOf(message)
+	schedule := d.Plan.Scheduler
+	if schedule == nil {
+		// Older envelopes stored only the request. Replay an existing
+		// Scheduler decision, never interpret old words against new limits.
+		version, _, err := c.db.SchedulingRecord(ctx, key)
+		if err != nil {
+			return "", fmt.Errorf("read prior Scheduler decision: %w", err)
+		}
+		if version == 0 {
+			return "No confirmed scheduling decision. Check current preferences.", nil
+		}
+		return c.projectSchedulingTurn(ctx, message, d.Words, d.Plan.History, d.Plan.Project)
+	}
+	if schedule.ProjectID != d.Plan.Project || schedule.Words != digestOf(d.Words) {
+		return "", invalid("Scheduler decision changed")
+	}
+	if err := c.applySchedulerDecision(ctx, key, schedule); err != nil {
+		return "", err
+	}
+	return c.schedulerReadback(ctx, c.schedulerProjects(ctx), *schedule)
+}
+
 func (c *Controller) applyDefaults(ctx context.Context, repo string, next repositoryRecord) (string, error) {
 	current, err := c.readRepository(ctx, next.Project)
 	if err != nil {
@@ -228,6 +336,15 @@ func (c *Controller) applyDefaults(ctx context.Context, repo string, next reposi
 	}
 	if current.Version == next.Version && current.Policy.Provenance == next.Policy.Provenance {
 		return current.Policy.display(), nil
+	}
+	if current.Version > next.Version {
+		receipt, failure := c.db.DeliveryOutput(ctx, "repository/"+next.Project, next.Policy.Provenance)
+		if failure != nil && !errors.Is(failure, sql.ErrNoRows) {
+			return "", fmt.Errorf("read project decision receipt: %w", failure)
+		}
+		if string(receipt) == fmt.Sprint(next.Version) {
+			return "Recorded earlier. Current terms · " + current.Policy.display(), nil
+		}
 	}
 	if current.Version+1 != next.Version {
 		return "", stale("project defaults changed. Check the current terms")
@@ -297,8 +414,7 @@ func literalInstruction(i *v1.ShippingInstruction, words string) bool {
 		if b.Revision != "" {
 			names = append(names, b.Revision)
 		}
-		if !shipLiteral(words, strings.Join(b.Command, " ")) ||
-			!slices.Equal(b.Command, strings.Fields(strings.Join(b.Command, " "))) {
+		if !literalBindingCommand(words, b.Command) {
 			return false
 		}
 		for _, w := range b.Writes {

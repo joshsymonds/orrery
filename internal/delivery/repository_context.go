@@ -3,6 +3,7 @@ package delivery
 import (
 	"cmp"
 	"context"
+	"encoding/json"
 	"fmt"
 	"regexp"
 	"slices"
@@ -13,6 +14,8 @@ import (
 
 	"github.com/joshsymonds/vada/internal/delivery/capture"
 	"github.com/joshsymonds/vada/internal/delivery/guidance"
+	"github.com/joshsymonds/vada/internal/delivery/obligation"
+	"github.com/joshsymonds/vada/internal/delivery/scheduling/fleet"
 	"github.com/joshsymonds/vada/internal/delivery/workspace"
 	v1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
 )
@@ -23,17 +26,24 @@ type repositoryContext struct {
 	Checkout   *v1.ProjectCheckout
 	Status     string
 	Guide      string
+	Scheduling *fleet.Snapshot
 }
 
-func (c *Controller) repositoryContext(ctx context.Context, l *lane, designs []*state) (repositoryContext, error) {
+func (c *Controller) repositoryContext(
+	ctx context.Context, l *lane, designs []*state, originals []*v1.ProjectCheckout,
+) (repositoryContext, error) {
 	view := repositoryContext{Repository: l.Repository}
-	for _, s := range designs {
-		if src := s.Checkout; src != nil && src.Repository == l.Repository {
-			if view.Checkout != nil && src.CheckoutId != view.Checkout.CheckoutId {
+	for _, src := range originals {
+		if prior := view.Checkout; prior != nil {
+			if src.Host != prior.Host || src.CheckoutId != prior.CheckoutId ||
+				(src.OriginVersion != "" && prior.OriginVersion != "" && src.OriginVersion != prior.OriginVersion) {
 				return view, invalid("ambiguous retained checkout")
 			}
-			view.Checkout = src
+			if prior.OriginVersion != "" {
+				continue
+			}
 		}
+		view.Checkout = src
 	}
 	id, err := c.repositoryID(ctx, l.Repository, view.Checkout)
 	if err != nil {
@@ -46,7 +56,7 @@ func (c *Controller) repositoryContext(ctx context.Context, l *lane, designs []*
 	fmt.Fprintf(&status, "\nRepository %s\n%s", l.Repository, view.Policy.display())
 	if id != "" {
 		view.inspect(ctx, &status, l.PolicyRevision)
-		status.WriteString(c.repositoryScheduling(ctx, id))
+		status.WriteString(c.repositoryScheduling(ctx, &view))
 	}
 	writeOwnerControls(&status, l, designs)
 	view.Status = capture.Sanitize(status.String()).Text
@@ -145,17 +155,19 @@ func writeConfiguration(out *strings.Builder, p *shippingPolicy, err error) {
 	}
 }
 
+var queueToken = regexp.MustCompile(`^queue-[0-9a-f]{12}`)
+
 // Require an exact queue in each turn while multiple agreement paths
 // resolve to one checkout. History never disambiguates those paths.
-func (p *projectView) selectedQueue(words string) string {
+func (p *projectView) selectedQueue(words string) (string, bool) {
 	var selected string
-	for _, token := range strings.Fields(words) {
+	for token := range strings.FieldsSeq(words) {
 		token = strings.Trim(token, "(),.:;!?")
-		if !strings.HasPrefix(token, "queue-") {
+		if !queueToken.MatchString(token) {
 			continue
 		}
 		if selected != "" {
-			return ""
+			return "", true
 		}
 		for _, repo := range p.queues {
 			if token == "queue-"+identity(repo) {
@@ -164,10 +176,10 @@ func (p *projectView) selectedQueue(words string) string {
 			}
 		}
 		if selected == "" {
-			return ""
+			return "", true
 		}
 	}
-	return selected
+	return selected, selected != ""
 }
 
 func (p *projectView) queueChoices() string {
@@ -183,8 +195,6 @@ func (p *projectView) queueChoices() string {
 	return out.String()
 }
 
-var queueAddress = regexp.MustCompile(`(?:^|[[:space:]])queue-[0-9a-f]{12}\b`)
-
 func (c *Controller) repositoryTurn(
 	ctx context.Context,
 	p *projectView,
@@ -194,12 +204,21 @@ func (c *Controller) repositoryTurn(
 		return c.remoteRepositoryTurn(ctx, p.location, key, words, history)
 	}
 	repo := p.repository
-	if p.conflicting || queueAddress.MatchString(words) {
-		repo = p.selectedQueue(words)
+	if selected, addressed := p.selectedQueue(words); p.conflicting || addressed {
+		repo = selected
 		if repo == "" {
 			return p.queueChoices(), "", nil
 		}
-		history = "[]"
+		// Only the last observed exchange in this same queue can supply
+		// a reference. Never carry context across linked worktrees.
+		var turns []struct {
+			Owner string `json:"owner"`
+		}
+		if json.Unmarshal([]byte(history), &turns) != nil || len(turns) == 0 {
+			history = "[]"
+		} else if previous, _ := p.selectedQueue(turns[len(turns)-1].Owner); previous != repo {
+			history = "[]"
+		}
 	}
 	return c.shipperTurn(ctx, repo, key, words, history)
 }
@@ -221,12 +240,85 @@ func writeDesignShipping(out *strings.Builder, s *state) {
 	for _, grant := range s.Grants {
 		fmt.Fprintf(out, "\nOwner grant %s · %s", grant.Id, protojson.Format(grant.Grant))
 	}
-	for _, decision := range s.Audience {
-		fmt.Fprintf(out, "\nAudience · %s", protojson.Format(decision))
-	}
+	writeAudienceIndex(out, s)
 	for _, incident := range s.Incidents {
 		if incident.Resolved == 0 {
 			fmt.Fprintf(out, "\nIncident %s · %s", incident.Id, incident.Observed)
 		}
+	}
+}
+
+// Index current members without replaying the source and reasons, which
+// older decisions may repeat verbatim for every member.
+func writeAudienceIndex(out *strings.Builder, s *state) {
+	decisions := obligation.Decisions(s.Design)
+	current := make(map[string]*v1.AudienceDecision)
+	for _, d := range decisions {
+		for _, m := range d.Members {
+			current[m.Target] = d
+		}
+	}
+	start := out.Len()
+	for _, d := range decisions {
+		for _, m := range d.Members {
+			if current[m.Target] != d {
+				continue
+			}
+			line := fmt.Sprintf("\nAudience · %s · %s · decision %s", m.Target, m.State, d.Id)
+			if out.Len()-start+len(line) > 8<<10 {
+				fmt.Fprintf(out, "\n%d audience members in total. Ask for status by exact member name.", len(current))
+				return
+			}
+			out.WriteString(line)
+		}
+	}
+}
+
+// Read from the same snapshot as the index, even when the requested
+// member fell outside the model's queue budget.
+func audienceStatus(designs []*state, target string) string {
+	if target == "" {
+		return ""
+	}
+	var out strings.Builder
+	for _, s := range designs {
+		if s.closed() {
+			continue
+		}
+		if d := audienceDecision(s, target); d != nil {
+			fmt.Fprintf(&out, "Audience · Design %s · %s\n", s.id, protojson.Format(d))
+		}
+	}
+	return capture.Sanitize(out.String()).Text
+}
+
+func audienceDecision(s *state, target string) *v1.AudienceDecision {
+	var latest *v1.AudienceDecision
+	var member *v1.AudienceMember
+	var routes []string
+	for _, d := range obligation.Decisions(s.Design) {
+		for _, m := range d.Members {
+			if m.Target != target {
+				continue
+			}
+			latest, member = d, m
+			// As in obligation.Members, an amendment can leave the route unchanged.
+			if len(m.Destinations) > 0 {
+				routes = m.Destinations
+			}
+		}
+	}
+	if latest == nil {
+		return nil
+	}
+	m := proto.CloneOf(member)
+	m.Destinations = routes
+	if m.Reason == latest.Source {
+		m.Reason = ""
+	}
+	return &v1.AudienceDecision{
+		Id: latest.Id, Actor: latest.Actor, Generation: latest.Generation, Recorded: latest.Recorded,
+		Observed: latest.Observed, Source: latest.Source, OwnerInstruction: latest.OwnerInstruction,
+		Members: []*v1.AudienceMember{m},
 	}
 }
