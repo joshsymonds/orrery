@@ -569,7 +569,7 @@ message StartRequest {
   // The requested harness (claude or codex). Empty selects the default harness.
   string harness = 13;
 
-  // When set, refuse a new start if the admitted directory no longer belongs to this repository.
+  // When set, dir must remain canonical and belong to this repository at admission.
   string expected_repository_id = 14;
 
   // When true, preserve the explicit harness and native model without registry substitution.

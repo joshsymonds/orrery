@@ -71,11 +71,12 @@ func (c controlServer) Start(
 		host = c.defaultHost
 	}
 	var pageDir, guardedDir string
-	if req.Msg.ExpectedRepositoryId != "" || req.Msg.ExactModel {
+	switch {
+	case req.Msg.ExpectedRepositoryId != "" || req.Msg.ExactModel:
 		guardedDir, dir = dir, ""
-	} else if pageDefault || req.Msg.GetId() != "" {
+	case pageDefault || req.Msg.GetId() != "":
 		pageDir, dir = dir, ""
-	} else {
+	default:
 		var err error
 		dir, err = c.startDir(ctx, host, dir)
 		if err != nil {

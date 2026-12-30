@@ -2115,7 +2115,7 @@ type StartRequest struct {
 	Title string `protobuf:"bytes,7,opt,name=title,proto3" json:"title,omitempty"`
 	// The requested harness (claude or codex). Empty selects the default harness.
 	Harness string `protobuf:"bytes,13,opt,name=harness,proto3" json:"harness,omitempty"`
-	// When set, refuse a new start if the admitted directory no longer belongs to this repository.
+	// When set, dir must remain canonical and belong to this repository at admission.
 	ExpectedRepositoryId string `protobuf:"bytes,14,opt,name=expected_repository_id,json=expectedRepositoryId,proto3" json:"expected_repository_id,omitempty"`
 	// When true, preserve the explicit harness and native model without registry substitution.
 	ExactModel    bool `protobuf:"varint,15,opt,name=exact_model,json=exactModel,proto3" json:"exact_model,omitempty"`

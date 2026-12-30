@@ -73,6 +73,10 @@ message Work {
   // followed by decimal: the controller holds that id in memory and never stores it.
   string id = 1;
 
+  // On Take, carry a session-guarded action's pane number only here.
+  // Older hosts see an invalid empty pane instead of ignoring the guard.
+  string guarded_pane = 82;
+
   // The kind of work the item asks the host to do.
   oneof kind {
     // Screen asks the host for the text of one of its panes, as vada.v1.Panes.Screen answers it.

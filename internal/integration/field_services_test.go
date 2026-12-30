@@ -116,6 +116,9 @@ func checkFieldStart(t *testing.T, host api.HostClient, control api.ControlClien
 	if err := start(path, resolved.Msg.RepositoryId); connect.CodeOf(err) != connect.CodeFailedPrecondition {
 		t.Fatalf("retargeted directory: %v", err)
 	}
+	if err := start(path, key); connect.CodeOf(err) != connect.CodeFailedPrecondition {
+		t.Fatalf("canonical directory changed within selected project: %v", err)
+	}
 	if err := start(dir, resolved.Msg.RepositoryId); connect.CodeOf(err) != connect.CodeFailedPrecondition {
 		t.Fatalf("wrong project at unchanged path: %v", err)
 	}

@@ -501,7 +501,7 @@ public  final class StartRequest extends
   private java.lang.String expectedRepositoryId_;
   /**
    * <pre>
-   * When set, refuse a new start if the admitted directory no longer belongs to this repository.
+   * When set, dir must remain canonical and belong to this repository at admission.
    * </pre>
    *
    * <code>string expected_repository_id = 14 [json_name = "expectedRepositoryId"];</code>
@@ -513,7 +513,7 @@ public  final class StartRequest extends
   }
   /**
    * <pre>
-   * When set, refuse a new start if the admitted directory no longer belongs to this repository.
+   * When set, dir must remain canonical and belong to this repository at admission.
    * </pre>
    *
    * <code>string expected_repository_id = 14 [json_name = "expectedRepositoryId"];</code>
@@ -526,7 +526,7 @@ public  final class StartRequest extends
   }
   /**
    * <pre>
-   * When set, refuse a new start if the admitted directory no longer belongs to this repository.
+   * When set, dir must remain canonical and belong to this repository at admission.
    * </pre>
    *
    * <code>string expected_repository_id = 14 [json_name = "expectedRepositoryId"];</code>
@@ -540,7 +540,7 @@ public  final class StartRequest extends
   }
   /**
    * <pre>
-   * When set, refuse a new start if the admitted directory no longer belongs to this repository.
+   * When set, dir must remain canonical and belong to this repository at admission.
    * </pre>
    *
    * <code>string expected_repository_id = 14 [json_name = "expectedRepositoryId"];</code>
@@ -551,7 +551,7 @@ public  final class StartRequest extends
   }
   /**
    * <pre>
-   * When set, refuse a new start if the admitted directory no longer belongs to this repository.
+   * When set, dir must remain canonical and belong to this repository at admission.
    * </pre>
    *
    * <code>string expected_repository_id = 14 [json_name = "expectedRepositoryId"];</code>
@@ -1188,7 +1188,7 @@ public  final class StartRequest extends
 
     /**
      * <pre>
-     * When set, refuse a new start if the admitted directory no longer belongs to this repository.
+     * When set, dir must remain canonical and belong to this repository at admission.
      * </pre>
      *
      * <code>string expected_repository_id = 14 [json_name = "expectedRepositoryId"];</code>
@@ -1200,7 +1200,7 @@ public  final class StartRequest extends
     }
     /**
      * <pre>
-     * When set, refuse a new start if the admitted directory no longer belongs to this repository.
+     * When set, dir must remain canonical and belong to this repository at admission.
      * </pre>
      *
      * <code>string expected_repository_id = 14 [json_name = "expectedRepositoryId"];</code>
@@ -1213,7 +1213,7 @@ public  final class StartRequest extends
     }
     /**
      * <pre>
-     * When set, refuse a new start if the admitted directory no longer belongs to this repository.
+     * When set, dir must remain canonical and belong to this repository at admission.
      * </pre>
      *
      * <code>string expected_repository_id = 14 [json_name = "expectedRepositoryId"];</code>
@@ -1228,7 +1228,7 @@ public  final class StartRequest extends
     }
     /**
      * <pre>
-     * When set, refuse a new start if the admitted directory no longer belongs to this repository.
+     * When set, dir must remain canonical and belong to this repository at admission.
      * </pre>
      *
      * <code>string expected_repository_id = 14 [json_name = "expectedRepositoryId"];</code>
@@ -1241,7 +1241,7 @@ public  final class StartRequest extends
     }
     /**
      * <pre>
-     * When set, refuse a new start if the admitted directory no longer belongs to this repository.
+     * When set, dir must remain canonical and belong to this repository at admission.
      * </pre>
      *
      * <code>string expected_repository_id = 14 [json_name = "expectedRepositoryId"];</code>

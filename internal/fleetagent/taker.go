@@ -11,6 +11,7 @@ import (
 
 	fleetv1 "github.com/joshsymonds/vada/internal/gen/vada/fleet/v1"
 	"github.com/joshsymonds/vada/internal/gen/vada/v1/vadav1connect"
+	"github.com/joshsymonds/vada/internal/node"
 	"github.com/joshsymonds/vada/internal/rpcretry"
 )
 
@@ -296,6 +297,9 @@ func answerCancel(ctx context.Context, cfg Config, runs *hostRuns, work *fleetv1
 // host's roots. A kind of Work that the host does not know answers a failed Result naming the Work's id and this build.
 func carryOut(ctx context.Context, cfg Config, run *runner, work *fleetv1.Work) *fleetv1.Result {
 	id := work.GetId()
+	if pane := node.GuardedPane(work); pane != nil && work.GuardedPane != "" {
+		*pane = work.GuardedPane
+	}
 	switch kind := work.GetKind().(type) {
 	case *fleetv1.Work_CheckFolder:
 		return checkFolderResult(id, cfg.Build, cfg.Roots, kind.CheckFolder)

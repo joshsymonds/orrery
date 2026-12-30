@@ -1282,7 +1282,7 @@ export type StartRequest = Message<"vada.v1.StartRequest"> & {
   harness: string;
 
   /**
-   * When set, refuse a new start if the admitted directory no longer belongs to this repository.
+   * When set, dir must remain canonical and belong to this repository at admission.
    *
    * @generated from field: string expected_repository_id = 14;
    */

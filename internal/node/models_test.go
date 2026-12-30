@@ -2,17 +2,18 @@ package node
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
-	"time"
 
 	"google.golang.org/protobuf/proto"
 
 	"github.com/joshsymonds/vada/internal/exectest"
 	fleet "github.com/joshsymonds/vada/internal/gen/vada/fleet/v1"
+	"github.com/joshsymonds/vada/internal/waittest"
 )
 
 func TestConversationModels(t *testing.T) {
@@ -85,15 +86,19 @@ func (c *modelWaitContext) Done() <-chan struct{} {
 }
 
 func TestConversationModelsOverlap(t *testing.T) {
-	const script = `
+	fifo := newV2FIFOs(t)
+	agy := fmt.Sprintf(`
+if [ ! -f "$HOME/runs" ]; then
+  echo ready > %q
+  read -r release < %q
+fi
 echo run >> "$HOME/runs"
-while [ ! -f "$HOME/../ready" ]; do sleep 0.01; done
 read -r model < "$HOME/../ready"
-echo "$model"`
-	path := os.Getenv("PATH")
-	rig := modelRig(t, script, script)
-	t.Setenv("PATH", rig.agent.cfg.StateDir+string(os.PathListSeparator)+path)
+echo "$model"`, fifo.started, fifo.release)
+	rig := modelRig(t, agy, `echo run >> "$HOME/runs"; echo muse-stable`)
 	state := rig.agent.cfg.StateDir
+	guard, stop := waittest.Guard(t)
+	defer stop()
 	work := &fleet.Work{Kind: &fleet.Work_ConversationModels{ConversationModels: &fleet.ConversationModels{}}}
 	start := func(ctx context.Context) <-chan *fleet.Result {
 		waiting := make(chan struct{})
@@ -102,7 +107,7 @@ echo "$model"`
 		go func(waiter context.Context) { result <- rig.agent.Answer(waiter, work) }(c)
 		select {
 		case <-waiting:
-		case <-time.After(time.Second):
+		case <-guard:
 			t.Fatal("caller did not start waiting")
 		}
 		return result
@@ -110,6 +115,7 @@ echo "$model"`
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	first := start(ctx)
+	fifo.awaitStarted(t)
 	second := start(t.Context())
 	third := start(t.Context())
 	cancel()
@@ -118,19 +124,21 @@ echo "$model"`
 		if got.Ok {
 			t.Fatal("canceled lookup succeeded")
 		}
-	case <-time.After(time.Second):
+	case <-guard:
 		t.Fatal("canceled caller still waiting")
 	}
 	ready := filepath.Join(state, "ready")
 	exectest.WriteFile(t, ready, []byte("current\n"), 0600)
+	fifo.releaseChild(t)
 	check := func(got *fleet.Result, id string) {
 		t.Helper()
 		groups := got.GetConversationModels().GetGroups()
 		if !got.Ok || len(groups) != 2 {
 			t.Fatal(got)
 		}
-		for _, group := range groups {
-			if group.Unavailable || len(group.Models) != 1 || group.Models[0].Id != id {
+		for i, expected := range []string{id, "muse-stable"} {
+			group := groups[i]
+			if group.Unavailable || len(group.Models) != 1 || group.Models[0].Id != expected {
 				t.Fatal(got)
 			}
 		}

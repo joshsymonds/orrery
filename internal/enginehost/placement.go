@@ -85,6 +85,12 @@ func (m *Manager) placeStart(ctx context.Context, req *StartRequest) (placedHost
 				failure,
 			)
 		}
+		if req.project.expected != "" && req.Dir != dir {
+			return placedHost{}, fmt.Errorf(
+				"%w: selected directory changed. Check the project again",
+				errStartPlacement,
+			)
+		}
 		req.Dir = dir
 	}
 	return place, nil

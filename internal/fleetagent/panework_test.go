@@ -284,7 +284,7 @@ func screenWork(id string) *fleetv1.Work {
 // sendTextWork is the send_text Work with id, which sends hello to pane %3.
 func sendTextWork(id string) *fleetv1.Work {
 	return &fleetv1.Work{Id: id, Kind: &fleetv1.Work_SendText{
-		SendText: &vadav1.SendTextRequest{Pane: "%3", ExpectedSession: "target", Text: "hello"},
+		SendText: &vadav1.SendTextRequest{Pane: "%3", Text: "hello"},
 	}}
 }
 
@@ -349,8 +349,10 @@ func TestPaneWorkHostAnswersEachCallKind(t *testing.T) {
 			},
 		},
 		{
-			name:   "send_text",
-			work:   sendTextWork("1"),
+			name: "send_text",
+			work: &fleetv1.Work{Id: "1", GuardedPane: "%3", Kind: &fleetv1.Work_SendText{
+				SendText: &vadav1.SendTextRequest{ExpectedSession: "target", Text: "hello"},
+			}},
 			method: "SendText",
 			req:    &vadav1.SendTextRequest{Pane: "%3", ExpectedSession: "target", Text: "hello"},
 			want: &fleetv1.Result{
