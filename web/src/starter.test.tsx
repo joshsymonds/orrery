@@ -717,6 +717,37 @@ test("Field Starter waits for a deliberate Enter after IME confirmation", t =>
     assert.deepEqual(services.startCalls.map(call => call.prompt), ["変換後"]);
   }));
 
+test("Field Starter never sends a native ID through default model routing", t =>
+  withServices(t.signal, async (container, services) => {
+    const view = fieldFixture(container, services);
+    await view.open();
+    await typeInto(promptBox(container), prompt);
+    await view.chooseModel("Other model…");
+    await typeInto(container.querySelector<HTMLInputElement>('[aria-label="Native model ID"]')!, "sonnet");
+    await pressKey(promptBox(container), "Enter");
+    await act(turn);
+    assert.equal(services.startCalls.length, 0);
+    assert.ok(startButton(container).disabled);
+    assert.match(textOf(container), /Choose a harness/);
+    await act(() => view.starts.submit("a", view.starts.get("a")!, destination(origin.dir)));
+    assert.equal(view.starts.get("a")?.pending, undefined);
+    await view.reload("a");
+    await chooseValue(container.querySelector<HTMLSelectElement>('[aria-label="Harness"]')!, "claude");
+    assert.doesNotMatch(textOf(container), /Choose a harness/);
+    assert.equal(promptBox(container).value, prompt);
+    services.startError = new ConnectError("lost", Code.Unavailable);
+    await click(startButton(container));
+    await act(turn);
+    await view.reload("a");
+    services.startError = null;
+    await click(view.button("Retry original start"));
+    await act(turn);
+    const id = services.startCalls[0].id;
+    assert.deepEqual(services.startCalls.map(c => [c.id, c.harness, c.model, c.exactModel]), [
+      [id, "claude", "sonnet", true], [id, "claude", "sonnet", true],
+    ]);
+  }));
+
 test("Field Starter preserves native model input while choosing its harness", t =>
   withServices(t.signal, async (container, services) => {
     const view = fieldFixture(container, services);
@@ -794,12 +825,14 @@ test("Field Starter detects checkout replacement after the form is ready and can
     let current = Promise.resolve(destination(origin.dir));
     view.props.resolve = () => current;
     await view.open();
+    await act(() => view.starts.place("a", square));
     await typeInto(promptBox(container), prompt);
     assert.ok(!startButton(container).disabled);
     current = Promise.resolve(replacement);
     await click(startButton(container));
     await act(turn);
     assert.equal(services.startCalls.length, 0);
+    assert.ok(startButton(container).disabled);
     await click(view.button("Use Replacement off Field"));
     const late = deferred<typeof replacement>();
     current = late.promise;
@@ -809,6 +842,12 @@ test("Field Starter detects checkout replacement after the form is ready and can
     await act(turn);
     assert.equal(services.startCalls.length, 0);
     assert.ok(!startButton(container).disabled);
+    await click(startButton(container));
+    await act(turn);
+    assert.deepEqual(services.startCalls.map(c => [c.prompt, c.dir, c.expectedRepositoryId]),
+      [["changed", origin.dir, replacement.repositoryId]]);
+    assert.equal(view.confirmed[0][0].project, replacement.project);
+    assert.equal(view.confirmed[0][0].square, undefined);
   }));
 
 test("Field Starter isolates an unsavable edit from another draft's recoverable start", t =>
@@ -969,6 +1008,23 @@ test("Field Starter drops the last checkout check when switching away before Sta
     await act(turn);
     assert.equal(services.startCalls.length, 0);
     assert.equal(view.starts.get("a")?.prompt, prompt);
+  }));
+
+test("Field Starter only reconciles an older native start saved with default routing", t =>
+  withServices(t.signal, async (container, services) => {
+    const view = fieldFixture(container, services);
+    const id = "a".repeat(32);
+    const pending = { ...origin, id, key: "a", prompt, harness: "", model: "sonnet",
+      expectedRepositoryId: "repo-p1", exactModel: false };
+    const draft = { ...origin, origin, prompt, off: true, native: true, harness: "", model: "sonnet", pending };
+    window.localStorage.setItem('vada.field.starts.v2."owner".a', JSON.stringify(draft));
+    await view.show("a");
+    assert.match(textOf(container), /cannot be retried safely/);
+    await act(() => view.starts.retry("a"));
+    await act(turn);
+    assert.equal(services.startCalls.length, 0);
+    await act(() => view.starts.reconcile([id]));
+    assert.deepEqual(view.confirmed, [[pending, false]]);
   }));
 
 test("Field Starter keeps a legacy pending receipt for list confirmation without resending unguarded", t =>
