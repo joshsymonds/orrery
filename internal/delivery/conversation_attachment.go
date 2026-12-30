@@ -172,6 +172,7 @@ func handoffText(words, id string) (string, string) {
 		}
 	}
 	text := " " + strings.Join(prose[:address], " ") + " "
+	text = strings.ReplaceAll(text, " hand it off ", " hand off it ")
 	if address < len(tokens) {
 		text += strings.ToLower(strings.Join(tokens[address:], " ")) + " "
 	}
@@ -179,7 +180,6 @@ func handoffText(words, id string) (string, string) {
 }
 
 func handoffClause(clause, actor string) string {
-	clause = strings.ReplaceAll(clause, " hand it off ", " hand off it ")
 	for _, verb := range []string{"attach", "transfer", "hand off", "handoff", "take over"} {
 		before, rest, ok := strings.Cut(clause, " "+verb+" ")
 		if !ok {
@@ -257,19 +257,25 @@ func handoffAddress(direction, actor string) string {
 			return ""
 		}
 	}
-	// Retain a possible title ending for resolution against the eligible
-	// sessions. Punctuation after a courtesy belongs to the courtesy.
 	address = strings.TrimSpace(address)
-	for _, suffix := range []string{"please", "kindly", "thanks", "thank you"} {
-		if name, ok := strings.CutSuffix(withoutStop(address), " "+suffix); ok {
-			address = strings.TrimSpace(strings.TrimSuffix(name, ","))
-		}
-	}
-	if local := withoutStop(address); localHandoff(local, actor) {
+	if local := shortAddress(address); localHandoff(local, actor) {
 		return local
 	}
 	if !directed {
 		return ""
+	}
+	// Only the destination lookup can distinguish courtesy from a title.
+	return address
+}
+
+// A closing courtesy may follow a sentence mark or a comma. Keep
+// punctuation inside the title when a comma separates the two.
+func shortAddress(address string) string {
+	address = withoutStop(address)
+	for _, suffix := range []string{"please", "kindly", "thanks", "thank you"} {
+		if name, ok := strings.CutSuffix(address, " "+suffix); ok {
+			return strings.TrimSpace(strings.TrimSuffix(name, ","))
+		}
 	}
 	return address
 }

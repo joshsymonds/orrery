@@ -75,7 +75,7 @@ func resolveHandoff(h *store.DeliveryHandoff, actor, address, request string) er
 }
 
 func matchingAddress(literal, id, title string) string {
-	name := withoutStop(literal)
+	name := shortAddress(literal)
 	if name == id {
 		return id
 	}
@@ -84,23 +84,27 @@ func matchingAddress(literal, id, title string) string {
 	if len(name) == sessionIDLength && strings.Trim(name, "0123456789abcdef") == "" {
 		return ""
 	}
-	// A final mark can belong to either the title or the sentence.
-	// Count both matches so the tool cannot decide between them.
+	// A closing courtesy or final mark can belong to the title. Count
+	// every matching session so a tool argument cannot break a tie.
 	title = strings.TrimSpace(title)
-	if strings.EqualFold(name, title) || strings.EqualFold(literal, title) {
+	if strings.EqualFold(literal, title) || strings.EqualFold(withoutStop(literal), title) ||
+		strings.EqualFold(name, title) {
 		return title
 	}
 	return ""
 }
 
 func handoffName(address string) (string, bool) {
-	switch withoutStop(address) {
+	switch shortAddress(address) {
 	case "the other session", "the other chat", "the other conversation", "the other one":
 		return "other", true
 	}
 	for _, kind := range []string{"chat ", "session ", "conversation "} {
 		if name, ok := strings.CutPrefix(strings.TrimPrefix(strings.TrimPrefix(address, "the "), "other "), kind); ok {
-			return strings.TrimPrefix(strings.TrimPrefix(name, "called "), "named "), false
+			if called, ok := strings.CutPrefix(name, "called "); ok {
+				return called, false
+			}
+			return strings.TrimPrefix(name, "named "), false
 		}
 	}
 	return address, false

@@ -289,6 +289,13 @@ func TestConversationControlTransferChoice(t *testing.T) {
 		t.Fatal(err)
 	}
 	deny(f.route(t, "punctuation", "Transfer Design example to Project Notes!", nextChat), connect.CodeInvalidArgument)
+	if err := f.db.RenameSession(ctx, thirdChat, "Project Notes Please"); err != nil {
+		t.Fatal(err)
+	}
+	deny(
+		f.route(t, "courtesy", "Transfer Design example to the chat named Project Notes Please.", nextChat),
+		connect.CodeInvalidArgument,
+	)
 	if err := f.db.RenameSession(ctx, thirdChat, "Planning"); err != nil {
 		t.Fatal(err)
 	}

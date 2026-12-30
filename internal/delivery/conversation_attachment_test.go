@@ -2,7 +2,6 @@ package delivery
 
 import (
 	"os"
-	"strings"
 	"testing"
 
 	"connectrpc.com/connect"
@@ -329,12 +328,15 @@ func TestHandoffTitlePunctuation(t *testing.T) {
 	t.Parallel()
 	for _, title := range []string{
 		"Release (QA)", "Release: QA", "Release, QA", "Release;QA", "Release... QA", "St. Louis", "Go! Team",
+		"Release Please", "Release!", "Named Team", "Hand It Off Now",
 	} {
-		words := "Transfer Design list to the chat named " + title + ", please."
-		address := handoffDestination(words, "list", controlSession)
-		name, other := handoffName(address)
-		if other || !strings.EqualFold(name, title) {
-			t.Errorf("destination %q became %q", title, name)
+		for _, prefix := range []string{"named ", "called "} {
+			words := "Transfer Design list to the chat " + prefix + title + ", please."
+			address := handoffDestination(words, "list", controlSession)
+			name, other := handoffName(address)
+			if other || matchingAddress(name, nextChat, title) != title {
+				t.Errorf("destination %q became %q", title, name)
+			}
 		}
 	}
 }
