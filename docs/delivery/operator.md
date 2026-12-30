@@ -105,16 +105,31 @@ original receipt, including after restart. Inspect current state before amending
 one decision per Design. A later message can authorize another decision. Quote the latest full message in
 `ownerInstruction`. A message predating support for verified prompts cannot be used for a new submission.
 
-The conversation that submits the first agreement directs that Design across restarts, harness changes
-and host moves. Read the index to check `directorSession`. Engineer questions, Review escalations and
-acceptance notices arrive here. Use `delivery_director_inspect` for full Director reads. With `delivery_act`,
+The conversation that submits the first agreement directs that Design until an explicit handoff.
+The binding survives restarts, harness changes and host moves. Read the index to check `directorSession`.
+Engineer questions, Review escalations and acceptance notices go to that conversation.
+Use `delivery_director_inspect` for full Director reads. With `delivery_act`,
 name the Design, its generation and a distinct operation ID for each decision.
 
+**To transfer a bound Design**, tell its current Director “Transfer Design list in this chat, along
+with its history, to the other session.” If exactly one other owner conversation shares the verified
+original local checkout, it receives control and pending questions. If several qualify, the Director
+asks which chat you mean and leaves the Design unchanged. Name one by its unique title or session ID.
+The previous chat loses inspection and control. Work, Review, history, holds and any pause survive.
+
+For [a conversational handoff](durable-execution.md#control-from-the-conversation), use `delivery_control`
+with `directorSession` set to the requested title, ID or `other` for the sole alternative. If the response
+is lost, repeat the identical request from the original chat with the same operation ID. A committed
+transfer returns its receipt even if the available chats have changed. Check history in the receiving
+chat for the concrete destination session ID.
+
+**To attach an unbound Design**, ask “Attach Design list to this conversation” from the original
+local checkout. Asking to transfer it elsewhere gives this chat neither a preview nor control.
+
 For a private CLI agreement, supply an existing owner conversation as `directorSession`.
-To attach an unbound Design later, ask “Attach Design list to this conversation” from the original
-local checkout. For private recovery use the following command with the current generation and session ID.
-If the Design already has an origin, only that conversation can direct it.
-This preserves work, Review and open waits. It leaves a paused Design paused.
+For private recovery use the following command with the current generation and session ID.
+For a bound Design, recovery can only restore the bound conversation. It preserves work, Review
+and open waits and leaves a paused Design paused.
 
 ```sh
 echo '{"operationId":"return-list","designId":"list","generation":1,"directorSession":"SESSION_ID"}' | vada delivery control

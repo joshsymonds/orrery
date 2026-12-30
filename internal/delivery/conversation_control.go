@@ -6,7 +6,6 @@ import (
 	"strings"
 
 	"connectrpc.com/connect"
-	"google.golang.org/protobuf/proto"
 
 	"github.com/joshsymonds/vada/internal/delivery/knowledge"
 	"github.com/joshsymonds/vada/internal/delivery/ownerintent"
@@ -43,10 +42,9 @@ func (c *Controller) conversationControl(
 	// text into the Design. Environment detail remains a check version.
 	c.history(s, actor, m.OperationId, "owner instruction",
 		fmt.Sprintf("message %d", s.record.InstructionSeq), subject(designKind, s.id))
-	if clause != words {
-		m = proto.CloneOf(m)
-		m.OwnerInstruction = clause
-	}
+	// Control already cloned the request for the decision. Keep the resolved
+	// destination on that copy for history, even after removing a question.
+	m.OwnerInstruction = clause
 	if dest, ok := m.Action.(*v1.ControlRequest_DirectorSession); ok && dest.DirectorSession != actor {
 		return c.conversationTransfer(ctx, s, actor, m)
 	}

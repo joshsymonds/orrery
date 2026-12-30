@@ -179,7 +179,8 @@ func TestConversationControlUnstartedHandoff(t *testing.T) {
 		}
 	}
 	deny("away", "Transfer Design list from this chat to the other one.")
-	deny("aside", "Transfer Design list in this chat, along with its history, to the other session.")
+	const outgoing = "Transfer Design list in this chat, along with its history, to the other session."
+	deny("aside", outgoing)
 	deny("notes", "Transfer Design list in this conversation, with its history and notes, to the other session.")
 	deny("copy", "Transfer Design list, with a copy to this chat, to the other session.")
 	deny("receipt", "From this conversation, transfer Design list elsewhere, then send the receipt to this chat.")
@@ -218,6 +219,28 @@ func TestConversationControlUnstartedHandoff(t *testing.T) {
 		after.agreement().AuthorizeWork ||
 		after.Environment != nil {
 		t.Fatal("handoff changed execution inputs or authority", err)
+	}
+
+	// Once attached, the same conversation can transfer the Design away.
+	// A separate question must not hide the resolved destination in history.
+	f.addChat(t, nextChat, "Planning")
+	away := transfer("outgoing", "What is pending? "+outgoing)
+	away.Msg.ExpectedVersion = after.version
+	away.Msg.Action = &v1.ControlRequest_DirectorSession{DirectorSession: "other"}
+	if _, err = f.Control(ctx, away); err != nil {
+		t.Fatal(err)
+	}
+	f.addChat(t, thirdChat, "Later")
+	if _, err = f.restarted().Control(ctx, away); err != nil {
+		t.Fatal(err)
+	}
+	moved, err := f.load(ctx, s.id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if moved.version != after.version+1 || moved.DirectorSession != nextChat ||
+		moved.History[len(moved.History)-1].Detail != nextChat {
+		t.Fatal("expected one transfer to the original destination", moved.Design)
 	}
 }
 
