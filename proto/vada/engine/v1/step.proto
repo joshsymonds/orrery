@@ -8,6 +8,9 @@ import "vada/engine/v1/goals.proto";
 // mode 0600. serve forwards the owner's HoldStep, NudgeStep and StopStep through vada.v1.Steps, and never calls
 // StartStep.
 service Steps {
+  // ListStepModels returns the controller's available step selections without role instructions or tool policies.
+  rpc ListStepModels(ListStepModelsRequest) returns (ListStepModelsResponse);
+
   // StartStep starts a step and returns its id once its row exists. A start that is refused returns the refusal and no
   // id. A writing step runs in its workspace; a read-only step runs in a detached worktree at its revision.
   rpc StartStep(StartStepRequest) returns (StartStepResponse);
@@ -377,4 +380,22 @@ message StepCheck {
 
   // The check's detail, such as the failure it reported.
   string detail = 4;
+}
+
+// ListStepModelsRequest reads the current controller configuration.
+message ListStepModelsRequest {}
+
+// StepAgent describes a named step. Only agent is supplied to StartStep.
+message StepAgent {
+  string agent = 1;
+  string harness = 2;
+  string model = 3;
+  string effort = 4;
+}
+
+// ListStepModelsResponse keeps explicit Codex choices independent of the optional role file.
+message ListStepModelsResponse {
+  repeated StepAgent agents = 1;
+  repeated string codex_models = 2;
+  string agents_unavailable = 3;
 }

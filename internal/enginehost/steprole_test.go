@@ -578,3 +578,33 @@ func TestStaticReviewHarness(t *testing.T) {
 		}
 	}
 }
+
+func TestStepRoleDaybreakCannotBeImplicit(t *testing.T) {
+	t.Parallel()
+	r := newStepRoleRig(t, nil)
+	const selector = "gpt-6-sol+daybreak"
+	r.writeRoles(
+		t,
+		roles.Role{Name: "named", Harness: "codex", Model: selector},
+		roles.Role{Name: "mapped", Harness: "claude", Model: "alias"},
+	)
+	path := filepath.Join(r.home, ".config", "vada", "routing.toml")
+	if err := os.WriteFile(
+		path,
+		[]byte("[models]\nalias='gpt-6-sol+daybreak'\n'gpt-6-sol+daybreak'='other'\n"),
+		0600,
+	); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"named", "mapped"} {
+		if _, err := r.m.stepSpawn(StepSession{Agent: name}); err == nil {
+			t.Errorf("permitted implicit Daybreak via %s", name)
+		}
+	}
+	sp, err := r.m.stepSpawn(
+		StepSession{Agent: "vada-codex", Agents: `{"vada-codex":{"harness":"codex","model":"gpt-6-sol+daybreak"}}`},
+	)
+	if err != nil || sp.model != selector || !sp.step {
+		t.Fatalf("explicit selector %q: %v", sp.model, err)
+	}
+}

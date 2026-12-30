@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"os"
 	"time"
 
 	"connectrpc.com/connect"
@@ -159,7 +160,9 @@ func NewRelayHandler(cfg ServeConfig) http.Handler {
 func newServiceMux(cfg ServeConfig) (*http.ServeMux, []connect.HandlerOption) {
 	opts := cfg.Options
 	mux := http.NewServeMux()
+	getenv := os.Getenv
 	if m, ok := cfg.Commands.(*Manager); ok && m != nil {
+		getenv = m.getenv
 		opts = append(
 			opts[:len(opts):len(opts)],
 			connect.WithInterceptors(connect.UnaryInterceptorFunc(m.guardGeneration)),
@@ -189,7 +192,9 @@ func newServiceMux(cfg ServeConfig) (*http.ServeMux, []connect.HandlerOption) {
 		},
 		opts...,
 	))
-	mux.Handle(enginev1connect.NewStepsHandler(&stepService{steps: cfg.Steps, goals: cfg.Goals}, opts...))
+	mux.Handle(
+		enginev1connect.NewStepsHandler(&stepService{steps: cfg.Steps, goals: cfg.Goals, getenv: getenv}, opts...),
+	)
 	mux.Handle(enginev1connect.NewCronsHandler(cronService{crons: cfg.Crons}, opts...))
 	if cfg.Schedules != nil {
 		mux.Handle(vadav1connect.NewSchedulesHandler(cfg.Schedules, opts...))

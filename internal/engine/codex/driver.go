@@ -185,9 +185,6 @@ func (d *Driver) setup(ctx context.Context, offset int64) ([]session.Line, error
 	if err := ctx.Err(); err != nil {
 		return nil, fmt.Errorf("codex: handshake: %w", err)
 	}
-	if d.cfg.Step && d.cfg.Model == SolDaybreak {
-		return nil, errors.New("codex: Sol + Daybreak is available only for conversations")
-	}
 	if d.cfg.Schema != "" && !json.Valid([]byte(d.cfg.Schema)) {
 		return nil, errors.New("codex: invalid output schema")
 	}

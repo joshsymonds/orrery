@@ -33,6 +33,8 @@ const (
 // reflection-formatted method names, remove the leading slash and convert the remaining slash to a
 // period.
 const (
+	// StepsListStepModelsProcedure is the fully-qualified name of the Steps's ListStepModels RPC.
+	StepsListStepModelsProcedure = "/vada.engine.v1.Steps/ListStepModels"
 	// StepsStartStepProcedure is the fully-qualified name of the Steps's StartStep RPC.
 	StepsStartStepProcedure = "/vada.engine.v1.Steps/StartStep"
 	// StepsStopStepProcedure is the fully-qualified name of the Steps's StopStep RPC.
@@ -55,6 +57,8 @@ const (
 
 // StepsClient is a client for the vada.engine.v1.Steps service.
 type StepsClient interface {
+	// ListStepModels returns the controller's available step selections without role instructions or tool policies.
+	ListStepModels(context.Context, *connect.Request[v1.ListStepModelsRequest]) (*connect.Response[v1.ListStepModelsResponse], error)
 	// StartStep starts a step and returns its id once its row exists. A start that is refused returns the refusal and no
 	// id. A writing step runs in its workspace; a read-only step runs in a detached worktree at its revision.
 	StartStep(context.Context, *connect.Request[v1.StartStepRequest]) (*connect.Response[v1.StartStepResponse], error)
@@ -98,6 +102,12 @@ func NewStepsClient(httpClient connect.HTTPClient, baseURL string, opts ...conne
 	baseURL = strings.TrimRight(baseURL, "/")
 	stepsMethods := v1.File_vada_engine_v1_step_proto.Services().ByName("Steps").Methods()
 	return &stepsClient{
+		listStepModels: connect.NewClient[v1.ListStepModelsRequest, v1.ListStepModelsResponse](
+			httpClient,
+			baseURL+StepsListStepModelsProcedure,
+			connect.WithSchema(stepsMethods.ByName("ListStepModels")),
+			connect.WithClientOptions(opts...),
+		),
 		startStep: connect.NewClient[v1.StartStepRequest, v1.StartStepResponse](
 			httpClient,
 			baseURL+StepsStartStepProcedure,
@@ -157,6 +167,7 @@ func NewStepsClient(httpClient connect.HTTPClient, baseURL string, opts ...conne
 
 // stepsClient implements StepsClient.
 type stepsClient struct {
+	listStepModels *connect.Client[v1.ListStepModelsRequest, v1.ListStepModelsResponse]
 	startStep      *connect.Client[v1.StartStepRequest, v1.StartStepResponse]
 	stopStep       *connect.Client[v1.StopStepRequest, v1.StopStepResponse]
 	stepStatus     *connect.Client[v1.StepStatusRequest, v1.StepStatusResponse]
@@ -166,6 +177,11 @@ type stepsClient struct {
 	holdStep       *connect.Client[v1.HoldStepRequest, v1.HoldStepResponse]
 	nudgeStep      *connect.Client[v1.NudgeStepRequest, v1.NudgeStepResponse]
 	resumeStep     *connect.Client[v1.ResumeStepRequest, v1.ResumeStepResponse]
+}
+
+// ListStepModels calls vada.engine.v1.Steps.ListStepModels.
+func (c *stepsClient) ListStepModels(ctx context.Context, req *connect.Request[v1.ListStepModelsRequest]) (*connect.Response[v1.ListStepModelsResponse], error) {
+	return c.listStepModels.CallUnary(ctx, req)
 }
 
 // StartStep calls vada.engine.v1.Steps.StartStep.
@@ -215,6 +231,8 @@ func (c *stepsClient) ResumeStep(ctx context.Context, req *connect.Request[v1.Re
 
 // StepsHandler is an implementation of the vada.engine.v1.Steps service.
 type StepsHandler interface {
+	// ListStepModels returns the controller's available step selections without role instructions or tool policies.
+	ListStepModels(context.Context, *connect.Request[v1.ListStepModelsRequest]) (*connect.Response[v1.ListStepModelsResponse], error)
 	// StartStep starts a step and returns its id once its row exists. A start that is refused returns the refusal and no
 	// id. A writing step runs in its workspace; a read-only step runs in a detached worktree at its revision.
 	StartStep(context.Context, *connect.Request[v1.StartStepRequest]) (*connect.Response[v1.StartStepResponse], error)
@@ -254,6 +272,12 @@ type StepsHandler interface {
 // and JSON codecs. They also support gzip compression.
 func NewStepsHandler(svc StepsHandler, opts ...connect.HandlerOption) (string, http.Handler) {
 	stepsMethods := v1.File_vada_engine_v1_step_proto.Services().ByName("Steps").Methods()
+	stepsListStepModelsHandler := connect.NewUnaryHandler(
+		StepsListStepModelsProcedure,
+		svc.ListStepModels,
+		connect.WithSchema(stepsMethods.ByName("ListStepModels")),
+		connect.WithHandlerOptions(opts...),
+	)
 	stepsStartStepHandler := connect.NewUnaryHandler(
 		StepsStartStepProcedure,
 		svc.StartStep,
@@ -310,6 +334,8 @@ func NewStepsHandler(svc StepsHandler, opts ...connect.HandlerOption) (string, h
 	)
 	return "/vada.engine.v1.Steps/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
+		case StepsListStepModelsProcedure:
+			stepsListStepModelsHandler.ServeHTTP(w, r)
 		case StepsStartStepProcedure:
 			stepsStartStepHandler.ServeHTTP(w, r)
 		case StepsStopStepProcedure:
@@ -336,6 +362,10 @@ func NewStepsHandler(svc StepsHandler, opts ...connect.HandlerOption) (string, h
 
 // UnimplementedStepsHandler returns CodeUnimplemented from all methods.
 type UnimplementedStepsHandler struct{}
+
+func (UnimplementedStepsHandler) ListStepModels(context.Context, *connect.Request[v1.ListStepModelsRequest]) (*connect.Response[v1.ListStepModelsResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("vada.engine.v1.Steps.ListStepModels is not implemented"))
+}
 
 func (UnimplementedStepsHandler) StartStep(context.Context, *connect.Request[v1.StartStepRequest]) (*connect.Response[v1.StartStepResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("vada.engine.v1.Steps.StartStep is not implemented"))

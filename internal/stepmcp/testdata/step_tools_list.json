@@ -1,7 +1,7 @@
 [
   {
     "name": "model_list",
-    "description": "List Antigravity and Muse Code models on this node. Use the exact ID with harness and model in step_start.",
+    "description": "List step choices. For agents use agent and schema in step_start. For codex, antigravity or muse use harness and model ID. Antigravity and Muse are node-local.",
     "inputSchema": {
       "type": "object",
       "properties": {},
@@ -17,16 +17,17 @@
       "properties": {
         "harness": {
           "type": "string",
-          "description": "For an ad hoc assignment instead of agent: antigravity (Gemini) or muse (Ember). Use model_list on the target node for IDs."
+          "description": "Instead of agent, choose antigravity, muse or codex (only with gpt-6-sol+daybreak). See model_list."
         },
         "model": {
           "type": "string",
-          "description": "Exact provider ID for harness. Omit for its default."
+          "description": "ID from model_list. Required for codex. Omit for the Antigravity or Muse default."
         },
         "effort": {
           "type": "string"
         },
         "agent": {
+          "description": "Named role from model_list. Supply schema and omit harness, model and effort.",
           "type": "string"
         },
         "prompt": {

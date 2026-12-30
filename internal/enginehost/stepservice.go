@@ -34,8 +34,9 @@ type StepCommands interface {
 
 // stepService implements the Steps RPCs over steps.
 type stepService struct {
-	goals *Goals
-	steps StepCommands
+	getenv func(string) string
+	goals  *Goals
+	steps  StepCommands
 }
 
 // ready returns the refusal every step RPC gets when there is no step store.
@@ -100,10 +101,11 @@ func stepAssignment(req *v1.StartStepRequest) (agent, agents, schema string, ass
 	if h == "" && req.Model == "" && req.Effort == "" {
 		return agent, "", schema, nil
 	}
-	if !roles.Bridged(h) || agent != "" || checkModel(req.Model) != nil || checkModel(req.Effort) != nil {
+	valid := solDaybreak(h, req.Model) || (roles.Bridged(h) && checkModel(req.Model) == nil)
+	if !valid || agent != "" || checkModel(req.Effort) != nil {
 		return "", "", "", errors.Join(connect.NewError(
 			connect.CodeInvalidArgument,
-			errors.New("choose a named agent or an antigravity or muse harness with optional model and effort"),
+			errors.New("choose a named agent, antigravity or muse, or codex with gpt-6-sol+daybreak"),
 		))
 	}
 	agent = "vada-" + h

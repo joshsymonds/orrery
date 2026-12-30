@@ -231,7 +231,7 @@ func (m *Manager) stepSpawn(step StepSession) (spawnSpec, error) {
 		return spawnSpec{}, fmt.Errorf("step routing: %w", err)
 	}
 	current, requested := role.Harness, role.Model
-	role.Harness, role.Model, err = routing.Route(current, role.Model)
+	role.Harness, role.Model, err = routeStep(routing, current, role.Model, step.Agents != "")
 	if err != nil {
 		return spawnSpec{}, fmt.Errorf("step routing: %w", err)
 	}

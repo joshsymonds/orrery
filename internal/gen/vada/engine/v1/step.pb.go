@@ -1562,6 +1562,173 @@ func (x *StepCheck) GetDetail() string {
 	return ""
 }
 
+// ListStepModelsRequest reads the current controller configuration.
+type ListStepModelsRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListStepModelsRequest) Reset() {
+	*x = ListStepModelsRequest{}
+	mi := &file_vada_engine_v1_step_proto_msgTypes[22]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListStepModelsRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListStepModelsRequest) ProtoMessage() {}
+
+func (x *ListStepModelsRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_vada_engine_v1_step_proto_msgTypes[22]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListStepModelsRequest.ProtoReflect.Descriptor instead.
+func (*ListStepModelsRequest) Descriptor() ([]byte, []int) {
+	return file_vada_engine_v1_step_proto_rawDescGZIP(), []int{22}
+}
+
+// StepAgent describes a named step. Only agent is supplied to StartStep.
+type StepAgent struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Agent         string                 `protobuf:"bytes,1,opt,name=agent,proto3" json:"agent,omitempty"`
+	Harness       string                 `protobuf:"bytes,2,opt,name=harness,proto3" json:"harness,omitempty"`
+	Model         string                 `protobuf:"bytes,3,opt,name=model,proto3" json:"model,omitempty"`
+	Effort        string                 `protobuf:"bytes,4,opt,name=effort,proto3" json:"effort,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *StepAgent) Reset() {
+	*x = StepAgent{}
+	mi := &file_vada_engine_v1_step_proto_msgTypes[23]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *StepAgent) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*StepAgent) ProtoMessage() {}
+
+func (x *StepAgent) ProtoReflect() protoreflect.Message {
+	mi := &file_vada_engine_v1_step_proto_msgTypes[23]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use StepAgent.ProtoReflect.Descriptor instead.
+func (*StepAgent) Descriptor() ([]byte, []int) {
+	return file_vada_engine_v1_step_proto_rawDescGZIP(), []int{23}
+}
+
+func (x *StepAgent) GetAgent() string {
+	if x != nil {
+		return x.Agent
+	}
+	return ""
+}
+
+func (x *StepAgent) GetHarness() string {
+	if x != nil {
+		return x.Harness
+	}
+	return ""
+}
+
+func (x *StepAgent) GetModel() string {
+	if x != nil {
+		return x.Model
+	}
+	return ""
+}
+
+func (x *StepAgent) GetEffort() string {
+	if x != nil {
+		return x.Effort
+	}
+	return ""
+}
+
+// ListStepModelsResponse keeps explicit Codex choices independent of the optional role file.
+type ListStepModelsResponse struct {
+	state             protoimpl.MessageState `protogen:"open.v1"`
+	Agents            []*StepAgent           `protobuf:"bytes,1,rep,name=agents,proto3" json:"agents,omitempty"`
+	CodexModels       []string               `protobuf:"bytes,2,rep,name=codex_models,json=codexModels,proto3" json:"codex_models,omitempty"`
+	AgentsUnavailable string                 `protobuf:"bytes,3,opt,name=agents_unavailable,json=agentsUnavailable,proto3" json:"agents_unavailable,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
+}
+
+func (x *ListStepModelsResponse) Reset() {
+	*x = ListStepModelsResponse{}
+	mi := &file_vada_engine_v1_step_proto_msgTypes[24]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListStepModelsResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListStepModelsResponse) ProtoMessage() {}
+
+func (x *ListStepModelsResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_vada_engine_v1_step_proto_msgTypes[24]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListStepModelsResponse.ProtoReflect.Descriptor instead.
+func (*ListStepModelsResponse) Descriptor() ([]byte, []int) {
+	return file_vada_engine_v1_step_proto_rawDescGZIP(), []int{24}
+}
+
+func (x *ListStepModelsResponse) GetAgents() []*StepAgent {
+	if x != nil {
+		return x.Agents
+	}
+	return nil
+}
+
+func (x *ListStepModelsResponse) GetCodexModels() []string {
+	if x != nil {
+		return x.CodexModels
+	}
+	return nil
+}
+
+func (x *ListStepModelsResponse) GetAgentsUnavailable() string {
+	if x != nil {
+		return x.AgentsUnavailable
+	}
+	return ""
+}
+
 var File_vada_engine_v1_step_proto protoreflect.FileDescriptor
 
 const file_vada_engine_v1_step_proto_rawDesc = "" +
@@ -1678,8 +1845,19 @@ const file_vada_engine_v1_step_proto_rawDesc = "" +
 	"\x05round\x18\x01 \x01(\rR\x05round\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x0e\n" +
 	"\x02ok\x18\x03 \x01(\bR\x02ok\x12\x16\n" +
-	"\x06detail\x18\x04 \x01(\tR\x06detailJ\x04\b\x05\x10\bR\x06stdoutR\x06stderrR\x03log2\x84\x06\n" +
-	"\x05Steps\x12P\n" +
+	"\x06detail\x18\x04 \x01(\tR\x06detailJ\x04\b\x05\x10\bR\x06stdoutR\x06stderrR\x03log\"\x17\n" +
+	"\x15ListStepModelsRequest\"i\n" +
+	"\tStepAgent\x12\x14\n" +
+	"\x05agent\x18\x01 \x01(\tR\x05agent\x12\x18\n" +
+	"\aharness\x18\x02 \x01(\tR\aharness\x12\x14\n" +
+	"\x05model\x18\x03 \x01(\tR\x05model\x12\x16\n" +
+	"\x06effort\x18\x04 \x01(\tR\x06effort\"\x9d\x01\n" +
+	"\x16ListStepModelsResponse\x121\n" +
+	"\x06agents\x18\x01 \x03(\v2\x19.vada.engine.v1.StepAgentR\x06agents\x12!\n" +
+	"\fcodex_models\x18\x02 \x03(\tR\vcodexModels\x12-\n" +
+	"\x12agents_unavailable\x18\x03 \x01(\tR\x11agentsUnavailable2\xe5\x06\n" +
+	"\x05Steps\x12_\n" +
+	"\x0eListStepModels\x12%.vada.engine.v1.ListStepModelsRequest\x1a&.vada.engine.v1.ListStepModelsResponse\x12P\n" +
 	"\tStartStep\x12 .vada.engine.v1.StartStepRequest\x1a!.vada.engine.v1.StartStepResponse\x12M\n" +
 	"\bStopStep\x12\x1f.vada.engine.v1.StopStepRequest\x1a .vada.engine.v1.StopStepResponse\x12S\n" +
 	"\n" +
@@ -1705,7 +1883,7 @@ func file_vada_engine_v1_step_proto_rawDescGZIP() []byte {
 	return file_vada_engine_v1_step_proto_rawDescData
 }
 
-var file_vada_engine_v1_step_proto_msgTypes = make([]protoimpl.MessageInfo, 22)
+var file_vada_engine_v1_step_proto_msgTypes = make([]protoimpl.MessageInfo, 25)
 var file_vada_engine_v1_step_proto_goTypes = []any{
 	(*StartStepRequest)(nil),       // 0: vada.engine.v1.StartStepRequest
 	(*StartStepResponse)(nil),      // 1: vada.engine.v1.StartStepResponse
@@ -1729,38 +1907,44 @@ var file_vada_engine_v1_step_proto_goTypes = []any{
 	(*ResumeStepRequest)(nil),      // 19: vada.engine.v1.ResumeStepRequest
 	(*ResumeStepResponse)(nil),     // 20: vada.engine.v1.ResumeStepResponse
 	(*StepCheck)(nil),              // 21: vada.engine.v1.StepCheck
-	(*GoalSpec)(nil),               // 22: vada.engine.v1.GoalSpec
+	(*ListStepModelsRequest)(nil),  // 22: vada.engine.v1.ListStepModelsRequest
+	(*StepAgent)(nil),              // 23: vada.engine.v1.StepAgent
+	(*ListStepModelsResponse)(nil), // 24: vada.engine.v1.ListStepModelsResponse
+	(*GoalSpec)(nil),               // 25: vada.engine.v1.GoalSpec
 }
 var file_vada_engine_v1_step_proto_depIdxs = []int32{
-	22, // 0: vada.engine.v1.StartStepRequest.goal:type_name -> vada.engine.v1.GoalSpec
+	25, // 0: vada.engine.v1.StartStepRequest.goal:type_name -> vada.engine.v1.GoalSpec
 	6,  // 1: vada.engine.v1.StepStatusResponse.step:type_name -> vada.engine.v1.Step
 	21, // 2: vada.engine.v1.Step.checks:type_name -> vada.engine.v1.StepCheck
 	7,  // 3: vada.engine.v1.Step.prompt_sections:type_name -> vada.engine.v1.StepPromptSection
 	10, // 4: vada.engine.v1.ReadStepResultResponse.outline:type_name -> vada.engine.v1.StepResultField
 	6,  // 5: vada.engine.v1.ListStepsResponse.steps:type_name -> vada.engine.v1.Step
-	0,  // 6: vada.engine.v1.Steps.StartStep:input_type -> vada.engine.v1.StartStepRequest
-	2,  // 7: vada.engine.v1.Steps.StopStep:input_type -> vada.engine.v1.StopStepRequest
-	4,  // 8: vada.engine.v1.Steps.StepStatus:input_type -> vada.engine.v1.StepStatusRequest
-	8,  // 9: vada.engine.v1.Steps.ReadStepResult:input_type -> vada.engine.v1.ReadStepResultRequest
-	11, // 10: vada.engine.v1.Steps.ReadStepCheck:input_type -> vada.engine.v1.ReadStepCheckRequest
-	13, // 11: vada.engine.v1.Steps.ListSteps:input_type -> vada.engine.v1.ListStepsRequest
-	15, // 12: vada.engine.v1.Steps.HoldStep:input_type -> vada.engine.v1.HoldStepRequest
-	17, // 13: vada.engine.v1.Steps.NudgeStep:input_type -> vada.engine.v1.NudgeStepRequest
-	19, // 14: vada.engine.v1.Steps.ResumeStep:input_type -> vada.engine.v1.ResumeStepRequest
-	1,  // 15: vada.engine.v1.Steps.StartStep:output_type -> vada.engine.v1.StartStepResponse
-	3,  // 16: vada.engine.v1.Steps.StopStep:output_type -> vada.engine.v1.StopStepResponse
-	5,  // 17: vada.engine.v1.Steps.StepStatus:output_type -> vada.engine.v1.StepStatusResponse
-	9,  // 18: vada.engine.v1.Steps.ReadStepResult:output_type -> vada.engine.v1.ReadStepResultResponse
-	12, // 19: vada.engine.v1.Steps.ReadStepCheck:output_type -> vada.engine.v1.ReadStepCheckResponse
-	14, // 20: vada.engine.v1.Steps.ListSteps:output_type -> vada.engine.v1.ListStepsResponse
-	16, // 21: vada.engine.v1.Steps.HoldStep:output_type -> vada.engine.v1.HoldStepResponse
-	18, // 22: vada.engine.v1.Steps.NudgeStep:output_type -> vada.engine.v1.NudgeStepResponse
-	20, // 23: vada.engine.v1.Steps.ResumeStep:output_type -> vada.engine.v1.ResumeStepResponse
-	15, // [15:24] is the sub-list for method output_type
-	6,  // [6:15] is the sub-list for method input_type
-	6,  // [6:6] is the sub-list for extension type_name
-	6,  // [6:6] is the sub-list for extension extendee
-	0,  // [0:6] is the sub-list for field type_name
+	23, // 6: vada.engine.v1.ListStepModelsResponse.agents:type_name -> vada.engine.v1.StepAgent
+	22, // 7: vada.engine.v1.Steps.ListStepModels:input_type -> vada.engine.v1.ListStepModelsRequest
+	0,  // 8: vada.engine.v1.Steps.StartStep:input_type -> vada.engine.v1.StartStepRequest
+	2,  // 9: vada.engine.v1.Steps.StopStep:input_type -> vada.engine.v1.StopStepRequest
+	4,  // 10: vada.engine.v1.Steps.StepStatus:input_type -> vada.engine.v1.StepStatusRequest
+	8,  // 11: vada.engine.v1.Steps.ReadStepResult:input_type -> vada.engine.v1.ReadStepResultRequest
+	11, // 12: vada.engine.v1.Steps.ReadStepCheck:input_type -> vada.engine.v1.ReadStepCheckRequest
+	13, // 13: vada.engine.v1.Steps.ListSteps:input_type -> vada.engine.v1.ListStepsRequest
+	15, // 14: vada.engine.v1.Steps.HoldStep:input_type -> vada.engine.v1.HoldStepRequest
+	17, // 15: vada.engine.v1.Steps.NudgeStep:input_type -> vada.engine.v1.NudgeStepRequest
+	19, // 16: vada.engine.v1.Steps.ResumeStep:input_type -> vada.engine.v1.ResumeStepRequest
+	24, // 17: vada.engine.v1.Steps.ListStepModels:output_type -> vada.engine.v1.ListStepModelsResponse
+	1,  // 18: vada.engine.v1.Steps.StartStep:output_type -> vada.engine.v1.StartStepResponse
+	3,  // 19: vada.engine.v1.Steps.StopStep:output_type -> vada.engine.v1.StopStepResponse
+	5,  // 20: vada.engine.v1.Steps.StepStatus:output_type -> vada.engine.v1.StepStatusResponse
+	9,  // 21: vada.engine.v1.Steps.ReadStepResult:output_type -> vada.engine.v1.ReadStepResultResponse
+	12, // 22: vada.engine.v1.Steps.ReadStepCheck:output_type -> vada.engine.v1.ReadStepCheckResponse
+	14, // 23: vada.engine.v1.Steps.ListSteps:output_type -> vada.engine.v1.ListStepsResponse
+	16, // 24: vada.engine.v1.Steps.HoldStep:output_type -> vada.engine.v1.HoldStepResponse
+	18, // 25: vada.engine.v1.Steps.NudgeStep:output_type -> vada.engine.v1.NudgeStepResponse
+	20, // 26: vada.engine.v1.Steps.ResumeStep:output_type -> vada.engine.v1.ResumeStepResponse
+	17, // [17:27] is the sub-list for method output_type
+	7,  // [7:17] is the sub-list for method input_type
+	7,  // [7:7] is the sub-list for extension type_name
+	7,  // [7:7] is the sub-list for extension extendee
+	0,  // [0:7] is the sub-list for field type_name
 }
 
 func init() { file_vada_engine_v1_step_proto_init() }
@@ -1775,7 +1959,7 @@ func file_vada_engine_v1_step_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_vada_engine_v1_step_proto_rawDesc), len(file_vada_engine_v1_step_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   22,
+			NumMessages:   25,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

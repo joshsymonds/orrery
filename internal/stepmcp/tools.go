@@ -92,11 +92,11 @@ func stepTools(steps enginev1connect.StepsClient, clock rpcretry.Clock) ([]Tool,
 		{
 			Name:        "model_list",
 			Step:        true,
-			Description: "List Antigravity and Muse Code models on this node. Use the exact ID with harness and model in step_start.",
+			Description: "List step choices. For agents use agent and schema in step_start. For codex, antigravity or muse use harness and model ID. Antigravity and Muse are node-local.",
 			InputSchema: json.RawMessage(
 				`{"type":"object","properties":{},"required":[],"additionalProperties":false}`,
 			),
-			Handler: modelList,
+			Handler: modelList(steps),
 		},
 		{
 			Name: startStepTool,
@@ -170,10 +170,10 @@ const startedNext = "The step runs in the background. Its end arrives in this co
 // startArgs is the arguments of step_start. A step's workspace and prompt are required; the rest are optional.
 type startArgs struct {
 	Goal       *goal.Spec      `json:"goal,omitempty"`
-	Harness    string          `json:"harness,omitempty"    jsonschema:"For an ad hoc assignment instead of agent: antigravity (Gemini) or muse (Ember). Use model_list on the target node for IDs."`
-	Model      string          `json:"model,omitempty"      jsonschema:"Exact provider ID for harness. Omit for its default."`
+	Harness    string          `json:"harness,omitempty"    jsonschema:"Instead of agent, choose antigravity, muse or codex (only with gpt-6-sol+daybreak). See model_list."`
+	Model      string          `json:"model,omitempty"      jsonschema:"ID from model_list. Required for codex. Omit for the Antigravity or Muse default."`
 	Effort     string          `json:"effort,omitempty"`
-	Agent      string          `json:"agent,omitempty"`
+	Agent      string          `json:"agent,omitempty"      jsonschema:"Named role from model_list. Supply schema and omit harness, model and effort."`
 	Prompt     string          `json:"prompt"`
 	Workspace  string          `json:"workspace"`
 	Schema     json.RawMessage `json:"schema,omitempty"     jsonschema:"JSON schema of the step's return value"`

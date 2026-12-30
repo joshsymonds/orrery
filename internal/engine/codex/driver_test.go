@@ -421,14 +421,19 @@ func TestReadoptAcrossHandshake(t *testing.T) {
 func TestSolDaybreak(t *testing.T) {
 	for _, tc := range []struct {
 		model, resume string
-		blue          bool
+		blue, step    bool
 	}{
-		{"gpt-6-sol+daybreak", "", true},
-		{"gpt-6-sol+daybreak", "th", true},
-		{"gpt-6-sol", "", false},
+		{"gpt-6-sol+daybreak", "", true, false},
+		{"gpt-6-sol+daybreak", "", true, true},
+		{"gpt-6-sol+daybreak", "th", true, false},
+		{"gpt-6-sol+daybreak", "th", true, true},
+		{"gpt-6-sol", "", false, false},
 	} {
 		cfg := config()
-		cfg.Model, cfg.Resume = tc.model, tc.resume
+		cfg.Model, cfg.Resume, cfg.Step = tc.model, tc.resume, tc.step
+		if tc.step {
+			cfg.Schema = `{"type":"object","properties":{"status":{"type":"string"}},"required":["status"],"additionalProperties":false}`
+		}
 		p := held(t, strings.ReplaceAll(boot, "astra", "gpt-6-sol"))
 		d, err := codex.New(t.Context(), p, cfg)
 		must(t, err)
@@ -444,6 +449,9 @@ func TestSolDaybreak(t *testing.T) {
 		}
 		must(t, d.Prompt("p1", "first"))
 		params := field(t, p.write(t, 3, "p1"), "params")
+		if tc.step {
+			assertClosed(t, field(t, params, "outputSchema"), "status")
+		}
 		if (params["cyberAccessProgram"] == "daybreakBlue") != tc.blue {
 			t.Errorf("turn: %v", params)
 		}
@@ -452,20 +460,6 @@ func TestSolDaybreak(t *testing.T) {
 		if field(t, p.write(t, 4, "p2"), "params")["cyberAccessProgram"] != nil {
 			t.Error("steer attempted to change the program")
 		}
-	}
-}
-
-func TestSolDaybreakIsConversationOnly(t *testing.T) {
-	cfg := config()
-	cfg.Step, cfg.Model = true, "gpt-6-sol+daybreak"
-	p := held(t, boot)
-	d, err := codex.New(t.Context(), p, cfg)
-	if err == nil {
-		must(t, d.Stop())
-		t.Fatal("a step accepted the conversation preset")
-	}
-	if len(p.writes) != 0 || !strings.Contains(err.Error(), "conversation") {
-		t.Fatalf("expected a local conversation-only error, got %v, writes %v", err, p.ids)
 	}
 }
 

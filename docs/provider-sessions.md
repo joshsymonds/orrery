@@ -10,7 +10,7 @@ vada session start --host studio --harness muse --model muse-ember-1.1 . 'Explai
 
 ## Delegate from an existing conversation
 
-Ask the conversation to have Neon review an edit or Ember write one. The MCP tool `model_list` takes no arguments and lists both local catalogs. Run it on the node where the session will work. It reads `agy models` and `muse exec --provider meta --contributor-mode off --list-models`. A read-only agent receives a snapshot taken at launch. Discovery costs no model turn.
+Ask the conversation to have Neon review an edit or Ember write one. The MCP tool `model_list` takes no arguments and lists both local catalogs alongside the controller’s named agents and explicit Codex choices. Run it on the node where the session will work. It reads `agy models` and `muse exec --provider meta --contributor-mode off --list-models`. Read-only Antigravity and Muse agents receive the local lists at launch. Controller choices refresh on each call. Discovery costs no model turn.
 
 Use `step_start` with a named `agent`, or give it a `harness` and optional `model` and `effort` for one assignment. These examples use illustrative directories and model IDs.
 

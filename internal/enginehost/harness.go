@@ -76,7 +76,7 @@ func (sp spawnSpec) readopt(
 	return &session.Attached{Driver: driver, Harness: sp.harness}, lines, nil
 }
 
-// Only explicit Codex conversations can use the preset. Keep ordinary aliases and step validation unchanged.
+// The preset requires the exact selector and an explicit Codex harness.
 func solDaybreak(harness, model string) bool {
 	return harness == roles.HarnessCodex && model == codex.SolDaybreak
 }
