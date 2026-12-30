@@ -87,7 +87,7 @@ func TestRepositoryPrivateOnboarding(t *testing.T) {
 	for _, view := range []string{reply, replayed, status} {
 		lower := strings.ToLower(view)
 		if !strings.Contains(lower, "private") || !strings.Contains(lower, "workstation") ||
-			!strings.Contains(lower, "direct") || !strings.Contains(lower, "schedul") ||
+			!strings.Contains(lower, "direct and scheduled commands") || !strings.Contains(lower, "existing grants") ||
 			strings.Contains(lower, "direct commands and sessions are unaffected") {
 			t.Errorf("missing or contradictory private input scope: %s", view)
 		}
