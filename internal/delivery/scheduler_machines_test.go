@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -13,6 +14,7 @@ import (
 	"github.com/joshsymonds/vada/internal/fleettest"
 	v1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
 	"github.com/joshsymonds/vada/internal/store"
+	"github.com/joshsymonds/vada/internal/waittest"
 )
 
 func machineTurn(t *testing.T, c *Controller, id, words, action, host string) string {
@@ -30,13 +32,17 @@ func machineTurn(t *testing.T, c *Controller, id, words, action, host string) st
 }
 
 func TestSchedulerFleetEdits(t *testing.T) {
-	f := newCaptureFixture(t)
-	f.scheduledHost(
-		t,
-		fleettest.Options{RunCommand: idleNode},
-		&v1.FleetHost{Name: "builder", Cpus: 2, MemoryMib: 1024},
-	)
+	f := newPolicyFixture(t)
 	ctx := t.Context()
+	nodes := fleettest.StartHosts(t, fleettest.Options{RunCommand: idleNode}, "builder")
+	f.steps = enginehost.NewSteps(enginehost.StepsConfig{Host: f.host, Hosts: nodes.Hosts})
+	h := &v1.FleetHost{Name: "builder", Cpus: 2, MemoryMib: 1024}
+	if err := f.changeFleet(
+		ctx,
+		&v1.FleetRequest{OperationId: "join", Action: &v1.FleetRequest_Enroll{Enroll: h}},
+	); err != nil {
+		t.Fatal(err)
+	}
 	const words = "Drain builder"
 	for i, wrong := range []string{"They said drain builder", "Drain builder?", "Drain elsewhere", "“Drain builder”"} {
 		reply := machineTurn(t, f.Controller, wrong, wrong, "drain", "builder")
@@ -54,7 +60,7 @@ func TestSchedulerFleetEdits(t *testing.T) {
 	if _, err := c.schedulerTurn(ctx, "hold", words, ""); err != nil || schedulerSnapshot(t, c).Hosts[0].Draining {
 		t.Fatal("stale drain", err)
 	}
-	machineTurn(t, c, "private", "Disable fleet sharing", "disableReuse", "")
+	machineTurn(t, c, "private", "Do not share results across the fleet.", "disableReuse", "")
 	r, _, err := c.roster(ctx)
 	if err != nil || r.Reuse {
 		t.Fatal("sharing still on", err)
@@ -274,19 +280,39 @@ func TestSchedulerSingleMachine(t *testing.T) {
 	project := f.placementProject(s.Environment)
 	name := f.schedulerProjects(ctx).label(project)
 	words := "Enroll builder for " + name + " with 2 CPUs and 4096 MiB"
-	data, err := json.Marshal(
-		schedulerIntent{Action: enrollMachine, Intent: words, Host: "builder", Project: name, CPUs: 2, MemoryMiB: 4096},
-	)
-	if err != nil {
-		t.Fatal(err)
+	enroll := func(id string, cpus, memory int64) string {
+		t.Helper()
+		data, err := json.Marshal(
+			schedulerIntent{
+				Action:    enrollMachine,
+				Intent:    words,
+				Host:      "builder",
+				Project:   name,
+				CPUs:      cpus,
+				MemoryMiB: memory,
+			},
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		f.Scheduler = scriptedScheduling(string(data))
+		reply, err := f.schedulerTurn(ctx, id, words, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return reply
 	}
-	f.Scheduler = scriptedScheduling(string(data))
-	reply, err := f.schedulerTurn(ctx, "builder", words, "")
-	if err != nil || len(schedulerSnapshot(t, f.Controller).Hosts) != 1 {
-		t.Fatal(reply, err)
+	if reply := enroll("inflated", 4096, 4096); len(schedulerSnapshot(t, f.Controller).Hosts) != 0 {
+		t.Fatal("accepted memory as the CPU limit", reply)
+	}
+	if reply := enroll("swapped", 4096, 2); len(schedulerSnapshot(t, f.Controller).Hosts) != 0 {
+		t.Fatal("accepted swapped capacity", reply)
+	}
+	if reply := enroll("builder", 2, 4096); len(schedulerSnapshot(t, f.Controller).Hosts) != 1 {
+		t.Fatal(reply)
 	}
 	f.planning(t)
-	if _, err = f.capture(
+	if _, err := f.capture(
 		ctx,
 		f.Controller,
 		engineer,
@@ -304,8 +330,12 @@ func TestSchedulerSingleMachine(t *testing.T) {
 func TestSchedulerConcurrentSharing(t *testing.T) {
 	c := newPolicyFixture(t).Controller
 	ctx := t.Context()
+	guard, stop := waittest.Guard(t)
+	defer stop()
 	ready := make(chan struct{}, 1)
 	release := make(chan struct{})
+	unblock := sync.OnceFunc(func() { close(release) })
+	defer unblock()
 	c.Scheduler = schedulerScript(func(ctx context.Context, _, input string) (json.RawMessage, error) {
 		if !strings.Contains(input, "Enable fleet sharing") {
 			return json.RawMessage(`{"action":"disableReuse","intent":"Disable fleet sharing"}`), nil
@@ -318,14 +348,36 @@ func TestSchedulerConcurrentSharing(t *testing.T) {
 			return json.RawMessage(`{"action":"enableReuse","intent":"Enable fleet sharing"}`), nil
 		}
 	})
-	done := make(chan error, 1)
-	go func() { _, err := c.schedulerTurn(ctx, "stale", "Enable fleet sharing", ""); done <- err }()
-	<-ready
-	_, err := c.schedulerTurn(ctx, "disable", "Disable fleet sharing", "")
-	close(release)
-	if failure := <-done; failure != nil || err != nil {
-		t.Fatal(err, failure)
+	start := func(id, words string) <-chan error {
+		done := make(chan error, 1)
+		go func() {
+			_, err := c.schedulerTurn(ctx, id, words, "")
+			done <- err
+		}()
+		return done
 	}
+	await := func(id string, done <-chan error) {
+		t.Helper()
+		select {
+		case err := <-done:
+			if err != nil {
+				t.Fatal(id, err)
+			}
+		case <-guard:
+			t.Fatal("waiting for", id)
+		}
+	}
+	stale := start("stale", "Enable fleet sharing")
+	select {
+	case <-ready:
+	case err := <-stale:
+		t.Fatal("stale turn returned before enable callback", err)
+	case <-guard:
+		t.Fatal("waiting for enable callback")
+	}
+	await("disable", start("disable", "Disable fleet sharing"))
+	unblock()
+	await("stale", stale)
 	r, _, err := c.roster(ctx)
 	if err != nil || r.Reuse {
 		t.Fatal("late model reply widened sharing", err)

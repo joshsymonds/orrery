@@ -28,6 +28,7 @@ const (
 // supplied by the model. Receipt replay never resolves a name again.
 type machineEdit struct {
 	Action   string       `json:"action"`
+	Member   string       `json:"member,omitempty"`
 	Host     string       `json:"host"`
 	Revision int64        `json:"revision"`
 	Boot     string       `json:"boot,omitempty"`
@@ -84,6 +85,7 @@ func (i schedulerIntent) machineDecision(
 	r roster,
 	s fleet.Snapshot,
 	p schedulerProjects,
+	catalog machineCatalog,
 ) (*machineEdit, string) {
 	const unsafe = "No change. State the operation and target directly in this message."
 	if !i.direct(words) || !i.validMachineFields() {
@@ -91,7 +93,7 @@ func (i schedulerIntent) machineDecision(
 	}
 	edit := &machineEdit{Action: i.Action, Host: i.Host, Revision: r.FleetRevision}
 	if i.Action == enableReuse || i.Action == disableReuse {
-		if i.Host != "" || !literalName(i.Intent, "reuse") && !literalName(i.Intent, "sharing") {
+		if i.Host != "" {
 			return nil, unsafe
 		}
 		return edit, ""
@@ -99,7 +101,7 @@ func (i schedulerIntent) machineDecision(
 	if !validID(i.Host) || !literalName(i.Intent, i.Host) {
 		return nil, unsafe
 	}
-	return i.resolveMachine(ctx, c, r, s, p, edit)
+	return i.resolveMachine(ctx, c, r, s, p, edit, catalog)
 }
 
 func (i schedulerIntent) resolveMachine(
@@ -109,6 +111,7 @@ func (i schedulerIntent) resolveMachine(
 	s fleet.Snapshot,
 	p schedulerProjects,
 	edit *machineEdit,
+	catalog machineCatalog,
 ) (*machineEdit, string) {
 	switch i.Action {
 	case enrollMachine, enrollType:
@@ -118,7 +121,7 @@ func (i schedulerIntent) resolveMachine(
 		if _, ok := r.Hosts[i.Host]; ok {
 			return nil, "That machine already has a membership. Its existing bounds still apply."
 		}
-		rule, reply := i.enrollment(ctx, c, p)
+		rule, reply := i.enrollment(ctx, c, p, catalog)
 		if rule == nil {
 			return nil, reply
 		}
@@ -148,8 +151,16 @@ func (i schedulerIntent) validMachineFields() bool {
 
 func (edit *machineEdit) onMember(r roster, s fleet.Snapshot) (*machineEdit, string) {
 	m, ok := r.Hosts[edit.Host]
+	if !ok && edit.Action == removeMachine {
+		if rule, found := r.Machines[edit.Host]; found && !rule.Type {
+			return edit, ""
+		}
+	}
 	if !ok {
 		return nil, "Which enrolled machine should I change?"
+	}
+	if edit.Action == drainMachine {
+		edit.Member = digestOf(m)
 	}
 	if edit.Action == removeMachine {
 		edit.Forget = []string{edit.Host}
@@ -171,7 +182,12 @@ func (edit *machineEdit) onMember(r roster, s fleet.Snapshot) (*machineEdit, str
 	return edit, ""
 }
 
-func (i schedulerIntent) enrollment(ctx context.Context, c *Controller, p schedulerProjects) (*machineRule, string) {
+func (i schedulerIntent) enrollment(
+	ctx context.Context,
+	c *Controller,
+	p schedulerProjects,
+	catalog machineCatalog,
+) (*machineRule, string) {
 	project, reply := p.resolve(i.Project)
 	if reply != "" {
 		return nil, reply
@@ -193,15 +209,18 @@ func (i schedulerIntent) enrollment(ctx context.Context, c *Controller, p schedu
 		Hourly:   hourly,
 		Budget:   budget,
 	}
-	offers := c.inventory()
+	offers := catalog.offers
 	if !rule.bindProvider(offers) {
 		return nil, "No change. That type has multiple providers. Use a unique inventory type."
 	}
 	if rule.Provider == "" {
+		if !rule.Type && !catalog.configured(i.Host) {
+			return nil, "No change. I need current verified inventory for that machine."
+		}
 		return i.configuredMachine(ctx, c, rule)
 	}
 
-	if i.CPUs != 0 || i.MemoryMiB != 0 {
+	if i.hasCapacity() {
 		return nil, "No change. Use the verified inventory ceilings or adjust them in the inventory."
 	}
 	if !slices.ContainsFunc(slices.Collect(maps.Values(offers)), rule.permits) {
@@ -234,7 +253,7 @@ func (i schedulerIntent) configuredMachine(
 	if rule.Type {
 		return nil, "No change. I need a verified provider inventory for this machine type."
 	}
-	if i.Host == c.host && i.CPUs == 0 && i.MemoryMiB == 0 {
+	if i.Host == c.host && !i.hasCapacity() {
 		i.CPUs, i.MemoryMiB = localCapacity()
 	} else if !i.capacityEvidence() {
 		return nil, "No change. Please include the CPU and memory limits in MiB."
@@ -280,6 +299,18 @@ func (c *Controller) applyMachineLedger(ctx context.Context, e *machineEdit) err
 }
 
 func (r *roster) commitMachine(e *machineEdit) {
+	if e.Action == removeMachine && e.Rule == nil {
+		// A withdrawal applies to this provider instance under every
+		// existing type, even if its individual membership was absent.
+		if prior, ok := r.Machines[e.Host]; ok && !prior.Type {
+			for id, rule := range r.Machines {
+				if rule.Type && rule.Provider == prior.Provider && !slices.Contains(rule.Excluded, prior.Instance) {
+					rule.Excluded = append(rule.Excluded, prior.Instance)
+					r.Machines[id] = rule
+				}
+			}
+		}
+	}
 	for _, host := range e.Forget {
 		delete(r.Hosts, host)
 		delete(r.Realized, host)
@@ -306,7 +337,8 @@ func (c *Controller) applyMachine(ctx context.Context, key string, e *machineEdi
 		return "This owner instruction was already recorded. Current fleet policy follows.", nil
 	}
 	const stale = "No change. The fleet changed while I was checking. Please review the current membership."
-	if r.FleetRevision != e.Revision {
+	if r.FleetRevision != e.Revision && !(e.Action == drainMachine && e.Revision >= r.LastOwnerRevision &&
+		e.Member != "" && digestOf(r.Hosts[e.Host]) == e.Member) {
 		return stale, nil
 	}
 	pending := &fleetChange{ID: key, Edit: e}
@@ -322,7 +354,7 @@ func (c *Controller) applyMachine(ctx context.Context, key string, e *machineEdi
 		pending.Reuse = new(e.Action == enableReuse)
 	}
 	if failure := c.writeOwner(ctx, func(current *roster) error {
-		if current.Pending != nil || current.FleetRevision != e.Revision {
+		if current.Pending != nil || current.FleetRevision != r.FleetRevision {
 			return fleet.ErrStale
 		}
 		current.Operations[key] = []byte(digestOf(e))
@@ -386,18 +418,31 @@ func (r *roster) machineFacts(p schedulerProjects) string {
 	return out.String()
 }
 
+var (
+	cpuLimit    = regexp.MustCompile(`(?i)(?:^|[^\pL\pN_.@-])(\d+)\s*(?:v?cpus?|cores?)\b`)
+	memoryLimit = regexp.MustCompile(`(?i)(?:^|[^\pL\pN_.@-])(\d+)\s*MiB\b`)
+)
+
+func (i schedulerIntent) hasCapacity() bool {
+	return i.CPUs != 0 || i.MemoryMiB != 0 || cpuLimit.MatchString(i.Intent) || memoryLimit.MatchString(i.Intent)
+}
+
 // Check units when two numbers could be interchanged by a malformed
 // decision. Names, history and separate questions supply no amounts.
 func (i schedulerIntent) capacityEvidence() bool {
-	return literalName(i.Intent, strconv.FormatInt(i.CPUs, 10)) &&
-		literalName(i.Intent, strconv.FormatInt(i.MemoryMiB, 10))
+	cpu := cpuLimit.FindStringSubmatch(i.Intent)
+	mem := memoryLimit.FindStringSubmatch(i.Intent)
+	return cpu != nil && mem != nil && cpu[1] == strconv.FormatInt(i.CPUs, 10) &&
+		mem[1] == strconv.FormatInt(i.MemoryMiB, 10)
 }
 
 func (i schedulerIntent) priceEvidence() bool {
 	if i.Hourly == i.Total && strings.Count(i.Intent, i.Total) < 2 {
 		return false
 	}
-	hourly, err := regexp.Compile(`(?i)` + regexp.QuoteMeta(i.Hourly) + `\s*(?:(?:per|an|each)\s+|/\s*)h(?:r|our)?\b`)
+	amount := regexp.QuoteMeta(i.Hourly)
+	hourly, err := regexp.Compile(`(?i)(?:` + amount + `\s*(?:(?:per|an|each)\s+|/\s*)h(?:r|our)?\b` +
+		`|\bhourly(?:\s+(?:rate|limit|cap|maximum))?(?:\s+(?:of|is))?\s*[:=]?\s*` + amount + `(?:$|[^\d.]|\.(?:\s|$)))`)
 	return err == nil && hourly.MatchString(i.Intent)
 }
 

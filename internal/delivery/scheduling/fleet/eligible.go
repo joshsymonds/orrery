@@ -27,6 +27,9 @@ func (s *state) unfit(m *member, q Request, need Resources, now time.Time) []Rea
 	if !allowedHost(q.Hosts, h.ID) {
 		add(ReasonPinned, "restricted to %v", q.Hosts)
 	}
+	if rule, restricted := s.PrivateHosts[q.Project]; restricted && len(q.Trust) > 0 && !rule.Allows(h) {
+		add(ReasonTrust, "%s", rule.reason())
+	}
 	if lacks := missingFrom(h.Trust, q.Trust); len(lacks) > 0 {
 		add(ReasonTrust, "not trusted for %v", lacks)
 	}
@@ -104,8 +107,8 @@ func (s *state) unaffordable(m *member, q Request, need Resources) []Reason {
 	refuse := func(format string, args ...any) []Reason {
 		return []Reason{{Code: ReasonBudget, Host: h.ID, Detail: fmt.Sprintf(format, args...)}}
 	}
-	if left, ok := s.projectRemaining(q.Project, q.ID); ok && cost > left {
-		return refuse("may cost %d micros, owner project limit has %d after holds", cost, left)
+	if a, ok := s.ProjectLimits[q.Project]; ok && !a.Lifted && cost > a.Total-a.Spent {
+		return refuse("may cost %d micros, owner project limit has %d", cost, max(a.Total-a.Spent, 0))
 	}
 	b := s.Budgets[q.Budget]
 	switch {
@@ -151,7 +154,13 @@ func (s *state) unready(p Policy, m *member, q Request, need Resources, now time
 		cost := ceiling(h, q, need)
 		inBudget, onHost := s.committed(q)
 		b := s.Budgets[q.Budget]
+		left, limited := s.projectRemaining(q.Project, q.ID)
 		switch {
+		case limited && cost > left:
+			a := s.ProjectLimits[q.Project]
+			add(ReasonCommitted, s.commitmentDetail(cost, a.Total-a.Spent-left, "project limit", func(r *holding) bool {
+				return r.Request.Project == q.Project
+			}))
 		case cost > b.Limit-b.Spent-inBudget:
 			add(ReasonCommitted, s.commitmentDetail(cost, inBudget, "budget "+q.Budget, func(r *holding) bool {
 				return r.Request.Budget == q.Budget

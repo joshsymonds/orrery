@@ -92,8 +92,12 @@ func (s Snapshot) Relevant(h HostStatus) bool {
 // dispatch. Ledger snapshots sort budgets by ID, so only consult the account
 // a priced host would charge, regardless of how many old accounts remain.
 func (s Snapshot) probeFit(h HostStatus, q Request) (Resources, bool) {
-	st := state{ProjectLimits: s.ProjectLimits}
+	st := state{PrivateHosts: s.PrivateHosts}
 	if h.Host.MicrosPerHour > 0 {
+		if a, ok := s.ProjectLimits[q.Project]; ok && !a.Lifted {
+			a.Spent = addCost(a.Spent, s.projectHeld[q.Project])
+			st.ProjectLimits = map[string]ProjectLimit{q.Project: a}
+		}
 		st.Spent = map[string]int64{h.Host.account(): addCost(h.SpentMicros, h.CommittedMicros)}
 		i, found := slices.BinarySearchFunc(s.Budgets, q.Budget, func(b BudgetStatus, id string) int {
 			return cmp.Compare(b.ID, id)

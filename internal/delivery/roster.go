@@ -75,9 +75,10 @@ func (l ledgerStorage) SaveFleetParts(ctx context.Context, version int64, active
 
 // roster is what the owner enrolled and enabled. The ledger holds capacity, and this holds how to reach each host.
 type roster struct {
-	Machines      map[string]machineRule `json:"machines,omitempty"`
-	FleetRevision int64                  `json:"fleetRevision,omitempty"`
-	Hosts         map[string]enrolled    `json:"hosts"`
+	Machines          map[string]machineRule `json:"machines,omitempty"`
+	LastOwnerRevision int64                  `json:"lastOwnerRevision,omitempty"`
+	FleetRevision     int64                  `json:"fleetRevision,omitempty"`
+	Hosts             map[string]enrolled    `json:"hosts"`
 	// Reuse permits sharing across eligible requests that opt in.
 	Reuse bool `json:"reuse"`
 	// Operations holds the fingerprint of each completed or pending owner operation.
@@ -246,7 +247,12 @@ func (c *Controller) changeFleet(ctx context.Context, m *v1.FleetRequest) error 
 		}
 		return c.writeOwner(
 			ctx,
-			func(r *roster) error { delete(r.Interrupts, m.OperationId); r.FleetRevision++; return nil },
+			func(r *roster) error {
+				delete(r.Interrupts, m.OperationId)
+				r.FleetRevision++
+				r.LastOwnerRevision = r.FleetRevision
+				return nil
+			},
 		)
 	}
 	pending := &fleetChange{ID: m.OperationId}
@@ -308,6 +314,7 @@ func (c *Controller) finishFleet(ctx context.Context, p *fleetChange) error {
 			r.commitMachine(p.Edit)
 		}
 		r.FleetRevision++
+		r.LastOwnerRevision = r.FleetRevision
 		if p.Reuse != nil {
 			r.Reuse = *p.Reuse
 		}
@@ -363,6 +370,7 @@ func (c *Controller) prepareEnrollment(ctx context.Context, r roster, h *v1.Flee
 
 func (p *fleetChange) host(h *v1.FleetHost) fleet.Host {
 	host := ledgerHost(h, p.Enroll.Target)
+	host.Membership = digestOf([]string{p.Enroll.Target.Root, p.Enroll.Rule, p.Enroll.Instance})
 	if h.StorageMib == 0 {
 		// Use the enrollment limit for setup. Each observation bounds it by current disk space.
 		host.SetupOnly = true

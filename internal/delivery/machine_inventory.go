@@ -2,6 +2,7 @@ package delivery
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"maps"
 	"os"
@@ -53,25 +54,42 @@ type machineRule struct {
 	Direct *machineOffer `json:"direct,omitempty"`
 }
 
-func (c *Controller) inventory() map[string]machineOffer {
+// Keep withdrawn or invalid rows distinct from configured free nodes.
+// An unreadable inventory cannot establish that a route is free.
+type machineCatalog struct {
+	offers  map[string]machineOffer
+	claimed map[string]bool
+}
+
+func (m machineCatalog) configured(name string) bool {
+	return m.claimed != nil && !m.claimed[name]
+}
+
+func (c *Controller) inventory() machineCatalog {
 	var entries []machineOffer
-	if c.root == "" || readPrivate(filepath.Join(c.root, machineInventory), &entries) != nil {
-		return nil
+	if c.root == "" {
+		return machineCatalog{}
 	}
-	offers := make(map[string]machineOffer)
+	if err := readPrivate(
+		filepath.Join(c.root, machineInventory),
+		&entries,
+	); err != nil &&
+		!errors.Is(err, os.ErrNotExist) {
+		return machineCatalog{}
+	}
+	m := machineCatalog{offers: make(map[string]machineOffer), claimed: make(map[string]bool)}
 	seen := map[string]bool{}
 	for _, o := range entries {
 		key := o.Provider + "/" + o.Instance
-		if offers[o.Name].Name != "" || seen[key] {
-			return nil
+		if m.claimed[o.Name] || seen[key] {
+			return machineCatalog{}
 		}
-		seen[key] = true
-		if !o.valid(c) {
-			continue
+		m.claimed[o.Name], seen[key] = true, true
+		if o.valid(c) {
+			m.offers[o.Name] = o
 		}
-		offers[o.Name] = o
 	}
-	return offers
+	return m
 }
 
 func (o machineOffer) spec(budget int64) *v1.FleetHost {
@@ -102,7 +120,7 @@ func (r *machineRule) enrollment(o machineOffer) (enrolled, error) {
 	return enrolled{Instance: o.Instance, Target: target, Host: data, Rule: r.Name, Identity: digestOf(o)}, nil
 }
 
-func (r *roster) verified(m enrolled, offers map[string]machineOffer) bool {
+func (r *roster) verified(m enrolled, catalog machineCatalog) bool {
 	if m.Rule == "" {
 		return true
 	}
@@ -110,11 +128,21 @@ func (r *roster) verified(m enrolled, offers map[string]machineOffer) bool {
 	if !ok {
 		return false
 	}
-	o := offers[m.Target.Host]
-	if rule.Direct != nil {
+	o := catalog.offers[m.Target.Host]
+	if rule.Direct != nil && catalog.configured(m.Target.Host) {
 		o = *rule.Direct
 	}
-	return rule.permits(o) && digestOf(o) == m.Identity
+	return rule.permits(o) && (digestOf(o) == m.Identity || o.renews(m))
+}
+
+// A lease extension changes no launch terms. Compare against the full
+// previous fingerprint so an in-flight quiet run can still sample its boot.
+func (o machineOffer) renews(m enrolled) bool {
+	if m.Target.Expires.IsZero() || o.Expires <= m.Target.Expires.UnixMilli() {
+		return false
+	}
+	o.Expires = m.Target.Expires.UnixMilli()
+	return digestOf(o) == m.Identity
 }
 
 func (c *Controller) machineCurrent(ctx context.Context, host string, target transport.Target) bool {
@@ -142,15 +170,24 @@ func (c *Controller) reconcileMachines(ctx context.Context) error {
 	if len(r.Machines) == 0 {
 		return nil
 	}
-	wanted, err := r.desiredMachines(c.inventory())
+	catalog := c.inventory()
+	wanted, err := r.desiredMachines(catalog)
 	if err != nil {
 		return err
+	}
+	snap, err := c.ledger.Active(ctx)
+	if err != nil {
+		return fmt.Errorf("read machine memberships: %w", err)
+	}
+	status := make(map[string]fleet.Host, len(snap.Hosts))
+	for _, st := range snap.Hosts {
+		status[st.Host.ID] = st.Host
 	}
 	for name, m := range r.Hosts {
 		if m.Rule == "" {
 			continue
 		}
-		if _, ok := wanted[name]; ok {
+		if _, ok := wanted[name]; ok || status[name].Unavailable || status[name].ID == "" {
 			continue
 		}
 		if failure := c.amendHost(
@@ -163,25 +200,23 @@ func (c *Controller) reconcileMachines(ctx context.Context) error {
 	}
 	for name, m := range wanted {
 		rule := r.Machines[m.Rule]
-		if failure := c.syncMachine(ctx, r.Hosts[name], m, rule); failure != nil {
+		old, st := r.Hosts[name], status[name]
+		if old.Identity == m.Identity && st.ID != "" && !st.Unavailable && st.ExpiresAt.Equal(m.Target.Expires) {
+			continue
+		}
+		renewed := catalog.offers[name].renews(old)
+		if failure := c.syncMachine(ctx, old, m, rule, st.ID != "" && !renewed); failure != nil {
 			return failure
 		}
 	}
 	return nil
 }
 
-func (c *Controller) syncMachine(ctx context.Context, old, m enrolled, rule machineRule) error {
+func (c *Controller) syncMachine(ctx context.Context, old, m enrolled, rule machineRule, fence bool) error {
 	name := m.Target.Host
-	st, err := c.hostStatus(ctx, name)
-	if err != nil {
-		return err
-	}
-	if old.Identity == m.Identity && st != nil && !st.Host.Unavailable {
-		return nil
-	}
 	if old.Identity != m.Identity {
 		// Do not redirect an old reservation to a replacement instance.
-		if st != nil {
+		if fence {
 			if busy, failure := c.fenceMachine(ctx, name); busy || failure != nil {
 				return failure
 			}
@@ -196,7 +231,7 @@ func (c *Controller) syncMachine(ctx context.Context, old, m enrolled, rule mach
 		}
 	}
 	h := new(v1.FleetHost)
-	if err = protojson.Unmarshal(m.Host, h); err != nil {
+	if err := protojson.Unmarshal(m.Host, h); err != nil {
 		return fmt.Errorf("decode inventory: %w", err)
 	}
 	host := (&fleetChange{Enroll: &m}).host(h)
@@ -215,10 +250,10 @@ func localCapacity() (int64, int64) {
 	return int64(runtime.NumCPU()), total / mebibyte
 }
 
-func (c *Controller) inventoryFacts() string {
-	offers := c.inventory()
+func (c *Controller) inventoryFacts(catalog machineCatalog) string {
+	offers := catalog.offers
 	var out strings.Builder
-	if cpus, mem := localCapacity(); cpus > 0 && c.host != "" && offers[c.host].Name == "" {
+	if cpus, mem := localCapacity(); cpus > 0 && c.host != "" && catalog.configured(c.host) {
 		fmt.Fprintf(
 			&out,
 			"\nController %s (%s/%s), detected %d CPU, %d MiB",
@@ -257,7 +292,7 @@ func (o machineOffer) valid(c *Controller) bool {
 	if o.Root == "" || o.Boot == "" || o.Platform == "" || o.HourlyMicros < 0 {
 		return false
 	}
-	if (o.Type != "" || o.HourlyMicros > 0) && o.Expires == 0 {
+	if o.HourlyMicros > 0 && o.Expires == 0 {
 		return false
 	}
 	if o.Expires > 0 && o.Expires <= c.now().UnixMilli() {
@@ -266,27 +301,34 @@ func (o machineOffer) valid(c *Controller) bool {
 	return c.checkHost(o.spec(0)) == nil
 }
 
-func (r *roster) desiredMachines(offers map[string]machineOffer) (map[string]enrolled, error) {
+func (r *roster) desiredMachines(catalog machineCatalog) (map[string]enrolled, error) {
 	wanted := map[string]enrolled{}
-	for _, id := range slices.Sorted(maps.Keys(r.Machines)) {
-		rule := r.Machines[id]
-		candidates := offers
-		if rule.Direct != nil {
-			candidates = map[string]machineOffer{id: *rule.Direct}
+	for name, rule := range r.Machines {
+		if rule.Direct != nil && catalog.configured(name) {
+			catalog.offers[name] = *rule.Direct
 		}
-		for name, o := range candidates {
-			if !rule.permits(o) {
-				continue
-			}
-			if old, ok := r.Hosts[name]; ok && old.Rule != id {
-				continue
-			}
-			m, failure := rule.enrollment(o)
-			if failure != nil {
-				return nil, failure
-			}
-			wanted[name] = m
+	}
+	for name, o := range catalog.offers {
+		// Keep the original membership through disappearance. Prefer a
+		// specific enrollment over a type when first admitting a member.
+		rule, individual := r.Machines[name]
+		if old, ok := r.Hosts[name]; ok {
+			rule = r.Machines[old.Rule]
+		} else if !individual || rule.Type {
+			rule = r.Machines[o.Type]
 		}
+		if rule.Name == "" || rule.Direct != nil && !catalog.configured(name) || !rule.permits(o) {
+			continue
+		}
+		if old := r.Hosts[name]; old.Identity == digestOf(o) && old.Rule == rule.Name {
+			wanted[name] = old
+			continue
+		}
+		m, err := rule.enrollment(o)
+		if err != nil {
+			return nil, err
+		}
+		wanted[name] = m
 	}
 	return wanted, nil
 }

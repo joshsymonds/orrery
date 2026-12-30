@@ -50,6 +50,9 @@ func (l *Ledger) SetHost(ctx context.Context, h Host) error {
 			if m.Host.Capacity.Storage != h.Capacity.Storage && !m.SeenAt.IsZero() {
 				m.Unmanaged.Storage = h.Capacity.Storage
 			}
+			if m.Host.Membership != h.Membership {
+				m.Owner.Revision = s.Epoch + 1
+			}
 			m.Host = h
 			s.Epoch++
 		}

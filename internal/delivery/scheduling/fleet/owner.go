@@ -29,14 +29,16 @@ type OwnerPolicy struct {
 // PolicyChange is the immutable decision for one trusted message. Binding the
 // prior revision prevents a delayed cancellation from affecting a later booking.
 type PolicyChange struct {
-	Limit    *int64    `json:"limit,omitempty"`
-	Prior    string    `json:"prior,omitempty"`
-	Project  string    `json:"project,omitempty"`
-	Host     string    `json:"host"`
-	Revision int64     `json:"revision"`
-	Message  string    `json:"message"`
-	Action   string    `json:"action"`
-	Until    time.Time `json:"until,omitzero"`
+	PrivateOnly  bool      `json:"privateOnly,omitempty"`
+	PriorPrivate string    `json:"priorPrivate,omitempty"`
+	Limit        *int64    `json:"limit,omitempty"`
+	Prior        string    `json:"prior,omitempty"`
+	Project      string    `json:"project,omitempty"`
+	Host         string    `json:"host"`
+	Revision     int64     `json:"revision"`
+	Message      string    `json:"message"`
+	Action       string    `json:"action"`
+	Until        time.Time `json:"until,omitzero"`
 }
 
 // ApplyPolicy changes the named member and optional project ceiling atomically. The caller persists one decision
@@ -71,6 +73,11 @@ func (l *Ledger) applyMember(s *state, change PolicyChange, now time.Time) error
 			if l.unresolved(s.Live[t.Request].Request.Project) {
 				return fmt.Errorf("%w: unconfirmed project on %s", ErrBusy, change.Host)
 			}
+		}
+	}
+	if change.PrivateOnly {
+		if err := s.restrictPrivate(m, change); err != nil {
+			return err
 		}
 	}
 	return s.editPolicy(m, change, now)
@@ -187,8 +194,11 @@ func (l *Ledger) BeginTransfer(ctx context.Context, t Ticket, host, project stri
 		if r.Phase != Launched || r.Host != host {
 			return ErrFenced
 		}
-		if m := s.Hosts[host]; m != nil && m.Host.SourceOnly && len(r.Request.Trust) > 0 {
-			return ErrFenced
+		if m := s.Hosts[host]; m != nil && len(r.Request.Trust) > 0 {
+			rule, restricted := s.PrivateHosts[project]
+			if r.Request.Project != project || m.Host.SourceOnly || restricted && !rule.Allows(m.Host) {
+				return ErrFenced
+			}
 		}
 		if failure := s.checkTransfer(host, project, now); failure != nil {
 			return failure

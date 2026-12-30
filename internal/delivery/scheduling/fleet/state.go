@@ -87,6 +87,7 @@ type settledChoice struct {
 
 // state is the whole fleet record. Epoch counts material changes: those that can alter a placement decision.
 type state struct {
+	PrivateHosts  map[string]PrivateHost  `json:"privateHosts,omitempty"`
 	ProjectLimits map[string]ProjectLimit `json:"projectLimits,omitempty"`
 	Schema        int                     `json:"schema"`
 	Epoch         int64                   `json:"epoch"`
