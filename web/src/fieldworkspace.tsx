@@ -14,6 +14,7 @@ import type { HostStatusResponse } from "./gen/vada/v1/vada_pb";
 import { liveHosts } from "./hostreach";
 import { colors, icon, logo, seal } from "./field/field";
 import { replyAuthor } from "./reply";
+import { watchPresence } from "./seen";
 import { viewingOf } from "./presence";
 import type { Row } from "./rows";
 import { startedSession, useStartedSessions } from "./started";
@@ -57,6 +58,7 @@ interface Inputs {
 function Access(props: Inputs) {
   const {app,leave,desktop} = props;
   const [origin] = useState(desktop?.window.selected);
+  useLayoutEffect(() => { app.onViewing?.(viewingOf(null)); }, []);
   const returnToInbox = () => {
     if (!desktop || !desktop.window.tabs.length) return leave();
     const inboxes = desktop.window.tabs.filter(t => selectedPane(t).target.kind === "inbox");
@@ -152,7 +154,18 @@ function Workspace({app,desktop,source,leave,scope,status,refresh,returnToInbox}
   });
   const localScope = JSON.stringify([scope,windowId]);
   const {clients,now} = app;
-  const local = useStartedSessions(app.rows);
+  // Opening a marker or selecting a tab precedes mounting its reader.
+  const activity = useRef<ReturnType<typeof watchPresence>>();
+  useLayoutEffect(() => {
+    activity.current = watchPresence(app.seenWindow ?? window, () => {}, app.seenClock);
+    return () => activity.current?.stop();
+  }, [app.seenWindow,app.seenClock]);
+  const [seen, setSeen] = useState(new Map<string,number>());
+  const rows = useMemo(() => app.rows.map(row => {
+    const mark = seen.get(row.archiveId);
+    return mark !== undefined && row.unseen && row.changed <= mark ? {...row,unseen:false} : row;
+  }), [app.rows,seen]);
+  const local = useStartedSessions(rows);
   const inventory = useMemo(() => fieldInventory(
     status.hosts.flatMap(host => host.checkouts.map(c => ({host:host.name,dir:c.dir,repositoryId:c.repositoryId}))),
     local.rows,loadHomes(scope,local.rows)), [local.rows,status,scope]);
@@ -325,6 +338,7 @@ function Workspace({app,desktop,source,leave,scope,status,refresh,returnToInbox}
         const name = projects.get(home.id)!.name;
         const badge = badgeFor(subject,home.id);
         const reading = fieldReading(scope,session,item.id,active && desktop?.active !== false);
+        reading.inputTime = () => activity.current?.inputTime();
         reading.director = subject.director;
         const by = subject.director ? "Director · "+subject.title : name;
         return <article class="fw-thread" hidden={!active} key={JSON.stringify([item.id,session,row.key])}
@@ -341,6 +355,10 @@ function Workspace({app,desktop,source,leave,scope,status,refresh,returnToInbox}
             <DesktopContext.Provider value={null}>
             <App rows={[row]} restoredRow={row} clients={clients} now={now} host={app.host}
               fieldThread={reading}
+              onSeen={row => setSeen(previous => {
+                const mark = previous.get(row.archiveId);
+                return mark !== undefined && mark >= row.changed ? previous : new Map(previous).set(row.archiveId,row.changed);
+              })}
               onTargetChanged={() => {
                 invalidate({id:session,rows:app.rows});
                 app.onRetry?.();

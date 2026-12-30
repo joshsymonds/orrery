@@ -197,6 +197,7 @@ export function App(props: AppProps) {
 }
 
 interface AppProps {
+  onSeen?: (row: Row) => void;
   onField?: (row: Row | null) => void;
   suspended?: boolean;
   fieldThread?: FieldReading;
@@ -233,7 +234,7 @@ interface AppProps {
 }
 
 function LiveApp({
-  suspended, onField, fieldThread,
+  suspended, onField, onSeen, fieldThread,
   focus,
   restoredRow,
   onTargetChanged,
@@ -779,6 +780,7 @@ function LiveApp({
       () => actions.markSeen(clients, row),
       () => {
         if (row.serviceRole && (!row.unseen || !latestRows.current.includes(row))) return;
+        onSeen?.(row);
         const mark = row.serviceRole ? new WeakRef(row) : row.changed;
         setSeenWritten((previous) => new Map(previous).set(row.key, mark));
       },
@@ -952,6 +954,7 @@ function LiveApp({
         }
       },
       seenClock,
+      fieldThread?.inputTime?.(),
     );
     seenWatch.current = watch;
     return () => {
@@ -2233,6 +2236,9 @@ function LiveApp({
 
   useEffect(() => { if (!activeView) setUsageOpen(false); }, [activeView]);
   if (fieldThread) return <>
+    {seenError && watchedRow?.unseen && <p role="alert">{seenError}{" "}
+      <button onClick={() => void writeSeen(watchedRow)}>Retry</button>
+    </p>}
     {escapeErrors.map(error => <p key={error} role="alert">{error}</p>)}
     {middleColumn}
   </>;

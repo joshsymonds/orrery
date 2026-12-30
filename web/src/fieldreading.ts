@@ -10,6 +10,7 @@ interface Saved {
 
 export interface FieldReading extends Pick<ViewContext,"onDraft"|"onReading"|"onDelivery"> {
   active: boolean;
+  inputTime?: () => number | undefined;
   director?: boolean;
   pane: Pick<Pane,"id"|"anchor"|"draft"|"draftPromptId">;
   select(box: HTMLTextAreaElement): void;

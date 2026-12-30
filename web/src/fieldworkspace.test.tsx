@@ -6,7 +6,7 @@ import { act } from "preact/test-utils";
 import { fixture } from "./desktop/fixture";
 import { newTab } from "./desktop/tabs";
 import { renderClient } from "./fieldworkspace";
-import { HostStatusResponseSchema } from "./gen/vada/v1/vada_pb";
+import { HostStatusResponseSchema, SeenResponseSchema } from "./gen/vada/v1/vada_pb";
 import { startedSession } from "./started";
 import { installTestDom, removeTestDom } from "./testdom";
 import { turn } from "./testwait";
@@ -48,4 +48,89 @@ test("desktop Field returns to its Inbox and retains native readers without sync
   assert.equal(win.selected,inbox.id);
   assert.ok(root.querySelector(".dt-view:not([hidden]) .field-entry"));
   assert.ok(!root.querySelector(".field-workspace"));
+});
+
+test("Field stops reporting the Inbox selection while access is pending or refused", async t => {
+  const dom = installTestDom();
+  const root = document.createElement("div");
+  document.body.append(root);
+  t.after(async () => {
+    await act(() => render(null, root));
+    await removeTestDom(dom);
+  });
+  const {app} = fixture();
+  const views: (string | undefined)[] = [];
+  let refuse!: () => void;
+  app.clients.host.status = () => new Promise((_, reject) => { refuse = () => reject(new Error("offline")); });
+  await act(async () => {
+    render(renderClient({...app, onViewing:view => views.push(view.value)}),root);
+    await turn();
+  });
+  const inbox = views.at(-1);
+  assert.ok(inbox);
+  const click = async (selector: string) => {
+    const button = root.querySelector<HTMLElement>(selector);
+    assert.ok(button,selector);
+    await act(async () => { button.click(); await turn(); });
+  };
+  await click(".field-entry");
+  assert.match(root.textContent!,/Opening Field/);
+  assert.equal(views.at(-1),undefined);
+  await act(async () => { refuse(); await turn(); });
+  assert.match(root.textContent!,/Could not load Field/);
+  assert.equal(views.at(-1),undefined);
+  await click(".fw-error button:last-child");
+  assert.equal(views.at(-1),inbox);
+});
+
+test("opening input counts towards Field dwell and a failed seen write can be retried in place", async t => {
+  const dom = installTestDom();
+  const root = document.createElement("div");
+  document.body.append(root);
+  t.after(async () => {
+    await act(() => render(null, root));
+    await removeTestDom(dom);
+  });
+  const {app} = fixture();
+  app.rows = [{...startedSession("reader",app.now), host:"one",project:"/repo",repositoryId:"repo",
+    directorDesigns:["Design"],unseen:true,seen:0}];
+  app.clients.host.status = async () => create(HostStatusResponseSchema,{ownerScope:"owner",
+    hosts:[{name:"one",reachable:true,checkouts:[{dir:"/repo",repositoryId:"repo"}]}]});
+  const writes: string[] = [];
+  app.clients.control.seen = async request => {
+    writes.push(request.id!);
+    if (writes.length === 1) throw new Error("offline");
+    return create(SeenResponseSchema);
+  };
+  Object.defineProperty(document,"hasFocus",{value:() => true});
+  t.mock.timers.enable({apis:["setTimeout","Date"]});
+  const click = async (selector: string) => {
+    const button = root.querySelector<HTMLElement>(selector);
+    assert.ok(button,selector);
+    await act(async () => {
+      button.dispatchEvent(new window.Event("pointerdown",{bubbles:true}));
+      button.click();
+      await turn();
+    });
+    await act(turn);
+  };
+  await act(async () => { render(renderClient(app),root); await turn(); });
+  await click(".field-entry");
+  await click(".fp-node");
+  await act(() => t.mock.timers.tick(999));
+  assert.deepEqual(writes,[]);
+  await act(async () => { t.mock.timers.tick(1); await turn(); });
+  assert.deepEqual(writes,["reader"]);
+  assert.match(root.querySelector(".fw-thread [role=alert]")?.textContent ?? "",/could not mark seen/);
+  await click(".fw-thread [role=alert] button");
+  assert.deepEqual(writes,["reader","reader"]);
+  assert.ok(!root.querySelector(".fw-thread [role=alert]"));
+  assert.ok(!root.querySelector(".ft-tab [data-unread]"));
+  await click(".ft-field");
+  await click(".fp-chats");
+  assert.doesNotMatch(root.querySelector(".fp-panel")!.textContent!,/Unread/);
+  const cycle = new window.KeyboardEvent("keydown",{key:"Tab",ctrlKey:true,bubbles:true,cancelable:true});
+  await act(() => { document.dispatchEvent(cycle); });
+  assert.ok(!cycle.defaultPrevented);
+  assert.ok(root.querySelector(".fp-panel"));
 });
