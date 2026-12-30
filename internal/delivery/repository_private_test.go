@@ -2,6 +2,7 @@ package delivery
 
 import (
 	"context"
+	"runtime"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -54,13 +55,14 @@ func TestRepositoryPrivateOnboarding(t *testing.T) {
 			if err != nil || o == nil || o.ExitCode == nil || o.GetExitCode() != 0 || transfers.Load() == before {
 				t.Fatalf("expected private command on %s: %v %v", host, o, err)
 			}
-		} else if err == nil || transfers.Load() != before {
-			t.Errorf("private command reached %s: %v %v", host, o, err)
+		} else if err == nil || !strings.Contains(strings.ToLower(err.Error()), "private") || transfers.Load() != before {
+			t.Errorf("expected private inputs withheld from %s: %v %v", host, o, err)
 		}
 	}
 	direct("prior", "builder", true)
 	const words = "Prefer workstation for this project. Keep private inputs there. Deliver to west by default."
-	f.Scheduler = scriptedScheduling(`{"action":"prefer","host":"workstation","privateOnly":true,"intent":` + stringQuoted(words) + `}`)
+	const preference = `{"action":"prefer","host":"workstation","privateOnly":true,"intent":`
+	f.Scheduler = scriptedScheduling(preference + stringQuoted(words) + `}`)
 	f.ShipperChat = chatScript(func(string) string {
 		edit := shipEdit("defaults", "", words, `{"destinations":["west"],"mandate":true}`)
 		return strings.TrimSuffix(edit, "}") + `,"scheduling":true}`
@@ -100,7 +102,7 @@ func checkPrivatePlacement(t *testing.T, c *Controller, project, source string) 
 		}
 	}
 	for _, id := range []string{"workstation", "builder", "public"} {
-		q := fleet.Request{ID: id, Project: project, Platform: schedulerBuilder().Platform,
+		q := fleet.Request{ID: id, Project: project, Platform: runtime.GOOS + "/" + runtime.GOARCH,
 			Need: fleet.Resources{MilliCPU: 1000, Memory: 512 << 20}, Limit: time.Minute,
 			Hosts: []string{id}, Trust: []string{bindingTrust(source)}}
 		if id == "public" {

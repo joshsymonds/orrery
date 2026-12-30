@@ -419,19 +419,18 @@ func TestDesignInstructionRequiresOwner(t *testing.T) {
 func TestSaveDeliveryDecisionSnapshots(t *testing.T) {
 	t.Parallel()
 	s := openSyncStore(t)
-	ctx := t.Context()
 	const session = "conversation"
 	const defaults = "repository/project"
 	write := func(ops ...EngineOp) {
 		t.Helper()
-		if err := s.ApplyEngine(ctx, ops, engineNowAt()); err != nil {
+		if err := s.ApplyEngine(t.Context(), ops, engineNowAt()); err != nil {
 			t.Fatal(err)
 		}
 	}
 	save := func(name string, input DeliveryInstruction, accept bool) {
 		t.Helper()
 		record := DeliveryRecord{ID: name, Version: 1, Data: []byte("decision")}
-		err := s.SaveDeliveryDecision(ctx, record, nil, nil, &input)
+		err := s.SaveDeliveryDecision(t.Context(), record, nil, nil, &input)
 		if accept {
 			if err != nil {
 				t.Errorf("%s: %v", name, err)
@@ -442,7 +441,7 @@ func TestSaveDeliveryDecisionSnapshots(t *testing.T) {
 		if !errors.Is(err, ErrDeliveryConflict) {
 			t.Errorf("%s: got %v, want conflict", name, err)
 		}
-		if _, ok, readErr := s.Delivery(ctx, name); ok || readErr != nil {
+		if _, ok, readErr := s.Delivery(t.Context(), name); ok || readErr != nil {
 			t.Errorf("%s: stored %t after conflict, error %v", name, ok, readErr)
 		}
 	}
@@ -453,7 +452,7 @@ func TestSaveDeliveryDecisionSnapshots(t *testing.T) {
 	save("private message before first prompt", input, true)
 	write(EnginePrompt{ID: session, WriteID: "first", Text: "start", OwnerVerified: true})
 	save("late first prompt", input, false)
-	seq, _, err := s.DesignInstruction(ctx, session)
+	seq, _, err := s.DesignInstruction(t.Context(), session)
 	if err != nil || seq == 0 {
 		t.Fatal(seq, err)
 	}
