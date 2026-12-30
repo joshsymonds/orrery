@@ -72,11 +72,13 @@ func (p Provider) inspect(ctx context.Context, args ...string) ([]byte, error) {
 	return out, nil
 }
 
-// Match the gateway's model response ceiling. Short selectors can still
-// expand into millions of model structs and protobuf messages.
+// Match the gateway's model response ceiling. Allow the same budget for
+// entry metadata: reserve 256 bytes per selector for the parsed Model,
+// protobuf entry, cloned reply and their slices. Short lines otherwise
+// expand into millions of entries even within the stdout budget.
 const (
 	maxQueryBytes  = 4 << 20
-	maxQueryModels = 16384
+	maxQueryModels = maxQueryBytes / 256
 )
 
 // Read stdout through EOF under the query deadline, even if the CLI exits
@@ -124,7 +126,7 @@ func (p Provider) Models(ctx context.Context) ([]Model, error) {
 	}
 	out, err := p.inspect(ctx, args...)
 	if err != nil {
-		return nil, fmt.Errorf("create query directory: %w", err)
+		return nil, fmt.Errorf("list models: %w", err)
 	}
 	var models []Model
 	for line := range strings.Lines(string(out)) {

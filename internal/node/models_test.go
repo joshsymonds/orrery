@@ -19,6 +19,7 @@ import (
 func TestConversationModels(t *testing.T) {
 	for name, muse := range map[string]string{
 		"failed":       "echo private-token; exit 1",
+		"oversized":    `printf 'valid-id\n%4194304s' ' '`,
 		"invalid name": `printf 'valid-id\tCaf\351\n'`,
 		"invalid ID":   `printf 'bad-\351\tName\n'`,
 	} {
