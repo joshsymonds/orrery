@@ -84,7 +84,10 @@ func TestHostDiscovery(t *testing.T) {
 	if err := os.Remove(filepath.Join(repo, ".git")); err != nil {
 		t.Fatal(err)
 	}
-	ordinary, err := client.ResolveProject(t.Context(), connect.NewRequest(&v1.ResolveProjectRequest{Host: routingHost, Dir: dir}))
+	ordinary, err := client.ResolveProject(
+		t.Context(),
+		connect.NewRequest(&v1.ResolveProjectRequest{Host: routingHost, Dir: dir}),
+	)
 	if err != nil || ordinary.Msg.RepositoryId != routingHost+"-cmd" {
 		t.Fatalf("removed checkout: %v %v", ordinary, err)
 	}

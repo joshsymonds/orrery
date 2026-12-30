@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -127,23 +128,29 @@ effort = "high"
 	}
 	// A registry edit after the picker opened must not change an explicit pair.
 	write("[models]\nsonnet = 'gpt-replacement'\ngpt-6-sol = 'gpt-replacement'")
-	svc := service{commands: m}
+	m.folders = PageFolders{Controller: start.Host, Home: start.Dir}
+	svc := service{commands: m, threads: removedCheckout{}}
 	// A stale Field client could send a native ID without selecting its provider.
-	stale := StartRequest{Dir: start.Dir, Host: start.Host, Prompt: start.Prompt, Model: "sonnet",
-		project: projectGuard{expected: "chosen"}}
-	if sp, failure := m.startSelection(stale); !errors.Is(failure, errStartPlacement) {
-		t.Errorf("unguarded native selection = %+v, %v, want refusal", sp, failure)
+	stale := &v1.StartRequest{GuardedDir: start.Dir, Host: start.Host, Prompt: start.Prompt, Model: "sonnet",
+		ExpectedRepositoryId: "ordinary"}
+	if _, failure := svc.Start(
+		t.Context(),
+		connect.NewRequest(stale),
+	); connect.CodeOf(failure) != connect.CodeFailedPrecondition ||
+		!strings.Contains(failure.Error(), "choose a harness") ||
+		host.spec.Session != id {
+		t.Errorf("stale native selection launched %q, %v, want refusal before launch", host.spec.Session, failure)
 	}
 	if sp, failure := m.sessionSpawn("", stale.Model); failure != nil || sp.model != "gpt-replacement" {
 		t.Errorf("Inbox alias = %+v, %v", sp, failure)
 	}
-	stale.ID = id
-	if got, failure := m.Start(t.Context(), stale); failure != nil || got != id {
-		t.Errorf("accepted ID replay = %q, %v", got, failure)
+	stale.Id = id
+	if got, failure := svc.Start(t.Context(), connect.NewRequest(stale)); failure != nil || got.Msg.Id != id {
+		t.Errorf("accepted ID replay = %v, %v", got, failure)
 	}
 	for _, tc := range []struct{ harness, model string }{{"claude", "sonnet"}, {"codex", "gpt-6-sol"}} {
 		request := &v1.StartRequest{
-			Dir: start.Dir, Host: start.Host, Prompt: start.Prompt,
+			GuardedDir: start.Dir, Host: start.Host, Prompt: start.Prompt, ExpectedRepositoryId: "ordinary",
 			Harness: tc.harness, Model: tc.model, ExactModel: true,
 		}
 		res, failure := svc.Start(t.Context(), connect.NewRequest(request))

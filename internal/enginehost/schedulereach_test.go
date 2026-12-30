@@ -466,7 +466,10 @@ func (w folderWork) Call(_ context.Context, _ string, work *fleetv1.Work) (*flee
 
 type removedCheckout struct{}
 
-func (removedCheckout) Project(_ context.Context, req *connect.Request[enginev1.ProjectRequest]) (*connect.Response[enginev1.ProjectResponse], error) {
+func (removedCheckout) Project(
+	_ context.Context,
+	req *connect.Request[enginev1.ProjectRequest],
+) (*connect.Response[enginev1.ProjectResponse], error) {
 	key := "old"
 	if dir := req.Msg.Directories[0]; dir.Checked && dir.Checkout == "" && dir.Root == "" {
 		key = "ordinary"
@@ -512,7 +515,13 @@ func TestPageFoldersAdmit(t *testing.T) {
 		t.Errorf("accepted stale checkout: %q, %v", got, err)
 	}
 	guard.expected = "ordinary"
-	if got, err := folders.admit(t.Context(), otherHost, link, guard); err != nil || got != filepath.Join(root, "alpha") {
+	if got, err := folders.admit(
+		t.Context(),
+		otherHost,
+		link,
+		guard,
+	); err != nil ||
+		got != filepath.Join(root, "alpha") {
 		t.Errorf("ordinary folder: %q, %v", got, err)
 	}
 	folders.Work = folderWork{root: root, err: connect.NewError(connect.CodeUnavailable, errors.New("offline"))}
