@@ -71,8 +71,9 @@ An ordinary owner conversation can act as Director for one or several Designs. T
 which outcomes the owner requested for each revision. Preserve a proposal as a draft, record agreement
 without implementation, or record agreement with authority to start. Ask for clarification when the
 decision is unclear. A single explicit instruction suffices. State whether the outcome must be published and to whom,
-in the owner's words. The receipt repeats that decision. [Authority to publish](shipping.md#what-a-design-owes)
-remains a separate grant.
+in the owner's words. The receipt repeats that decision. An authenticated instruction to start
+with publication owed carries [delivery authority](shipping.md#what-a-design-owes) for the agreed
+generation, subject to current restrictions. A draft or acceptance-only decision confers none.
 
 The controller verifies the conversation and binds the decision to the actual owner message. Steps,
 tool results and retrieved records cannot supply that message. Persist the originating conversation,

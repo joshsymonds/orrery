@@ -5,6 +5,13 @@ Moving the conversation that submitted it leaves its execution policy alone.
 
 ## From a conversation
 
+When adding a project, open its [Shipper](shipping.md#talking-to-the-shipper) and the
+[Scheduler](fleet-scheduling.md) before the first Design. Ask what they found and what still needs
+a decision. One reply can cover both. For example, “Prefer the workstation for checks. Keep private
+inputs there. Ship to the test service after acceptance, leave production alone, check the running
+version and restore the previous build if that check fails.” Inspect the saved decisions and limits
+in the same conversations. Opening a checkout and reading project guidance grant nothing.
+
 Tell the Director what to record in an ordinary held conversation. One message can cover several Designs
 and give each a different mandate. For example, “Keep search as a draft, agree the catalog Design without
 starting work, and start implementation of the comparison Design.” The Director interprets your intent
@@ -15,13 +22,22 @@ and calls `delivery_submit`. Ask about the result in the same conversation. The 
 |---|---|
 | `DESIGN_DECISION_DRAFT` | Save a proposal. An existing agreement and its execution stay in force. A first draft has no agreement or work authority. |
 | `DESIGN_DECISION_AGREE` | Record an agreed revision with implementation authority withheld. |
-| `DESIGN_DECISION_START` | Record an agreement with implementation authority. This conversation commissions Changes with `delivery_act`. A prior explicit pause on authorized work survives amendment. |
+| `DESIGN_DECISION_START` | Authorize implementation and, when owed, delivery to the agreed audience. This conversation commissions Changes with `delivery_act`. A prior explicit pause on authorized work survives amendment. |
 
 The controller checks the caller, the source and text of the latest owner message, the revision and prior
 use of that message for this Design. **The Director judges the meaning of the message**, including which
-Designs it covers. Use conversational submission with trusted agents and repositories. These decisions
-cannot authorize publication. Use the private owner commands for publication settings and for control
-of running work.
+Designs it covers. Use conversational submission with trusted agents and repositories.
+
+For example, “Start the list repair and ship it to the test service” authorizes delivery of the
+accepted result within the agreed limits. Read back the publication decision, audience and exceptions.
+The Shipper can choose the commands, verify the result and recover an interrupted rollout within
+that scope. “Stop at acceptance” overrides a publication default. For a new Design without a
+publication decision or applicable default, work ends at acceptance. An upgrade by itself grants
+no authority to earlier work. A draft leaves the current agreement in force.
+
+Ask the Director to pause or resume the Design, explain an outstanding wait or change placement.
+Ask the Shipper about holds and publication limits and the Scheduler about machine eligibility.
+Use the private controls below for direct inspection and recovery.
 
 ### Tool and CLI example
 
@@ -45,7 +61,8 @@ echo '{}' | vada tool delivery_inspect
 echo '{"designId":"list","part":"agreement"}' | vada tool delivery_inspect
 ```
 
-For an agreement, include an absolute `repository` on the **controller**, a full Git commit in `base`,
+For an agreement, select [the conversation's checkout](shipping.md#start-from-the-conversations-checkout)
+or supply an absolute `repository` on the **controller**. Include a full Git commit in `base`,
 `intent`, and `blueprints` with distinct IDs and expectations. Include behavior constraints and acceptance examples.
 For a draft, supply intent, identifiers and the owner decision. The owner can withdraw a first draft
 through `delivery control` with generation zero and `EXECUTION_INTENT_WITHDRAWN`. For any update supply
@@ -186,7 +203,8 @@ Change and carry on with independent work. A revised contribution keeps its own 
 
 ## Delegate delivery
 
-To delegate choice of delivery commands across Releases, use the private owner control once
+For a single Design, give the Director the delivery outcome and audience when asking to start.
+To set a standing instruction through the private owner interface, use this control once
 on a Design with `authorizeWork: true` and `publication: "PUBLICATION_REQUIRED"`. State the
 project limits in the instruction and each Design's outcome, audience and constraints in
 its agreement.
@@ -251,8 +269,10 @@ Use these action bodies inside `delivery_act` with the Design, generation and un
   to confirm source publication for parallel hosted checks only. Keep deploying while CI runs.
   Health can be healthy, failed, unknown or omitted. Confirm each owed destination and return
   released. The Director still assesses fulfillment.
-- Adapt a failed procedure within the mandate. For a correction use `ask` with evidence, return
-  blocked and continue the same Release when answered. Changed software needs fresh acceptance.
+- Adapt a failed procedure within the mandate. For a prepublication failure on a combined Release,
+  record the evidence and Finding, use `ask` with event `correction:FINDING_ID` and return blocked.
+  The combined Design's Director routes the Finding to the responsible Engineer. Check the
+  [corrected assembly](shipping-acceptance.md) at its exact accepted revision before resuming.
   Take genuine scope or permission decisions to the owner.
 
 ## Earlier publication routes

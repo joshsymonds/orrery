@@ -229,15 +229,17 @@ func (f *probeFleet) rolloutList(t *testing.T, ship *deliveryPeer, rev string) {
 		t.Fatal("repeated or incorrect push")
 	}
 	upgradeCapture(t, ship, "activate", false, `git clone -q "$1" "$2"`, remote, f.target)
-	upgradeCapture(
+	readback := upgradeCapture(
 		t,
 		ship,
 		"verify",
 		true,
-		`cd "$1"; test "$(git rev-parse HEAD)" = "$2"; test "$(./list)" = "[]"; test "$(./list 3)" = "[3]"`,
+		`cd "$1"; git rev-parse HEAD; ./list; ./list 3`,
 		f.target,
-		rev,
 	)
+	if got := strings.TrimSpace(readback.Observation.Evidence.Text); got != rev+"\n[]\n[3]" {
+		t.Fatalf("installed list on %s produced %q", rev, got)
+	}
 	confirmUpgrade(t, ship, "service:list", "verify")
 	t.Log("one push, resumed and verified", rev)
 }
