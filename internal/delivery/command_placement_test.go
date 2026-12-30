@@ -171,7 +171,8 @@ func TestCommandIdentity(t *testing.T) {
 func TestFleetCommandPlacement(t *testing.T) {
 	ctx := t.Context()
 	f := fleettest.StartWith(t, fleettest.Options{RunCommand: NodeCommand}, "builder")
-	source := t.TempDir()
+	y := newStoreYard(t)
+	source := y.repo
 	git := func(args ...string) string {
 		t.Helper()
 		b, err := hostexec.NewLocal().Git(ctx, hostexec.GitCall{Dir: source, Args: args})
@@ -201,10 +202,9 @@ func TestFleetCommandPlacement(t *testing.T) {
 	rev := git("rev-parse", "HEAD")
 	write("CaSe/file", "dirty")
 	write("CaSe/new", "added")
-	stateDir := t.TempDir()
 	controller := func() *Controller {
 		steps := enginehost.NewSteps(enginehost.StepsConfig{Host: "controller", Hosts: f.Hosts})
-		return New(nil, steps, stateDir, "controller", nil, nil)
+		return New(y.db, steps, y.dir, "controller", nil, nil)
 	}
 	c := controller()
 	q := &v1.RunCommandRequest{
@@ -255,6 +255,9 @@ func TestFleetCommandPlacement(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err = persist(profilePath(c.root, version), p); err != nil {
+		t.Fatal(err)
+	}
+	if err = c.finishSource(p.Source, env); err != nil {
 		t.Fatal(err)
 	}
 	count := filepath.Join(f.Roots["builder"], "count")
@@ -417,7 +420,7 @@ func TestFleetPreparedRole(t *testing.T) {
 	f := newCaptureFixture(t)
 	nodes := fleettest.StartWith(t, fleettest.Options{RunCommand: NodeCommand}, "worker")
 	steps := enginehost.NewSteps(enginehost.StepsConfig{Host: f.host, Hosts: nodes.Hosts})
-	c := New(nil, steps, nodes.Roots["worker"], f.host, nil, nil)
+	c := New(f.db, steps, nodes.Roots["worker"], f.host, nil, nil)
 	revision := f.shell(t, "echo .env > .gitignore; git add .gitignore; "+commit+"; git rev-parse HEAD")
 	version := rand.Text()
 	env := &v1.ProjectEnvironment{
@@ -432,6 +435,9 @@ func TestFleetPreparedRole(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := persist(profilePath(c.root, version), p); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.finishSource(p.Source, env); err != nil {
 		t.Fatal(err)
 	}
 	a := &v1.CommandAttempt{
