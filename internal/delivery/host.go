@@ -316,7 +316,7 @@ func (c *Controller) beforeDispatch(ctx context.Context, s *state, a *v1.Command
 			if err := markOnce(dir, "cancel"); err != nil {
 				return err
 			}
-			return c.record(ctx, s, a, lostReceipt("Dispatch withheld. "+failure.Error()))
+			return c.record(ctx, s, a, failure)
 		}
 	}
 	return nil

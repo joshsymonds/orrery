@@ -90,9 +90,7 @@ func TestSharedLegacyPairAcrossRestart(t *testing.T) {
 	f := scheduledPair(t, &v1.SchedulingPolicy{Hosts: []*v1.HostGrant{{Host: "local"}}})
 	ctx, s := t.Context(), f.state(t)
 	f.closeSharing(ctx)
-	store, err := reuse.Open(filepath.Join(f.root, "results"), legacySharing{sharing{f.Controller}}, reuse.Options{
-		Now: f.now, Retain: keepResults, History: keepReceipts, MaxBytes: resultBytes, MaxAttempts: resultCount,
-	})
+	store, err := f.awaitStore(ctx, filepath.Join(f.root, "results"), legacySharing{sharing{f.Controller}})
 	if err != nil {
 		t.Fatal(err)
 	}
