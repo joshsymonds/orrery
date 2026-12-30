@@ -128,6 +128,19 @@ effort = "high"
 	// A registry edit after the picker opened must not change an explicit pair.
 	write("[models]\nsonnet = 'gpt-replacement'\ngpt-6-sol = 'gpt-replacement'")
 	svc := service{commands: m}
+	// A stale Field client could send a native ID without selecting its provider.
+	stale := StartRequest{Dir: start.Dir, Host: start.Host, Prompt: start.Prompt, Model: "sonnet",
+		project: projectGuard{expected: "chosen"}}
+	if sp, failure := m.startSelection(stale); !errors.Is(failure, errStartPlacement) {
+		t.Errorf("unguarded native selection = %+v, %v, want refusal", sp, failure)
+	}
+	if sp, failure := m.sessionSpawn("", stale.Model); failure != nil || sp.model != "gpt-replacement" {
+		t.Errorf("Inbox alias = %+v, %v", sp, failure)
+	}
+	stale.ID = id
+	if got, failure := m.Start(t.Context(), stale); failure != nil || got != id {
+		t.Errorf("accepted ID replay = %q, %v", got, failure)
+	}
 	for _, tc := range []struct{ harness, model string }{{"claude", "sonnet"}, {"codex", "gpt-6-sol"}} {
 		request := &v1.StartRequest{
 			Dir: start.Dir, Host: start.Host, Prompt: start.Prompt,
