@@ -62,8 +62,8 @@ func (c *Controller) withPrivateTarget(
 		if err != nil {
 			return fmt.Errorf("withheld private inputs: %w", err)
 		}
-		if err := c.verifyStart(ctx, m, want, want.Boot, true); err != nil {
-			return err
+		if check := c.verifyStart(ctx, m, want, want.Boot, true); check != nil {
+			return check
 		}
 	} else if !errors.Is(err, fleet.ErrUnknown) {
 		return err

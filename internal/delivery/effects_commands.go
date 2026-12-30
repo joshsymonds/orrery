@@ -406,8 +406,8 @@ func (c *Controller) awaitNode(ctx context.Context, dir string, j *job) (*receip
 	if err != nil {
 		return nil, err
 	}
-	if err := c.withdrawRevoked(ctx, j, target); err != nil {
-		return nil, err
+	if failure := c.withdrawRevoked(ctx, j, target); failure != nil {
+		return nil, failure
 	}
 	if !watched {
 		return target.follow(ctx, dir, j.Attempt.Execution, false)
