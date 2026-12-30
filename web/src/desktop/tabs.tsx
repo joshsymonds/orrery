@@ -289,13 +289,13 @@ function tabGroups(w: WindowState) {
   return { pinned, open };
 }
 
-function tabDirection(e: KeyboardEvent) {
+export function tabDirection(e: KeyboardEvent) {
   if (e.defaultPrevented || e.isComposing || e.keyCode === 229 || e.altKey) return 0;
   // Gnomon's keyd translates Cmd+Shift+[ and ] into Ctrl+Shift+Tab and Ctrl+Tab.
   if (e.ctrlKey && !e.metaKey && e.key === "Tab") return e.shiftKey ? -1 : 1;
   if (e.metaKey && e.shiftKey && !e.ctrlKey) {
-    if (e.key === "{" || e.code === "BracketLeft") return -1;
-    if (e.key === "}" || e.code === "BracketRight") return 1;
+    if (e.key === "[" || e.key === "{" || e.code === "BracketLeft") return -1;
+    if (e.key === "]" || e.key === "}" || e.code === "BracketRight") return 1;
   }
   return 0;
 }
