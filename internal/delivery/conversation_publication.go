@@ -59,6 +59,17 @@ func reconcilePublication(a *v1.AgreeRequest, p repositoryPolicy, first bool) er
 			"repository delivery was revoked; resolve publication with the owner or agree to stop at acceptance",
 		)
 	}
+	if err := publicationAudience(a, p); err != nil {
+		return err
+	}
+	if err := limitAgreement(a, p); err != nil {
+		return err
+	}
+	a.DelegateDelivery = a.AuthorizeWork
+	return nil
+}
+
+func publicationAudience(a *v1.AgreeRequest, p repositoryPolicy) error {
 	if a.Audience == "" && p.Mandate {
 		a.Audience = p.Audience
 	}
@@ -68,10 +79,6 @@ func reconcilePublication(a *v1.AgreeRequest, p repositoryPolicy, first bool) er
 	if a.AuthorizeWork && strings.TrimSpace(a.Audience) == "" {
 		return invalid("who should receive the accepted work? supply the agreed audience or end at acceptance")
 	}
-	if err := limitAgreement(a, p); err != nil {
-		return err
-	}
-	a.DelegateDelivery = a.AuthorizeWork
 	return nil
 }
 
@@ -141,7 +148,7 @@ func (s *state) currentPublication(ctx context.Context, m *v1.ShippingMember, r 
 	if err != nil {
 		return err
 	}
-	if err := s.checkPublicationPolicy(p); err != nil {
+	if err = s.checkPublicationPolicy(p); err != nil {
 		return err
 	}
 	// Earlier private agreements can have concrete targets without a

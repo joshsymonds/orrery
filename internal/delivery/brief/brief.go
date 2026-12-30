@@ -10,6 +10,8 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"google.golang.org/protobuf/proto"
+
 	"github.com/joshsymonds/vada/internal/delivery/assurance"
 	"github.com/joshsymonds/vada/internal/delivery/obligation"
 	v1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
@@ -726,6 +728,7 @@ func (v view) amended() string {
 		{"base", now.GetBase() == before.GetBase()},
 		{"publication", now.GetPublication() == before.GetPublication()},
 		{"audience", now.GetAudience() == before.GetAudience()},
+		{"delivery bounds", proto.Equal(now.GetDeliveryBounds(), before.GetDeliveryBounds())},
 
 		{"work authority", now.GetAuthorizeWork() == before.GetAuthorizeWork()},
 		{"destinations", slices.Equal(now.GetDestinations(), before.GetDestinations())},
@@ -1047,19 +1050,23 @@ func (p *page) deliveryAccess(v view, r *v1.Release) {
 	}
 }
 
+func (p *page) publicationNotice(d *v1.Design, a *v1.AgreeRequest) {
+	if obligation.Owed(d) {
+		p.line("Publication", "owed to "+clip(a.Audience, maxExtract))
+		p.bounds(a.DeliveryBounds)
+		p.line("Owner mandate", obligation.Mandate(d, nil).GetId())
+	} else if a.Publication == v1.Publication_PUBLICATION_ACCEPTANCE_ONLY {
+		p.line("Publication", "ends at acceptance")
+	}
+}
+
 func (p *page) handoff(d *v1.Design, n *v1.Notice) {
 	switch n.Cause {
 	case "agreement", "amendment":
 		if len(d.Agreements) > 0 {
 			a := d.Agreements[len(d.Agreements)-1]
 			p.line("Intent", clip(a.Intent, maxPrimary))
-			if obligation.Owed(d) {
-				p.line("Publication", "owed to "+clip(a.Audience, maxExtract))
-				p.bounds(a.DeliveryBounds)
-				p.line("Owner mandate", obligation.Mandate(d, nil).GetId())
-			} else if a.Publication == v1.Publication_PUBLICATION_ACCEPTANCE_ONLY {
-				p.line("Publication", "ends at acceptance")
-			}
+			p.publicationNotice(d, a)
 			if n.Cause == "amendment" {
 				v := view{d: d, agreement: a, i: &v1.Invocation{Generation: d.Generation}}
 				p.line("Changed", v.amended())

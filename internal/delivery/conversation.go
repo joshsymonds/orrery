@@ -21,9 +21,10 @@ import (
 )
 
 const (
-	draftDecision = v1.DesignDecision_DESIGN_DECISION_DRAFT
-	agreeDecision = v1.DesignDecision_DESIGN_DECISION_AGREE
-	startDecision = v1.DesignDecision_DESIGN_DECISION_START
+	ownerMessageCause = "message"
+	draftDecision     = v1.DesignDecision_DESIGN_DECISION_DRAFT
+	agreeDecision     = v1.DesignDecision_DESIGN_DECISION_AGREE
+	startDecision     = v1.DesignDecision_DESIGN_DECISION_START
 )
 
 // OwnerPeer marks a private owner or serve connection at the time of a prompt.
@@ -282,7 +283,7 @@ func (c *Controller) instruction(ctx context.Context, s *state, actor, words str
 	// A private Director message can authorize a decision only while the
 	// conversation has no later owner instruction.
 	if actor == s.DirectorSession && actor != "" && seq == s.record.InstructionSeq {
-		if source, err := s.directorInstruction(actor, words); err == nil {
+		if source, failure := s.directorInstruction(actor, words); failure == nil {
 			return source, nil
 		}
 	}
@@ -298,7 +299,7 @@ func (c *Controller) instruction(ctx context.Context, s *state, actor, words str
 	}
 	s.record.InstructionSeq = seq
 	// Don't uncover an older private message once this prompt is consumed.
-	if h := s.lastOwnerAction(); h.GetCause() == "message" {
+	if h := s.lastOwnerAction(); h.GetCause() == ownerMessageCause {
 		s.record.DirectorMessage = h.OperationId
 	}
 	return fmt.Sprintf("owner message %d: %s", seq, capture.Summary(words)), nil
@@ -310,7 +311,8 @@ func (s *state) directorInstruction(actor, words string) (string, error) {
 		return "", denied("submit as the active Director of this Design")
 	}
 	h := s.lastOwnerAction()
-	if h == nil || h.Generation != s.Generation || h.Cause != "message" || strings.TrimSpace(h.Detail) != words {
+	if h == nil || h.Generation != s.Generation || h.Cause != ownerMessageCause ||
+		strings.TrimSpace(h.Detail) != words {
 		return "", denied("cite the current owner message for this Design")
 	}
 	if h.OperationId == s.record.DirectorMessage {
