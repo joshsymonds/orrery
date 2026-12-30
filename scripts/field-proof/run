@@ -1,7 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")/../.."
-work=$(mktemp -d)
+# Keep fixture Unix socket paths below the kernel limit on scheduled hosts.
+work=$(mktemp -d /tmp/fp.XXXXXXXX)
+export TMPDIR="$work"
+export NO_PROXY="*" no_proxy="*"
 trap 'rm -rf "$work"' EXIT
 python3 - "$work/overlay.json" <<'PY'
 import json, os, sys
