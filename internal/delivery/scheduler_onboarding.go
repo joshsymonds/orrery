@@ -12,7 +12,9 @@ import (
 const projectSchedulingInstruction = `
 This is the current project's owner conversation. Ignore shipping directions and handle scheduling only.
 Use status if there is no scheduling edit. For a preference or exclusion for this project only,
-use prefer, unprefer, exclude or unexclude. For an explicit additional project scheduling spend ceiling
+use prefer, unprefer, exclude or unexclude. If the owner also restricts private inputs to that host,
+set privateOnly true on prefer. A preference alone grants no access and sets no restriction.
+If the private host is unclear ask which host. For an explicit additional project scheduling spend ceiling
 use limit or include total in a preference or exclusion. Copy the dollar amount including $. Ignore shipping costs.
 Use unlimit to lift the additional ceiling. Leave project empty for this project. Include the
 entire current direct instruction including any shipping directions in intent. No fleet changes.`
@@ -33,6 +35,9 @@ func projectScheduleSummary(snap fleet.Snapshot, id string) string {
 	out.WriteString(
 		"Scheduler — use available eligible hosts. Existing project spending limits and private access grants still apply.",
 	)
+	if rule, ok := snap.PrivateHosts[id]; ok {
+		fmt.Fprintf(&out, "\nPrivate inputs only on %s under existing grants.", rule.Host)
+	}
 	if a, ok := snap.ProjectLimits[id]; ok {
 		out.WriteString(" " + describeLimit(a))
 	}
@@ -112,6 +117,10 @@ func (i schedulerIntent) forProject(
 			Action:   i.Action,
 			Revision: h.Owner.Revision,
 			Message:  key,
+		}
+		if i.PrivateOnly {
+			change.PrivateOnly = true
+			change.PriorPrivate = s.PrivateHosts[id].Message
 		}
 		if i.Total != "" {
 			return i.withLimit(change, s)
