@@ -59,7 +59,7 @@
             doCheck = false;
             src = ./.;
             go = pkgs.go_1_27;
-            vendorHash = "sha256-6+kywA8smj8kdxoz7kUHdLd+m9jc5ZAsqreC56yAMgw=";
+            vendorHash = "sha256-EN9X8BmyEqvIH+BKVg+/oJX2AVYtPUIVLbRC9Y785ho=";
             # Only the package builds the page. Vendoring runs without Mermaid or the web toolchain.
             overrideModAttrs = _: { preBuild = ""; };
             subPackages = [
