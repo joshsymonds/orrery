@@ -27,8 +27,10 @@ export interface FieldItem {
 }
 
 export interface FieldOptions {
-  /** Leave Field mode on New Inbox. */
+  /** Leave Field mode after Electron opens a new Inbox in this window. */
   onInbox?(): void;
+  /** Copy local metadata from the actual menu source, including a Design binding. */
+  onCopy?(from: string, to: string): void;
   /** Disable key ownership when a retained shell is hidden. */
   active?: boolean;
   /** An open starter is a page. A dialog on top of it blocks shortcuts. */
@@ -40,9 +42,9 @@ export interface FieldTabs {
   selected: string | null;
   select(id: string | null): void;
   cycle(step: -1 | 1): void;
-  open(row: Row, copy?: boolean): void;
+  open(row: Row, copy?: boolean, from?: string): string | undefined;
   draft(id: string, project: string): void;
-  started(id: string, row: Row): void;
+  started(id: string, row: Row, edited?: boolean): void;
   close(id: string): void;
   canReopen: boolean;
   reopen(): void;
