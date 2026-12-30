@@ -7,7 +7,7 @@ import { fixture } from "./desktop/fixture";
 import { newTab } from "./desktop/tabs";
 import { renderClient } from "./fieldworkspace";
 import { subjects } from "./fieldsubjects";
-import { HostStatusResponseSchema, SeenResponseSchema, ResolveProjectResponseSchema, StartResponseSchema } from "./gen/vada/v1/vada_pb";
+import { HostStatusResponseSchema, SeenResponseSchema, ResolveProjectResponseSchema, StartResponseSchema, WatchConversationResponseSchema } from "./gen/vada/v1/vada_pb";
 import { startedSession } from "./started";
 import { installTestDom, removeTestDom } from "./testdom";
 import { turn } from "./testwait";
@@ -304,4 +304,53 @@ test("a provisional start uses fresh admission and bounds its label before list 
   assert.equal((submissions[0] as {expectedRepositoryId:string}).expectedRepositoryId,"r");
   assert.equal(root.querySelector(".fw-thread h1")?.textContent?.length,512);
   assert.ok(!Object.keys(window.localStorage).some(key => key.startsWith("vada.field.starts.")));
+});
+
+test("a watch detecting pane reuse after a list refresh removes the Field composer", async t => {
+  const {app,draw,click,root} = browser(t);
+  const pane = {...startedSession("original",app.now),host:"one",project:"/repo",repositoryId:"r",
+    key:"pane:one:%1",id:"%1",kind:"pane" as const,archiveKind:"session" as const};
+  app.rows = [pane];
+  let reuse!: () => void;
+  const replaced = new Promise<void>(resolve => { reuse = resolve; });
+  app.clients.panes.watchConversation = async function* () {
+    yield create(WatchConversationResponseSchema,{reset:true,seq:1n,state:{pane:{vadaId:"original"}}});
+    await replaced;
+    yield create(WatchConversationResponseSchema,{seq:2n,state:{pane:{vadaId:"replacement"}}});
+  };
+  await draw();
+  await click(".field-entry");
+  await click(".fp-chats");
+  await click(".fp-row");
+  app.rows = [{...pane}];
+  await draw();
+  assert.ok(root.querySelector(".fw-thread textarea"));
+  await act(async () => { reuse(); await turn(); });
+  assert.ok(!root.querySelector(".fw-thread textarea"));
+  assert.match(root.textContent!,/Conversation unavailable/);
+});
+
+test("an owner change on a normal poll hides the old draft before Field status returns", async t => {
+  const {app,draw,click,root,status} = browser(t);
+  app.clients.host.status = async () => create(HostStatusResponseSchema,{ownerScope:"owner",hosts:status.hosts});
+  await draw();
+  await click(".field-entry");
+  await click(".ft-new");
+  const prompt = root.querySelector<HTMLTextAreaElement>('[aria-label="Prompt"]')!;
+  await act(() => {
+    prompt.value = "private";
+    prompt.dispatchEvent(new window.Event("input",{bubbles:true}));
+  });
+  let complete!: () => void;
+  app.clients.host.status = () => new Promise(resolve => {
+    complete = () => resolve(create(HostStatusResponseSchema,{ownerScope:"next",hosts:status.hosts}));
+  });
+  status.ownerScope = "next";
+  await draw();
+  assert.ok(!root.querySelector(".field-starter"));
+  await act(async () => { complete(); await turn(); });
+  assert.ok(root.querySelector(".fp-board"));
+  assert.ok(!root.querySelector(".ft-open"));
+  await click(".ft-new");
+  assert.equal(root.querySelector<HTMLTextAreaElement>('[aria-label="Prompt"]')?.value,"");
 });
