@@ -161,7 +161,20 @@ try {
       await capture("05-place");
       const placed = "What is happening?";
       await prompt.fill(placed);
+      // Lose the page after acceptance, before any position transaction can
+      // start. A fresh document must finish the claim without another Start.
+      await page.evaluate(() => {
+        const open = indexedDB.open.bind(indexedDB);
+        indexedDB.open = (name,...args) => {
+          if (name !== "vada.field") return open(name,...args);
+          window.blockedPosition = true;
+          return {};
+        };
+      });
       await go(starter.locator("button.primary"));
+      await page.getByText(replies[1],{exact:true}).first().waitFor();
+      assert.ok(await page.evaluate(() => window.blockedPosition));
+      await page.reload();
       await page.locator(".fw-thread:visible .fw-place").filter({hasText:"Show on Field"}).waitFor();
       await go(".fw-thread:visible .fw-place");
       const marker = page.locator(".fp-node[data-highlight=true]");
@@ -192,6 +205,7 @@ try {
       assert.deepEqual([starts[0].start.host,starts[0].start.dir,starts[0].start.harness,starts[0].start.model],
         [host,dir,"codex","gpt-6-sol+daybreak"]);
       const steps = await interactions({page,go,width,height,log,rows,question,transcripts});
+      steps.push("reload after acceptance before IndexedDB open, original square and exact start count");
       assert.deepEqual(log.filter(e => e.start).map(e => e.start.prompt),[question,placed,"No send on close"]);
       assert.ok(!log.some(e => e.unexpected));
       assert.deepEqual(issues,[]);

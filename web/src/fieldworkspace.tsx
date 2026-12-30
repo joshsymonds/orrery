@@ -129,15 +129,21 @@ function homeKey(scope: string, id: string) {
 }
 function loadHomes(scope: string, rows: Row[]) {
   const homes = new Map<string,Home>();
+  const pending = new Map<string,Square>();
   for (const row of rows) {
     if (!row.archiveId) continue;
     try {
       const target = JSON.parse(window.localStorage.getItem(homeKey(scope,row.archiveId)) ?? "null");
       if (typeof target?.host === "string" && typeof target.repositoryId === "string" &&
-          typeof target.dir === "string" && target.dir.startsWith("/")) homes.set(row.archiveId,checkout(target));
+          typeof target.dir === "string" && target.dir.startsWith("/")) {
+        homes.set(row.archiveId,checkout(target));
+        if (Number.isSafeInteger(target.square?.x) && Number.isSafeInteger(target.square?.y)) {
+          pending.set(row.archiveId,target.square);
+        }
+      }
     } catch { /* Resolve from the current list. */ }
   }
-  return homes;
+  return {homes,pending};
 }
 
 function overlay() {
@@ -195,9 +201,10 @@ function Workspace({app,desktop,source,leave,scope,status,refresh,returnToInbox}
   });
   const hosts = liveHosts(app.host ?? status,now);
   const offline = chosen && !hosts.includes(chosen.host) ? chosen : undefined;
+  const {homes,pending} = useMemo(() => loadHomes(scope,local.rows),[scope,local.rows]);
   const inventory = useMemo(() => fieldInventory(
     status.hosts.flatMap(host => host.checkouts.map(c => ({host:host.name,dir:c.dir,repositoryId:c.repositoryId}))),
-    local.rows,loadHomes(scope,local.rows),offline), [local.rows,status,scope,offline]);
+    local.rows,homes,offline), [local.rows,status,homes,offline]);
   const {projects,sessions} = inventory;
   const bindings = useMemo(() => subjects(scope,!!desktop),[scope,!!desktop]);
   const tabs = useFieldTabs(localScope,local.rows,desktop,{onInbox:leave,blocked:overlay,onCopy:bindings.onCopy});
@@ -213,8 +220,8 @@ function Workspace({app,desktop,source,leave,scope,status,refresh,returnToInbox}
     media.addEventListener("change",update);
     return () => media.removeEventListener("change",update);
   }, []);
-  const saveHome = (id: string, target: Home) => {
-    try { window.localStorage.setItem(homeKey(scope,id),JSON.stringify(target)); }
+  const saveHome = (id: string, target: Home, square?: Square) => {
+    try { window.localStorage.setItem(homeKey(scope,id),JSON.stringify({...target,square})); }
     catch { notify("Could not save the project on this device."); }
   };
   async function place(id: string, project: string, square: Square) {
@@ -223,15 +230,33 @@ function Workspace({app,desktop,source,leave,scope,status,refresh,returnToInbox}
     else if (result !== "placed") notify("Could not save this square. The conversation is still in Chats.");
     return result === "placed";
   }
+  // Record the square synchronously with its home before opening IndexedDB.
+  // Replaying the same claim is idempotent and never moves a saved marker.
+  const claiming = useRef(new Set<string>());
+  function claim(id: string, home: Home, square: Square) {
+    if (claiming.current.has(id)) return;
+    claiming.current.add(id);
+    void place(id,home.id,square).then(() => {
+      claiming.current.delete(id);
+      saveHome(id,home);
+    });
+  }
+  useEffect(() => {
+    for (const [id,square] of pending) {
+      const entry = sessions.get(id);
+      if (entry && !entry.row.directorDesigns?.length) claim(id,entry.home,square);
+    }
+  }, [pending]);
   function confirmed(start: FieldStart, edited: boolean) {
     const {id,host,dir,prompt,model,harness,project,square} = start;
     // A newly selected destination might not have had a listed conversation.
     const repositoryId = projects.get(project)?.targets[0]?.repositoryId ?? mappedRepository(project);
     const row = app.rows.find(row => row.kind === "session" && row.id === id) ??
       {...startedSession(id,now),host,project:dir,label:prompt.trim().slice(0,512).split("\n")[0],repositoryId,model,harness};
-    saveHome(id,checkout({host,dir,repositoryId}));
+    const home = checkout({host,dir,repositoryId});
+    saveHome(id,home,square);
     local.add(row);
-    if (square) void place(id,project,square);
+    if (square) claim(id,home,square);
     tabs.started(start.key,row,edited);
     if (edited) notify("Started the original question. Your edits are still in the draft.");
     app.onRetry?.();
@@ -282,7 +307,7 @@ function Workspace({app,desktop,source,leave,scope,status,refresh,returnToInbox}
     const id = chat.sessionId;
     const found = id && sessions.get(id);
     if (!found || !id || chat.unavailable) return;
-    saveHome(id,found.home);
+    if (!homes.has(id)) saveHome(id,found.home);
     const copy = tabs.open(found.row);
     if (copy) bindings.bind(copy,chat.id);
   };
