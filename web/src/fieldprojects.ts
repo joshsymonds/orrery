@@ -72,7 +72,7 @@ export function fieldInventory(targets: Target[], rows: Row[], homes: ReadonlyMa
         id: JSON.stringify([design || null,session || row.key]), title:design || row.label || "Conversation",
         preview:(row.question || row.summary || row.conversationSummary || "").slice(0,512),
         director:!!design, sessionId:reason ? undefined : session, unavailable:reason,
-        activity:row.state, unread:row.unseen,
+        activity:row.state === "done" ? "Completed" : row.state, unread:row.unseen,
       });
     }
   }

@@ -1,0 +1,149 @@
+#!/usr/bin/env node
+// Browser half of scripts/field-proof/run. Use the actual built page, its
+// own device registration and public RPCs. No session or tab state injection.
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { createInterface } from "node:readline";
+import { fileURLToPath } from "node:url";
+import { chromium } from "playwright-core";
+
+const browser = await chromium.launch({executablePath:execFileSync("which",["chromium"],{encoding:"utf8"}).trim(),
+  args:["--disable-background-networking","--no-proxy-server"]});
+const page = await browser.newPage({viewport:{width:1400,height:880},serviceWorkers:"block"});
+page.setDefaultTimeout(15000);
+const errors = [];
+page.on("pageerror",e => { errors.push(e.message); console.error(e.message); });
+const current = page.locator(".fw-thread:visible");
+const composer = current.locator("textarea");
+const field = page.locator(".ft-field");
+const plus = page.locator(".ft-new");
+const prompt = page.locator('.field-starter [aria-label="Prompt"]');
+const watches = [];
+const started = [];
+let release;
+let accepted;
+let fixture;
+function body(request) {
+  const bytes = request.postDataBuffer();
+  return JSON.parse(bytes.subarray(request.headers()["content-type"].includes("connect+json") ? 5 : 0).toString());
+}
+async function open(step) {
+  fixture = step;
+  const {base,login} = step;
+  assert.match(base,/^http:\/\/127(\.\d+){3}:\d+$/);
+  const held = new Promise(resolve => {release = resolve;});
+  await page.route("**/*",async route => {
+    const req = route.request();
+    const url = new URL(req.url());
+    if (url.origin !== base) return route.abort();
+    if (req.method() === "GET") {
+      const file = url.pathname === "/" ? "index.html" : url.pathname.slice(1);
+      if (!/^[\w.-]+\.(html|js|css|ttf)$/.test(file)) return route.abort();
+      return route.fulfill({path:fileURLToPath(new URL("../build/page/"+file,import.meta.url))});
+    }
+    if (!url.pathname.startsWith("/vada.v1.")) return route.abort();
+    const headers = {...req.headers(),"Tailscale-User-Login":login};
+    if (url.pathname.endsWith("Sessions/WatchConversation")) watches.push(body(req).id);
+    if (url.pathname.endsWith("Control/Start")) {
+      started.push(body(req));
+      const response = await route.fetch({headers});
+      if (!response.ok()) return route.fulfill({response});
+      accepted = (await response.json()).id;
+      await held;
+      return route.abort("failed");
+    }
+    if (url.pathname.endsWith("Sessions/ListHeadless") && started.length && !released) await held;
+    await route.continue({headers});
+  });
+  await page.goto(base);
+  await page.locator(".inbox .row").first().waitFor();
+  await page.locator(".field-entry").click();
+  await page.locator(".fp-board").waitFor();
+  return {};
+}
+let released = false;
+async function reply(step) {
+  if (step.stage === "reply") {
+    if (step.moved) {
+      watches.length = 0;
+      await page.reload();
+    } else {
+      watches.length = 0;
+      await page.getByText("Director · list",{exact:true}).click();
+    }
+    await current.getByText("Agree to represent list as an empty array.",{exact:true}).first().waitFor();
+    assert.ok(watches.includes(step.session));
+    assert.equal(step.session,fixture.bindings.list);
+    assert.notEqual(step.session,fixture.bindings.lists);
+  }
+  assert.equal(await current.getAttribute("data-session"),step.session);
+  await composer.fill(step.text);
+  const send = page.waitForResponse(r => r.url().endsWith("Inbox/Send"));
+  await current.locator("button.go").click();
+  const result = await send;
+  const {say} = body(result.request()).message;
+  assert.ok(result.ok(),await result.text());
+  assert.equal(say.text,step.text);
+  assert.equal(say.id,step.session);
+  return {session:say.id,watch:watches.find(id => id === step.session),promptId:say.promptId};
+}
+async function start(step) {
+  await field.click();
+  const checkout = page.locator(".fw-back select");
+  if (await checkout.count()) await checkout.selectOption({label:step.host+" · "+step.dir});
+  await plus.click();
+  const setup = page.locator(".field-starter");
+  assert.equal(await setup.locator('[aria-label="Host"]').inputValue(),step.host);
+  assert.equal(await setup.locator('[aria-label="Folder"]').inputValue(),step.dir);
+  await setup.locator('[aria-label="Harness"]').selectOption(step.harness);
+  await prompt.fill(step.prompt);
+  const startedRequest = page.waitForRequest(r => r.url().endsWith("Control/Start"));
+  await setup.locator("button.primary").click();
+  await startedRequest;
+  await plus.click();
+  const edit = "Unsent after the first start";
+  await prompt.fill(edit);
+  await page.reload();
+  await page.waitForFunction(edit => document.querySelector('.field-starter [aria-label="Prompt"]')?.value === edit, edit);
+  released = true;
+  release();
+  await page.locator(".ft-open").filter({hasText:step.prompt}).waitFor();
+  assert.equal(await prompt.inputValue(),edit);
+  const [req] = started;
+  assert.equal(started.length,1);
+  assert.deepEqual([req.id,req.host,req.dir,req.harness,req.prompt],[accepted,step.host,step.dir,step.harness,step.prompt]);
+  await page.locator(".ft-open").filter({hasText:step.prompt}).click();
+  await composer.waitFor();
+  const recovered = await current.getAttribute("data-session");
+  assert.equal(recovered,accepted);
+  return {accepted,replayed:recovered};
+}
+async function interrupt(step) {
+  await current.locator(".tray").waitFor();
+  const count = started.length;
+  await composer.focus();
+  await page.keyboard.press("Escape");
+  await page.locator(".fp-board").waitFor();
+  await page.locator(".ft-open").filter({hasText:started[0].prompt}).click();
+  await current.locator(".tray").waitFor();
+  assert.equal(started.length,count);
+  const interrupt = page.waitForResponse(r => r.url().endsWith("Control/Interrupt"));
+  await current.getByRole("button",{name:/^Interrupt/}).click();
+  const answer = await interrupt;
+  return {session:body(answer.request()).id,texts:(await answer.json()).texts};
+}
+try {
+  for await (const line of createInterface({input:process.stdin})) {
+    const step = JSON.parse(line);
+    const result = await ({open,reply,start,queue:reply,interrupt,close:async () => ({})})[step.stage](step);
+    assert.deepEqual(errors,[]);
+    console.log(JSON.stringify(result));
+    if (step.stage === "close") break;
+  }
+} catch (error) {
+  console.error((await page.locator("body").innerText()).slice(-1200),{watches,started});
+  throw error;
+} finally {
+  release?.();
+  await browser.close();
+}

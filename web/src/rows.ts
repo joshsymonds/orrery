@@ -1,3 +1,4 @@
+import { directorDesigns } from "./fieldservices";
 import type { ConversationContext, HeadlessSession, Pane, Session } from "./gen/vada/v1/vada_pb";
 
 // Control.Archive takes "session" for a listed session or a pane linked to one, and "headless" for a headless
@@ -175,6 +176,7 @@ export function rowsFrom(panes: Pane[], sessions: Session[], headless: HeadlessS
   for (const session of headless) {
     const changed = Number(session.changed);
     const name = serviceName(session.serviceRole);
+    const designs = directorDesigns(session);
     const seen = Number(session.seen);
     rows.push({
       key: `session:${session.id}`,
@@ -182,6 +184,7 @@ export function rowsFrom(panes: Pane[], sessions: Session[], headless: HeadlessS
       archiveId: session.id,
       kind: "session",
       label: name ?? session.label,
+      ...(designs.length && { directorDesigns: designs }),
       ...(name && { serviceRole: session.serviceRole, roleStatus: session.roleStatus, schedulerHosts: session.schedulerHosts }),
       ...(session.repositoryId && { repositoryId: session.repositoryId }),
       ...(session.placementReason && { placementReason: session.placementReason }),

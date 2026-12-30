@@ -639,7 +639,7 @@ function LiveApp({
 
   // The cursor's row is followed while the cursor rests on it: a move to another row, or an unmount, stops the stream.
   useEffect(() => {
-    if (cursorRow === null) {
+    if (suspended || cursorRow === null) {
       return undefined;
     }
     setTroubles((previous) => withoutKey(previous, cursorKey));
@@ -677,7 +677,7 @@ function LiveApp({
     );
     cursorOlder.current = followed.older;
     return followed.stop;
-  }, [cursorKey, clients]);
+  }, [cursorKey, clients, suspended]);
 
   useEffect(() => {
     setVisited((previous) => keepEntries(previous, rows, cursorRow));
@@ -2237,7 +2237,7 @@ function LiveApp({
     {middleColumn}
   </>;
   return (
-    <main class="app">
+    <main class="app" hidden={suspended}>
       {desktop?.usageSlot && showStrip && createPortal(<>
         <UsageStrip {...readout} open={usageOpen} selected={selectedProvider} toggle={provider => {
           if (provider) setUsageProvider(provider);

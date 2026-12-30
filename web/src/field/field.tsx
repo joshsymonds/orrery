@@ -6,6 +6,8 @@ import { useFieldPlaces } from "./places";
 import type { FieldChat, FieldProps, Square } from "./types";
 
 const paths = {
+  pin: "M9 4h10l-1 2-2 1v5l3 3v1H5l-1-1 3-3V7L6 6V4zM12 16v6",
+  arrow: "M4 12h16m-6-6 6 6-6 6",
   chat: "M5 4h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H9l-5 4v-4a2 2 0 0 1-1-2V6a2 2 0 0 1 2-2ZM7 9h10m-10 4h6",
   right: "m10 5 7 7-7 7",
   down: "m6 9 6 6 6-6",
@@ -13,12 +15,12 @@ const paths = {
   focus: "M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6M8 12a4 4 0 1 0 8 0 4 4 0 0 0-8 0Z",
 };
 
-function icon(name: keyof typeof paths, size = 18) {
+export function icon(name: keyof typeof paths, size = 18) {
   return <svg aria-hidden="true" width={size} height={size} viewBox="0 0 24 24" stroke="currentColor"
     stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d={paths[name]} /></svg>;
 }
 
-function logo() {
+export function logo() {
   return <svg class="fp-logo" aria-hidden="true" viewBox="0 0 400 400">
     <rect width="400" height="400" rx="92" fill="#16171e" />
     <svg x="38" y="110" width="324" height="193" viewBox="22 120 316 188" overflow="hidden" fill="none" stroke-width="13.45">
@@ -33,9 +35,9 @@ const badges = [
   "M3 7 12 2l9 5v10l-9 5-9-5ZM3 7l9 5 9-5M12 12v10M7.5 4.5l9 5",
   "M2 6h15l-3-3m3 3-3 3M22 18H7l3 3m-3-3 3-3M5 11v2m7-2v2m7-2v2",
 ];
-const colors = ["var(--v-one)", "var(--v-two)", "var(--v-three)", "var(--v-four)"];
+export const colors = ["var(--v-one)", "var(--v-two)", "var(--v-three)", "var(--v-four)"];
 
-function seal(size: number, badge?: number) {
+export function seal(size: number, badge?: number) {
   return <svg width={size} height={size} viewBox="0 0 44 44" aria-hidden="true">
     <rect x="1" y="2" width="42" height="40" rx="9" fill="var(--v-raised)" stroke="currentColor" stroke-width="2" />
     <g transform="translate(6 6) scale(1.333)" fill="none" stroke="currentColor" stroke-width="2"

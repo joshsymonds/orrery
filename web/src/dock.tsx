@@ -4,6 +4,7 @@ import { type SendOutcome, isReceiptFailure } from "./actions";
 import type { JSX, Ref } from "preact";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 
+import { icon as fieldIcon } from "./field/field";
 import type { FieldReading } from "./fieldreading";
 import type { ViewContext } from "./desktop/context";
 import { selected } from "./desktop/restore";
@@ -720,7 +721,7 @@ export function Dock(props: {
             ref={inputRef}
             aria-label={field ? "Message" : undefined}
             onSelect={field && (event => field.select(event.currentTarget))}
-            placeholder={field ? "Write a reply…" : placeholder(facts, narrow)}
+            placeholder={field ? field.director ? "Message the Director…" : "Write a reply…" : placeholder(facts, narrow)}
             rows={1}
             value={draft.current}
             onInput={({ currentTarget: box, isComposing }) => {
@@ -731,9 +732,9 @@ export function Dock(props: {
             onFocus={() => setFocused(true)}
             onBlur={() => setFocused(false)}
           />
-          {field && <small>Saved in Chats</small>}
+          {field && <small>{fieldIcon("chat",16)}Saved in Chats</small>}
           <button type="button" class="go" aria-label="send" onClick={() => void submit()}>
-            {field ? "Send →" : "↑"}
+            {field ? <>Send {fieldIcon("arrow")}</> : "↑"}
           </button>
         </div>
       </div>
