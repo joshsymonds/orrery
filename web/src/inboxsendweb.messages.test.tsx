@@ -437,6 +437,7 @@ test("Field retains identical drafts independently across a late receipt, switch
     await typeInto(composer(container), "same");
     await pressIn(composer(container), "Enter");
     await until(t.signal, () => sent.length === 1, "A sends");
+    assert.equal(fieldReading("profile",sessionRow.id,"copy",true).pane.draft,"same");
     await draw(other);
     await typeInto(composer(container), "same");
     finish();
@@ -478,6 +479,8 @@ test("Field reload retries the original request until an edit detaches it", asyn
   await until(t.signal, () => messages.length === 1, "send");
   const journal = window.sessionStorage;
   const device = window.localStorage;
+  assert.ok(!Object.keys(device).some(key => key.startsWith("vada.say.")));
+  assert.ok(Object.keys(journal).some(key => key.startsWith("vada.say.")));
   const next = restartable(t, true);
   Object.defineProperty(window, "sessionStorage", { value: journal });
   Object.defineProperty(window, "localStorage", { value: device });

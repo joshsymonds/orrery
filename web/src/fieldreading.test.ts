@@ -60,3 +60,15 @@ test("scrolling never serializes the long Field draft again", t => {
   window.dispatchEvent(new Event("pagehide"));
   assert.deepEqual(storage.writes.map(value => JSON.parse(value)), [{ entry: "a", offset: 99 }]);
 });
+
+test("desktop transfer leaves another window's later draft intact when the old receipt arrives", t => {
+  const win = installTestDom();
+  t.after(() => removeTestDom(win));
+  const original = open(true);
+  original.onDraft("same");
+  original.onDelivery({phase:"sending",promptId:"old"});
+  window.localStorage.setItem(original.pane.id,JSON.stringify({draft:"same",pending:"new"}));
+  original.onDelivery({phase:"accepted",promptId:"old",receipt:{id:"old",queued:false}},"same");
+  assert.equal(open(true).pending,"new");
+  assert.equal(open(true).pane.draft,"same");
+});

@@ -11,8 +11,8 @@ interface Saved {
 
 export interface FieldReading extends Pick<ViewContext, "onReading" | "onDelivery"> {
   active: boolean;
-  inputTime?: () => number | undefined;
   director?: boolean;
+  tabLocal: boolean;
   inputTime?: () => number | undefined;
   pane: Pick<Pane, "id" | "anchor" | "draft" | "draftPromptId">;
   readonly saved: boolean;
@@ -57,7 +57,9 @@ export function fieldReading(scope: string, session: string, copy: string, activ
     journals.set(window, copies);
   }
   let current = copies.get(id);
-  if (!current) {
+  // Native tabs move between windows. On return, reread any changes made
+  // there, except for local writes that could not be persisted.
+  if (!current || (desktop && current.saved && current.frame === undefined)) {
     const data = load(storage, id);
     const anchor = load(storage, anchorKey);
     current = {
@@ -91,7 +93,7 @@ export function fieldReading(scope: string, session: string, copy: string, activ
   };
   const { draft, observed } = journal.value;
   return {
-    active,
+    active, tabLocal: !desktop,
     pane: { id, draft, draftPromptId: observed, anchor: journal.anchor },
     get saved() { return journal.saved; },
     get pending() { return journal.value.pending; },
@@ -107,6 +109,11 @@ export function fieldReading(scope: string, session: string, copy: string, activ
       window.addEventListener("pagehide", flush);
     },
     onDelivery(event, sent) {
+      if (desktop && journal.saved && event.phase !== "sending") {
+        const latest = load(storage,id);
+        if (typeof latest?.draft !== "string") return;
+        journal.value = latest;
+      }
       const value = journal.value;
       if (event.phase === "sending") save({ ...value, pending: event.promptId });
       else if (value.pending === event.promptId && event.phase !== "unknown") {

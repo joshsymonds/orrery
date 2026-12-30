@@ -440,7 +440,7 @@ export function Dock(props: {
         inFlight.current = false;
         return;
       }
-      retry = { pane: desktop.pane.id, text: "", digest };
+      retry = { pane: desktop.pane.id, text: "", digest, tabLocal:field?.tabLocal };
     } else if (session) {
       retry = { pane: "", text: sent };
     }
