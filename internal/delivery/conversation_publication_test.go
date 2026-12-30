@@ -383,3 +383,20 @@ func TestDraftPublicationStaysWithRepository(t *testing.T) {
 		t.Fatalf("scope crossed repository boundary: %v %v", receipt, err)
 	}
 }
+
+func TestConversationStartSupersededBeforeCommit(t *testing.T) {
+	y := newYard(t)
+	y.policy = nil
+	y.agree()
+	m := y.publicationProposal()
+	y.ownerDecision(m)
+	ctx := t.Context()
+	s := y.state(m.DesignId)
+	if err := y.submit(ctx, s, publicationActor, m, new(v1.DesignReceipt)); err != nil {
+		t.Fatal(err)
+	}
+	y.ownerDecision(&v1.DesignSubmission{OperationId: "cancel", OwnerInstruction: "Do not publish."})
+	if err := y.save(ctx, s); err == nil || y.state(m.DesignId).Generation != 0 {
+		t.Fatal("superseded START committed a delivery mandate", err)
+	}
+}
