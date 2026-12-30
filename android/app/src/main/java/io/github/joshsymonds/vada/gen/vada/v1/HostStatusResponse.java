@@ -24,6 +24,7 @@ public  final class HostStatusResponse extends
     pageBuild_ = "";
     hosts_ = emptyProtobufList();
     defaultHost_ = "";
+    ownerScope_ = "";
   }
   public static final int HOST_FIELD_NUMBER = 1;
   private java.lang.String host_;
@@ -504,6 +505,73 @@ public  final class HostStatusResponse extends
       com.google.protobuf.ByteString value) {
     checkByteStringIsUtf8(value);
     defaultHost_ = value.toStringUtf8();
+
+  }
+
+  public static final int OWNER_SCOPE_FIELD_NUMBER = 6;
+  private java.lang.String ownerScope_;
+  /**
+   * <pre>
+   * Opaque signed-in principal for client state, included with folder inventory.
+   * </pre>
+   *
+   * <code>string owner_scope = 6 [json_name = "ownerScope"];</code>
+   * @return The ownerScope.
+   */
+  @java.lang.Override
+  public java.lang.String getOwnerScope() {
+    return ownerScope_;
+  }
+  /**
+   * <pre>
+   * Opaque signed-in principal for client state, included with folder inventory.
+   * </pre>
+   *
+   * <code>string owner_scope = 6 [json_name = "ownerScope"];</code>
+   * @return The bytes for ownerScope.
+   */
+  @java.lang.Override
+  public com.google.protobuf.ByteString
+      getOwnerScopeBytes() {
+    return com.google.protobuf.ByteString.copyFromUtf8(ownerScope_);
+  }
+  /**
+   * <pre>
+   * Opaque signed-in principal for client state, included with folder inventory.
+   * </pre>
+   *
+   * <code>string owner_scope = 6 [json_name = "ownerScope"];</code>
+   * @param value The ownerScope to set.
+   */
+  private void setOwnerScope(
+      java.lang.String value) {
+    java.util.Objects.requireNonNull(value);
+
+    ownerScope_ = value;
+  }
+  /**
+   * <pre>
+   * Opaque signed-in principal for client state, included with folder inventory.
+   * </pre>
+   *
+   * <code>string owner_scope = 6 [json_name = "ownerScope"];</code>
+   */
+  private void clearOwnerScope() {
+
+    ownerScope_ = getDefaultInstance().getOwnerScope();
+  }
+  /**
+   * <pre>
+   * Opaque signed-in principal for client state, included with folder inventory.
+   * </pre>
+   *
+   * <code>string owner_scope = 6 [json_name = "ownerScope"];</code>
+   * @param value The bytes for ownerScope to set.
+   */
+  private void setOwnerScopeBytes(
+      com.google.protobuf.ByteString value) {
+    checkByteStringIsUtf8(value);
+    ownerScope_ = value.toStringUtf8();
 
   }
 
@@ -1120,6 +1188,75 @@ public  final class HostStatusResponse extends
       return this;
     }
 
+    /**
+     * <pre>
+     * Opaque signed-in principal for client state, included with folder inventory.
+     * </pre>
+     *
+     * <code>string owner_scope = 6 [json_name = "ownerScope"];</code>
+     * @return The ownerScope.
+     */
+    @java.lang.Override
+    public java.lang.String getOwnerScope() {
+      return instance.getOwnerScope();
+    }
+    /**
+     * <pre>
+     * Opaque signed-in principal for client state, included with folder inventory.
+     * </pre>
+     *
+     * <code>string owner_scope = 6 [json_name = "ownerScope"];</code>
+     * @return The bytes for ownerScope.
+     */
+    @java.lang.Override
+    public com.google.protobuf.ByteString
+        getOwnerScopeBytes() {
+      return instance.getOwnerScopeBytes();
+    }
+    /**
+     * <pre>
+     * Opaque signed-in principal for client state, included with folder inventory.
+     * </pre>
+     *
+     * <code>string owner_scope = 6 [json_name = "ownerScope"];</code>
+     * @param value The ownerScope to set.
+     * @return This builder for chaining.
+     */
+    public Builder setOwnerScope(
+        java.lang.String value) {
+      copyOnWrite();
+      instance.setOwnerScope(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * Opaque signed-in principal for client state, included with folder inventory.
+     * </pre>
+     *
+     * <code>string owner_scope = 6 [json_name = "ownerScope"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearOwnerScope() {
+      copyOnWrite();
+      instance.clearOwnerScope();
+      return this;
+    }
+    /**
+     * <pre>
+     * Opaque signed-in principal for client state, included with folder inventory.
+     * </pre>
+     *
+     * <code>string owner_scope = 6 [json_name = "ownerScope"];</code>
+     * @param value The bytes for ownerScope to set.
+     * @return This builder for chaining.
+     */
+    public Builder setOwnerScopeBytes(
+        com.google.protobuf.ByteString value) {
+      copyOnWrite();
+      instance.setOwnerScopeBytes(value);
+      return this;
+    }
+
     // @@protoc_insertion_point(builder_scope:vada.v1.HostStatusResponse)
   }
   @java.lang.Override
@@ -1143,10 +1280,11 @@ public  final class HostStatusResponse extends
             "hosts_",
             io.github.joshsymonds.vada.gen.vada.v1.HostEntry.class,
             "defaultHost_",
+            "ownerScope_",
           };
           java.lang.String info =
-              "\u0000\u0005\u0000\u0000\u0001\u0005\u0005\u0000\u0002\u0000\u0001\u0208\u0002\u001b" +
-              "\u0003\u0208\u0004\u001b\u0005\u0208";
+              "\u0000\u0006\u0000\u0000\u0001\u0006\u0006\u0000\u0002\u0000\u0001\u0208\u0002\u001b" +
+              "\u0003\u0208\u0004\u001b\u0005\u0208\u0006\u0208";
           return newMessageInfo(DEFAULT_INSTANCE, info, objects);
       }
       case GET_DEFAULT_INSTANCE: {

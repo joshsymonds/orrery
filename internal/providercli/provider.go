@@ -63,6 +63,9 @@ func (p Provider) inspect(ctx context.Context, args ...string) ([]byte, error) {
 	cmd := exec.CommandContext(ctx, p.Binary, args...)
 	cmd.Env = p.Env()
 	cmd.Dir = dir
+	// A CLI helper may inherit the pipes past cancellation. Bound the
+	// drain so one provider cannot withhold the other's model inventory.
+	cmd.WaitDelay = time.Second
 	out, err := cmd.Output()
 	if err != nil {
 		return nil, fmt.Errorf("%s query failed, check the node's sign-in in %s: %w", p.Harness, p.Home, err)

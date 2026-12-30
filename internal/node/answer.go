@@ -59,6 +59,9 @@ func (a *Agent) carryOut(ctx context.Context, work *fleetv1.Work, result *fleetv
 // other kind is unimplemented here.
 func (a *Agent) carryOutHost(ctx context.Context, work *fleetv1.Work, result *fleetv1.Result) error {
 	switch kind := work.GetKind().(type) {
+	case *fleetv1.Work_ConversationModels:
+		result.Answer = &fleetv1.Result_ConversationModels{ConversationModels: a.conversationModels(ctx)}
+		return nil
 	case *fleetv1.Work_RunCommand:
 		return a.command(ctx, kind.RunCommand, result)
 	case *fleetv1.Work_Git:

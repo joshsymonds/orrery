@@ -24,6 +24,7 @@ public  final class HostEntry extends
     statsUnread_ = "";
     recent_ = emptyProtobufList();
     folders_ = emptyProtobufList();
+    checkouts_ = emptyProtobufList();
   }
   private int bitField0_;
   public static final int NAME_FIELD_NUMBER = 1;
@@ -1136,6 +1137,144 @@ public  final class HostEntry extends
     checkByteStringIsUtf8(value);
     ensureFoldersIsMutable();
     folders_.add(value.toStringUtf8());
+  }
+
+  public static final int CHECKOUTS_FIELD_NUMBER = 17;
+  private com.google.protobuf.Internal.ProtobufList<io.github.joshsymonds.vada.gen.vada.v1.ResolveProjectResponse> checkouts_;
+  /**
+   * <pre>
+   * Reported checkouts among these suggestions, including those without sessions.
+   * </pre>
+   *
+   * <code>repeated .vada.v1.ResolveProjectResponse checkouts = 17 [json_name = "checkouts"];</code>
+   */
+  @java.lang.Override
+  public java.util.List<io.github.joshsymonds.vada.gen.vada.v1.ResolveProjectResponse> getCheckoutsList() {
+    return checkouts_;
+  }
+  /**
+   * <pre>
+   * Reported checkouts among these suggestions, including those without sessions.
+   * </pre>
+   *
+   * <code>repeated .vada.v1.ResolveProjectResponse checkouts = 17 [json_name = "checkouts"];</code>
+   */
+  public java.util.List<? extends io.github.joshsymonds.vada.gen.vada.v1.ResolveProjectResponseOrBuilder>
+      getCheckoutsOrBuilderList() {
+    return checkouts_;
+  }
+  /**
+   * <pre>
+   * Reported checkouts among these suggestions, including those without sessions.
+   * </pre>
+   *
+   * <code>repeated .vada.v1.ResolveProjectResponse checkouts = 17 [json_name = "checkouts"];</code>
+   */
+  @java.lang.Override
+  public int getCheckoutsCount() {
+    return checkouts_.size();
+  }
+  /**
+   * <pre>
+   * Reported checkouts among these suggestions, including those without sessions.
+   * </pre>
+   *
+   * <code>repeated .vada.v1.ResolveProjectResponse checkouts = 17 [json_name = "checkouts"];</code>
+   */
+  @java.lang.Override
+  public io.github.joshsymonds.vada.gen.vada.v1.ResolveProjectResponse getCheckouts(int index) {
+    return checkouts_.get(index);
+  }
+  /**
+   * <pre>
+   * Reported checkouts among these suggestions, including those without sessions.
+   * </pre>
+   *
+   * <code>repeated .vada.v1.ResolveProjectResponse checkouts = 17 [json_name = "checkouts"];</code>
+   */
+  public io.github.joshsymonds.vada.gen.vada.v1.ResolveProjectResponseOrBuilder getCheckoutsOrBuilder(
+      int index) {
+    return checkouts_.get(index);
+  }
+  private void ensureCheckoutsIsMutable() {
+    com.google.protobuf.Internal.ProtobufList<io.github.joshsymonds.vada.gen.vada.v1.ResolveProjectResponse> tmp = checkouts_;
+    if (!tmp.isModifiable()) {
+      checkouts_ =
+          com.google.protobuf.GeneratedMessageLite.mutableCopy(tmp);
+     }
+  }
+
+  /**
+   * <pre>
+   * Reported checkouts among these suggestions, including those without sessions.
+   * </pre>
+   *
+   * <code>repeated .vada.v1.ResolveProjectResponse checkouts = 17 [json_name = "checkouts"];</code>
+   */
+  private void setCheckouts(
+      int index, io.github.joshsymonds.vada.gen.vada.v1.ResolveProjectResponse value) {
+    java.util.Objects.requireNonNull(value);
+    ensureCheckoutsIsMutable();
+    checkouts_.set(index, value);
+  }
+  /**
+   * <pre>
+   * Reported checkouts among these suggestions, including those without sessions.
+   * </pre>
+   *
+   * <code>repeated .vada.v1.ResolveProjectResponse checkouts = 17 [json_name = "checkouts"];</code>
+   */
+  private void addCheckouts(io.github.joshsymonds.vada.gen.vada.v1.ResolveProjectResponse value) {
+    java.util.Objects.requireNonNull(value);
+    ensureCheckoutsIsMutable();
+    checkouts_.add(value);
+  }
+  /**
+   * <pre>
+   * Reported checkouts among these suggestions, including those without sessions.
+   * </pre>
+   *
+   * <code>repeated .vada.v1.ResolveProjectResponse checkouts = 17 [json_name = "checkouts"];</code>
+   */
+  private void addCheckouts(
+      int index, io.github.joshsymonds.vada.gen.vada.v1.ResolveProjectResponse value) {
+    java.util.Objects.requireNonNull(value);
+    ensureCheckoutsIsMutable();
+    checkouts_.add(index, value);
+  }
+  /**
+   * <pre>
+   * Reported checkouts among these suggestions, including those without sessions.
+   * </pre>
+   *
+   * <code>repeated .vada.v1.ResolveProjectResponse checkouts = 17 [json_name = "checkouts"];</code>
+   */
+  private void addAllCheckouts(
+      java.lang.Iterable<? extends io.github.joshsymonds.vada.gen.vada.v1.ResolveProjectResponse> values) {
+    ensureCheckoutsIsMutable();
+    com.google.protobuf.AbstractMessageLite.addAll(
+        values, checkouts_);
+  }
+  /**
+   * <pre>
+   * Reported checkouts among these suggestions, including those without sessions.
+   * </pre>
+   *
+   * <code>repeated .vada.v1.ResolveProjectResponse checkouts = 17 [json_name = "checkouts"];</code>
+   */
+  private void clearCheckouts() {
+    checkouts_ = emptyProtobufList();
+  }
+  /**
+   * <pre>
+   * Reported checkouts among these suggestions, including those without sessions.
+   * </pre>
+   *
+   * <code>repeated .vada.v1.ResolveProjectResponse checkouts = 17 [json_name = "checkouts"];</code>
+   */
+  private void removeCheckouts(int index) {
+    ensureCheckoutsIsMutable();
+    checkouts_.remove(index);
   }
 
   public static io.github.joshsymonds.vada.gen.vada.v1.HostEntry parseFrom(
@@ -2410,6 +2549,156 @@ public  final class HostEntry extends
       return this;
     }
 
+    /**
+     * <pre>
+     * Reported checkouts among these suggestions, including those without sessions.
+     * </pre>
+     *
+     * <code>repeated .vada.v1.ResolveProjectResponse checkouts = 17 [json_name = "checkouts"];</code>
+     */
+    @java.lang.Override
+    public java.util.List<io.github.joshsymonds.vada.gen.vada.v1.ResolveProjectResponse> getCheckoutsList() {
+      return java.util.Collections.unmodifiableList(
+          instance.getCheckoutsList());
+    }
+    /**
+     * <pre>
+     * Reported checkouts among these suggestions, including those without sessions.
+     * </pre>
+     *
+     * <code>repeated .vada.v1.ResolveProjectResponse checkouts = 17 [json_name = "checkouts"];</code>
+     */
+    @java.lang.Override
+    public int getCheckoutsCount() {
+      return instance.getCheckoutsCount();
+    }/**
+     * <pre>
+     * Reported checkouts among these suggestions, including those without sessions.
+     * </pre>
+     *
+     * <code>repeated .vada.v1.ResolveProjectResponse checkouts = 17 [json_name = "checkouts"];</code>
+     */
+    @java.lang.Override
+    public io.github.joshsymonds.vada.gen.vada.v1.ResolveProjectResponse getCheckouts(int index) {
+      return instance.getCheckouts(index);
+    }
+    /**
+     * <pre>
+     * Reported checkouts among these suggestions, including those without sessions.
+     * </pre>
+     *
+     * <code>repeated .vada.v1.ResolveProjectResponse checkouts = 17 [json_name = "checkouts"];</code>
+     */
+    public Builder setCheckouts(
+        int index, io.github.joshsymonds.vada.gen.vada.v1.ResolveProjectResponse value) {
+      copyOnWrite();
+      instance.setCheckouts(index, value);
+      return this;
+    }
+    /**
+     * <pre>
+     * Reported checkouts among these suggestions, including those without sessions.
+     * </pre>
+     *
+     * <code>repeated .vada.v1.ResolveProjectResponse checkouts = 17 [json_name = "checkouts"];</code>
+     */
+    public Builder setCheckouts(
+        int index, io.github.joshsymonds.vada.gen.vada.v1.ResolveProjectResponse.Builder builderForValue) {
+      copyOnWrite();
+      instance.setCheckouts(index,
+          builderForValue.build());
+      return this;
+    }
+    /**
+     * <pre>
+     * Reported checkouts among these suggestions, including those without sessions.
+     * </pre>
+     *
+     * <code>repeated .vada.v1.ResolveProjectResponse checkouts = 17 [json_name = "checkouts"];</code>
+     */
+    public Builder addCheckouts(io.github.joshsymonds.vada.gen.vada.v1.ResolveProjectResponse value) {
+      copyOnWrite();
+      instance.addCheckouts(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * Reported checkouts among these suggestions, including those without sessions.
+     * </pre>
+     *
+     * <code>repeated .vada.v1.ResolveProjectResponse checkouts = 17 [json_name = "checkouts"];</code>
+     */
+    public Builder addCheckouts(
+        int index, io.github.joshsymonds.vada.gen.vada.v1.ResolveProjectResponse value) {
+      copyOnWrite();
+      instance.addCheckouts(index, value);
+      return this;
+    }
+    /**
+     * <pre>
+     * Reported checkouts among these suggestions, including those without sessions.
+     * </pre>
+     *
+     * <code>repeated .vada.v1.ResolveProjectResponse checkouts = 17 [json_name = "checkouts"];</code>
+     */
+    public Builder addCheckouts(
+        io.github.joshsymonds.vada.gen.vada.v1.ResolveProjectResponse.Builder builderForValue) {
+      copyOnWrite();
+      instance.addCheckouts(builderForValue.build());
+      return this;
+    }
+    /**
+     * <pre>
+     * Reported checkouts among these suggestions, including those without sessions.
+     * </pre>
+     *
+     * <code>repeated .vada.v1.ResolveProjectResponse checkouts = 17 [json_name = "checkouts"];</code>
+     */
+    public Builder addCheckouts(
+        int index, io.github.joshsymonds.vada.gen.vada.v1.ResolveProjectResponse.Builder builderForValue) {
+      copyOnWrite();
+      instance.addCheckouts(index,
+          builderForValue.build());
+      return this;
+    }
+    /**
+     * <pre>
+     * Reported checkouts among these suggestions, including those without sessions.
+     * </pre>
+     *
+     * <code>repeated .vada.v1.ResolveProjectResponse checkouts = 17 [json_name = "checkouts"];</code>
+     */
+    public Builder addAllCheckouts(
+        java.lang.Iterable<? extends io.github.joshsymonds.vada.gen.vada.v1.ResolveProjectResponse> values) {
+      copyOnWrite();
+      instance.addAllCheckouts(values);
+      return this;
+    }
+    /**
+     * <pre>
+     * Reported checkouts among these suggestions, including those without sessions.
+     * </pre>
+     *
+     * <code>repeated .vada.v1.ResolveProjectResponse checkouts = 17 [json_name = "checkouts"];</code>
+     */
+    public Builder clearCheckouts() {
+      copyOnWrite();
+      instance.clearCheckouts();
+      return this;
+    }
+    /**
+     * <pre>
+     * Reported checkouts among these suggestions, including those without sessions.
+     * </pre>
+     *
+     * <code>repeated .vada.v1.ResolveProjectResponse checkouts = 17 [json_name = "checkouts"];</code>
+     */
+    public Builder removeCheckouts(int index) {
+      copyOnWrite();
+      instance.removeCheckouts(index);
+      return this;
+    }
+
     // @@protoc_insertion_point(builder_scope:vada.v1.HostEntry)
   }
   @java.lang.Override
@@ -2445,12 +2734,14 @@ public  final class HostEntry extends
             "recent_",
             io.github.joshsymonds.vada.gen.vada.v1.HostRecentReading.class,
             "folders_",
+            "checkouts_",
+            io.github.joshsymonds.vada.gen.vada.v1.ResolveProjectResponse.class,
           };
           java.lang.String info =
-              "\u0000\u0010\u0000\u0001\u0001\u0010\u0010\u0000\u0003\u0000\u0001\u0208\u0002\u0000" +
+              "\u0000\u0011\u0000\u0001\u0001\u0011\u0011\u0000\u0004\u0000\u0001\u0208\u0002\u0000" +
               "\u0003\u0000\u0004\u0007\u0005\u0002\u0006\u000b\u0007\u0002\b\u0007\t\u001b\n\u0208" +
               "\u000b\u1009\u0000\f\u1009\u0001\r\u1009\u0002\u000e\u1009\u0003\u000f\u001b\u0010" +
-              "\u021a";
+              "\u021a\u0011\u001b";
           return newMessageInfo(DEFAULT_INSTANCE, info, objects);
       }
       case GET_DEFAULT_INSTANCE: {

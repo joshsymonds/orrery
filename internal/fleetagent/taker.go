@@ -298,7 +298,7 @@ func carryOut(ctx context.Context, cfg Config, run *runner, work *fleetv1.Work) 
 	id := work.GetId()
 	switch kind := work.GetKind().(type) {
 	case *fleetv1.Work_CheckFolder:
-		return checkFolderResult(id, cfg.Build, cfg.Roots, kind.CheckFolder.GetDir())
+		return checkFolderResult(id, cfg.Build, cfg.Roots, kind.CheckFolder)
 	case *fleetv1.Work_Screen:
 		return callPane(ctx, cfg, run, id, kind.Screen, vadav1connect.PanesClient.Screen, setScreen)
 	case *fleetv1.Work_Conversation:

@@ -527,4 +527,45 @@ public interface HeadlessSessionOrBuilder extends
    * <code>repeated .vada.v1.SchedulerHostStatus scheduler_hosts = 37 [json_name = "schedulerHosts"];</code>
    */
   int getSchedulerHostsCount();
+
+  /**
+   * <pre>
+   * Only on listed ordinary conversations. No role or control authority.
+   * </pre>
+   *
+   * <code>repeated string director_design_ids = 38 [json_name = "directorDesignIds"];</code>
+   * @return A list containing the directorDesignIds.
+   */
+  java.util.List<java.lang.String>
+      getDirectorDesignIdsList();
+  /**
+   * <pre>
+   * Only on listed ordinary conversations. No role or control authority.
+   * </pre>
+   *
+   * <code>repeated string director_design_ids = 38 [json_name = "directorDesignIds"];</code>
+   * @return The count of directorDesignIds.
+   */
+  int getDirectorDesignIdsCount();
+  /**
+   * <pre>
+   * Only on listed ordinary conversations. No role or control authority.
+   * </pre>
+   *
+   * <code>repeated string director_design_ids = 38 [json_name = "directorDesignIds"];</code>
+   * @param index The index of the element to return.
+   * @return The directorDesignIds at the given index.
+   */
+  java.lang.String getDirectorDesignIds(int index);
+  /**
+   * <pre>
+   * Only on listed ordinary conversations. No role or control authority.
+   * </pre>
+   *
+   * <code>repeated string director_design_ids = 38 [json_name = "directorDesignIds"];</code>
+   * @param index The index of the element to return.
+   * @return The directorDesignIds at the given index.
+   */
+  com.google.protobuf.ByteString
+      getDirectorDesignIdsBytes(int index);
 }

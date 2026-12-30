@@ -134,7 +134,11 @@ func NewHandler(cfg ServeConfig) http.Handler {
 	if cfg.Delivery != nil {
 		mux.Handle(enginev1connect.NewDeliveryHandler(cfg.Delivery, opts...))
 	}
-	hostsPath, hostsHandler := fleetv1connect.NewHostsHandler(&hostsService{fleet: cfg.Fleet}, cfg.Options...)
+	hosts := &hostsService{fleet: cfg.Fleet}
+	if manager, ok := cfg.Commands.(*Manager); ok {
+		hosts.manager = manager
+	}
+	hostsPath, hostsHandler := fleetv1connect.NewHostsHandler(hosts, cfg.Options...)
 	mux.Handle(hostsPath, hostsHandler)
 	if cfg.Threads != nil {
 		mux.Handle(enginev1connect.NewServiceThreadsHandler(cfg.Threads, cfg.Options...))

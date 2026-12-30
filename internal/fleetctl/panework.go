@@ -92,6 +92,10 @@ func (k *Keeper) Call(ctx context.Context, host string, work *fleetv1.Work) (*fl
 	if startctx.Starting(ctx) {
 		return nil, k.refuseStart(host, workKindName(work))
 	}
+	// The subscription query is read-only and cancellable like other host work.
+	if work.GetConversationModels() != nil {
+		return k.CallHost(ctx, host, work)
+	}
 	// Conversation images are bounded, rooted host reads. Keep their bytes
 	// off the persistent pane queue and leave other file operations private.
 	file := work.GetFile().GetFile()
