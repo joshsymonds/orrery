@@ -1,12 +1,15 @@
 package server_test
 
 import (
+	"strings"
 	"testing"
 
 	"connectrpc.com/connect"
 
 	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
 	"github.com/joshsymonds/vada/internal/protocol"
+	"github.com/joshsymonds/vada/internal/server"
+	"github.com/joshsymonds/vada/internal/waittest"
 )
 
 func TestPaneExpectedSession(t *testing.T) {
@@ -53,22 +56,41 @@ func TestPaneExpectedSession(t *testing.T) {
 			t.Errorf("stale %s = %v, want aborted", name, err)
 		}
 	}
-	// Rebind the pane immediately after tmux has produced a matching listing. Each action
-	// must read the owner again before acting, including after acquiring its lock.
+	// Rebind after a matching listing, then later during each action.
 	hook := "set-option -p -t " + pane + " " + protocol.OptionID + " replacement"
-	if _, err := tmux.Run(ctx, "set-hook", "-g", "after-list-panes", hook); err != nil {
-		t.Fatal(err)
+	read := int64(123)
+	seenUpTo := func(session string) error {
+		_, err := client.MarkSeen(ctx, connect.NewRequest(&vadav1.MarkSeenRequest{
+			Pane: pane, ExpectedSession: session, ReadUpTo: &read,
+		}))
+		return err
 	}
-	for name, action := range map[string]func(string) error{"keys": keys, "text": send, "seen": seen} {
+	for _, tc := range []struct {
+		event  string
+		action func(string) error
+	}{
+		{"after-list-panes", keys},
+		{"after-list-panes", send},
+		{"after-list-panes", seen},
+		{"after-display-message", keys},
+		{"after-set-buffer", send},
+		{"after-show-options", seenUpTo},
+	} {
 		if err := tmux.SetPaneOption(ctx, pane, protocol.OptionID, "original"); err != nil {
 			t.Fatal(err)
 		}
-		if err := action("original"); connect.CodeOf(err) != connect.CodeAborted {
-			t.Errorf("%s after owner change = %v, want aborted", name, err)
+		if _, err := tmux.Run(ctx, "set-hook", "-g", tc.event, hook); err != nil {
+			t.Fatal(err)
+		}
+		if err := tc.action("original"); connect.CodeOf(err) != connect.CodeAborted {
+			t.Errorf("rebound %s = %v, want aborted", tc.event, err)
+		}
+		if _, err := tmux.Run(ctx, "set-hook", "-gu", tc.event); err != nil {
+			t.Fatal(err)
 		}
 	}
-	if _, err := tmux.Run(ctx, "set-hook", "-gu", "after-list-panes"); err != nil {
-		t.Fatal(err)
+	if buffers, err := tmux.Run(ctx, "list-buffers", "-F", "#{buffer_name}"); err != nil || buffers != "" {
+		t.Fatalf("refused paste left buffers %q, %v", buffers, err)
 	}
 	if err := tmux.SetPaneOption(ctx, pane, protocol.OptionID, "current"); err != nil {
 		t.Fatal(err)
@@ -90,4 +112,97 @@ func TestPaneExpectedSession(t *testing.T) {
 		t.Fatal(err)
 	}
 	awaitInput(t, paneExited(t, tmux, pane), file, pqMarker+"K\x1b[200~"+synthText+"\x1b[201~\r")
+}
+
+func TestPullQueuedReboundDuringCapture(t *testing.T) {
+	t.Parallel()
+	tmux := newTmuxServer(t)
+	transcript := writeNewestTranscript(t, pqLine(t, "enqueue", "alpha", ""))
+	pane, file := pqPane(t, tmux, "queued", pqDim, transcript)
+	client := hostPanesClient(t, tmux, "synthetic-host")
+	if err := tmux.SetPaneOption(t.Context(), pane, protocol.OptionID, "original"); err != nil {
+		t.Fatal(err)
+	}
+	hook := "set-option -p -t " + pane + " " + protocol.OptionID + " replacement"
+	if _, err := tmux.Run(t.Context(), "set-hook", "-g", "after-capture-pane", hook); err != nil {
+		t.Fatal(err)
+	}
+	if got := pqWait(t, pqCall(t, client, pane, "original")); connect.CodeOf(got.err) != connect.CodeAborted {
+		t.Errorf("rebound pull = %v, want aborted", got.err)
+	}
+	pqAssertQuiet(t, tmux, pane, file)
+}
+
+func TestTypedReplyReboundBeforeEnter(t *testing.T) {
+	t.Parallel()
+	tmux := newTmuxServer(t)
+	pane, file := startTypingPane(t, tmux, "typed")
+	client := hostPanesClient(t, tmux, "synthetic-host")
+	ctx := t.Context()
+	if err := tmux.SetPaneOption(ctx, pane, protocol.OptionID, "original"); err != nil {
+		t.Fatal(err)
+	}
+	hook := "set-option -p -t " + pane + " " + protocol.OptionID + " replacement"
+	if _, err := tmux.Run(ctx, "set-hook", "-g", "after-send-keys", hook); err != nil {
+		t.Fatal(err)
+	}
+	const literal = "it's #{pane_id} $HOME;"
+	_, err := client.SendText(ctx, connect.NewRequest(&vadav1.SendTextRequest{
+		Pane: pane, ExpectedSession: "original", Text: literal,
+	}))
+	if connect.CodeOf(err) != connect.CodeAborted {
+		t.Errorf("rebound before Enter = %v, want aborted", err)
+	}
+	pqAssertInput(t, tmux, pane, file, literal)
+}
+
+func TestStoredSeenReboundBeforeReport(t *testing.T) {
+	t.Parallel()
+	tmux := newTmuxServer(t)
+	pane := startFixturePane(t, tmux, "seen", map[string]string{
+		protocol.OptionID: "original", protocol.OptionSeen: "123",
+	})
+	reports := &hostReports{}
+	client := hostPanesClientWith(t, server.HostPanesConfig{
+		Tmux: tmux, Host: "synthetic-host", NewTimer: neverTimer, Seen: reports.reportSeen,
+	})
+	ctx := t.Context()
+	hook := "set-option -p -t " + pane + " " + protocol.OptionID + " replacement"
+	if _, err := tmux.Run(ctx, "set-hook", "-g", "after-show-options", hook); err != nil {
+		t.Fatal(err)
+	}
+	read := int64(100)
+	_, err := client.MarkSeen(ctx, connect.NewRequest(&vadav1.MarkSeenRequest{
+		Pane: pane, ExpectedSession: "original", ReadUpTo: &read,
+	}))
+	if connect.CodeOf(err) != connect.CodeAborted || len(reports.seenCalls()) != 0 {
+		t.Fatalf("rebound stored seen = %v, reports %v", err, reports.seenCalls())
+	}
+}
+
+func TestPullQueuedReboundAfterUp(t *testing.T) {
+	t.Parallel()
+	tmux := newTmuxServer(t)
+	transcript := writeNewestTranscript(t, pqLine(t, "enqueue", "alpha", ""))
+	pane, file := pqPane(t, tmux, "queued", pqDim, transcript)
+	client := hostPanesClient(t, tmux, "synthetic-host")
+	ctx := t.Context()
+	if err := tmux.SetPaneOption(ctx, pane, protocol.OptionID, "original"); err != nil {
+		t.Fatal(err)
+	}
+	ended, result := waittest.Closed(pqCall(t, client, pane, "original"))
+	pqAwait(
+		t,
+		waittest.Any(ended, paneExited(t, tmux, pane)),
+		file,
+		func(s string) bool { return strings.Contains(s, pqUp) },
+	)
+	if err := tmux.SetPaneOption(ctx, pane, protocol.OptionID, "replacement"); err != nil {
+		t.Fatal(err)
+	}
+	pqAppend(t, transcript, pqLine(t, "popAll", "alpha", ""))
+	if got := pqWait(t, result); connect.CodeOf(got.err) != connect.CodeAborted {
+		t.Errorf("rebound pull = %v, want aborted", got.err)
+	}
+	pqAssertInput(t, tmux, pane, file, pqUp)
 }

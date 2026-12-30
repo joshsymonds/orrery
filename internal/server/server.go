@@ -748,21 +748,16 @@ func checkPaneAction(ctx context.Context, tmux *tmuxctl.Client, id, expected str
 
 func checkSession(current, expected string) error {
 	if expected != "" && current != expected {
-		return routeError{status: http.StatusConflict, message: "pane session changed"}
+		return paneActionError(tmuxctl.ErrSessionChanged)
 	}
 	return nil
 }
 
-// A pane can change owners while an action waits for a lock. Legacy callers target only the pane number.
-func recheckSession(ctx context.Context, tmux *tmuxctl.Client, id, expected string) error {
-	if expected == "" {
-		return nil
+func paneActionError(err error) routeError {
+	if errors.Is(err, tmuxctl.ErrSessionChanged) {
+		return routeError{status: http.StatusConflict, message: tmuxctl.ErrSessionChanged.Error()}
 	}
-	current, _, err := tmux.PaneOption(ctx, id, protocol.OptionID)
-	if err != nil {
-		return internalError(err)
-	}
-	return checkSession(current, expected)
+	return internalError(err)
 }
 
 // sendText sends text to pane id as `vada send --text` does: typed into a Claude pane showing its input box, else
@@ -773,15 +768,12 @@ func sendText(ctx context.Context, tmux *tmuxctl.Client, locks *paneLocks, id, t
 	mu := locks.lock(id)
 	mu.Lock()
 	defer mu.Unlock()
-	if err := recheckSession(ctx, tmux, id, expected); err != nil {
-		return err
-	}
-	err := cli.Send(ctx, tmux, []string{flagPane, id, "--text", text}, io.Discard)
+	err := cli.Send(ctx, tmux.ForSession(id, expected), []string{flagPane, id, "--text", text}, io.Discard)
 	switch {
 	case errors.Is(err, cli.ErrClaudeGone):
 		return claudeGoneError()
 	case err != nil:
-		return internalError(err)
+		return paneActionError(err)
 	}
 	return nil
 }
@@ -813,16 +805,13 @@ func sendKeys(
 	// The -- ends flag parsing, so a key spelled like a flag is typed into the pane as a key.
 	args = append(args, "--keys", "--")
 	args = append(args, keys...)
-	if err := recheckSession(ctx, tmux, id, expected); err != nil {
-		return err
-	}
-	switch err := cli.Send(ctx, tmux, args, io.Discard); {
+	switch err := cli.Send(ctx, tmux.ForSession(id, expected), args, io.Discard); {
 	case errors.Is(err, cli.ErrQuestionRefused):
 		return routeError{status: http.StatusConflict, message: "question refused"}
 	case errors.Is(err, cli.ErrClaudeGone):
 		return claudeGoneError()
 	case err != nil:
-		return internalError(err)
+		return paneActionError(err)
 	}
 	return nil
 }
@@ -848,14 +837,24 @@ func markPaneSeen(
 	mu := locks.lock(id)
 	mu.Lock()
 	defer mu.Unlock()
-	if err := recheckSession(ctx, tmux, id, expected); err != nil {
-		return err
-	}
-	seen, err := markSeen(ctx, tmux, id, readUpTo)
-	if err == nil && report != nil && seen > 0 {
-		err = report(id, seen)
-	}
+	seen, err := markSeen(ctx, tmux.ForSession(id, expected), id, readUpTo)
 	if err != nil {
+		return paneActionError(err)
+	}
+	if report == nil || seen == 0 {
+		return nil
+	}
+	// An older read can report the stored time without a guarded write.
+	if expected != "" {
+		current, _, readErr := tmux.PaneOption(ctx, id, protocol.OptionID)
+		if readErr != nil {
+			return internalError(readErr)
+		}
+		if mismatch := checkSession(current, expected); mismatch != nil {
+			return mismatch
+		}
+	}
+	if err = report(id, seen); err != nil {
 		return internalError(err)
 	}
 	return nil
