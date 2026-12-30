@@ -18,6 +18,8 @@ export interface Row {
   // The session ID passed to Control.Archive and Control.Unarchive. For panes this comes from Pane.vadaId
   // and is empty when the pane has no linked session.
   archiveId: string;
+  // A durable Field reader cannot act on a new session reusing the same pane.
+  expectedSession?: string;
   kind: "pane" | "session";
   // The conversation's name, which its title draws after its directory: a pane's Pane.label, its stored title, which is
   // empty until one is written; a headless session's HeadlessSession.label, its stored title or serve's fallback; or a

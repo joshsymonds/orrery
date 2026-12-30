@@ -333,7 +333,8 @@ function Workspace({app,desktop,source,leave,scope,status,refresh,returnToInbox}
         const entry = sessions.get(session);
         const subject = chatFor(session);
         if (!entry || !subject) return;
-        const {row,home} = entry;
+        const {home} = entry;
+        const row = entry.row.kind === "pane" ? {...entry.row,expectedSession:session} : entry.row;
         const active = selected?.id === item.id && !picker;
         const name = projects.get(home.id)!.name;
         const badge = badgeFor(subject,home.id);
