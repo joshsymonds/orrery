@@ -28,18 +28,22 @@
   --vada-role-ref: var(--v-accent); --vada-role-focus: var(--v-accent); --vada-role-bad: var(--v-one);
   --vada-state-working: var(--v-two); --vada-state-waiting: var(--v-four);
   position: fixed; inset: 0; height: 100dvh; background: var(--v-page); color: var(--v-fg);
-  display: grid; grid-template: minmax(0,1fr) auto / minmax(0,1fr); font: 15px/1.4 var(--v-sans);
+  display: grid; grid-template: minmax(0,1fr) auto auto / minmax(0,1fr); font: 15px/1.4 var(--v-sans);
   overflow: hidden; isolation: isolate;
 }
 .fw-stage { position: relative; min-height: 0; grid-area: 1/1; }
-.fw-back, .fw-notice, .fw-projects {
+.field-workspace > .ft-bar { grid-row: 3; }
+.fw-back, .fw-projects {
   position: absolute; background: var(--v-raised); border: 1px solid var(--v-line); border-radius: 10px;
   box-shadow: var(--v-shadow); max-width: calc(100% - 32px); display: flex; align-items: center;
 }
 .fw-back { bottom: 12px; left: 16px; }
 .fw-back select { min-width: 0; text-overflow: ellipsis; padding: 6px; font: inherit; color: inherit; appearance: auto; }
 .fw-projects { top: 56px; left: 12px; flex-direction: column; max-height: 70%; overflow: auto; }
-.fw-notice { bottom: 12px; right: 16px; padding: 6px 10px; }
+.fw-notice {
+  grid-area: 2/1; display: flex; align-items: center; justify-content: center; gap: 8px;
+  padding: 4px 10px; background: var(--v-raised); border-top: 1px solid var(--v-line);
+}
 .fw-error { margin: auto; text-align: center; padding: 16px; }
 :is(.fw-thread > header,.fw-back,.fw-projects,.fw-error,.fw-notice) button {
   font: 700 14px/1.4 var(--v-sans); padding: 7px 11px; min-height: 38px; border: 0;

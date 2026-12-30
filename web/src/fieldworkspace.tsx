@@ -467,8 +467,8 @@ function Workspace({app,desktop,source,leave,scope,status,refresh,returnToInbox}
         {selected ? "Conversation unavailable" : "No project checkouts available."}
         <button onClick={() => { refresh(); app.onRetry?.(); }}>Try again</button><button onClick={returnToInbox}>Inbox</button>
       </div>}
-      {notice && <div role="status" class="fw-notice">{notice}<button onClick={() => notify("")}>Dismiss</button></div>}
     </div>
+    {notice && <div role="status" class="fw-notice">{notice}<button onClick={() => notify("")}>Dismiss</button></div>}
     <FieldStrip tabs={tabs} project={project?.name ?? "Field"} onNew={() => start()} display={item => {
       const entry = item.session && sessions.get(item.session);
       if (!entry || !item.session) return {};
