@@ -57,6 +57,7 @@ export async function interactions({page, go, width, height, log, rows, question
   await page.keyboard.press("Escape");
   await page.locator(".fp-board").waitFor();
   const nodes = page.locator(".fp-node");
+  await nodes.nth(3).waitFor({state:"attached"});
   assert.equal(await nodes.count(),4);
   await go(".fp-chats");
   await go(page.locator(".fp-row").filter({hasText:question}));
@@ -113,6 +114,7 @@ export async function interactions({page, go, width, height, log, rows, question
   await prompt.fill("Correction");
   assert.ok(await start.isEnabled());
   await go(field);
+  await nodes.nth(4).waitFor({state:"attached"});
   assert.equal(await nodes.count(),5);
   steps.push("close and reopen, pick cancellation, starter recovery, definitive refusal without marker");
   // Extend only the unopened third conversation after reference capture.
