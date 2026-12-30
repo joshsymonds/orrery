@@ -43,7 +43,7 @@ func (c *Controller) openSharing(ctx context.Context) {
 	dir := filepath.Join(c.root, "results")
 	err := holder.PrepareDir(dir)
 	if err == nil {
-		c.shared, err = c.awaitStore(ctx, dir)
+		c.shared, err = c.awaitStore(ctx, dir, sharing{c})
 	}
 	if err != nil {
 		c.shared = nil
@@ -63,11 +63,11 @@ func (c *Controller) openSharing(ctx context.Context) {
 
 // awaitStore opens the result store. A process that was being started when the last controller ended keeps the lease
 // until it runs its own program, so a held lease is asked for again. Processes start in real time, whatever the clock.
-func (c *Controller) awaitStore(ctx context.Context, dir string) (*reuse.Store, error) {
+func (c *Controller) awaitStore(ctx context.Context, dir string, policy reuse.Policy) (*reuse.Store, error) {
 	again := time.NewTicker(leaseWait / leaseTries)
 	defer again.Stop()
 	for tries := 1; ; tries++ {
-		s, err := reuse.Open(dir, sharing{c}, reuse.Options{
+		s, err := reuse.Open(dir, policy, reuse.Options{
 			Now: c.now, Retain: keepResults, History: keepReceipts, MaxBytes: resultBytes, MaxAttempts: resultCount,
 		})
 		if err == nil || tries == leaseTries || !errors.Is(err, reuse.ErrBusy) {

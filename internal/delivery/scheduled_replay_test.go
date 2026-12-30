@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/joshsymonds/vada/internal/delivery/scheduling/fleet"
-	"github.com/joshsymonds/vada/internal/delivery/scheduling/reuse"
 	"github.com/joshsymonds/vada/internal/delivery/scheduling/transport"
 	v1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
 )
@@ -87,15 +86,10 @@ func replayJoin(t *testing.T) (*captureFixture, *order, *order) {
 	t.Helper()
 	ctx := t.Context()
 	f := scheduledPair(t, &v1.SchedulingPolicy{BudgetMicros: new(int64(100))})
-	f.closeSharing(ctx)
-	store, err := reuse.Open(filepath.Join(f.root, "results"), legacySharing{sharing{f.Controller}}, reuse.Options{
-		Now: f.now, Retain: keepResults, History: keepReceipts, MaxBytes: resultBytes, MaxAttempts: resultCount,
-	})
-	replayCheck(t, err)
-	f.shared = store
+	f.openLegacySharing(t)
 	schedule := &v1.Schedule{Cpus: 1, MemoryMib: 512, Seconds: 60, Reuse: true}
 	argv := []string{"true"}
-	_, err = f.capture(ctx, f.Controller, engineer, "producer", &v1.Capture{Argv: argv, Schedule: schedule})
+	_, err := f.capture(ctx, f.Controller, engineer, "producer", &v1.Capture{Argv: argv, Schedule: schedule})
 	replayCheck(t, err)
 	s := f.state(t)
 	plan, err := f.planSession(ctx, "@run-subscriber", "actor", f.host, f.repo,
