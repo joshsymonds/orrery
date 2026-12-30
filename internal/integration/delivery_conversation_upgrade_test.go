@@ -192,13 +192,17 @@ func (f *probeFleet) conversationRelease(t *testing.T, publish bool) {
 	}
 	ship := f.role(t, id, "Shipper", "discover")
 	inspect := upgradeCapture(t, ship, "source", true, "git rev-parse HEAD")
-	if strings.TrimSpace(inspect.Observation.Evidence.Text) != rev || len(inspect.Attempt.GetDeliveryMandates()) == 0 {
+	if strings.TrimSpace(inspect.Observation.Evidence.Text) != rev ||
+		!slices.Equal(inspect.Attempt.GetDeliveryMandates(), []string{"list/record-list"}) {
 		t.Fatal("START did not authorize discovery on the accepted revision", inspect)
 	}
 	f.admitUpgrade(t, ship, "service:list")
 	f.rolloutList(t, ship, rev)
 	ship.finish(t, "released", "Installed list")
-	f.await(t, id, func(s *v1.Design) bool { return len(s.Releases) == 1 && s.Releases[0].Released })
+	// Confirmation can mark the Release before the Shipper has returned.
+	if s := f.returned(t, ship.Session); len(s.Releases) != 1 || !s.Releases[0].Released {
+		t.Fatal("Shipper returned without releasing the list", s.Releases)
+	}
 	d.act(t, "done", "fulfill", fields{"releases": []string{"fixed"}, "explanation": "Verified list"})
 	if s := f.design(t, id); s.Delivered == nil || !s.Scope.GetReleased() || len(s.Scope.Outstanding) != 0 {
 		t.Fatal("missing fulfillment after confirmed rollout", s)
@@ -212,8 +216,7 @@ func (f *probeFleet) rolloutList(t *testing.T, ship *deliveryPeer, rev string) {
 	writes := filepath.Join(f.root, "writes")
 	const push = `echo push >>"$2"; git push "$1" HEAD:refs/heads/main`
 	r := upgradeCapture(t, ship, "push", false, push, remote, writes)
-	if r.Observation.Revision != rev || len(r.Attempt.DeliveryMandates) == 0 ||
-		slices.Contains(r.Attempt.DeliveryMandates, "bootstrap/upgrade") {
+	if r.Observation.Revision != rev || !slices.Equal(r.Attempt.DeliveryMandates, []string{"list/record-list"}) {
 		t.Fatal("unexpected publication inputs", r)
 	}
 	killVadad(t, f.controller)

@@ -9,4 +9,4 @@ trap 'rm -rf -- "$root"' EXIT
 mkdir "$root/src" "$root/bin"
 git archive "$previous" | tar -x -C "$root/src"
 (cd "$root/src" && go build -o "$root/bin/" ./cmd/vada ./cmd/vadad)
-DELIVERY_PREVIOUS_PACKAGE="$root" go test -count=1 -v -run '^TestConversationAfterUpgrade$' ./internal/integration
+DELIVERY_PREVIOUS_PACKAGE="$root" go test -count=1 -timeout=2m -v -run '^TestConversationAfterUpgrade$' ./internal/integration
