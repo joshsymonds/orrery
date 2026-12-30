@@ -76,7 +76,7 @@
   overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin;
   font: 17px/1.55 var(--v-sans); --vada-type-body: 17px/1.55 var(--v-sans);
 }
-.fw-thread .reader .t { display: block; margin: 0; }
+.fw-thread .reader .t { display: block; margin: 0; font: inherit; }
 .fw-thread .reader .t > .gut, .fw-thread .reader .you:not(.pending) > .head { display: none; }
 .fw-thread .reader .t > .body { padding: 0; font: inherit; }
 .fw-thread .reader .body .block.you {
@@ -92,7 +92,7 @@
 .field-workspace .fw-thread .read .fw-jump .jump-latest {
   position: absolute; bottom: 0; background: var(--v-raised); color: var(--v-fg);
 }
-.fw-thread .send { max-height: 62%; overflow: auto; flex: none; }
+.fw-thread .send { max-height: 62%; overflow: auto; flex: none; padding: 4px; margin: -4px; }
 .fw-thread .dock-box {
   margin: 0; border: 1px solid var(--v-line); padding: 12px; border-radius: 15px;
   background: var(--v-raised); box-shadow: var(--v-shadow);
@@ -121,7 +121,7 @@
   .fw-thread .read { padding: 0 12px 12px; gap: 14px; }
   .fw-thread .dock-box { padding: 8px; }
   .fw-thread .dock-input textarea { font-size: 16px; min-height: 42px; }
-  .fw-thread .read > .reader { font-size: 16px; padding-top: 22px; }
+  .fw-thread .read > .reader { font-size: 16px; --vada-type-body: 16px/1.55 var(--v-sans); padding-top: 22px; }
   .fw-thread .reader .body > .reply { padding-left: 42px; margin: 20px 0 28px; }
 }
 @media(max-height:450px) {

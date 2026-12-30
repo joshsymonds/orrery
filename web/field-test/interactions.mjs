@@ -150,6 +150,8 @@ export async function interactions({page, go, width, height, log, rows, question
   steps.push("long transcript retains its older reading position across cycling and reload");
   await go(tab("Starling"));
   await active("director-0");
+  // Wait for the authorized watch to arrive before measuring the next navigation.
+  await selected.getByText(transcripts.get("director-0").answer,{exact:true}).waitFor();
   rows.find(row => row.id === "director-0").directorDesignIds = [];
   const watchCount = log.length;
   await page.reload();
