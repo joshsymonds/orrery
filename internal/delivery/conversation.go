@@ -319,6 +319,9 @@ func (c *Controller) sessionInstruction(
 	if seq <= s.record.InstructionSeq {
 		return "", stale("owner message already recorded for this Design")
 	}
+	// Recheck the same owner turn in the transaction that commits the
+	// decision, including after checkout retention or policy discovery.
+	s.ownerPrompt = &store.DeliveryInstruction{Session: actor, Seq: seq}
 	s.record.InstructionSeq = seq
 	// Don't uncover an older private message once this prompt is consumed.
 	if h := s.lastOwnerAction(); h.GetCause() == ownerMessageCause {

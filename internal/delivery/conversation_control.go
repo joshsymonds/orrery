@@ -10,7 +10,6 @@ import (
 	"github.com/joshsymonds/vada/internal/delivery/knowledge"
 	"github.com/joshsymonds/vada/internal/delivery/ownerintent"
 	v1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
-	"github.com/joshsymonds/vada/internal/store"
 )
 
 // conversationControl runs inside the same gate as submission and private
@@ -38,7 +37,6 @@ func (c *Controller) conversationControl(
 	if _, err := c.sessionInstruction(ctx, s, actor, words, false, false); err != nil {
 		return err
 	}
-	s.ownerPrompt = &store.DeliveryInstruction{Session: actor, Seq: s.record.InstructionSeq}
 	// Refer back to the original message without copying possibly sensitive
 	// text into the Design. Environment detail remains a check version.
 	c.history(s, actor, m.OperationId, "owner instruction",
