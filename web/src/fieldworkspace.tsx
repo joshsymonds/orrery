@@ -192,12 +192,15 @@ function Workspace({app,desktop,source,leave,scope,status,refresh}: Inputs & {sc
   const browsing = !selected || !!pick;
   const homeKeyForWindow = "vada.field.active."+localScope;
   const [chosen,choose] = useState<Home | undefined>(() => {
-    if (source) return source;
+    if (source && recall(homeKeyForWindow+".from") !== JSON.stringify(source)) return source;
     try {
       const saved = JSON.parse(recall(homeKeyForWindow) ?? "null");
       if (saved) return projects.get(saved.id)?.targets.find(t => t.host === saved.host && t.dir === saved.dir);
     } catch { /* Use a current project. */ }
   });
+  useLayoutEffect(() => {
+    if (source) remember(homeKeyForWindow+".from",JSON.stringify(source));
+  },[source,homeKeyForWindow]);
   const requested = draft?.project ?? thread?.home.id ?? chosen?.id;
   const project = projects.get(requested ?? "") ?? (!selected ? [...projects.values()][0] : undefined);
   const targets = project?.targets ?? [];

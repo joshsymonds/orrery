@@ -1,5 +1,6 @@
 // Drive the production bundle against deterministic Connect responses. Keep
 // these image fixtures separate from the isolated receiving-peer proof.
+import { interactions } from "./interactions.mjs";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
@@ -72,6 +73,10 @@ function fixture() {
         {id:"gpt-6-sol",name:"GPT-6 Sol"},{id:"gpt-6-sol+daybreak",name:"GPT-6 Sol + Daybreak",preset:true}]}]});
       case "Control/Start": {
         log.push({start:input});
+        if (input.prompt === "No send on close") {
+          res.writeHead(400,{"Content-Type":"application/json"});
+          return res.end(JSON.stringify({code:"invalid_argument",message:"Choose another directory"}));
+        }
         if (!transcripts.has(input.id)) add(input.id,input.prompt,input.prompt,replies[rows.length-3]);
         return send({id:input.id});
       }
@@ -79,7 +84,7 @@ function fixture() {
     }
     send({});
   });
-  return {server, log};
+  return {server, log, rows};
 }
 
 const browser = await chromium.launch({executablePath:process.env.CHROMIUM || "/run/current-system/sw/bin/chromium",args:["--disable-gpu"]});
@@ -90,7 +95,7 @@ try {
     const mobile = width < 760;
     const path = join(destination,profile);
     await mkdir(path,{recursive:true});
-    const {server,log} = fixture();
+    const {server,log,rows} = fixture();
     await new Promise(resolve => server.listen(0,"127.0.0.1",resolve));
     const page = await browser.newPage({viewport:{width,height},colorScheme,deviceScaleFactor:1,locale:"en-US",
       timezoneId:"UTC",reducedMotion:"reduce",isMobile:mobile,hasTouch:mobile});
@@ -109,6 +114,8 @@ try {
     try {
       await page.goto("http://127.0.0.1:"+server.address().port+"/");
       await page.locator(".inbox .row").first().waitFor();
+      assert.equal(await page.locator(".field-workspace").count(),0);
+      if (!mobile) await page.locator(".app .reply:not([hidden]) textarea").first().fill("Inbox draft");
       await go(".field-entry");
       const field = () => go(".ft-field");
       const message = page.locator(".fw-thread:visible textarea");
@@ -163,9 +170,10 @@ try {
       assert.equal(starts.length,2);
       assert.deepEqual([starts[0].start.host,starts[0].start.dir,starts[0].start.harness,starts[0].start.model],
         [host,dir,"codex","gpt-6-sol+daybreak"]);
+      const steps = await interactions({page,go,width,height,log,rows,question});
       assert.ok(!log.some(e => e.unexpected));
       assert.deepEqual(issues,[]);
-      await writeFile(join(path,"trace.json"),JSON.stringify({revision,browser:browser.version(),width,height,colorScheme,log},null,2));
+      await writeFile(join(path,"trace.json"),JSON.stringify({revision,browser:browser.version(),width,height,colorScheme,steps,log},null,2));
       console.log(profile, "11 screens", browser.version(), revision);
     } catch (error) {
       console.error((await page.locator("body").innerText()).slice(-700),log);
