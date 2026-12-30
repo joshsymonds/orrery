@@ -16,14 +16,7 @@ import (
 // including requests that the tool schema may have refused before dispatch.
 func (d *deliveryPeer) relayControl(t *testing.T, procedure string, input fields, allow bool) {
 	t.Helper()
-	const call = `import http.client, os, socket, sys
-c = http.client.HTTPConnection("localhost")
-c.sock = socket.socket(socket.AF_UNIX)
-c.sock.connect(os.path.join(os.path.dirname(os.environ["VADA_SOCKET"]), "sessions.sock"))
-c.request("POST",sys.argv[1],sys.stdin.buffer.read(),{"Content-Type":"application/json",
-    "Connect-Protocol-Version":"1","Vada-Session":os.environ["VADA_SESSION"]})
-print(c.getresponse().read().decode())`
-	raw := d.run(t, fields{"argv": []string{"python3", "-c", call, procedure}, "input": input}, true)
+	raw := d.run(t, fields{"relay": procedure, "input": input}, true)
 	var reply struct {
 		Code    string
 		Version string
