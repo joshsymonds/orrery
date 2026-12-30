@@ -44,7 +44,10 @@ func amendRoutes(m *v1.DesignSubmission, a *v1.AgreeRequest) error {
 	}
 	a.Publication = publicationRequired
 	a.Destinations = slices.Clone(m.Destinations)
-	if a.DeliveryBounds.GetDestinationsAreAudience() {
+	if b := a.DeliveryBounds; b.GetDestinationsAreAudience() && !sameDestinations(b.Destinations, m.Destinations) {
+		if m.Audience != "" {
+			return invalid("resolve the replacement destinations with the stated audience")
+		}
 		// An explicit replacement changes the derived audience too.
 		a.Audience = ""
 	}

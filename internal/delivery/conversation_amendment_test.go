@@ -218,10 +218,16 @@ func TestLegacyAudienceAfterAgreement(t *testing.T) {
 	if y.state("list").mandate() != nil {
 		t.Fatal("excluded east still owed under a west-only mandate")
 	}
-	start.OperationId, start.OwnerInstruction = "narrow", "Start for service:west only."
-	start.Destinations = []string{"service:west"}
+	start.OperationId, start.OwnerInstruction = "both", "Keep both services and use service:west."
+	start.Audience, start.Destinations = r.Audience, []string{"service:west"}
 	y.ownerDecision(start)
-	if got, err := y.recordDecision(start); err != nil || got.Mandate != "list/narrow" || got.Audience != "service:west" ||
+	_, err = y.recordDecision(start)
+	refusedWith(t, err, "audience")
+	start.OperationId, start.OwnerInstruction = "narrow", "Start for service:west only."
+	start.Audience = ""
+	y.ownerDecision(start)
+	got, err := y.recordDecision(start)
+	if err != nil || got.Mandate != "list/narrow" || got.Audience != "service:west" ||
 		!slices.Equal(got.DeliveryBounds.GetDestinations(), start.Destinations) {
 		t.Fatalf("owner narrowed the audience: %v %v", got, err)
 	}

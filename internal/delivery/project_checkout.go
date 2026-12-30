@@ -56,18 +56,8 @@ func (c *Controller) checkSubmissionCheckout(
 		return nil
 	}
 	id := workspace.CheckoutID(a.Repository)
-	if s.Generation > 0 && a.Repository == s.agreement().Repository {
-		// Before registration was recorded, the saved source profile
-		// can still establish that this is the agreed checkout.
-		prior := s.record.AgreementCheckoutId
-		if prior == "" && s.Environment != nil {
-			if _, err := c.currentProfile(ctx, s); err == nil {
-				prior = id
-			}
-		}
-		if id == "" || id != prior {
-			return stale("restore the agreed checkout or use a new Design for a different repository")
-		}
+	if s.Generation > 0 && a.Repository == s.agreement().Repository && !c.agreedCheckout(ctx, s, id) {
+		return stale("restore the agreed checkout or use a new Design for a different repository")
 	}
 	if s.Draft.GetRepository() == a.Repository && (id == "" || id != s.record.DraftCheckoutId) {
 		if m.Repository == "" {
@@ -85,6 +75,22 @@ func (c *Controller) checkSubmissionCheckout(
 		s.record.AgreementCheckoutId = id
 	}
 	return nil
+}
+
+func (c *Controller) agreedCheckout(ctx context.Context, s *state, id string) bool {
+	if id == "" {
+		return false
+	}
+	if prior := s.record.AgreementCheckoutId; prior != "" {
+		return prior == id
+	}
+	// Before registration was recorded, the saved source profile
+	// can still establish that this is the agreed checkout.
+	if s.Environment == nil {
+		return false
+	}
+	_, err := c.currentProfile(ctx, s)
+	return err == nil
 }
 
 // A Design needs reachable Git history for assembly, Review and Release.
