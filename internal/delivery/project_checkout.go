@@ -157,7 +157,14 @@ func (c *Controller) configureCheckout(ctx context.Context, s *state, previous s
 	}
 	recipe := config.recipe()
 	recipe.ApprovedRevision = a.Base
-	if prior := c.sourceProfile(sourceKey(s.Environment)); prior != nil && prior.FromCheckout {
+	// The checkout supplies activation and scheduling. Direct command and
+	// binding destinations are owner decisions independent of that file.
+	prior := c.sourceProfile(sourceKey(s.Environment))
+	if prior != nil && (prior.FromCheckout || prior.FromHost) {
+		recipe.CommandHosts = prior.Public.Recipe.CommandHosts
+		recipe.BindingHosts = prior.Public.Recipe.BindingHosts
+	}
+	if prior != nil && prior.FromCheckout {
 		var next profile
 		if failure := next.pinInputs(ctx, a.Repository, recipe); failure != nil {
 			return failure

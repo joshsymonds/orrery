@@ -7,6 +7,9 @@ import (
 	"strings"
 	"testing"
 
+	"google.golang.org/protobuf/proto"
+
+	v1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
 	"github.com/joshsymonds/vada/internal/gen/vada/engine/v1/enginev1connect"
 	"github.com/joshsymonds/vada/internal/protocol"
 )
@@ -69,6 +72,17 @@ func TestConversationDesignTools(t *testing.T) {
 		if mcp.isError || cli.code != exitOK || cli.stdout != mcp.text+"\n" || len(calls) != 1 ||
 			calls[0].path != tc.procedure || !slices.Equal(rpcKeys(calls), rpcKeys(cliCalls)) {
 			t.Errorf("%s MCP %+v, CLI exit %d, calls %v", tc.name, mcp, cli.code, calls)
+		}
+		if tc.name == "delivery_control" && len(calls) == 1 {
+			want := &v1.ControlRequest{
+				DesignId: "list", OperationId: "hold", Generation: 2,
+				ExpectedVersion: 8, OwnerInstruction: "Pause list",
+				Action: &v1.ControlRequest_Execution{Execution: v1.ExecutionIntent_EXECUTION_INTENT_PAUSED},
+			}
+			got := new(v1.ControlRequest)
+			if err := proto.Unmarshal(calls[0].body, got); err != nil || !proto.Equal(got, want) {
+				t.Errorf("delivery_control got %v, %v, want %v", got, err, want)
+			}
 		}
 		for _, call := range slices.Concat(calls, cliCalls) {
 			if call.header.Get(protocol.HeaderSession) != "conversation" ||

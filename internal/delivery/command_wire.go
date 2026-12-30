@@ -11,12 +11,13 @@ import (
 )
 
 const (
-	reserveCommand = fleet.CommandOperation_COMMAND_OPERATION_RESERVE
-	stageCommand   = fleet.CommandOperation_COMMAND_OPERATION_STAGE
-	probeCommand   = fleet.CommandOperation_COMMAND_OPERATION_PROBE
-	waitCommand    = fleet.CommandOperation_COMMAND_OPERATION_WAIT
-	cancelCommand  = fleet.CommandOperation_COMMAND_OPERATION_CANCEL
-	cleanCommand   = fleet.CommandOperation_COMMAND_OPERATION_CLEAN
+	reserveCommand  = fleet.CommandOperation_COMMAND_OPERATION_RESERVE
+	stageCommand    = fleet.CommandOperation_COMMAND_OPERATION_STAGE
+	probeCommand    = fleet.CommandOperation_COMMAND_OPERATION_PROBE
+	waitCommand     = fleet.CommandOperation_COMMAND_OPERATION_WAIT
+	cancelCommand   = fleet.CommandOperation_COMMAND_OPERATION_CANCEL
+	withdrawCommand = fleet.CommandOperation_COMMAND_OPERATION_WITHDRAW
+	cleanCommand    = fleet.CommandOperation_COMMAND_OPERATION_CLEAN
 )
 
 func encodeSource(s transport.Source) *fleet.CommandSource {

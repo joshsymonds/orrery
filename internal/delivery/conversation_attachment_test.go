@@ -35,7 +35,7 @@ func TestConversationControlUnbound(t *testing.T) {
 			t.Fatal("exposed a Design", words)
 		}
 	}
-	r := f.instructionRequest(t, "attach", "Attach Design example to this conversation")
+	r := f.instructionRequest(t, "attach", "Attach Design example to this conversation, please.")
 	r.Msg.Action = &v1.ControlRequest_DirectorSession{DirectorSession: controlSession}
 	if list, err := read("", ""); err != nil || len(list.Designs) != 0 {
 		t.Fatal("enumerated private Designs", list, err)
@@ -134,5 +134,81 @@ func TestConversationControlCompetingOrigins(t *testing.T) {
 	if (first == nil) == (err == nil) || after.record.Conversation != winner || after.DirectorSession != winner ||
 		after.version != s.version+1 {
 		t.Fatal(first, err, after.Design)
+	}
+}
+
+func TestConversationControlUnstartedHandoff(t *testing.T) {
+	f, ctx := controlConversation(t)
+	a := &v1.AgreeRequest{
+		DesignId:    "list",
+		OperationId: "agree",
+		Repository:  f.repo,
+		Base:        f.base,
+		Intent:      "List",
+		Blueprints:  []*v1.Blueprint{{Id: "empty", Expected: "Show []"}},
+	}
+	s, err := f.load(ctx, a.DesignId)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = f.applyAgreement(ctx, s, a); err != nil {
+		t.Fatal(err)
+	}
+	if err = f.save(ctx, s); err != nil {
+		t.Fatal(err)
+	}
+	r := f.instructionRequest(t, "handoff", "Attach Design list to this conversation.")
+	r.Msg.DesignId, r.Msg.ExpectedVersion = s.id, s.version
+	r.Msg.Action = &v1.ControlRequest_DirectorSession{DirectorSession: controlSession}
+	read := connect.NewRequest(&v1.ReadDesignRequest{DesignId: s.id, Part: handoffPart})
+	read.Header().Set(protocol.HeaderSession, controlSession)
+	if _, err = f.ReadDesign(ctx, read); err != nil {
+		t.Fatal(err)
+	}
+	original := s.record.AgreementCheckoutId
+	s.record.AgreementCheckoutId = ""
+	if f.attachable(ctx, s, controlSession, r.Msg.OwnerInstruction) {
+		t.Fatal("attached legacy agreement by path alone")
+	}
+	s.record.AgreementCheckoutId = original
+	if err = os.Rename(f.repo+"/.git", f.repo+"/saved"); err != nil {
+		t.Fatal(err)
+	}
+	if err = os.Mkdir(f.repo+"/.git", 0700); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = f.Control(ctx, r); err == nil {
+		t.Fatal("attached replacement checkout")
+	}
+	if err = os.Remove(f.repo + "/.git"); err != nil {
+		t.Fatal(err)
+	}
+	if err = os.Rename(f.repo+"/saved", f.repo+"/.git"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = f.restarted().Control(ctx, r); err != nil {
+		t.Fatal(err)
+	}
+	after, err := f.load(ctx, s.id)
+	if err != nil || after.Execution != paused || after.DirectorSession != controlSession ||
+		after.agreement().AuthorizeWork ||
+		after.Environment != nil {
+		t.Fatal("handoff changed execution inputs or authority", err)
+	}
+}
+
+func TestHandoffNamesOneDesign(t *testing.T) {
+	t.Parallel()
+	for _, words := range []string{
+		"Attach Design other here and inspect list",
+		"Transfer Design list from this conversation to the other one",
+		"Attach Design list or Design other here",
+	} {
+		if explicitHandoff(words, "list", controlSession) {
+			t.Error("ambiguous target", words)
+		}
+	}
+	if !explicitHandoff("For Design list, please take over here.", "list", controlSession) {
+		t.Error("named handoff must not depend on word order")
 	}
 }

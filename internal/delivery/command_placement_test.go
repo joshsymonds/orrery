@@ -585,3 +585,25 @@ func TestDefaultSessionHost(t *testing.T) {
 		t.Fatalf("default host: %v, %v", got, err)
 	}
 }
+
+func TestDirectWithdrawalKeepsAcceptedWorker(t *testing.T) {
+	ctx := t.Context()
+	dir := t.TempDir()
+	if err := persist(filepath.Join(dir, "request"), job{}); err != nil {
+		t.Fatal(err)
+	}
+	lock, err := holder.Lock(filepath.Join(dir, "lock"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lock.Close()
+	if err = withdrawNode(ctx, dir, false); !errors.Is(err, holder.ErrLocked) {
+		t.Fatal("uncertain launch", err)
+	}
+	if err = mark(dir, "accepted"); err != nil {
+		t.Fatal(err)
+	}
+	if err = withdrawNode(ctx, dir, false); err != nil || exists(dir, cancelFile) {
+		t.Fatal("stopped active command", err)
+	}
+}

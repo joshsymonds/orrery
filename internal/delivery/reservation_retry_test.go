@@ -23,7 +23,7 @@ func TestLostReservationWithdrawal(t *testing.T) {
 			reprobed.Store(true)
 		}
 		answer, err := idleNode(ctx, root, scope, q)
-		if err == nil && q.Operation == cancelCommand && withdrawn.CompareAndSwap(nil, &q.Execution) {
+		if err == nil && q.Operation == withdrawCommand && withdrawn.CompareAndSwap(nil, &q.Execution) {
 			if !exists(filepath.Join(root, "delivery", "commands", q.Execution), "cancel") || answer.Acknowledged != 0 {
 				t.Error("expected durable cancellation before acceptance")
 			}

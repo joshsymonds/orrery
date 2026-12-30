@@ -13,6 +13,7 @@ import (
 const (
 	commandHostsOnly = "command-hosts"
 	bindingHostsOnly = "binding-hosts"
+	revokeHosts      = "revoke-hosts"
 )
 
 // Edit the current grant, never restore a stale snapshot or reread local
@@ -39,10 +40,6 @@ func (c *Controller) conversationEnvironment(ctx context.Context, s *state, m *v
 	if failure := c.checkConversationHosts(m.OwnerInstruction, r); failure != nil {
 		return failure
 	}
-	// Explicit approval replaces automatic discovery. Carry prior trusted
-	// sets only if retainTrust establishes the grants are equivalent.
-	p.FromHost, p.FromCheckout, p.Approved = false, false, nil
-	p.Public.Provenance = sourceApproval
 	if failure := p.editRecipe(ctx, s.agreement(), m); failure != nil {
 		return failure
 	}
@@ -52,9 +49,13 @@ func (c *Controller) conversationEnvironment(ctx context.Context, s *state, m *v
 func (p *profile) editRecipe(ctx context.Context, agreement *v1.AgreeRequest, m *v1.ControlRequest) error {
 	r := m.GetEnvironment()
 	current := p.Public.Recipe
-	if r.Activate == commandHostsOnly || r.Activate == bindingHostsOnly {
+	switch r.Activate {
+	case commandHostsOnly, bindingHostsOnly, revokeHosts:
 		return replaceHosts(current, r)
 	}
+	// Only activation approval supersedes automatic input discovery.
+	p.FromHost, p.FromCheckout, p.Approved = false, false, nil
+	p.Public.Provenance = sourceApproval
 	if r.ApprovedRevision == "" {
 		r.ApprovedRevision = agreement.Base
 	}
@@ -83,6 +84,9 @@ func (c *Controller) checkConversationHosts(words string, r *v1.ProjectRecipe) e
 		if host == "" || !ownerintent.Names(words, host) {
 			return denied("name each destination host in the owner instruction")
 		}
+		if r.Activate == revokeHosts {
+			continue // A removed node may no longer be reachable or configured.
+		}
 		if _, err := c.placementFiles(host); err != nil {
 			return invalid(err.Error())
 		}
@@ -92,9 +96,18 @@ func (c *Controller) checkConversationHosts(words string, r *v1.ProjectRecipe) e
 
 func replaceHosts(current, r *v1.ProjectRecipe) error {
 	only := &v1.ProjectRecipe{Activate: r.Activate}
-	if r.Activate == commandHostsOnly {
+	switch r.Activate {
+	case revokeHosts:
+		only.CommandHosts, only.BindingHosts = r.CommandHosts, r.BindingHosts
+		if !proto.Equal(only, r) || len(r.CommandHosts)+len(r.BindingHosts) == 0 {
+			return invalid("supply only the hosts to remove from each list")
+		}
+		current.CommandHosts = withoutHosts(current.CommandHosts, r.CommandHosts)
+		current.BindingHosts = withoutHosts(current.BindingHosts, r.BindingHosts)
+		return nil
+	case commandHostsOnly:
 		only.CommandHosts = r.CommandHosts
-	} else {
+	default:
 		only.BindingHosts = r.BindingHosts
 	}
 	if !proto.Equal(only, r) {
@@ -106,4 +119,8 @@ func replaceHosts(current, r *v1.ProjectRecipe) error {
 		current.BindingHosts = r.BindingHosts
 	}
 	return nil
+}
+
+func withoutHosts(hosts, removed []string) []string {
+	return slices.DeleteFunc(hosts, func(host string) bool { return slices.Contains(removed, host) })
 }

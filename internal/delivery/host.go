@@ -214,8 +214,8 @@ func (j *job) carryOut(ctx context.Context, clk clock.Clock, dir string) error {
 			return persist(filepath.Join(dir, "receipt"), j.failure(clk, err.Error()))
 		}
 		ack = clk.Now().UnixMilli()
-		if err := persist(filepath.Join(dir, "launch"), ack); err != nil {
-			return err
+		if err := recordLaunch(ctx, dir, ack); err != nil {
+			return persist(filepath.Join(dir, "receipt"), j.failure(clk, err.Error()))
 		}
 	}
 	result := j.execute(ctx, clk)
@@ -345,7 +345,7 @@ func (c *Controller) follow(ctx context.Context, s *state, a *v1.CommandAttempt)
 	}
 	id, key, execution, host := s.id, a.Id, a.Execution, a.Host
 	c.wg.Go(func() {
-		result, err := c.watch(ctx, dir, execution, host)
+		result, err := c.watchDesign(ctx, dir, execution, host, id)
 		gate := c.gate(id)
 		gate.Lock()
 		defer gate.Unlock()

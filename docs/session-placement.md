@@ -16,7 +16,9 @@ existing schedules keep their selections.
 Ask in the conversation, for example “Move this conversation to builder.” The conversation calls
 `session_inspect` and then `session_move` with its own ID, `host`, `expectedGeneration`, a stable
 `operation` and the latest direct owner message verbatim as `ownerInstruction`. Name the destination
-and any harness or model changes. The session and host are authenticated. A quoted instruction, a
+and any harness or model changes in the instruction itself. A separate question can accompany the
+move, but names appearing only in the question cannot select a destination.
+The session and host are authenticated. A quoted instruction, a
 different session, a changed request on retry or another move from that same message is refused.
 After an interrupted response inspect the actual and desired placement before requesting anything else.
 

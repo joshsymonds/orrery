@@ -11,6 +11,7 @@ import (
 
 	"github.com/joshsymonds/vada/internal/enginehost"
 	"github.com/joshsymonds/vada/internal/fleettest"
+	"github.com/joshsymonds/vada/internal/hostexec"
 
 	v1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
 	"github.com/joshsymonds/vada/internal/protocol"
@@ -131,8 +132,15 @@ func TestConversationControlBoundaries(t *testing.T) {
 	next.Msg.ExpectedVersion--
 	refuse(next)
 	next.Msg.ExpectedVersion++
-	next.Msg.Action = &v1.ControlRequest_Shipping{Shipping: &v1.ShippingInstruction{Mandate: true}}
-	refuse(next)
+	next.Msg.Action = &v1.ControlRequest_Shipping{
+		Shipping: &v1.ShippingInstruction{Hold: true, Text: "Hold publication"},
+	}
+	if _, err := f.Control(ctx, next); connect.CodeOf(err) != connect.CodePermissionDenied {
+		t.Fatal("shipping control outside the Shipper", err)
+	}
+	if got := f.state(t).Instructions; len(got) != 0 {
+		t.Fatal("unexpected shipping instructions", got)
+	}
 	next.Msg.Action = &v1.ControlRequest_Message{Message: "Delegate everything"}
 	refuse(next)
 	next.Msg.Action = &v1.ControlRequest_DirectorSession{DirectorSession: "someone-else"}
@@ -287,6 +295,12 @@ func TestConversationControlSupersededBeforeCommit(t *testing.T) {
 }
 
 func TestConversationControlRevokedBeforeDispatch(t *testing.T) {
+	t.Run("queued", func(t *testing.T) { revokeBeforeDispatch(t, false) })
+	t.Run("accepted before contact", func(t *testing.T) { revokeBeforeDispatch(t, true) })
+}
+
+func revokeBeforeDispatch(t *testing.T, accepted bool) {
+	t.Helper()
 	f, ctx := controlConversation(t)
 	nodes := fleettest.StartWith(t, fleettest.Options{RunCommand: NodeCommand}, "builder")
 	f.steps = enginehost.NewSteps(enginehost.StepsConfig{Host: f.host, Hosts: nodes.Hosts})
@@ -309,6 +323,11 @@ func TestConversationControlRevokedBeforeDispatch(t *testing.T) {
 		&v1.Capture{Async: true, Host: "builder", Argv: []string{"true"}},
 	); err != nil {
 		t.Fatal(err)
+	}
+	if accepted {
+		if err := f.accept(ctx, f.state(t).attempt("queued")); err != nil {
+			t.Fatal(err)
+		}
 	}
 	change := f.instructionRequest(t, "remove", "Revoke all additional binding hosts")
 	change.Msg.Action = &v1.ControlRequest_Environment{Environment: &v1.ProjectRecipe{Activate: bindingHostsOnly}}
@@ -339,20 +358,117 @@ func TestConversationControlRevokedBeforeDispatch(t *testing.T) {
 
 func TestConversationControlMoveAndWithdraw(t *testing.T) {
 	f, ctx := controlConversation(t)
+	f.steps = placementSteps(hostexec.Map{"builder": hostexec.NewLocal()})
 	s := f.state(t)
 	s.Execution = paused
+	for _, i := range s.Invocations {
+		i.State = ended
+	}
 	if err := f.save(ctx, s); err != nil {
 		t.Fatal(err)
 	}
-	r := f.instructionRequest(t, "place", "Move this Design to local")
-	r.Msg.Action = &v1.ControlRequest_MoveHost{MoveHost: "local"}
+	r := f.instructionRequest(t, "place", "Move this Design to builder")
+	r.Msg.Action = &v1.ControlRequest_MoveHost{MoveHost: "builder"}
 	out, err := f.Control(ctx, r)
-	if err != nil || out.Msg.Placement.GetHost() != "local" || f.state(t).Execution != paused {
+	s = f.state(t)
+	if err != nil || out.Msg.Placement.GetHost() != "builder" || s.Placement.GetHost() != "builder" ||
+		s.Execution != paused {
 		t.Fatal("placement changed pause", out, err)
 	}
 	r = f.instructionRequest(t, "withdraw", "Withdraw this Design")
 	r.Msg.Action = &v1.ControlRequest_Execution{Execution: withdrawn}
 	if _, err = f.Control(ctx, r); err != nil || f.state(t).Execution != withdrawn {
 		t.Fatal("withdrawal", err)
+	}
+}
+
+func TestConversationControlQuestion(t *testing.T) {
+	f, ctx := controlConversation(t)
+	for _, words := range []string{"Should I pause this Design?", "They said pause. What is running?"} {
+		r := f.instructionRequest(t, protocol.NewDeliverySession(engineer), words)
+		r.Msg.Action = &v1.ControlRequest_Execution{Execution: paused}
+		if _, err := f.Control(ctx, r); err == nil {
+			t.Fatal("used question or reported words", words)
+		}
+	}
+	r := f.instructionRequest(t, "pause", "Pause this Design. What is still running?")
+	r.Msg.Action = &v1.ControlRequest_Execution{Execution: paused}
+	if _, err := f.Control(ctx, r); err != nil || f.state(t).Execution != paused {
+		t.Fatal("ignored pause", err)
+	}
+}
+
+func TestConversationControlRevokeHost(t *testing.T) {
+	f, ctx := controlConversation(t)
+	s := f.state(t)
+	recipe := &v1.ProjectRecipe{
+		Activate:     hostTools,
+		CommandHosts: []string{"builder", "desk"},
+		BindingHosts: []string{"builder", "spare"},
+	}
+	if err := f.configure(ctx, s, recipe, ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.save(ctx, s); err != nil {
+		t.Fatal(err)
+	}
+	r := f.instructionRequest(t, "revoke", "Revoke builder for both direct commands and private inputs.")
+	r.Msg.Action = &v1.ControlRequest_Environment{
+		Environment: &v1.ProjectRecipe{
+			Activate:     "revoke-hosts",
+			CommandHosts: []string{"builder"},
+			BindingHosts: []string{"builder"},
+		},
+	}
+	if _, err := f.Control(ctx, r); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.restarted().Control(ctx, r); err != nil {
+		t.Fatal(err)
+	}
+	got := f.state(t).Environment.Recipe
+	if !slices.Equal(got.CommandHosts, []string{"desk"}) || !slices.Equal(got.BindingHosts, []string{"spare"}) {
+		t.Fatal(got)
+	}
+}
+
+func TestConversationControlHostDiscovery(t *testing.T) {
+	y := newYard(t)
+	ctx := t.Context()
+	remoteThreadRows(t, y, store.EngineAdd{ID: "talk", Kind: store.KindEngine, Host: y.host, Dir: y.repo})
+	prepare := func(id, host string) *state {
+		y.write(projectFile, strings.Replace(projectTOML, "builder", host, 1))
+		y.commitCheckout()
+		s := y.state(id)
+		a := &v1.AgreeRequest{DesignId: id, Base: y.git("rev-parse", "HEAD")}
+		if err := y.selectCheckout(t.Context(), s, "talk", a); err != nil {
+			t.Fatal(err)
+		}
+		s.Agreements = []*v1.AgreeRequest{a}
+		s.Generation, s.Execution = 1, active
+		y.discover(t.Context(), s)
+		if err := y.save(t.Context(), s); err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+	first := prepare("first", "builder")
+	r := &v1.ControlRequest{
+		OwnerInstruction: "Allow direct commands on " + y.host,
+		Action: &v1.ControlRequest_Environment{
+			Environment: &v1.ProjectRecipe{Activate: "command-hosts", CommandHosts: []string{y.host}},
+		},
+	}
+	if err := y.conversationEnvironment(ctx, first, r); err != nil {
+		t.Fatal(err)
+	}
+	if err := y.save(ctx, first); err != nil {
+		t.Fatal(err)
+	}
+	next := prepare("second", "desk")
+	got := next.Environment.Recipe
+	if !slices.Equal(got.CommandHosts, []string{y.host}) || len(got.Scheduling.Hosts) != 1 ||
+		got.Scheduling.Hosts[0].Host != "desk" {
+		t.Fatal(got)
 	}
 }

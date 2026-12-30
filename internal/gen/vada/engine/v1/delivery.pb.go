@@ -7786,6 +7786,8 @@ type DeliveryRecord struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Local Git registration of an absolute-path draft, independent of the active agreement.
 	DraftCheckoutId string `protobuf:"bytes,44,opt,name=draft_checkout_id,json=draftCheckoutId,proto3" json:"draft_checkout_id,omitempty"`
+	// Original Git registration for an unbound agreement without an execution profile.
+	AgreementCheckoutId string `protobuf:"bytes,45,opt,name=agreement_checkout_id,json=agreementCheckoutId,proto3" json:"agreement_checkout_id,omitempty"`
 	// Substantive state covered by the latest mandatory Director notice.
 	DirectorNoticeDigest []byte `protobuf:"bytes,43,opt,name=director_notice_digest,json=directorNoticeDigest,proto3" json:"director_notice_digest,omitempty"`
 	// Retired historical Candidate command obligations without changing the agreement.
@@ -7854,6 +7856,13 @@ func (*DeliveryRecord) Descriptor() ([]byte, []int) {
 func (x *DeliveryRecord) GetDraftCheckoutId() string {
 	if x != nil {
 		return x.DraftCheckoutId
+	}
+	return ""
+}
+
+func (x *DeliveryRecord) GetAgreementCheckoutId() string {
+	if x != nil {
+		return x.AgreementCheckoutId
 	}
 	return ""
 }
@@ -16381,9 +16390,10 @@ const file_vada_engine_v1_delivery_proto_rawDesc = "" +
 	"\asources\x18\x17 \x03(\v2\x1e.vada.engine.v1.ShippingMemberR\asources\x12<\n" +
 	"\baudience\x18d \x03(\v2 .vada.engine.v1.AudienceDecisionR\baudience\x121\n" +
 	"\x05scope\x18e \x01(\v2\x1b.vada.engine.v1.DesignScopeR\x05scope\x12>\n" +
-	"\tincidents\x18\xb4\x01 \x03(\v2\x1f.vada.engine.v1.ReleaseIncidentR\tincidentsJ\x04\b\x11\x10\x12\"\xef\r\n" +
+	"\tincidents\x18\xb4\x01 \x03(\v2\x1f.vada.engine.v1.ReleaseIncidentR\tincidentsJ\x04\b\x11\x10\x12\"\xa3\x0e\n" +
 	"\x0eDeliveryRecord\x12*\n" +
-	"\x11draft_checkout_id\x18, \x01(\tR\x0fdraftCheckoutId\x124\n" +
+	"\x11draft_checkout_id\x18, \x01(\tR\x0fdraftCheckoutId\x122\n" +
+	"\x15agreement_checkout_id\x18- \x01(\tR\x13agreementCheckoutId\x124\n" +
 	"\x16director_notice_digest\x18+ \x01(\fR\x14directorNoticeDigest\x12%\n" +
 	"\x0echecks_retired\x18* \x01(\bR\rchecksRetired\x12K\n" +
 	"\tconsumers\x18( \x03(\v2-.vada.engine.v1.DeliveryRecord.ConsumersEntryR\tconsumers\x12W\n" +
