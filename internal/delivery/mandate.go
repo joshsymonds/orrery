@@ -89,15 +89,7 @@ func deliveryAttempt(a *v1.CommandAttempt) bool {
 }
 
 func (s *state) deliveryTargets(k *v1.Candidate) []string {
-	var out []string
-	for _, m := range obligation.Members(s.Design) {
-		for _, d := range obligation.Destinations(m) {
-			if obligation.Owes(s.Design, k.Submission.Id, d) && !slices.Contains(out, d) {
-				out = append(out, d)
-			}
-		}
-	}
-	return out
+	return obligation.Targets(s.Design, k.Submission.Id)
 }
 
 func (s *state) resumeDelivery(ctx context.Context) {
@@ -315,11 +307,23 @@ func (s *state) checkDestinations(
 	if len(targets) == 0 {
 		targets = []string{"discovery"}
 	}
+	var allowed map[string]bool
+	if !r.Discovery {
+		allowed = make(map[string]bool)
+		if !s.owesPublication() || !s.closed() {
+			needed := obligation.RequiredDestinations(obligation.Members(s.Design))
+			for _, dest := range s.authority(s.candidate(m.Candidate)) {
+				if needed == nil || needed[dest] {
+					allowed[dest] = true
+				}
+			}
+		}
+	}
 	for _, dest := range targets {
 		if !servesDestination(m, dest) || slices.Contains(r.Dropped, dest) {
 			continue
 		}
-		if !r.Discovery && (!s.needs(dest) || !slices.Contains(s.authority(s.candidate(m.Candidate)), dest)) {
+		if !r.Discovery && !allowed[dest] {
 			return denied(s.id + " no longer authorizes delivery to " + dest)
 		}
 		in := a.lane.terms(a.policy, a.designs, dest, now)
