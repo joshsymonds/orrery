@@ -22,7 +22,7 @@ echo '{"designId":"list","part":"environment"}' | vada delivery inspect
 
 ## Control from the conversation
 
-Ask the originating conversation to inspect the Design and explain open work and blockers.
+Ask the currently bound conversation to inspect the Design and explain open work and blockers.
 Use `delivery_inspect` with `part` set to `index`, `work`, `history`, `environment`, `observations`,
 or `attempt`, `batch` or `pressure` by ID. History associates each control with the calling session
 and operation. A separate entry under that operation identifies the verified owner message by sequence.
@@ -41,10 +41,23 @@ inspect what took effect before continuing.
 | Pause, resume or withdraw | `execution` with `EXECUTION_INTENT_PAUSED`, `EXECUTION_INTENT_ACTIVE` or `EXECUTION_INTENT_WITHDRAWN`. Withdrawal ends the mandate. Resume needs authorized work. |
 | Change the host | `moveHost` with the [named host](placement.md) |
 | Take over from a commissioned Director | `directorSession` with this originating session ID after the old Director finishes or stops |
+| Transfer to another owner conversation | From the current Director, set `directorSession` to the requested chat title or session ID, or `other` for the only other eligible chat. |
 | Replace or retry | `replaceEngineer` by Change ID or `retry` by execution ID after checking the blocker, prior result and what changed |
 | Stop | `stop` by invocation or attempt ID, or `stopBatch` by retry batch ID |
 | Record evidence | `observe` for an attributed report. Use `run_command` for captured output. |
 | Answer a question or clear a notice | `signal` with the event, question ID and answer, or `acknowledge` with the owner notice ID |
+
+For example, tell the current Director “Transfer Design list in this chat, along with its history,
+to the other session.” Both chats must be ordinary owner conversations in the original local
+checkout. The controller checks the checkout and resolves the destination from the verified
+request. If several chats qualify, ask which chat the owner means. A unique title works.
+A source, aside or receipt address cannot supply the Design's destination.
+
+The transfer moves inspection and control together. The new Director receives pending notices
+and waits, including unanswered questions. History records the former session and the resolved
+destination ID. The agreement, execution state, holds and grants stay in place. The former
+session can replay its original receipt. Only a new owner message can authorize a new control
+in the destination.
 
 For a Design without an originating conversation, ask from the original local project checkout,
 for example “Attach Design list to this conversation.” Only for a direct handoff request naming

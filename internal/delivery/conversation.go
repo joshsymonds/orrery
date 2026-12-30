@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"connectrpc.com/connect"
@@ -395,8 +396,8 @@ func (c *Controller) submitAgreement(ctx context.Context, s *state, actor string
 	}, nil, c.now())
 }
 
-// transferDirector runs under the Design gate. The owner names the original
-// conversation explicitly so a stale transfer cannot select a different one.
+// transferDirector runs under the Design gate after the controller checks
+// the selected conversation. Private recovery cannot change a bound origin.
 func (s *state) transferDirector(id string) error {
 	if id == "" || id != s.record.Conversation || protocol.DeliverySession(id) {
 		return invalid("select the originating owner conversation")
@@ -408,6 +409,9 @@ func (s *state) transferDirector(id string) error {
 		if i.Role == director && i.State == running {
 			return stale("let the commissioned Director finish or stop its turn before transfer")
 		}
+	}
+	if s.DirectorSession != "" {
+		s.transferDirectorEvents(s.DirectorSession, id)
 	}
 	s.DirectorSession = id
 	for _, i := range s.Invocations {
@@ -438,14 +442,33 @@ func (s *state) transferBatchNotices(id string) {
 }
 
 func (s *state) transferDirectorEvents(from, id string) {
-	for _, n := range s.Notices {
-		if n.Recipient == from && !n.Acknowledged && n.DeliveredTo == "" {
-			n.Recipient = id
-		}
-	}
+	questions := make(map[string]bool)
 	for _, w := range s.Waits {
-		if w.Recipient == from && !w.Satisfied {
+		if w.Recipient == from && s.awaitingAnswer(w) {
 			w.Recipient = id
 		}
+		if pendingWait(w) && w.GetReason().GetQuestionId() != "" {
+			questions[w.Reason.QuestionId] = true
+		}
+	}
+	// The original question and its reminder represent one obligation.
+	// Transfer the latest notice even if the old Director saw it.
+	for _, n := range slices.Backward(s.Notices) {
+		if n.Recipient != from || n.SupersededBy != 0 || !pendingDirectorNotice(n, questions) {
+			continue
+		}
+		delete(questions, n.QuestionId)
+		n.Recipient, n.DeliveredTo, n.Acknowledged = id, "", false
+	}
+}
+
+func pendingDirectorNotice(n *v1.Notice, questions map[string]bool) bool {
+	switch {
+	case n.Forwarded != nil:
+		return n.SignalPosition == 0
+	case n.QuestionId != "" && strings.HasPrefix(n.Cause, "question "):
+		return questions[n.QuestionId]
+	default:
+		return !n.Acknowledged && n.DeliveredTo == ""
 	}
 }

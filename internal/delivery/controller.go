@@ -115,9 +115,10 @@ type Controller struct {
 type lock struct {
 	// At most one conversation wake per Design is in flight. It never holds
 	// the gate while waiting for a remote session to resume.
-	notifying context.CancelFunc
-	noticeID  string
-	stopTimer func() bool
+	notifying     context.CancelFunc
+	noticeID      string
+	noticeSession string
+	stopTimer     func() bool
 	sync.Mutex
 	changed        chan struct{}
 	wakeDigest     []byte               // last committed input to optional Director waits
@@ -310,7 +311,7 @@ func (c *Controller) commitSnapshot(
 	record *v1.DeliveryRecord,
 	digest []byte,
 ) (result error) {
-	if s.agreementPath != "" && workspace.CheckoutID(s.agreementPath) != s.record.AgreementCheckoutId {
+	if s.agreementPath != "" && workspace.CheckoutID(s.agreementPath) != s.agreementIdentity() {
 		return stale("checkout changed before commit; restore the agreed checkout and retry")
 	}
 	if b := s.publishBranch; b != nil {

@@ -2,6 +2,7 @@ package delivery
 
 import (
 	"context"
+	"slices"
 	"strings"
 
 	"connectrpc.com/connect"
@@ -34,20 +35,37 @@ func (c *Controller) handoffView(
 // The conversation interprets the owner's handoff request. Anchor the
 // reference to one literal Design and recheck identity under the write gate.
 func (c *Controller) attachable(ctx context.Context, s *state, actor, instruction string) bool {
-	if !s.unbound() || !c.handoffInstruction(ctx, s, actor, instruction) {
+	return s.unbound() && c.handoffInstruction(ctx, s, actor, instruction) && c.handoffCheckout(ctx, s, actor)
+}
+
+func (c *Controller) handoffCheckout(ctx context.Context, s *state, actor string) bool {
+	if s.Checkout != nil && s.Checkout.Host != c.host {
 		return false
 	}
 	row, err := c.db.EngineSession(ctx, actor)
 	if err != nil || row.Host != c.host || row.Dir == "" ||
-		s.Checkout != nil && s.Checkout.Host != c.host ||
 		row.Dir != c.approvalDirectory(s.Checkout, s.agreement().Repository) {
 		return false
 	}
+	if s.Checkout != nil && s.Checkout.Repository == s.agreement().Repository {
+		// approvalDirectory verified the original Git registration. Keep
+		// checking it even when the agreement has no execution profile.
+		s.agreementPath = row.Dir
+	}
 	if s.Environment == nil && !s.agreement().AuthorizeWork {
-		id := s.record.AgreementCheckoutId
+		s.agreementPath = row.Dir
+		id := s.agreementIdentity()
 		return id != "" && id == workspace.CheckoutID(row.Dir)
 	}
 	return c.handoffProfile(ctx, s)
+}
+
+func (s *state) agreementIdentity() string {
+	if s.Checkout != nil && s.Checkout.Directory == s.agreementPath &&
+		s.Checkout.Repository == s.agreement().Repository {
+		return s.Checkout.CheckoutId
+	}
+	return s.record.AgreementCheckoutId
 }
 
 func (c *Controller) handoffProfile(ctx context.Context, s *state) bool {
@@ -78,8 +96,22 @@ func (c *Controller) handoffInstruction(ctx context.Context, s *state, actor, in
 // Before any relationship exists, require an explicit handoff addressed
 // to this conversation. A mention while discussing a Design cannot expose it.
 func explicitHandoff(words, id, actor string) bool {
+	return localHandoff(handoffDestination(words, id, actor), actor)
+}
+
+func localHandoff(address, actor string) bool {
+	return slices.Contains(localAddresses(actor), address)
+}
+
+func localAddresses(actor string) []string {
+	return []string{"here", "this conversation", "this chat", "this session", actor}
+}
+
+// Resolve the Design's destination once for both unbound attachment and
+// transfer by its current Director. A second address is not a fallback.
+func handoffDestination(words, id, actor string) string {
 	if !ownerintent.Names(words, id) {
-		return false
+		return ""
 	}
 	text := handoffText(words, id)
 	mentions := func(phrases ...string) bool {
@@ -93,18 +125,23 @@ func explicitHandoff(words, id, actor string) bool {
 	// If the owner gives a qualified name, a different word elsewhere
 	// in the same turn cannot select a second Design.
 	if mentions("design") && (!mentions("design _") || strings.Count(text, " design ") != 1) {
-		return false
+		return ""
 	}
 	if mentions("not", "don't", "don’t", "never", "instead", "if", "or", "another") {
-		return false
+		return ""
 	}
-	// A follow-up such as "send the receipt to this chat" has its own destination.
+	var address string
 	for clause := range strings.SplitSeq(text, ";") {
-		if handoffToCaller(clause, actor) {
-			return true
+		if !strings.Contains(clause, " _ ") {
+			continue
 		}
+		dest := handoffClause(clause, actor)
+		if dest == "" || address != "" {
+			return ""
+		}
+		address = dest
 	}
-	return false
+	return address
 }
 
 func handoffText(words, id string) string {
@@ -122,8 +159,6 @@ func handoffText(words, id string) string {
 		}
 		// Preserve clause boundaries without splitting dotted Design IDs.
 		switch {
-		case tokens[i] == "and", tokens[i] == "then":
-			tokens[i] = ";"
 		case token != id && strings.TrimRight(token, ".!;") != token:
 			tokens[i] += " ;"
 		case strings.HasSuffix(token, ","):
@@ -133,34 +168,38 @@ func handoffText(words, id string) string {
 	return " " + strings.Join(tokens, " ") + " "
 }
 
-func handoffToCaller(clause, actor string) bool {
+func handoffClause(clause, actor string) string {
 	clause = strings.ReplaceAll(clause, " hand it off ", " hand off it ")
 	for _, verb := range []string{"attach", "transfer", "hand off", "handoff", "take over"} {
 		before, rest, ok := strings.Cut(clause, " "+verb+" ")
 		if !ok {
 			continue
 		}
-		address := handoffAddress(before, rest)
-		local := false
-		for _, ref := range []string{"here", "this conversation", "this chat", "this session", actor} {
-			// The source can precede the verb or follow the address.
-			if strings.Contains(clause, " from "+ref+" ") {
-				return false
+		address := handoffAddress(handoffDirection(before, rest), actor)
+		if localHandoff(address, actor) {
+			for _, ref := range localAddresses(actor) {
+				if strings.Contains(clause, " from "+ref+" ") {
+					return ""
+				}
 			}
-			local = local || strings.HasPrefix(address, ref+" ")
 		}
-		return local
+		return address
 	}
-	return false
+	return ""
 }
 
 // Match the Design as the object of the handoff. A receipt for a Design
 // can also be transferred, with a destination of its own.
 func handoffDirection(before, rest string) string {
-	rest = strings.ReplaceAll(" "+rest, " into ", " to ")
-	rest = strings.ReplaceAll(rest, " , to ", " to ")
-	// A comma can introduce a separate action with its own address.
-	action, _, _ := strings.Cut(rest, " ,")
+	// A comma or conjunction alone can be inside the transfer. Only
+	// separate a follow-up action with its own verb and destination.
+	action := " " + rest
+	for _, start := range []string{" , ", " and ", " then "} {
+		for _, follow := range []string{"send the receipt ", "send a receipt ", "post the result ", "report back "} {
+			action, _, _ = strings.Cut(action, start+follow)
+		}
+	}
+	action = strings.TrimSuffix(strings.TrimSuffix(action, " and"), " ,")
 	object, direction, named := strings.Cut(action+" ", " _ ")
 	if named {
 		switch strings.TrimSpace(object) {
@@ -190,22 +229,52 @@ func handoffTopic(before string) bool {
 	return topic == "_" || topic == "design _" || topic == "the design _"
 }
 
-func handoffAddress(before, rest string) string {
-	direction := strings.TrimPrefix(handoffDirection(before, rest), "as director ")
-	source, address, directed := strings.Cut(" "+direction, " to ")
+// Match the entire address, including anything following an aside. A
+// location before an explicit destination describes the source at most.
+func handoffAddress(direction, actor string) string {
+	direction = strings.TrimPrefix(direction, "as director ")
+	direction = strings.ReplaceAll(" "+direction, " into ", " to ")
+	source, address, directed := strings.Cut(direction, " to ")
 	if directed {
-		if strings.Contains(" "+address, " to ") || source != "" && !handoffSource(source) {
+		if strings.Contains(" "+address, " to ") || !handoffOrigin(source, actor) {
 			return ""
 		}
-		return address
+	} else {
+		address = strings.TrimSpace(direction)
+		if in, ok := strings.CutPrefix(address, "in "); ok {
+			address = in
+		} else if !strings.HasPrefix(address, "here ") && address != "here" {
+			return ""
+		}
 	}
-	if in, ok := strings.CutPrefix(direction, "in "); ok {
-		return in
+	address = strings.TrimSpace(address)
+	for _, suffix := range []string{"please", "kindly", "thanks", "thank you"} {
+		address = strings.TrimSuffix(address, " "+suffix)
 	}
-	if strings.HasPrefix(direction, "here ") {
-		return "here "
+	address = strings.TrimSuffix(address, " ,")
+	if !directed && !localHandoff(address, actor) {
+		return ""
 	}
-	return ""
+	return address
+}
+
+func handoffOrigin(source, actor string) bool {
+	// Only an accompanying phrase can intervene between object and
+	// destination. Never discard a second action or an address.
+	closed := strings.HasSuffix(source, " ,")
+	source = strings.TrimSuffix(source, " ,")
+	if origin, aside, ok := strings.Cut(source, " , "); ok {
+		if !closed ||
+			!strings.HasPrefix(aside, "with ") && !strings.HasPrefix(aside, "along with ") &&
+				!strings.HasPrefix(aside, "including ") {
+			return false
+		}
+		source = origin
+	}
+	if location, ok := strings.CutPrefix(source, " in "); ok {
+		return localHandoff(location, actor)
+	}
+	return source == "" || handoffSource(source)
 }
 
 // A "from ... to ..." pair must end the source at a name or a session

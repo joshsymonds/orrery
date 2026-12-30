@@ -50,3 +50,7 @@ FROM events e
 WHERE e.session_id = $1 AND e.seq <= $2 AND e.kind = 'engine_prompt'
   AND COALESCE(vada_internal.project_json(e.payload) #>> '{sender}', '') IN ('', 'owner')
 ORDER BY e.seq;
+
+-- name: HandoffSessions :many
+-- Only conversation identity and title participate in a Director transfer.
+SELECT id, title FROM sessions WHERE kind = 'engine' AND host = $1 AND dir = $2 ORDER BY id;

@@ -179,6 +179,9 @@ func TestConversationControlUnstartedHandoff(t *testing.T) {
 		}
 	}
 	deny("away", "Transfer Design list from this chat to the other one.")
+	deny("aside", "Transfer Design list in this chat, along with its history, to the other session.")
+	deny("notes", "Transfer Design list in this conversation, with its history and notes, to the other session.")
+	deny("copy", "Transfer Design list, with a copy to this chat, to the other session.")
 	deny("receipt", "From this conversation, transfer Design list elsewhere, then send the receipt to this chat.")
 	deny("file", "Find the receipt for Design list, attach it here.")
 	deny("forward", "Find the receipt for Design list, transfer it to this chat.")
@@ -233,6 +236,18 @@ func TestHandoffNamesOneDesign(t *testing.T) {
 		"Transfer Design list elsewhere with a copy to this session.",
 		"Transfer Design list from my old chat elsewhere with a copy to this session.",
 		"Transfer Design list here, to the other session.",
+		"Transfer Design list here, with its history, into the other conversation.",
+		"Design list, transfer it in this session, including its notes, to the other chat.",
+		"Transfer Design list, along with its history, to the other session, send the receipt to this chat.",
+		"Transfer Design list in this chat and to the other session.",
+		"Transfer Design list here and then to the other session.",
+		"Transfer Design list in this chat, then send it to the other session.",
+		"Transfer Design list here and hand it off to the other chat.",
+		"Transfer Design list to this chat and the other session.",
+		"Transfer Design list, with a copy to this chat, elsewhere.",
+		"Transfer Design list, to this chat for the receipt, to the other session.",
+		"Transfer Design list, send the receipt, to this chat.",
+		"Transfer Design list from this chat, with its notes, to this session.",
 		"Transfer the receipt for Design list to this chat.",
 		"Attach a copy of Design list to this conversation.",
 		"Regarding the file for Design list, please attach it to this conversation.",
@@ -254,6 +269,10 @@ func TestHandoffNamesOneDesign(t *testing.T) {
 		"Please attach the Design list to this chat.",
 		"Transfer Design list to this chat. Send the receipt to my phone.",
 		"Transfer Design list to this chat, then send the receipt to my phone.",
+		"Transfer Design list, along with its history, to this chat.",
+		"Transfer Design list, with its history and notes, to this chat, please.",
+		"Transfer Design list to this chat, send the receipt to my phone.",
+		"Transfer Design list here and send the receipt to my phone.",
 	} {
 		if !explicitHandoff(words, "list", controlSession) {
 			t.Error("refused named handoff", words)

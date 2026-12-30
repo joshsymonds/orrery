@@ -47,6 +47,9 @@ func (c *Controller) conversationControl(
 		m = proto.CloneOf(m)
 		m.OwnerInstruction = clause
 	}
+	if dest, ok := m.Action.(*v1.ControlRequest_DirectorSession); ok && dest.DirectorSession != actor {
+		return c.conversationTransfer(ctx, s, actor, m)
+	}
 	return c.ownerDirectedControl(ctx, s, actor, m, out)
 }
 

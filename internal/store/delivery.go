@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 
 	"github.com/joshsymonds/vada/internal/store/sqlcgen"
 )
@@ -82,14 +83,58 @@ type DeliveryInstruction struct {
 	// Repository is the full delivery row key. Version zero pins its absence.
 	Repository        string
 	RepositoryVersion int64
+	Handoff           *DeliveryHandoff
+}
+
+// DeliveryHandoff pins the set used to resolve a conversation and the
+// destination's owner turn. A move, rename or new match must not redirect it.
+type DeliveryHandoff struct {
+	project     sqlcgen.HandoffSessionsParams
+	Sessions    []sqlcgen.HandoffSessionsRow
+	Destination string
+	Seq         int64
+}
+
+// HandoffSessions reads only engine session identities and titles in one checkout.
+func (s *Store) HandoffSessions(ctx context.Context, host, dir string) (*DeliveryHandoff, error) {
+	h := &DeliveryHandoff{project: sqlcgen.HandoffSessionsParams{Host: host, Dir: dir}}
+	rows, err := sqlcgen.New(s.read).HandoffSessions(ctx, h.project)
+	if err != nil {
+		return nil, fmt.Errorf("read handoff conversations: %w", err)
+	}
+	h.Sessions = rows
+	return h, nil
+}
+
+func (h *DeliveryHandoff) check(ctx context.Context, q *sqlcgen.Queries) error {
+	rows, err := q.HandoffSessions(ctx, h.project)
+	if err != nil {
+		return fmt.Errorf("check handoff conversations: %w", err)
+	}
+	seq, _, err := designInstruction(ctx, q, h.Destination)
+	if err != nil {
+		return err
+	}
+	if !slices.Equal(rows, h.Sessions) || seq != h.Seq {
+		return fmt.Errorf("%w: handoff conversations changed before commit", ErrDeliveryConflict)
+	}
+	return nil
 }
 
 func (instruction *DeliveryInstruction) check(ctx context.Context, queries *sqlcgen.Queries) error {
 	if instruction == nil {
 		return nil
 	}
-	if err := instruction.checkPrompt(ctx, queries); err != nil || instruction.Repository == "" {
+	if err := instruction.checkPrompt(ctx, queries); err != nil {
 		return err
+	}
+	if instruction.Handoff != nil {
+		if err := instruction.Handoff.check(ctx, queries); err != nil {
+			return err
+		}
+	}
+	if instruction.Repository == "" {
+		return nil
 	}
 	row, err := queries.GetDelivery(ctx, instruction.Repository)
 	switch {
