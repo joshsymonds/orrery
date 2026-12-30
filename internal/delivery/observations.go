@@ -287,7 +287,7 @@ func (c *Controller) waitCapture(ctx context.Context, s *state, a *v1.CommandAtt
 	}
 	gate := s.gate
 	gate.Unlock()
-	result, err := c.watch(ctx, c.spool(a), a.Execution, a.Host)
+	result, err := c.watchDesign(ctx, c.spool(a), a.Execution, a.Host, s.id)
 	gate.Lock()
 	if err != nil {
 		return err

@@ -338,7 +338,7 @@ func (c *Controller) follow(ctx context.Context, s *state, a *v1.CommandAttempt)
 	}
 	id, key, execution, host := s.id, a.Id, a.Execution, a.Host
 	c.wg.Go(func() {
-		result, err := c.watch(ctx, dir, execution, host)
+		result, err := c.watchDesign(ctx, dir, execution, host, id)
 		gate := c.gate(id)
 		gate.Lock()
 		defer gate.Unlock()

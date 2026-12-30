@@ -67,6 +67,10 @@ func (c *Controller) placed(j *job) bool {
 // outside it. The staged marker survives lost launch replies and prevents
 // recreating a missing node spool after any possible execution.
 func (c *Controller) watch(ctx context.Context, dir, id, host string) (*receipt, error) {
+	return c.watchDesign(ctx, dir, id, host, "")
+}
+
+func (c *Controller) watchDesign(ctx context.Context, dir, id, host, design string) (*receipt, error) {
 	j, valid := readJob(dir, id, host)
 	if !valid {
 		return lostReceipt("Unverifiable command request. Inspect effects before retrying."), nil
@@ -80,6 +84,11 @@ func (c *Controller) watch(ctx context.Context, dir, id, host string) (*receipt,
 	target, err := c.target(j.Attempt.Host)
 	if err != nil {
 		return nil, err
+	}
+	// Older direct command spools did not store the Design. Recover it
+	// from the caller following the durable attempt.
+	if design != "" {
+		j.Design = design
 	}
 	return c.watchNode(ctx, dir, j, target)
 }
@@ -124,8 +133,11 @@ func (c *Controller) watchNode(ctx context.Context, dir string, j *job, target c
 	if j.Source != nil {
 		return c.followScheduled(ctx, dir, j, target)
 	}
-	if deliveryAttempt(j.Attempt) {
-		if err := c.checkStagedDelivery(ctx, j, dir); err != nil {
+	if refusal, err := c.transferAuthority(ctx, j); err != nil {
+		return nil, err
+	} else if refusal != nil {
+		// Cancellation still collects a receipt after a lost launch reply.
+		if err = markOnce(dir, "cancel"); err != nil {
 			return nil, err
 		}
 	}
@@ -138,19 +150,6 @@ func (j *job) savedNodeReceipt(dir string) (*receipt, error) {
 		return lostReceipt("Unverifiable scheduled receipt. Inspect original execution."), nil
 	}
 	return r, err
-}
-
-// The node starts a staged job on the first wait. Recheck after transfer
-// and on reconnect. Cancellation still collects any existing receipt.
-func (c *Controller) checkStagedDelivery(ctx context.Context, j *job, dir string) error {
-	s, err := c.load(ctx, j.Design)
-	if err != nil {
-		return err
-	}
-	if err = c.authorizeDelivery(ctx, s, j.Attempt, ""); err != nil {
-		return markOnce(dir, "cancel")
-	}
-	return nil
 }
 
 func (target commandTarget) follow(ctx context.Context, dir, id string, prepare bool) (*receipt, error) {
@@ -257,6 +256,9 @@ func (c *Controller) installJob(
 			return lostReceipt(err.Error()), nil
 		}
 	}
+	if refusal, err := c.transferAuthority(ctx, j); refusal != nil || err != nil {
+		return refusal, err
+	}
 	work := filepath.Join(root, "commands", id, "work")
 	if failure := c.transfer(ctx, j, target, work); failure != nil {
 		if exists(dir, "cancel") {
@@ -283,6 +285,9 @@ func (c *Controller) stageInputs(
 		if err := c.verifyTransferTarget(ctx, j, target, root); err != nil {
 			return lostReceipt(err.Error()), nil
 		}
+	}
+	if refusal, err := c.transferAuthority(ctx, j); refusal != nil || err != nil {
+		return refusal, err
 	}
 	sent := false
 	err := c.withTransfer(ctx, j, func() error {

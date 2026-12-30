@@ -287,6 +287,12 @@ func TestConversationControlSupersededBeforeCommit(t *testing.T) {
 }
 
 func TestConversationControlRevokedBeforeDispatch(t *testing.T) {
+	t.Run("queued", func(t *testing.T) { revokeBeforeDispatch(t, false) })
+	t.Run("accepted before contact", func(t *testing.T) { revokeBeforeDispatch(t, true) })
+}
+
+func revokeBeforeDispatch(t *testing.T, accepted bool) {
+	t.Helper()
 	f, ctx := controlConversation(t)
 	nodes := fleettest.StartWith(t, fleettest.Options{RunCommand: NodeCommand}, "builder")
 	f.steps = enginehost.NewSteps(enginehost.StepsConfig{Host: f.host, Hosts: nodes.Hosts})
@@ -309,6 +315,11 @@ func TestConversationControlRevokedBeforeDispatch(t *testing.T) {
 		&v1.Capture{Async: true, Host: "builder", Argv: []string{"true"}},
 	); err != nil {
 		t.Fatal(err)
+	}
+	if accepted {
+		if err := f.accept(ctx, f.state(t).attempt("queued")); err != nil {
+			t.Fatal(err)
+		}
 	}
 	change := f.instructionRequest(t, "remove", "Revoke all additional binding hosts")
 	change.Msg.Action = &v1.ControlRequest_Environment{Environment: &v1.ProjectRecipe{Activate: bindingHostsOnly}}

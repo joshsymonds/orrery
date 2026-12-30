@@ -47,3 +47,17 @@ func (c *Controller) dispatchAuthority(ctx context.Context, s *state, a *v1.Comm
 	}
 	return nil
 }
+
+// Controller acceptance precedes remote contact. Recheck before copying the
+// workspace, sending bindings and starting a staged job, even on reconnect.
+// Scheduled transfers have their own grant and reservation fences.
+func (c *Controller) transferAuthority(ctx context.Context, j *job) (*receipt, error) {
+	if j.Source != nil || j.Design == "" {
+		return nil, nil
+	}
+	s, err := c.load(ctx, j.Design)
+	if err != nil {
+		return nil, err
+	}
+	return c.dispatchAuthority(ctx, s, j.Attempt), nil
+}
