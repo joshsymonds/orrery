@@ -19,14 +19,18 @@ func (s panesServer) PullQueued(
 	ctx context.Context,
 	req *connect.Request[v1.PullQueuedRequest],
 ) (*connect.Response[v1.PullQueuedResponse], error) {
-	if _, err := checkPane(ctx, s.tmux, req.Msg.GetPane()); err != nil {
-		return nil, connectError(paneRouteError(err))
+	expected := req.Msg.GetExpectedSession()
+	if err := checkPaneAction(ctx, s.tmux, req.Msg.GetPane(), expected); err != nil {
+		return nil, connectError(err)
 	}
 	pane, path, err := s.livePane(ctx, req.Msg.GetPane())
 	if err != nil {
 		return nil, connectError(err)
 	}
-	text, err := s.pullQueued(ctx, pane, path)
+	if err = checkSession(pane.GetVadaId(), expected); err != nil {
+		return nil, connectError(err)
+	}
+	text, err := s.pullQueued(ctx, pane, path, expected)
 	if err != nil {
 		return nil, connectError(err)
 	}
@@ -38,7 +42,7 @@ func (s panesServer) PullQueued(
 // between. It fails with a routeError: 410 when the queue holds no uncanceled message, and 409 when the input box is
 // not empty or Claude Code no longer runs in the pane. Each is checked before a key is sent. When cli.PullQueued fails
 // after taking text, the box still holds that text, so the failure is the same 409 as a box that holds typed text.
-func (s panesServer) pullQueued(ctx context.Context, pane *v1.Pane, path string) (string, error) {
+func (s panesServer) pullQueued(ctx context.Context, pane *v1.Pane, path, expected string) (string, error) {
 	id := pane.GetId()
 	mu := s.textLocks.lock(id)
 	mu.Lock()
@@ -49,6 +53,9 @@ func (s panesServer) pullQueued(ctx context.Context, pane *v1.Pane, path string)
 	}
 	if !uncanceledWaiting(waiting) {
 		return "", routeError{status: http.StatusGone, message: "nothing queued"}
+	}
+	if sessionErr := recheckSession(ctx, s.tmux, id, expected); sessionErr != nil {
+		return "", sessionErr
 	}
 	text, err := cli.PullQueued(ctx, s.tmux, id, path)
 	switch {
