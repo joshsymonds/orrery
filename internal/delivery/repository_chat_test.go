@@ -248,6 +248,10 @@ func TestRepositoryMixedOwnerTurn(t *testing.T) {
 		t.Fatal(err)
 	}
 	const words = "Prefer builder for this project and deliver to west by default"
+	if err := y.ledger.SetHost(ctx, schedulerBuilder()); err != nil {
+		t.Fatal(err)
+	}
+	y.Scheduler = scriptedScheduling(projectAnswer(preferProject, "", words))
 	y.ShipperChat = chatScript(func(string) string {
 		return strings.TrimSuffix(
 			shipEdit("defaults", "", words, `{"destinations":["west"],"mandate":true}`),
@@ -269,7 +273,7 @@ func TestRepositoryMixedOwnerTurn(t *testing.T) {
 			}
 		}
 	}
-	if !strings.Contains(reply, "Scheduler") || !strings.Contains(reply, "west") {
+	if !strings.Contains(reply, "Preferred by owner") || !strings.Contains(reply, "west") {
 		t.Fatal(reply)
 	}
 	key := digestID(id, web.device, "both")
@@ -279,6 +283,20 @@ func TestRepositoryMixedOwnerTurn(t *testing.T) {
 		pinned.Words != words ||
 		pinned.Plan.Project != gitProject(y.host, sourceID(workspace.ProjectCommonDir(y.repo))) {
 		t.Fatal("missing mixed decision", pinned, err)
+	}
+	// Replay after a lost acknowledgement with neither interpreter installed.
+	c := y.restarted()
+	if _, _, err = c.applyShipDecision(ctx, row, pinned.Repository, key, words); err != nil {
+		t.Fatal(err)
+	}
+	project := pinned.Plan.Project
+	record, err := c.readRepository(ctx, project)
+	hosts := schedulerSnapshot(t, c).Hosts
+	if err != nil || record.Version != 1 || !record.Policy.Mandate ||
+		!slices.Equal(record.Policy.Destinations, []string{"west"}) ||
+		len(hosts) != 1 || !slices.Equal(hosts[0].Owner.Preferred, []string{project}) ||
+		hosts[0].Owner.Revision != 1 {
+		t.Fatal("expected one decision in each service for the same project", record, hosts, err)
 	}
 }
 
