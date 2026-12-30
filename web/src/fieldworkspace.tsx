@@ -216,11 +216,17 @@ function Workspace({app,desktop,source,leave,scope,status,refresh,returnToInbox}
     } catch { /* Use a current project. */ }
   });
   const hosts = liveHosts(app.host ?? status,now);
-  const offline = chosen && !hosts.includes(chosen.host) ? chosen : undefined;
+  // Reachability can change before checkout discovery catches up. Keep the
+  // selected home even if its path is missing or now maps to another project.
+  const unlisted = useMemo(() => {
+    if (!chosen) return;
+    const host = status.hosts.find(h => h.name === chosen.host);
+    if (!host?.checkouts.some(c => c.dir === chosen.dir && c.repositoryId === chosen.repositoryId)) return chosen;
+  }, [chosen,status]);
   const {homes,pending} = useMemo(() => loadHomes(scope,local.rows),[scope,local.rows]);
   const inventory = useMemo(() => fieldInventory(
     status.hosts.flatMap(host => host.checkouts.map(c => ({host:host.name,dir:c.dir,repositoryId:c.repositoryId}))),
-    local.rows,homes,offline), [local.rows,status,homes,offline]);
+    local.rows,homes,unlisted), [local.rows,status,homes,unlisted]);
   const {projects,sessions} = inventory;
   const bindings = useMemo(() => subjects(scope,!!desktop),[scope,!!desktop]);
   const tabs = useFieldTabs(localScope,local.rows,desktop,{onInbox:leave,blocked:overlay,onCopy:bindings.onCopy});
@@ -297,9 +303,13 @@ function Workspace({app,desktop,source,leave,scope,status,refresh,returnToInbox}
   const requested = draft?.project ?? thread?.home.id ?? chosen?.id;
   const project = projects.get(requested ?? "") ?? (!selected ? [...projects.values()][0] : undefined);
   const targets = project?.targets ?? [];
+  // A remapped choice is only a prefill. Starter resolves it again and asks
+  // for a project decision. Never silently select another checkout instead.
   const target = targets.find(t => t.host === thread?.row.host && t.dir === thread.row.project) ??
     targets.find(t => t.host === draft?.origin.host && t.dir === draft.origin.dir) ??
-    targets.find(t => t.host === chosen?.host && t.dir === chosen.dir) ?? targets[0];
+    targets.find(t => t.host === chosen?.host && t.dir === chosen.dir) ??
+    (chosen && chosen.id === project?.id ? chosen : targets[0]);
+  const targetIndex = targets.indexOf(target);
   useLayoutEffect(() => {
     if (!target) return;
     if (target.id !== chosen?.id || target.host !== chosen.host || target.dir !== chosen.dir) choose(target);
@@ -402,8 +412,9 @@ function Workspace({app,desktop,source,leave,scope,status,refresh,returnToInbox}
         onDraft={id => tabs.draft(id, project.name)} />}
       {!selected && <div class="fw-back">
         <button type="button" onClick={returnToInbox}>Inbox</button>
-        {targets.length > 1 && <select aria-label="Active checkout" value={targets.indexOf(target)}
+        {(targets.length > 1 || (target && targetIndex < 0)) && <select aria-label="Active checkout" value={targetIndex}
           onChange={event => choose(targets[Number(event.currentTarget.value)])}>
+          {targetIndex < 0 && <option value="-1" disabled>{target.host} · {target.dir} (project changed)</option>}
           {targets.map((t,i) => <option value={i}>{t.host} · {t.dir}</option>)}
         </select>}
       </div>}

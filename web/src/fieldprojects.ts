@@ -36,7 +36,7 @@ interface Project {
   chats: Entry[];
 }
 
-export function fieldInventory(targets: Target[], rows: Row[], homes: ReadonlyMap<string, Home>, offline?: Home) {
+export function fieldInventory(targets: Target[], rows: Row[], homes: ReadonlyMap<string, Home>, unlisted?: Home) {
   const projects = new Map<string,Project>();
   const sessions = new Map<string,{row: Row; home: Home; choices: Entry[]}>();
   // A remembered Field home survives a move. It is never authority to run
@@ -51,7 +51,7 @@ export function fieldInventory(targets: Target[], rows: Row[], homes: ReadonlyMa
     return project;
   };
   for (const target of targets) add(checkout(target));
-  if (offline) add(offline);
+  if (unlisted) add(unlisted);
   const duplicates = new Set<string>();
   const seen = new Set<string>();
   for (const row of rows) {

@@ -181,26 +181,78 @@ function browser(t: TestContext) {
   return {app,status,draw,root,click};
 }
 
-test("a second checkout remains the starter target even when offline at reload", async t => {
-  const {root,draw,click,status} = browser(t);
+async function secondCheckout(t: TestContext) {
+  const view = browser(t);
+  const {root,draw,click} = view;
   await draw();
   await click(".field-entry");
-  const select = root.querySelector<HTMLSelectElement>('[aria-label="Active checkout"]')!;
-  await act(() => {
-    select.value = "1";
+  const choose = (value: string) => act(() => {
+    const select = root.querySelector<HTMLSelectElement>('[aria-label="Active checkout"]')!;
+    select.value = value;
     select.dispatchEvent(new window.Event("change",{bubbles:true}));
   });
-  await click(".ft-new");
+  await choose("1");
   const target = () => ["Host","Folder"].map(label =>
     root.querySelector<HTMLInputElement>('.field-starter [aria-label="'+label+'"]')?.value);
+  return {...view,choose,target};
+}
+
+test("the second checkout survives offline reload and reconnect before inventory refresh", async t => {
+  const {app,root,draw,click,status,target} = await secondCheckout(t);
+  await click(".ft-new");
   assert.deepEqual(target(),["two","/other"]);
   await click(".ft-field");
   await act(() => render(null,root));
+  const checkouts = status.hosts[1].checkouts;
   status.hosts[1].reachable = false;
   status.hosts[1].checkouts = [];
+  const offline = create(HostStatusResponseSchema,{ownerScope:status.ownerScope,hosts:[status.hosts[0]]});
+  app.clients.host.status = async () => offline;
   await draw();
   await click(".ft-new");
   assert.deepEqual(target(),["two","/other"]);
+  await click(".ft-field");
+
+  // The ordinary poll sees the machine before Field receives its checkouts.
+  status.hosts[1].reachable = true;
+  const fresh = create(HostStatusResponseSchema,{
+    ownerScope:status.ownerScope,hosts:[status.hosts[0],{...status.hosts[1],checkouts}],
+  });
+  let refresh!: () => void;
+  app.clients.host.status = request => request.includeCheckouts
+    ? new Promise(resolve => { refresh = () => resolve(fresh); })
+    : Promise.resolve(status);
+  await draw();
+  await click(".ft-new");
+  assert.deepEqual(target(),["two","/other"]);
+  await click(".ft-field");
+  await act(async () => { refresh(); await turn(); });
+  await click(".ft-new");
+  assert.deepEqual(target(),["two","/other"]);
+});
+
+test("a remapped selection requires a project decision or a deliberate checkout switch", async t => {
+  const {app,root,draw,click,status,choose,target} = await secondCheckout(t);
+  await act(() => render(null,root));
+  status.hosts[1].checkouts[0].repositoryId = "replacement";
+  app.clients.host.resolveProject = async request => create(ResolveProjectResponseSchema,{
+    dir:request.dir,repositoryId:request.host === "two" ? "replacement" : "r",
+  });
+  await draw();
+  assert.match(root.querySelector(".fw-back")!.textContent!,/two · \/other \(project changed\)/);
+  await click(".ft-new");
+  assert.deepEqual(target(),["two","/other"]);
+  const prompt = root.querySelector<HTMLTextAreaElement>('.field-starter [aria-label="Prompt"]')!;
+  await act(() => {
+    prompt.value = "Keep my selected machine";
+    prompt.dispatchEvent(new window.Event("input",{bubbles:true}));
+  });
+  assert.match(root.querySelector(".field-starter")!.textContent!,/Use other off Field/);
+  assert.ok(root.querySelector<HTMLButtonElement>(".field-starter button.primary")!.disabled);
+  await click(".ft-field");
+  await choose("0");
+  await click(".ft-new");
+  assert.deepEqual(target(),["one","/repo"]);
 });
 
 test("an empty project appears after host reconnect without leaving Field", async t => {
