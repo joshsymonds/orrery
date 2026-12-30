@@ -54,7 +54,9 @@ limits unless the owner names replacement routes. For example, “Keep the onlin
 delivery to service:new.” The Director records `destinations: ["service:new"]` on the amendment.
 The new route must fit the current project limits and agreement exclusions. Changing the audience
 requires a fresh resolution. Ending at acceptance drops destinations. Earlier file settings can
-supply the audience and bound delivery. Resolve conflicting destinations before starting.
+supply the audience and bound delivery. When `deliveryBounds.destinationsAreAudience` is true,
+each destination is an agreed recipient. If a later restriction excludes one, resolve the conflict
+before starting. The owner can name the remaining destinations to narrow delivery.
 
 Changing project timing alone leaves the agreement and any withdrawal intact. A draft, a restart,
 a replay or a later expansion of repository permissions cannot extend the agreement. If a different
