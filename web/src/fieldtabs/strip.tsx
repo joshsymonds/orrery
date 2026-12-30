@@ -45,13 +45,16 @@ export function FieldStrip({tabs, project, onNew, display}: FieldStripProps) {
     }
     const outside = (event: Event) => { if (!popup?.contains(event.target as Node)) show(undefined); };
     const escape = (event: KeyboardEvent) => {
-      if (plainEscape(event)) { event.preventDefault(); show(undefined); }
+      if (!plainEscape(event)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      show(undefined);
     };
     document.addEventListener("pointerdown",outside);
-    document.addEventListener("keydown",escape);
+    window.addEventListener("keydown",escape,true);
     return () => {
       document.removeEventListener("pointerdown",outside);
-      document.removeEventListener("keydown",escape);
+      window.removeEventListener("keydown",escape,true);
     };
   }, [menu]);
   return <nav class="ft-bar" ref={bar} aria-label="Conversation tabs"
@@ -93,7 +96,7 @@ export function FieldStrip({tabs, project, onNew, display}: FieldStripProps) {
     {menu && <div role="menu" aria-label="Tab actions" onClick={() => show(undefined)}>
       {item?.kind === "reader" && <>
         <button type="button" role="menuitem" onClick={() => tabs.pin(item.id)}>{item.pinned ? "Unpin" : "Pin"} tab</button>
-        {item.row && <button type="button" role="menuitem" onClick={() => tabs.open(item.row!,true)}>Duplicate tab</button>}
+        {item.row && <button type="button" role="menuitem" onClick={() => tabs.open(item.row!,true,item.id)}>Duplicate tab</button>}
         {tabs.destinations.map((id,i) => <button type="button" role="menuitem" key={id}
           onClick={() => tabs.move?.(item.id,id)}>Move to other window {i+1}</button>)}
         {tabs.move && <button type="button" role="menuitem" onClick={() => tabs.move?.(item.id)}>Move to new window</button>}
