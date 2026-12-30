@@ -81,17 +81,7 @@ func explicitHandoff(words, id, actor string) bool {
 	if !ownerintent.Names(words, id) {
 		return false
 	}
-	// Keep the literal target separate from the request and destination.
-	// A Design named "attach" or "here" cannot itself supply either.
-	tokens := strings.Fields(words)
-	for i, token := range tokens {
-		if ownerintent.Names(token, id) {
-			tokens[i] = "_"
-		} else {
-			tokens[i] = strings.Trim(strings.ToLower(token), "(),.:;!")
-		}
-	}
-	text := " " + strings.Join(tokens, " ") + " "
+	text := handoffText(words, id)
 	mentions := func(phrases ...string) bool {
 		for _, phrase := range phrases {
 			if strings.Contains(text, " "+phrase+" ") {
@@ -105,20 +95,67 @@ func explicitHandoff(words, id, actor string) bool {
 	if mentions("design") && (!mentions("design _") || strings.Count(text, " design ") != 1) {
 		return false
 	}
-	if mentions(
-		"not",
-		"don't",
-		"don’t",
-		"never",
-		"instead",
-		"if",
-		"or",
-		"another",
-		"from here",
-		"from this conversation",
-	) {
+	if mentions("not", "don't", "don’t", "never", "instead", "if", "or", "another") {
 		return false
 	}
-	return mentions("here", "this conversation", "this chat", "this session", actor) &&
-		mentions("attach", "transfer", "hand off", "handoff", "take over")
+	// A follow-up such as "send the receipt to this chat" has its own destination.
+	for clause := range strings.SplitSeq(text, ";") {
+		if strings.Contains(clause, " _ ") && handoffToCaller(clause, actor) {
+			return true
+		}
+	}
+	return false
+}
+
+func handoffText(words, id string) string {
+	// Keep the literal target separate from the request and destination.
+	// A Design named "attach" or "here" cannot itself supply either.
+	tokens := strings.Fields(words)
+	for i, token := range tokens {
+		if ownerintent.Names(token, id) {
+			tokens[i] = "_"
+		} else {
+			tokens[i] = strings.Trim(strings.ToLower(token), "(),.:;!")
+			if tokens[i] == "_" {
+				return "" // A different literal must never stand in for the masked ID.
+			}
+		}
+		// Preserve clause boundaries without splitting dotted Design IDs.
+		if tokens[i] == "and" {
+			tokens[i] = ";"
+		} else if token != id && strings.TrimRight(token, ".!;") != token {
+			tokens[i] += " ;"
+		}
+	}
+	return " " + strings.Join(tokens, " ") + " "
+}
+
+func handoffToCaller(clause, actor string) bool {
+	for _, verb := range []string{"attach", "transfer", "hand off", "handoff", "take over"} {
+		if _, rest, ok := strings.Cut(clause, " "+verb+" "); ok {
+			return localDestination(" "+rest, actor)
+		}
+	}
+	return false
+}
+
+// An explicit destination takes precedence over incidental location words.
+// Without one, accept local forms such as "take over here" or "attach _ in this chat".
+func localDestination(rest, actor string) bool {
+	rest = strings.ReplaceAll(rest, " into ", " to ")
+	_, destination, directed := strings.Cut(rest, " to ")
+	local := strings.HasPrefix(rest, " here ") || strings.Contains(rest, " _ here ") ||
+		strings.Contains(rest, " as director here ")
+	addressed := false
+	for _, ref := range []string{"here", "this conversation", "this chat", "this session", actor} {
+		if strings.Contains(rest, " from "+ref+" ") {
+			return false
+		}
+		addressed = addressed || strings.HasPrefix(destination, ref+" ")
+		local = local || strings.Contains(rest, " in "+ref+" ")
+	}
+	if directed {
+		return addressed && !strings.Contains(destination, " to ")
+	}
+	return local
 }

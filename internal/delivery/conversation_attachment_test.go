@@ -157,11 +157,25 @@ func TestConversationControlUnstartedHandoff(t *testing.T) {
 	if err = f.save(ctx, s); err != nil {
 		t.Fatal(err)
 	}
-	r := f.instructionRequest(t, "handoff", "Attach Design list to this conversation.")
-	r.Msg.DesignId, r.Msg.ExpectedVersion = s.id, s.version
-	r.Msg.Action = &v1.ControlRequest_DirectorSession{DirectorSession: controlSession}
+	transfer := func(op, words string) *connect.Request[v1.ControlRequest] {
+		r := f.instructionRequest(t, op, words)
+		r.Msg.DesignId, r.Msg.ExpectedVersion = s.id, s.version
+		r.Msg.Action = &v1.ControlRequest_DirectorSession{DirectorSession: controlSession}
+		return r
+	}
 	read := connect.NewRequest(&v1.ReadDesignRequest{DesignId: s.id, Part: handoffPart})
 	read.Header().Set(protocol.HeaderSession, controlSession)
+	away := transfer("away", "Transfer Design list from this chat to the other one.")
+	if _, err = f.ReadDesign(ctx, read); connect.CodeOf(err) != connect.CodePermissionDenied {
+		t.Error("outgoing transfer exposed the handoff view", err)
+	}
+	if _, err = f.Control(ctx, away); connect.CodeOf(err) != connect.CodePermissionDenied {
+		t.Error("outgoing transfer authorized the caller", err)
+	}
+	if after, e := f.load(ctx, s.id); e != nil || !after.unbound() || after.version != s.version {
+		t.Fatal("outgoing transfer changed the Design", e)
+	}
+	r := transfer("handoff", "Transfer Design list from the other one to this chat, please.")
 	if _, err = f.ReadDesign(ctx, read); err != nil {
 		t.Fatal(err)
 	}
@@ -201,8 +215,13 @@ func TestHandoffNamesOneDesign(t *testing.T) {
 	t.Parallel()
 	for _, words := range []string{
 		"Attach Design other here and inspect list",
-		"Transfer Design list from this conversation to the other one",
 		"Attach Design list or Design other here",
+		"In this chat, transfer Design list to the other one.",
+		"Transfer Design list to the other one. Report back here.",
+		"Transfer Design list elsewhere. Send the receipt to this chat.",
+		"Transfer Design list elsewhere and send the receipt to this session.",
+		"Inspect Design list. Transfer other to this conversation.",
+		"Inspect Design list. Transfer _ to this conversation.",
 	} {
 		if explicitHandoff(words, "list", controlSession) {
 			t.Error("ambiguous target", words)
@@ -210,5 +229,20 @@ func TestHandoffNamesOneDesign(t *testing.T) {
 	}
 	if !explicitHandoff("For Design list, please take over here.", "list", controlSession) {
 		t.Error("named handoff must not depend on word order")
+	}
+	if !explicitHandoff("Transfer Design list to this chat. Send the receipt to my phone.", "list", controlSession) {
+		t.Error("a separate destination for the receipt changed the handoff")
+	}
+}
+
+func TestHandoffDirection(t *testing.T) {
+	t.Parallel()
+	for _, ref := range []string{"here", "this chat", "this conversation", "this session", controlSession} {
+		if explicitHandoff("Transfer Design list from "+ref+" to the other one.", "list", controlSession) {
+			t.Error("accepted source as destination", ref)
+		}
+		if !explicitHandoff("Please transfer Design list from the other one to "+ref+".", "list", controlSession) {
+			t.Error("refused destination", ref)
+		}
 	}
 }
