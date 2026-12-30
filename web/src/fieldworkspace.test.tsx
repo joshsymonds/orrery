@@ -150,3 +150,68 @@ test("opening input counts towards Field dwell and a failed seen write can be re
   assert.ok(!cycle.defaultPrevented);
   assert.ok(root.querySelector(".fp-panel"));
 });
+
+function browser(t: TestContext) {
+  const dom = installTestDom();
+  const root = document.createElement("div");
+  document.body.append(root);
+  t.after(async () => {
+    await act(() => render(null, root));
+    await removeTestDom(dom);
+  });
+  const {app} = fixture();
+  const status = create(HostStatusResponseSchema,{ownerScope:"owner",hosts:[
+    {name:"one",reachable:true,checkouts:[{dir:"/repo",repositoryId:"r"}]},
+    {name:"two",reachable:true,checkouts:[{dir:"/other",repositoryId:"r"}]},
+  ]});
+  app.rows = [];
+  app.clients.host.status = async () => status;
+  const draw = async () => {
+    await act(async () => { render(renderClient({...app,host:status}),root); await turn(); });
+    await act(turn);
+  };
+  const click = async (selector: string) => {
+    const button = root.querySelector<HTMLElement>(selector);
+    assert.ok(button,selector);
+    await act(async () => { button.click(); await turn(); });
+    await act(turn);
+  };
+  return {app,status,draw,root,click};
+}
+
+test("a second checkout remains the starter target even when offline at reload", async t => {
+  const {root,draw,click,status} = browser(t);
+  await draw();
+  await click(".field-entry");
+  const select = root.querySelector<HTMLSelectElement>('[aria-label="Active checkout"]')!;
+  await act(() => {
+    select.value = "1";
+    select.dispatchEvent(new window.Event("change",{bubbles:true}));
+  });
+  await click(".ft-new");
+  const target = () => ["Host","Folder"].map(label =>
+    root.querySelector<HTMLInputElement>('.field-starter [aria-label="'+label+'"]')?.value);
+  assert.deepEqual(target(),["two","/other"]);
+  await click(".ft-field");
+  await act(() => render(null,root));
+  status.hosts[1].reachable = false;
+  status.hosts[1].checkouts = [];
+  await draw();
+  await click(".ft-new");
+  assert.deepEqual(target(),["two","/other"]);
+});
+
+test("an empty project appears after host reconnect without leaving Field", async t => {
+  const {app,root,draw,click,status} = browser(t);
+  status.hosts[1].reachable = false;
+  status.hosts[1].checkouts = [];
+  app.clients.host.status = async () => create(HostStatusResponseSchema,{ownerScope:"owner",
+    hosts:[status.hosts[0],...(status.hosts[1].reachable ?
+      [{name:"two",reachable:true,checkouts:[{dir:"/empty",repositoryId:"b"}]}] : [])]});
+  await draw();
+  await click(".field-entry");
+  status.hosts[1].reachable = true;
+  await draw();
+  await click(".fp-project");
+  assert.match(root.querySelector(".fp-panel")!.textContent!,/empty/);
+});

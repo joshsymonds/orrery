@@ -52,3 +52,12 @@ test("Director identity comes from the authorized row, ambiguous designs have no
   assert.ok(entries.every(c => c.preview.length < 50000));
   assert.equal(fieldInventory([], [director], new Map()).projects.get(checkout(first).id)?.chats.length, 2);
 });
+
+test("a checkout reused by another project cannot execute for a saved home", () => {
+  const reused = {...first,repositoryId:"b"};
+  const inventory = fieldInventory([reused,second],[{...row,host:second.host,project:second.dir}],
+    new Map([[row.id,checkout(first)]]));
+  const original = inventory.projects.get(checkout(first).id)!;
+  assert.deepEqual(original.targets,[checkout(second)]);
+  assert.equal(original.chats[0].sessionId,row.id);
+});

@@ -71,6 +71,7 @@ function Access(props: Inputs) {
   const [status, setStatus] = useState<HostStatusResponse | null>();
   const [attempt,retry] = useState(0);
   const owner = app.host?.ownerScope;
+  const reachable = JSON.stringify(liveHosts(app.host ?? null,app.now).sort());
   useEffect(() => {
     const refresh = () => retry(attempt => attempt + 1);
     window.addEventListener("online",refresh);
@@ -79,12 +80,12 @@ function Access(props: Inputs) {
   useEffect(() => {
     const request = new AbortController();
     const {signal} = request;
-    void app.clients.host.status({includeFolders:true},{signal}).then(
+    void app.clients.host.status({includeFolders:true,includeCheckouts:true},{signal}).then(
       result => { if (!signal.aborted) setStatus(result); },
       () => { if (!signal.aborted) setStatus(null); },
     );
     return () => request.abort();
-  }, [app.clients,owner,attempt]);
+  }, [app.clients,owner,attempt,reachable]);
   const root = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const vp = window.visualViewport;
@@ -166,9 +167,20 @@ function Workspace({app,desktop,source,leave,scope,status,refresh,returnToInbox}
     return mark !== undefined && row.unseen && row.changed <= mark ? {...row,unseen:false} : row;
   }), [app.rows,seen]);
   const local = useStartedSessions(rows);
+  const homeKeyForWindow = "vada.field.active."+localScope;
+  const [chosen,choose] = useState<Home | undefined>(() => {
+    if (source && recall(homeKeyForWindow+".from") !== JSON.stringify(source)) return source;
+    try {
+      const saved = JSON.parse(recall(homeKeyForWindow) ?? "null");
+      if (typeof saved?.host === "string" && typeof saved.repositoryId === "string" &&
+          typeof saved.dir === "string" && saved.dir.startsWith("/")) return checkout(saved);
+    } catch { /* Use a current project. */ }
+  });
+  const hosts = liveHosts(app.host ?? status,now);
+  const offline = chosen && !hosts.includes(chosen.host) ? chosen : undefined;
   const inventory = useMemo(() => fieldInventory(
     status.hosts.flatMap(host => host.checkouts.map(c => ({host:host.name,dir:c.dir,repositoryId:c.repositoryId}))),
-    local.rows,loadHomes(scope,local.rows)), [local.rows,status,scope]);
+    local.rows,loadHomes(scope,local.rows),offline), [local.rows,status,scope,offline]);
   const {projects,sessions} = inventory;
   const tabs = useFieldTabs(localScope,local.rows,desktop,{onInbox:leave,blocked:overlay});
   const [notice,notify] = useState("");
@@ -196,9 +208,9 @@ function Workspace({app,desktop,source,leave,scope,status,refresh,returnToInbox}
   function confirmed(start: FieldStart, edited: boolean) {
     const {id,host,dir,prompt,model,harness,project,square} = start;
     // A newly selected destination might not have had a listed conversation.
-    const repositoryId = projects.get(project)?.targets[0].repositoryId ?? mappedRepository(project);
+    const repositoryId = projects.get(project)?.targets[0]?.repositoryId ?? mappedRepository(project);
     const row = app.rows.find(row => row.kind === "session" && row.id === id) ??
-      {...startedSession(id,now),host,project:dir,label:prompt.trim().split("\n")[0],repositoryId,model,harness};
+      {...startedSession(id,now),host,project:dir,label:prompt.trim().slice(0,512).split("\n")[0],repositoryId,model,harness};
     saveHome(id,checkout({host,dir,repositoryId}));
     local.add(row);
     if (square) void place(id,project,square);
@@ -214,14 +226,6 @@ function Workspace({app,desktop,source,leave,scope,status,refresh,returnToInbox}
   const draft = selected?.kind === "draft" ? starts.get(selected.id) : undefined;
   const thread = selected?.session ? sessions.get(selected.session) : undefined;
   const browsing = !selected || !!pick;
-  const homeKeyForWindow = "vada.field.active."+localScope;
-  const [chosen,choose] = useState<Home | undefined>(() => {
-    if (source && recall(homeKeyForWindow+".from") !== JSON.stringify(source)) return source;
-    try {
-      const saved = JSON.parse(recall(homeKeyForWindow) ?? "null");
-      if (saved) return projects.get(saved.id)?.targets.find(t => t.host === saved.host && t.dir === saved.dir);
-    } catch { /* Use a current project. */ }
-  });
   useLayoutEffect(() => {
     if (source) remember(homeKeyForWindow+".from",JSON.stringify(source));
   },[source,homeKeyForWindow]);
@@ -233,7 +237,7 @@ function Workspace({app,desktop,source,leave,scope,status,refresh,returnToInbox}
     targets.find(t => t.host === chosen?.host && t.dir === chosen.dir) ?? targets[0];
   useLayoutEffect(() => {
     if (!target) return;
-    if (target !== chosen) choose(target);
+    if (target.id !== chosen?.id || target.host !== chosen.host || target.dir !== chosen.dir) choose(target);
     remember(homeKeyForWindow,JSON.stringify(target));
   }, [target]);
   const places = useFieldPlaces(scope,project?.id ?? "");
@@ -322,7 +326,7 @@ function Workspace({app,desktop,source,leave,scope,status,refresh,returnToInbox}
         </select>}
       </div>}
       {!picker && draft && selected && <FieldStarter key={selected.id} starts={starts} draftKey={selected.id}
-        clients={clients} hosts={liveHosts(app.host ?? status,now)} sheet={sheet} useCatalog={useConversationModels}
+        clients={clients} hosts={hosts} sheet={sheet} useCatalog={useConversationModels}
         resolve={async (host,dir) => {
           const destination = checkout({host,...await resolveProject(clients,host,dir)});
           return {project:destination.id,name:projects.get(destination.id)?.name ?? destination.name};

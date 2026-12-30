@@ -36,16 +36,22 @@ interface Project {
   chats: Entry[];
 }
 
-export function fieldInventory(targets: Target[], rows: Row[], homes: ReadonlyMap<string, Home>) {
+export function fieldInventory(targets: Target[], rows: Row[], homes: ReadonlyMap<string, Home>, offline?: Home) {
   const projects = new Map<string,Project>();
   const sessions = new Map<string,{row: Row; home: Home}>();
+  // A remembered Field home survives a move. It is never authority to run
+  // in a checkout that the current machine now maps to another repository.
+  const location = (t: Target) => JSON.stringify([t.host,t.dir]);
+  const current = new Map(targets.map(t => [location(t),checkout(t).id]));
   const add = (home: Home) => {
     const project = projects.get(home.id) ?? {id:home.id, name:home.name, targets:[], chats:[]} as Project;
-    if (!project.targets.some(t => t.host === home.host && t.dir === home.dir)) project.targets.push(home);
+    const mapped = current.get(location(home));
+    if ((!mapped || mapped === home.id) && !project.targets.some(t => t.host === home.host && t.dir === home.dir)) project.targets.push(home);
     projects.set(home.id, project);
     return project;
   };
   for (const target of targets) add(checkout(target));
+  if (offline) add(offline);
   const duplicates = new Set<string>();
   const seen = new Set<string>();
   for (const row of rows) {
@@ -84,6 +90,7 @@ export function fieldInventory(targets: Target[], rows: Row[], homes: ReadonlyMa
   }
   for (const project of projects.values()) {
     if (!repeated.has(project.name)) continue;
+    if (!project.targets.length) { project.name += " · no current checkout"; continue; }
     const {host,dir} = project.targets[0];
     project.name += " · " + host + " " + dir;
   }
