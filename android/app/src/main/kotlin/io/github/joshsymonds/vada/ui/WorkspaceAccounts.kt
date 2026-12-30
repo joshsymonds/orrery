@@ -127,7 +127,13 @@ internal fun UsageDrawer(
     val available = members.map { it.provider }.toSet() + "claude"
     val providers = providerOrder.filter { it in available } + (available - providerOrder)
     val active = provider.takeIf { it in providers } ?: "claude"
-    val (accounts, sources) = members.filter { it.provider == active }.partition { it.row?.identity?.showInUsageBand != false }
+    val readings = members.filter { it.provider == active }
+    val selected = readings.selectedUsage(defaultId)
+    val (accounts, sources) = readings.partition {
+        val nativeSample = active == "codex" && it.row != null && it.row.storedAccountId == null &&
+            it.row.current != true && it.row.isDefault != true
+        !it.detailOnly && (!nativeSample || it === selected)
+    }
     BackHandler(onBack = close)
     Column(Modifier.fillMaxSize().testTag(USAGE_SHEET_TAG).background(Color.Black.copy(alpha = T.Alpha.scrim))) {
         Box(Modifier.fillMaxWidth().fillMaxHeight(.05f).clickable(onClick = close))
@@ -167,7 +173,7 @@ internal fun UsageDrawer(
                     if (sources.isNotEmpty()) {
                         var expanded by remember { mutableStateOf(false) }
                         TextButton(onClick = { expanded = !expanded }, modifier = Modifier.testTag("usage-sources")) {
-                            Text(if (expanded) "Hide unattributed readings" else "Unattributed readings (${sources.size})")
+                            Text(if (expanded) "Hide other readings" else "Other readings (${sources.size})")
                         }
                         if (expanded) sources.forEach { UsageAccountLine(it, true, defaultId, eligible, now, choose, remove) }
                     }

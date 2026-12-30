@@ -260,6 +260,12 @@ While visible, the page recomputes ages and expiration on Unix second boundaries
 
 [`UsageAccounts`](../web/src/usageaccounts.test.tsx) in `just web-check` drives the shared ProtoJSON through the page reader with a fake clock and in-memory RPCs. It checks the projected rows and the actual band, rail and open detail, including offline reset equality, a held foreground read, recovery and withdrawals. Additional native-only observations exercise both providers with no stored accounts while a read is pending. These check the consumer only.
 
+#### Android workspace usage
+
+The number beside a provider counts stored accounts whose latest check passed. Zero means every recorded check failed or returned an unknown result. The number is absent until the provider has a recorded check.
+
+The strip prefers the current account, then the routing default. For native Codex with neither marked, it shows the most recently observed usable percentage and the other windows from that same reading. Tap the provider to manage each stored account once. **Other readings** includes additional observations and reports whose account could not be verified.
+
 #### Desktop account controls and pings
 
 Each provider opens its own accounts in the desktop usage bar. A row can show both a provider's current login and Vada's routing default. **Use** sets the default for unpinned directories after confirmation. Stored accounts without a reading remain manageable. **Add account** opens the Claude subscription form. Removing a default requires switching or explicitly clearing the default first. Directory pins still protect the accounts they name.

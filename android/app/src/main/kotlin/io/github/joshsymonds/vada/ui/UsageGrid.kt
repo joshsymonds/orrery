@@ -31,6 +31,7 @@ internal data class UsageMember(
     val row: QuotaRow?,
     val stored: LlmAccount?,
     val legacy: UsageRow?,
+    val detailOnly: Boolean = false,
 ) {
     val label get() = stored?.name ?: row?.label.orEmpty()
     fun limits(now: Long) = row?.limits() ?: legacy?.windows.orEmpty().filterNotNull().map {
@@ -44,21 +45,49 @@ private fun LlmAccount.providerKey() = when (provider) {
     else -> provider
 }
 
+// Compare whole readings. Only a window with a displayed percentage can establish recency.
+private fun usagePreference(defaultId: String?) = compareByDescending<UsageMember> { it.row?.current == true }
+    .thenByDescending {
+        if (it.stored != null && defaultId != null) it.stored.id == defaultId
+        else it.row?.isDefault == true || it.legacy?.isDefault == true
+    }
+    .thenByDescending { it.row?.geminiPool == true }
+    .thenByDescending { member ->
+        member.row?.windows?.any { it.percent != null } ?: member.legacy?.windows.orEmpty().any { it?.percent != null }
+    }
+    .thenBy { member ->
+        member.row?.windows?.mapNotNull { window ->
+            window.ageSeconds.takeIf { window.percent != null }
+        }?.minOrNull() ?: Long.MAX_VALUE
+    }
+
 // Only an explicit stored link can attach controls. A missing sample never hides a stored account.
 internal fun usageMembers(quota: QuotaPresentation?, stored: LlmAccounts?, legacy: List<UsageRow>): List<UsageMember> {
-    val remaining = (stored?.accounts ?: legacy.map { it.account }).associateBy { it.id }.toMutableMap()
+    val accounts = (stored?.accounts ?: legacy.map { it.account }).associateBy { it.id }
     val links = quota?.storedLinks().orEmpty()
+    val members = quota?.rows.orEmpty().associate { row ->
+        row.identity to UsageMember(row.identity.provider, row, links[row.identity]?.let { accounts[it] }, null)
+    }
+    val preference = usagePreference(stored?.defaultAccount)
+    val linked = links.entries.groupBy({ it.value }, { members.getValue(it.key) })
+        .mapValues { (_, readings) -> readings.minWith(preference) }
     return buildList {
-        for (row in quota?.rows.orEmpty()) {
-            val account = links[row.identity]?.let { remaining.remove(it) }
-            add(UsageMember(row.identity.provider, row, account, null))
+        for ((identity, member) in members) {
+            val id = links[identity]
+            val duplicate = id != null && linked[id] !== member
+            if (duplicate || !identity.showInUsageBand) add(member.copy(stored = null, detailOnly = true))
+            else add(member)
         }
-        for (account in remaining.values) {
+        for (account in accounts.values) {
+            if (account.id in linked) continue
             val prior = if (quota == null) legacy.find { it.account.id == account.id } else null
             add(UsageMember(account.providerKey(), null, account, prior))
         }
     }
 }
+
+internal fun List<UsageMember>.selectedUsage(defaultId: String?) = filterNot { it.detailOnly }
+    .minWithOrNull(usagePreference(defaultId))
 
 internal fun QuotaRow.limits() = windows.sortedBy { it.durationSeconds ?: Long.MAX_VALUE }.map { window ->
     val name = when (window.key.claim) {
@@ -105,18 +134,15 @@ internal fun QuotaPresentation?.providerLimits(
     stored: LlmAccounts? = null, legacy: List<UsageRow> = emptyList(), now: Long = 0,
 ): List<ProviderLimits> {
     val quota = this
-    return usageMembers(quota, stored, legacy).filter { it.row?.identity?.showInUsageBand != false }
-        .groupBy { it.provider }.map { (provider, members) ->
-            val selected = members.firstOrNull { it.row?.current == true }
-                ?: members.firstOrNull { member ->
-                    if (member.stored != null && stored != null) member.stored.id == stored.defaultAccount
-                    else member.row?.isDefault == true || member.legacy?.isDefault == true
-                }
-                ?: members.firstOrNull { it.row?.geminiPool == true } ?: members.first()
+    return usageMembers(quota, stored, legacy).groupBy { it.provider }
+        .mapNotNull { (provider, members) ->
+            val selected = members.selectedUsage(stored?.defaultAccount) ?: return@mapNotNull null
+            val checked = members.mapNotNull { it.stored }.filter { it.lastPingAt != null }
+            val passed = checked.takeIf { it.isNotEmpty() }?.count { it.accessStatus == "active" }
             val limits = selected.limits(now)
             ProviderLimits(provider, limits, quota?.readFailed == true || selected.row?.unavailable == true ||
                 selected.row?.windows?.any { it.freshness == QuotaFreshness.Stale } == true || selected.legacy?.stale == true,
-                members.size - 1, if (selected.row?.geminiPool == true) "Gemini" else null)
+                passed, if (selected.row?.geminiPool == true) "Gemini" else null)
         }
 }
 
@@ -163,15 +189,20 @@ private fun PhoneGrid(groups: List<ProviderLimits>, failed: Boolean, open: (Stri
 @Composable
 private fun ProviderCell(group: ProviderLimits, showClock: Boolean) {
     val title = group.title ?: group.provider.replaceFirstChar { it.titlecase() }
-    val extra = if (group.extra > 0) " +${group.extra}" else ""
+    val passed = group.passed
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(T.Space.four)) {
         ProviderMark(group.provider)
         val name = AnnotatedString.Builder(title).apply {
             pushStyle(SpanStyle(color = T.Ink.three, fontSize = T.Type.label.fontSize, fontWeight = FontWeight.Normal))
-            append(extra)
+            if (passed != null) append(" $passed")
             pop()
         }.toAnnotatedString()
-        Text(name, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis,
+        Text(name, Modifier.weight(1f).semantics {
+            if (passed != null) {
+                val accounts = if (passed == 1) "account passed its latest check" else "accounts passed their latest check"
+                contentDescription = "$title, $passed $accounts"
+            }
+        }, maxLines = 1, overflow = TextOverflow.Ellipsis,
             style = T.Type.small, fontWeight = FontWeight.Bold, color = T.Ink.one)
         group.next?.let { seconds ->
             if (showClock) GlyphIcon(Glyph.CLOCK, T.Ink.two, Modifier.size(T.Space.twelve))

@@ -109,7 +109,7 @@ internal data class ProviderLimits(
     val provider: String,
     val limits: List<Limit>,
     val stale: Boolean,
-    val extra: Int,
+    val passed: Int?,
     val title: String? = null,
 ) {
     val next get() = limits.mapNotNull { it.seconds }.filter { it > 0 }.minOrNull()

@@ -201,8 +201,10 @@ class WorkspaceCaptureTest {
             sources = listOf(QuotaSource(provider, "native", "vermissian", name)), storedAccountId = "one",
             current = null, isDefault = null,
         )
+        val older = codex.copy(identity = codex.identity.copy(key = "old"), current = false,
+            windows = listOf(codex.windows.last().copy(percent = 95, ageSeconds = 500)))
         val quota = workspaceQuota().copy(rows = listOf(
-            primary, other, codex, pool("antigravity", "Gemini Models"), pool("muse", "Muse Code"),
+            primary, other, older, codex.copy(current = false), pool("antigravity", "Gemini Models"), pool("muse", "Muse Code"),
         ))
         val members = usageMembers(quota, accounts, emptyList())
         assertEquals(4, members.count { it.stored != null })
@@ -221,9 +223,16 @@ class WorkspaceCaptureTest {
                 }
             }
         }
+        rule.onNodeWithText("Claude 2").assertIsDisplayed()
+        rule.onNodeWithContentDescription("Claude, 2 accounts passed their latest check").assertIsDisplayed()
+        rule.onNodeWithText("Codex").assertIsDisplayed()
         capture("providers")
         rule.onNodeWithTag("usage-provider:codex").performClick()
         rule.onNodeWithTag("usage-tab:codex").assertIsSelected()
+        rule.onNodeWithTag(quotaRowTag("sheet", codex.identity)).assertIsDisplayed()
+        rule.onNodeWithTag(quotaRowTag("sheet", older.identity)).assertDoesNotExist()
+        rule.onNodeWithText("Other readings (1)").performClick()
+        rule.onNodeWithTag(quotaRowTag("sheet", older.identity)).assertIsDisplayed()
         rule.onNodeWithTag("usage-tab:claude").performClick()
         rule.onNodeWithText("Expired").assertIsDisplayed()
         rule.onNodeWithTag("stored/three/use").assertDoesNotExist()

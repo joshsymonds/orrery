@@ -277,10 +277,10 @@ class WorkspaceTest {
         ))
         val groups = quota.providerLimits()
         assertEquals(listOf("claude", "codex", "antigravity", "muse"), groups.map { it.provider })
-        assertEquals(listOf(1, 0, 1, 0), groups.map { it.extra })
+        assertTrue(groups.all { it.passed == null })
         assertEquals(417600L, groups.first().next)
         rule.setContent { VadaTheme { LimitStrip(quota, emptyList(), 0) {} } }
-        for (text in listOf("Claude +1", "Codex", "Gemini +1", "17%", "Muse", "0%")) {
+        for (text in listOf("Claude", "Codex", "Gemini", "17%", "Muse", "0%")) {
             rule.onNodeWithText(text).assertIsDisplayed()
         }
         rule.onNodeWithText("92%").assertDoesNotExist()
