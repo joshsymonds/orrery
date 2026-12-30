@@ -222,7 +222,7 @@ function Workspace({app,desktop,source,leave,scope,status,refresh}: Inputs & {sc
     return projects.get(home.id)?.chats.find(c => c.sessionId === session && (!design || (c.director && c.title === design)));
   };
   const badgeFor = (subject: FieldChat, project: string) => subject.director ?
-    projects.get(project)?.chats.filter(c => c.director).indexOf(subject) : undefined;
+    projects.get(project)?.chats.filter(c => c.director).findIndex(c => c === subject) : undefined;
   const chat = selected?.session ? chatFor(selected.session) : undefined;
   const hasMarker = !!chat?.director || (!!chat?.sessionId && places.has(chat.sessionId));
   const open = (chat: FieldChat) => {
