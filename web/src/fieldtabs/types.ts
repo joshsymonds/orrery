@@ -27,7 +27,7 @@ export interface FieldItem {
 }
 
 export interface FieldOptions {
-  /** Leave Field mode after selecting a native Inbox, or on New Inbox. */
+  /** Leave Field mode on New Inbox. */
   onInbox?(): void;
   /** Disable key ownership when a retained shell is hidden. */
   active?: boolean;
@@ -44,6 +44,7 @@ export interface FieldTabs {
   draft(id: string, project: string): void;
   started(id: string, row: Row): void;
   close(id: string): void;
+  canReopen: boolean;
   reopen(): void;
   pin(id: string): void;
   newInbox(): void;

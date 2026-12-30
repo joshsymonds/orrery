@@ -166,3 +166,22 @@ test("DesktopFocus refresh and former shortcuts", async t => {
   assert.ok(document.activeElement === box);
   assert.deepEqual(interrupts, []);
 });
+
+test("DesktopFocus returns to a retained draft selection after another tab owns the keyboard", async t => {
+  const { copy } = fixture(t);
+  const a = copy("one");
+  const b = copy("two");
+  await a.draw(1);
+  const box = a.box();
+  await act(() => {
+    box.value = "keep editing";
+    box.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  box.setSelectionRange(1, 4, "backward");
+  await a.draw(null);
+  await b.draw(2);
+  await b.draw(null);
+  await a.draw(3);
+  assert.ok(document.activeElement === box);
+  assert.deepEqual([box.selectionStart, box.selectionEnd, box.selectionDirection], [1, 4, "backward"]);
+});

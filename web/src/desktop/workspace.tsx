@@ -1,6 +1,7 @@
 import { strip, syncTabs } from "./sync";
 import type { ComponentChildren } from "preact";
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import type { FieldRenderer } from "../fieldtabs/types";
 import { App } from "../app";
 import { useStartedSessions } from "../started";
 import { type Row, waitsOnYou } from "../rows";
@@ -97,7 +98,7 @@ function Divider({ratio, resize}: {ratio:number; resize: (value:number) => void}
     onDblClick={() => resize(0.5)} />;
 }
 
-export function DesktopWorkspace({app: source, session}: {app: AppInputs; session: Session}) {
+export function DesktopWorkspace({app: source, session, field}: {app: AppInputs; session: Session; field?: FieldRenderer}) {
   const started = useStartedSessions(source.rows);
   const app = {...source, rows: started.rows, onSessionStarted: started.add};
   // The mounted composer and reader already show their own edits. Keep every
@@ -164,7 +165,10 @@ export function DesktopWorkspace({app: source, session}: {app: AppInputs; sessio
   const home = initialHome && editedHome?.id === initialHome.id ? editedHome : initialHome;
   const openTab = useMemo(() => (row: AppInputs["rows"][number], where: "background" | "window") =>
     void controls.open(rowTarget(row), where, {home}), [controls, home]);
-  const w = saved && home ? {...saved, tabs:[home], selected:home.id} : saved;
+  const native = saved && home ? {...saved, tabs:[home], selected:home.id} : saved;
+  // Relinquish keyboard, focus, seen timers and viewing callbacks together.
+  // Keep the host selection and all retained Inbox pages for the return.
+  const w = field && native ? {...native, selected:null} : native;
   const selected = w?.tabs.find(t => t.id === w.selected);
   // Tab order is independent of which tab the owner was just reading.
   const visits = useRef<string[]>([]);
@@ -201,10 +205,10 @@ export function DesktopWorkspace({app: source, session}: {app: AppInputs; sessio
   const tabRows = aliases.size ? [...app.rows, ...aliases.values()] : app.rows;
   const title = windowTitle(selected ? tabTitle(selected, { rows: tabRows }, describe(selected, tabRows).title) : "");
   useLayoutEffect(() => {
-    if (!w) return;
+    if (!w || field) return;
     document.title = title;
     void controls.title(title);
-  }, [title, !!w, controls]);
+  }, [title, !!w, controls, !!field]);
   const history = useRef(new Map<string, {entries: HistoryEntry[]; index: number}>());
   // Undo can still restore a recent tab. Once a pane leaves both lists its navigation stack
   // and sidebar state have no remaining consumer in this window.
@@ -384,15 +388,17 @@ export function DesktopWorkspace({app: source, session}: {app: AppInputs; sessio
     })} />}
   </div>);
   return <TabActions.Provider value={openTab}>
-    <div ref={root} class="dt-workspace" data-active={active} style={{"--dt-size": textSize.value + "px"}}>
+    <div ref={root} class="dt-workspace" hidden={!!field} inert={!!field} data-active={active} style={{display:field ? "none" : undefined, "--dt-size": textSize.value + "px"}}>
       <div class="dt-usage" ref={setUsageSlot} />
-      {warning}
+      {!field && warning}
       <div class="dt-stage">{content}</div>
-      {renderTabStrip({...session,app,tabRows,window:saved,windows:snapshot.windows,revision:snapshot.revision,controls,views,navigation,textSize})}
+      {!field && renderTabStrip({...session,app,tabRows,window:saved,windows:snapshot.windows,revision:snapshot.revision,controls,views,navigation,textSize})}
     </div>
+    {field && warning}
+    {field?.({window:saved, windows:snapshot.windows, controls, active})}
   </TabActions.Provider>;
 }
 
-export function renderWorkspace(app: AppInputs, session?: Session) {
-  return session ? <DesktopWorkspace app={app} session={session} /> : <App {...app} />;
+export function renderWorkspace(app: AppInputs, session?: Session, field?: FieldRenderer) {
+  return session ? <DesktopWorkspace app={app} session={session} field={field} /> : <App {...app} />;
 }
