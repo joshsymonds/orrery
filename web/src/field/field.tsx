@@ -22,7 +22,7 @@ export function icon(name: keyof typeof paths, size = 18) {
 
 export function logo() {
   return <svg class="fp-logo" aria-hidden="true" viewBox="0 0 400 400">
-    <rect width="400" height="400" rx="92" fill="#16171e" />
+    <rect width="400" height="400" rx="92" fill="var(--v-logo)" />
     <svg x="38" y="110" width="324" height="193" viewBox="22 120 316 188" overflow="hidden" fill="none" stroke-width="13.45">
       {ribbon.map(({ stroke, d }) => <path key={stroke} stroke={stroke} d={d} />)}
     </svg>
@@ -157,7 +157,7 @@ function Board(props: FieldProps) {
     else props.onNew(square);
   }
 
-  return <div class="fp-board" role="region" aria-label="Field">
+  return <div class="fp-board" inert={props.inert} role="region" aria-label="Field">
     <div class="fp-viewport" ref={viewport} {...handlers} onClick={e => {
       const square = tap(e);
       if (menu) { close(); return; }

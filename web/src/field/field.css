@@ -53,7 +53,7 @@
 .fp-right { right: 16px; }
 .fp-corner .fp-project { justify-content: flex-start; font-size: 16px; padding: 2px 9px 2px 4px; gap: 10px; font-weight: 900; letter-spacing: -.025em; }
 .fp-corner .fp-project:hover { background: color-mix(in srgb, var(--fp-accent) 10%, var(--v-page)); }
-.fp-logo { width: 32px; height: 32px; }
+.fp-logo { --v-logo: #16171e; width: 32px; height: 32px; }
 .fp-corner .fp-chats, .fp-corner .fp-chats:hover {
   gap: 6px; color: var(--fp-accent); background: color-mix(in srgb, var(--fp-accent) 9%, var(--v-raised));
   border: 1px solid color-mix(in srgb, var(--fp-accent) 40%, var(--v-line)); font-weight: 700;

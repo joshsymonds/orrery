@@ -18,6 +18,7 @@ export interface FieldChat {
 }
 
 export interface FieldProps {
+  inert?: boolean;
   scope: string;
   project: FieldProject;
   projects: readonly FieldProject[];

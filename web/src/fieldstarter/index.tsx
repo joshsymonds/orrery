@@ -5,7 +5,7 @@ import { Starter } from "../starter";
 import { modelChoices, type UseCatalog } from "./models";
 import type { DraftEdit, FieldDraft, FieldStarts, Project } from "./starts";
 
-export * from "./starts";
+export { useFieldStarts, type FieldStarts, type FieldStart } from "./starts";
 export type { ModelGroup, UseCatalog } from "./models";
 
 export interface FieldStarterProps {
