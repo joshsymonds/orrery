@@ -14,23 +14,9 @@ import (
 
 // Exercise the controller boundary from a process of a real remote session,
 // including requests that the tool schema may have refused before dispatch.
-func (d *deliveryPeer) relayControl(t *testing.T, procedure string, input fields, allow bool) {
+func (d *deliveryPeer) relayControl(t *testing.T, procedure string, input fields) string {
 	t.Helper()
-	raw := d.run(t, fields{"relay": procedure, "input": input}, true)
-	var reply struct {
-		Code    string
-		Version string
-	}
-	if err := json.Unmarshal([]byte(raw), &reply); err != nil {
-		t.Fatalf("relay reply %s: %v", raw, err)
-	}
-	if allow {
-		if reply.Version == "" || reply.Code != "" {
-			t.Fatalf("expected an applied decision, got %s", raw)
-		}
-	} else if reply.Code != "permission_denied" && reply.Code != "failed_precondition" && reply.Code != "aborted" {
-		t.Fatalf("expected refusal by controller, got %s", raw)
-	}
+	return d.run(t, fields{"relay": procedure, "input": input}, true)
 }
 
 func TestRemoteConversationControl(t *testing.T) {
@@ -61,17 +47,35 @@ func TestRemoteConversationControl(t *testing.T) {
 	}
 	d.run(t, fields{"notice": true}, true)
 
-	const pause = "Pause work on list."
-	wantExit(t, p.vada(t, "session", "say", d.Session, pause), 0)
-	if text := d.run(t, fields{"notice": true}, true); !strings.Contains(text, pause) {
-		t.Fatal(text)
+	say := func(words string) {
+		t.Helper()
+		wantExit(t, p.vada(t, "session", "say", d.Session, words), 0)
+		if text := d.run(t, fields{"notice": true}, true); !strings.Contains(text, words) {
+			t.Fatal(text)
+		}
 	}
+	const pause = "Pause work on list."
+	say(pause)
 	control := func(op, words, action, value string, allow bool) {
 		t.Helper()
-		d.relayControl(t, enginev1connect.DeliveryControlProcedure, fields{
+		raw := d.relayControl(t, enginev1connect.DeliveryControlProcedure, fields{
 			"designId": "list", "generation": 1, "operationId": op, "expectedVersion": p.inspect(t, 0).Version,
 			"ownerInstruction": words, action: value,
-		}, allow)
+		})
+		var reply struct {
+			Code    string
+			Version string
+		}
+		if err := json.Unmarshal([]byte(raw), &reply); err != nil {
+			t.Fatalf("relay reply %s: %v", raw, err)
+		}
+		if allow {
+			if reply.Version == "" || reply.Code != "" {
+				t.Fatalf("expected an applied decision, got %s", raw)
+			}
+		} else if reply.Code != "permission_denied" && reply.Code != "failed_precondition" && reply.Code != "aborted" {
+			t.Fatalf("expected refusal by controller, got %s", raw)
+		}
 	}
 	control("stale", startWords, "execution", "EXECUTION_INTENT_WITHDRAWN", false)
 	control("impersonate", pause, "message", "Ship other projects too", false)
@@ -90,12 +94,37 @@ func TestRemoteConversationControl(t *testing.T) {
 		}
 		return &state
 	}
+	const words = "Move this conversation to " + testHost + "."
+	say(words)
+	say("Summarize progress on list.")
 	before := placement()
-	d.relayControl(t, enginev1connect.SessionPlacementMoveProcedure, fields{
-		"id": d.Session, "host": testHost, "operation": "stale-move",
-		"expectedGeneration": before.Generation, "ownerInstruction": startWords,
-	}, false)
+	move := func(operation string) string {
+		t.Helper()
+		return d.relayControl(t, enginev1connect.SessionPlacementMoveProcedure, fields{
+			"id": d.Session, "host": testHost, "operation": operation,
+			"expectedGeneration": before.Generation, "ownerInstruction": words,
+		})
+	}
+	raw := move("stale-move")
+	var refusal struct{ Code, Message string }
+	if err := json.Unmarshal([]byte(raw), &refusal); err != nil || refusal.Code != "failed_precondition" ||
+		!strings.Contains(refusal.Message, "latest unused direct owner message") {
+		t.Fatalf("expected stale instruction refusal, got %s", raw)
+	}
 	if after := placement(); after.Generation != before.Generation || after.Actual.Host != "destination" {
 		t.Fatal("stale message moved the conversation", after)
+	}
+
+	say(words)
+	raw = move("fresh-move")
+	var reply v1.MoveResponse
+	err := protojson.Unmarshal([]byte(raw), &reply)
+	if err != nil || reply.GetPlacement().GetGeneration() != before.Generation+1 {
+		t.Fatalf("expected an accepted move, got %s", raw)
+	}
+	after := placement()
+	if after.Generation != before.Generation+1 || after.GetDesired().GetHost() != testHost ||
+		after.Operation != "fresh-move" {
+		t.Fatal("fresh move missing from placement", after)
 	}
 }
