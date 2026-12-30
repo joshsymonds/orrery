@@ -70,7 +70,7 @@ function fixture() {
         checkouts:[{dir,repositoryId},{dir:"/work/Common Frame",repositoryId:"frame"}]}]});
       case "Host/ResolveProject": return send({dir:input.dir,repositoryId});
       case "Host/ConversationModels": return send({groups:[{harness:"codex",models:[
-        {id:"gpt-6-sol",name:"GPT-6 Sol"},{id:"gpt-6-sol+daybreak",name:"GPT-6 Sol + Daybreak",preset:true}]}]});
+        {id:"gpt-6-sol",preset:true},{id:"gpt-6-sol+daybreak",preset:true}]}]});
       case "Control/Start": {
         log.push({start:input});
         if (input.prompt === "No send on close") {

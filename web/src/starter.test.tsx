@@ -665,3 +665,23 @@ test("Field Start: cannot risk losing a pending identity when browser storage is
     assert.equal(services.startCalls.length, 0);
     assert.equal(window.localStorage.getItem("vada.field.starts.v1.owner"), "truncated");
   }));
+
+test("Field Starter shows unnamed controller presets and sends the exact ID", t =>
+  withStarter(t.signal, {}, async (container, services) => {
+    const view = fieldFixture(container, services);
+    view.props.useCatalog = (_, host) => ({
+      host, loading: false, failed: false,
+      groups: [{harness:"codex",unavailable:false,models:[
+        {id:"gpt-6-sol+daybreak",name:"",preset:true},
+        {id:"custom-variant",name:"",preset:true},
+      ]}],
+    });
+    await view.open();
+    await typeInto(promptBox(container), prompt);
+    await view.chooseModel("custom-variant");
+    await view.chooseModel("GPT-6 Sol + Daybreak");
+    await click(startButton(container));
+    await act(turn);
+    const [request] = services.startCalls;
+    assert.deepEqual([request.harness,request.model],["codex","gpt-6-sol+daybreak"]);
+  }));

@@ -14,6 +14,15 @@ export type UseCatalog = (clients: Clients, host: string) => Catalog;
 
 const label = (id: string) => harnesses.find(h => h.id === id)?.name ?? id;
 
+function modelName(harness: string, model: ModelGroup["models"][number]) {
+  if (model.name) return model.name;
+  if (harness === "codex") {
+    if (model.id === "gpt-6-sol+daybreak") return "GPT-6 Sol + Daybreak";
+    if (model.id === "gpt-6-sol") return "GPT-6 Sol";
+  }
+  return model.id;
+}
+
 export function modelChoices(
   catalog: Catalog, draft: FieldDraft, edit: (patch: DraftEdit) => void,
 ) {
@@ -41,7 +50,7 @@ export function modelChoices(
             const models = group.models.filter(m => m.preset === preset);
             return models.length > 0 && <optgroup key={group.harness + ":" + preset}
               label={label(group.harness) + (preset ? " · Presets (unverified)" : "")}>
-              {models.map(m => <option key={m.id} value={m.id} data-harness={group.harness}>{m.name}</option>)}
+              {models.map(m => <option key={m.id} value={m.id} data-harness={group.harness}>{modelName(group.harness,m)}</option>)}
             </optgroup>;
           }))}
           <option value="other">Other model…</option>

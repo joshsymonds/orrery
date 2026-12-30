@@ -59,7 +59,7 @@ export function fieldReading(scope: string, session: string, copy: string, activ
     },
     restore(box) {
       const selection = read().selection;
-      if (selection?.length === 2 && selection.every(Number.isSafeInteger)) box.setSelectionRange(...selection);
+      if (Array.isArray(selection) && selection.length === 2 && selection.every(Number.isSafeInteger)) box.setSelectionRange(...selection);
     },
   };
 }
