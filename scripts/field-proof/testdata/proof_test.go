@@ -108,7 +108,7 @@ func TestFieldProof(t *testing.T) {
 			})
 			check()
 		}
-		proofWatch(t, base, id, "Agree to represent list as an empty array.")
+		proofWatch(t, base, id, "Agree to represent list as an empty array.", "")
 		req := &v1.SayRequest{Id: id, Text: question, PromptId: fmt.Sprintf("%032x", i+1)}
 		if driver != nil {
 			r := driver.step(t, "reply", fields{"session": id, "text": question, "moved": i == 1})
@@ -122,13 +122,14 @@ func TestFieldProof(t *testing.T) {
 		t.Log(req)
 		d := p.startedConversation(t, id)
 		t.Logf("recipient=%s prompt=%s", d.Session, d.Prompt)
-		if !strings.Contains(d.Prompt, question) {
+		var msg proofPacket
+		if json.Unmarshal([]byte(d.Prompt), &msg) != nil || !msg.matches(question) {
 			t.Fatal("wrong reply")
 		}
 		answer := fmt.Sprintf("List answer %d", i)
 		d.send(t, fields{"prose": answer})
 		p.waitForHistory(t, id, turnDone)
-		proofWatch(t, base, id, question)
+		proofWatch(t, base, id, question, req.PromptId)
 	}
 	peers, err := os.ReadFile(filepath.Join(p.root, "destination", "peers"))
 	if err != nil || strings.TrimSpace(string(peers)) != id {
@@ -146,7 +147,7 @@ func TestFieldProof(t *testing.T) {
 	p.assertGoalTurns(t, 4)
 }
 
-func proofWatch(t *testing.T, base, id, decision string) {
+func proofWatch(t *testing.T, base, id, decision, promptID string) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
@@ -162,7 +163,8 @@ func proofWatch(t *testing.T, base, id, decision string) {
 	delta := stream.Msg()
 	t.Logf("watch=%s transcript=%s seq=%d want=%q", id, delta.Transcript, delta.Seq, decision)
 	for _, item := range delta.Items {
-		if delta.Transcript == id && delta.Reset_ && item.Kind == "prompt" && item.Text == decision {
+		if delta.Transcript == id && delta.Reset_ && item.Kind == "prompt" && item.Text == decision &&
+			item.PromptId == promptID {
 			return
 		}
 	}
@@ -199,7 +201,8 @@ func proofOrdinary(t *testing.T, p *deliveryProject, base string, driver *proofD
 			t.Fatal("wrong replay", r)
 		}
 		req.Id = r.Accepted
-		driver.step(t, "queue", fields{"session": req.Id, "text": followText})
+		q := driver.step(t, "queue", fields{"session": req.Id, "text": followText})
+		proofQueued(t, base, req.Id, q.PromptID, followText)
 		texts = driver.step(t, "interrupt", fields{"session": req.Id}).Texts
 	} else {
 		texts = proofReplay(t, req, base, followText)
@@ -213,17 +216,63 @@ func proofOrdinary(t *testing.T, p *deliveryProject, base string, driver *proofD
 	if len(lines) != 4 {
 		t.Fatal("expected one launch, two prompts and interrupt")
 	}
+	var packets [4]proofPacket
 	for i, line := range lines {
 		var e struct {
 			Session, Cwd string
-			Event        struct{ Type, UUID string }
+			Event        proofPacket
 		}
-		if json.Unmarshal([]byte(line), &e) != nil || e.Session != req.Id || e.Cwd != req.Dir ||
-			e.Event.Type != []string{"launch", "user", "user", "control_request"}[i] ||
-			!strings.Contains(line, []string{"", req.Prompt, followText, "interrupt"}[i]) {
+		if json.Unmarshal([]byte(line), &e) != nil || e.Session != req.Id || e.Cwd != req.Dir {
 			t.Fatal(line)
 		}
+		packets[i] = e.Event
 	}
+	if packets[0].Type != "launch" || !packets[1].matches(req.Prompt) || !packets[2].matches(followText) ||
+		packets[1].UUID == packets[2].UUID ||
+		packets[3].Type != "control_request" ||
+		packets[3].Request.Subtype != "interrupt" ||
+		!packets[3].Request.CancelQueued {
+		t.Fatal("wrong provider packet sequence", packets)
+	}
+}
+
+type proofPacket struct {
+	Type, UUID string
+	Message    struct{ Content []struct{ Type, Text string } }
+	Request    struct {
+		Subtype      string
+		CancelQueued bool `json:"cancel_queued"`
+	}
+}
+
+func (p proofPacket) matches(text string) bool {
+	c := p.Message.Content
+	return p.Type == "user" && p.UUID != "" && len(c) == 1 && c[0].Type == "text" && c[0].Text == text
+}
+
+// Wait for the server to expose the provider's queued state before interrupting.
+func proofQueued(t *testing.T, base, id, promptID, text string) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	stream, err := api.NewSessionsClient(&http.Client{}, base).
+		WatchConversation(ctx, guardedRequest(&v1.SessionsWatchConversationRequest{Id: id, Limit: 50}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stream.Close()
+	for stream.Receive() {
+		delta := stream.Msg()
+		if delta.Transcript != id {
+			t.Fatal(delta)
+		}
+		q := delta.Queued
+		if len(q) == 1 && q[0].PromptId == promptID && q[0].Text == text && q[0].State == "queued" {
+			t.Logf("queued session=%s %s", id, q[0])
+			return
+		}
+	}
+	t.Fatal("no queued message", stream.Err())
 }
 
 type dropStart struct {
@@ -352,6 +401,7 @@ func proofReload(t *testing.T, pending, base, followText, id string) []string {
 	if _, err = control.Say(t.Context(), guardedRequest(follow)); err != nil {
 		t.Fatal(err)
 	}
+	proofQueued(t, base, id, follow.PromptId, followText)
 	stop, err := control.Interrupt(t.Context(), guardedRequest(&v1.InterruptRequest{Id: id}))
 	if err != nil {
 		t.Fatal(err)
