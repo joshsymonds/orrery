@@ -215,8 +215,8 @@ func (r *runner) older(ctx context.Context, cfg Config, id string, req *vadav1.O
 
 // checkFolderResult returns the Result that answers the check_folder Work id with dir: the resolved folder, when
 // node.CheckFolder admits dir under one of roots, or else a failed Result that carries the refusal as an invalid argument.
-func checkFolderResult(id, build string, roots []string, dir string) *fleetv1.Result {
-	folder, err := node.CheckFolder(roots, dir)
+func checkFolderResult(id, build string, roots []string, check *fleetv1.CheckFolder) *fleetv1.Result {
+	folder, err := node.CheckFolder(roots, check.GetDir())
 	if err != nil {
 		return &fleetv1.Result{
 			Id:         id,
@@ -227,6 +227,15 @@ func checkFolderResult(id, build string, roots []string, dir string) *fleetv1.Re
 	}
 	result := okResult(id, build)
 	result.Folder = folder
+	if check.GetIncludeCheckout() {
+		node.VisitFolders(roots, []string{folder}, func(_, resolved, boundary string) {
+			checkouts := map[string]string{}
+			new(reporter).indexCheckout(checkouts, resolved, boundary)
+			for path, root := range checkouts {
+				result.CheckoutDir, result.CheckoutRoot = path, root
+			}
+		})
+	}
 	return result
 }
 

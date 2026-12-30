@@ -30,4 +30,34 @@ public class HostClient(
     ),
   )
 
+
+  /**
+   *  Read the selected node's conversation model selectors without starting a turn.
+   */
+  override suspend fun conversationModels(request: ConversationModelsRequest, headers: Headers): ResponseMessage<ConversationModelsResponse> = client.unary(
+    request,
+    headers,
+    MethodSpec(
+    "vada.v1.Host/ConversationModels",
+      io.github.joshsymonds.vada.gen.vada.v1.ConversationModelsRequest::class,
+      io.github.joshsymonds.vada.gen.vada.v1.ConversationModelsResponse::class,
+      StreamType.UNARY,
+    ),
+  )
+
+
+  /**
+   *  Validate a start directory and return its opaque project identity.
+   */
+  override suspend fun resolveProject(request: ResolveProjectRequest, headers: Headers): ResponseMessage<ResolveProjectResponse> = client.unary(
+    request,
+    headers,
+    MethodSpec(
+    "vada.v1.Host/ResolveProject",
+      io.github.joshsymonds.vada.gen.vada.v1.ResolveProjectRequest::class,
+      io.github.joshsymonds.vada.gen.vada.v1.ResolveProjectResponse::class,
+      StreamType.UNARY,
+    ),
+  )
+
 }

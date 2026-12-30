@@ -87,6 +87,7 @@ type threadDirectory struct {
 	roots        map[projectLocation]projectLocation
 	rows         map[string]store.ConversationProject
 	repositories map[string]string
+	directors    map[string]string
 	panes        map[string]string
 	resolved     map[projectLocation]projectLocation
 }
@@ -125,9 +126,9 @@ func (c *Controller) threadSources(ctx context.Context) (map[string]threadRecord
 			return nil, fmt.Errorf("decode service source: %w", err)
 		}
 		if saved.Closed {
-			// A closed Design contributes only recorded workspace associations.
+			// A closed Design retains workspace and conversation associations.
 			// Never project its obligations or put it back into reconciliation.
-			record = workspaceRecord(record.GetDesign())
+			record = workspaceRecord(record)
 		}
 		next[row.ID] = threadRecord{saved.Version, record, saved.Closed}
 		// Only the first projection supplies a baseline. Later reads can
@@ -140,8 +141,9 @@ func (c *Controller) threadSources(ctx context.Context) (map[string]threadRecord
 	return next, nil
 }
 
-func workspaceRecord(design *v1.Design) *v1.DeliveryRecord {
-	d := &v1.Design{}
+func workspaceRecord(record *v1.DeliveryRecord) *v1.DeliveryRecord {
+	design := record.GetDesign()
+	d := &v1.Design{DirectorSession: design.GetDirectorSession()}
 	if agreements := design.GetAgreements(); len(agreements) > 0 {
 		d.Agreements = []*v1.AgreeRequest{{Repository: agreements[len(agreements)-1].Repository}}
 		d.Checkout = design.Checkout
@@ -151,7 +153,7 @@ func workspaceRecord(design *v1.Design) *v1.DeliveryRecord {
 			}
 		}
 	}
-	return &v1.DeliveryRecord{Design: d}
+	return &v1.DeliveryRecord{Design: d, Conversation: record.Conversation}
 }
 
 func (c *Controller) directory(ctx context.Context) (*threadDirectory, error) {
@@ -213,6 +215,16 @@ func (c *Controller) projectDirectory(ctx context.Context, id string, panesOnly 
 		}
 	}
 	d.indexRows(c, rows)
+	if id == "" {
+		d.directors = make(map[string]string)
+		for designID, source := range sources {
+			session := source.record.GetDesign().GetDirectorSession()
+			if session != "" && session == source.record.Conversation && !protocol.DeliverySession(session) &&
+				d.repositories[session] != "" {
+				d.directors[designID] = session
+			}
+		}
+	}
 	return c.discoverShippers(ctx, d, id, shipperID && !ordinary)
 }
 
@@ -370,6 +382,9 @@ func (c *Controller) Project(
 	ctx context.Context,
 	req *connect.Request[v1.ProjectRequest],
 ) (*connect.Response[v1.ProjectResponse], error) {
+	if len(req.Msg.Directories) != 0 {
+		return c.directoryKeys(ctx, req.Msg.Directories)
+	}
 	id := req.Msg.Id
 	d, err := c.projectDirectory(ctx, id, req.Msg.PanesOnly)
 	if err != nil && id == "" && !req.Msg.PanesOnly {
@@ -379,7 +394,7 @@ func (c *Controller) Project(
 	if err != nil {
 		return nil, refuse(connect.CodeUnavailable, "service status unavailable")
 	}
-	out := &v1.ProjectResponse{Repositories: d.repositories}
+	out := &v1.ProjectResponse{Repositories: d.repositories, Directors: d.directors}
 	if req.Msg.PanesOnly {
 		return connect.NewResponse(&v1.ProjectResponse{PaneRepositories: d.panes}), nil
 	}
@@ -404,6 +419,28 @@ func (c *Controller) Project(
 	} else if p := d.shipper(id); p != nil {
 		out.HistoryIds = p.historyIDs(id)
 		out.Threads = append(out.Threads, c.shipperRow(d, id, p))
+	}
+	return connect.NewResponse(out), nil
+}
+
+// Resolve folder suggestions and manual paths without listing conversations,
+// creating virtual threads or changing the controller's discovery index.
+func (c *Controller) directoryKeys(
+	ctx context.Context,
+	dirs []*v1.ProjectDirectory,
+) (*connect.Response[v1.ProjectResponse], error) {
+	d, err := c.projectDirectory(ctx, "", true)
+	if err != nil {
+		return nil, refuse(connect.CodeUnavailable, "project identity unavailable")
+	}
+	out := new(v1.ProjectResponse)
+	for _, dir := range dirs {
+		at := c.location(dir.Host, dir.Dir)
+		if at.host != "" && filepath.IsAbs(dir.Checkout) && filepath.IsAbs(dir.Root) {
+			// A manual path can be deeper than the host's latest inventory.
+			d.indexCheckouts(at.host, map[string]string{dir.Checkout: dir.Root})
+		}
+		out.DirectoryKeys = append(out.DirectoryKeys, d.root(at).key())
 	}
 	return connect.NewResponse(out), nil
 }

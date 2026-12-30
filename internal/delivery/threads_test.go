@@ -59,6 +59,18 @@ func TestThreadRepositoryIdentity(t *testing.T) {
 		m["clone"] == "" {
 		t.Fatal("expected a Shipper per repository, including one shared across linked worktrees", a.Msg)
 	}
+	dirs, err := y.Project(ctx, connect.NewRequest(&v1.ProjectRequest{Directories: []*v1.ProjectDirectory{
+		{Host: "local", Dir: linked}, {Host: "local", Dir: other},
+		{Host: "worker", Dir: remoteChild, Checkout: remoteRepo, Root: remoteRepo},
+	}}))
+	if err != nil ||
+		!slices.Equal(
+			dirs.Msg.DirectoryKeys,
+			[]string{m["project"], m["clone"], (projectLocation{"worker", remoteRepo}).key()},
+		) ||
+		len(dirs.Msg.Threads) != 0 {
+		t.Fatalf("directory projection: %v, %v", dirs, err)
+	}
 	for id, dir := range map[string]string{"project": y.repo, "clone": other} {
 		var found bool
 		for _, row := range a.Msg.Threads {
@@ -624,4 +636,36 @@ func TestThreadSchedulingRounds(t *testing.T) {
 	snap.Hosts[0].Fresh = true
 	check("sample", schedulerID())
 	check("unchanged")
+}
+
+func TestThreadDirectorBindings(t *testing.T) {
+	y := newYard(t)
+	y.agree()
+	remoteThreadRows(t, y, store.EngineAdd{ID: "origin", Dir: y.repo, Host: "local"},
+		store.EngineAdd{ID: "other", Dir: y.repo, Host: "local"})
+	for _, id := range []string{"plan-two", "plan-one", "missing"} {
+		y.design(id, y.base, func(d *v1.Design) {
+			if id != "missing" {
+				d.DirectorSession = "origin"
+			}
+		})
+	}
+	web, _, _ := threadClients(t, y, true)
+	check := func(want map[string][]string) {
+		t.Helper()
+		for _, row := range web.list(t) {
+			if !slices.Equal(row.GetDirectorDesignIds(), want[row.Id]) {
+				t.Fatalf("session %s directs %v, want %v", row.Id, row.GetDirectorDesignIds(), want[row.Id])
+			}
+			delete(want, row.Id)
+		}
+		if len(want) != 0 {
+			t.Fatalf("missing sessions %v", want)
+		}
+	}
+	check(map[string][]string{"origin": {"plan-one", "plan-two"}, "other": nil})
+	y.edit("plan-one", func(s *state) { s.DirectorSession = "other" })
+	check(map[string][]string{"origin": {"plan-two"}, "other": nil})
+	y.edit("plan-one", func(s *state) { s.record.Conversation = "other" })
+	check(map[string][]string{"origin": {"plan-two"}, "other": {"plan-one"}})
 }

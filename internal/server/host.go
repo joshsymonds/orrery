@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -15,6 +16,8 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"github.com/joshsymonds/vada/internal/fleetctl"
+	enginev1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
+	"github.com/joshsymonds/vada/internal/gen/vada/engine/v1/enginev1connect"
 	fleetv1 "github.com/joshsymonds/vada/internal/gen/vada/fleet/v1"
 	v1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
 	vadav1connect "github.com/joshsymonds/vada/internal/gen/vada/v1/vadav1connect"
@@ -28,6 +31,8 @@ const pageBuildFile = "build.txt"
 // host: the controller, named name, then each of hosts in order. Every host's status, the controller's included, is the
 // newest health it sent, read from reader at now.
 type hostServer struct {
+	control     controlServer
+	threads     enginev1connect.ServiceThreadsClient
 	defaultHost string
 	pageBuild   string
 	name        string
@@ -58,23 +63,14 @@ type storedHealth struct {
 
 // newHostHandler returns the path and handler that serve Host, naming web's page build, and listing the controller as
 // name, then each of hosts. Each host's status is read from the health and inbox reader holds, judged at now.
-func newHostHandler(
-	web fs.FS,
-	name, defaultHost string,
-	reader *store.Reader,
-	now func() time.Time,
-	hosts []string,
-	opts ...connect.HandlerOption,
-) (string, http.Handler) {
+func newHostHandler(cfg Config, name string, now func() time.Time) (string, http.Handler) {
 	answers := hostServer{
-		defaultHost: defaultHost,
-		pageBuild:   pageBuildOf(web),
-		name:        name,
-		hosts:       hosts,
-		reader:      reader,
-		now:         now,
+		control:     newControlServer(cfg.Engine, cfg.ControlTimeout, cfg.Home, cfg.Steps, name, cfg.Fleet, cfg.Hosts),
+		threads:     cfg.Threads,
+		defaultHost: cfg.DefaultHost, pageBuild: pageBuildOf(cfg.Web),
+		name: name, hosts: cfg.Hosts, reader: cfg.Sessions, now: now,
 	}
-	return vadav1connect.NewHostHandler(answers, opts...)
+	return vadav1connect.NewHostHandler(answers, cfg.HandlerOptions...)
 }
 
 // pageBuildOf returns the build web's build.txt names, trimmed, or "" when web is nil or holds no readable build.txt,
@@ -101,7 +97,12 @@ func (s hostServer) Status(
 	if err != nil {
 		return nil, connectError(err)
 	}
+	var scope string
 	if req.Msg.GetIncludeFolders() {
+		if login := req.Header().Get(HeaderLogin); login != "" {
+			scope = fmt.Sprintf("%x", sha256.Sum256([]byte("field/"+login)))
+		}
+		var dirs []*enginev1.ProjectDirectory
 		reports, readErr := hostReports(ctx, s.reader)
 		if readErr != nil {
 			return nil, connectError(readErr)
@@ -112,11 +113,18 @@ func (s hostServer) Status(
 				paths := slices.Concat(beat.GetRoots(), beat.GetFolders())
 				slices.Sort(paths)
 				entry.Folders = slices.Compact(paths)
+				for _, dir := range entry.Folders {
+					if beat.GetCheckouts()[dir] != "" {
+						dirs = append(dirs, &enginev1.ProjectDirectory{Host: entry.Name, Dir: dir})
+					}
+				}
 			}
 		}
+		s.addCheckouts(ctx, entries, dirs)
 	}
 	return connect.NewResponse(&v1.HostStatusResponse{
-		Host: s.name, DefaultHost: s.defaultHost,
+		OwnerScope: scope,
+		Host:       s.name, DefaultHost: s.defaultHost,
 		Stats:     controller.GetStats(),
 		PageBuild: s.pageBuild,
 		Hosts:     entries,

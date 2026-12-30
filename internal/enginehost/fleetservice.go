@@ -16,6 +16,7 @@ import (
 	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
 	"github.com/joshsymonds/vada/internal/notice"
 	"github.com/joshsymonds/vada/internal/protocol"
+	"github.com/joshsymonds/vada/internal/roles"
 	"github.com/joshsymonds/vada/internal/store"
 )
 
@@ -112,7 +113,8 @@ type fleetService struct {
 // hostsService implements the Hosts RPCs over fleet. A nil fleet or fleet.Keeper refuses List as unavailable,
 // and a nil fleet or fleet.Work refuses Call, Send and Watch as unavailable.
 type hostsService struct {
-	fleet *Fleet
+	manager *Manager
+	fleet   *Fleet
 }
 
 // ReportSeen records that the caller's host saw the pane at the request's seen time. The caller's host is the one in
@@ -362,6 +364,16 @@ func (s *hostsService) Call(
 	result, err := s.fleet.Work.Call(ctx, host, req.Msg.GetWork())
 	if err != nil {
 		return nil, fmt.Errorf("call on %s: %w", host, err)
+	}
+	if models := result.GetConversationModels(); req.Msg.Work.GetConversationModels() != nil && models != nil &&
+		result.Ok {
+		var routing roles.Routing
+		if s.manager != nil {
+			routing, err = s.manager.routing()
+		}
+		result.Answer = &fleetv1.Result_ConversationModels{
+			ConversationModels: conversationCatalog(models, routing, err),
+		}
 	}
 	return connect.NewResponse(&fleetv1.HostsCallResponse{Result: result}), nil
 }

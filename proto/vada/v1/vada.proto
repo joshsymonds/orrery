@@ -258,6 +258,9 @@ message HeadlessSession {
 
   // Scheduler only. Ordered policy labels, independent of network reachability.
   repeated SchedulerHostStatus scheduler_hosts = 37;
+
+  // Only on listed ordinary conversations. No role or control authority.
+  repeated string director_design_ids = 38;
 }
 
 // SchedulerHostStatus describes one host for eligible scheduled work.
@@ -1061,6 +1064,10 @@ service Panes {
 service Host {
   // Status returns the host's name and its stats.
   rpc Status(HostStatusRequest) returns (HostStatusResponse);
+  // Read the selected node's conversation model selectors without starting a turn.
+  rpc ConversationModels(ConversationModelsRequest) returns (ConversationModelsResponse);
+  // Validate a start directory and return its opaque project identity.
+  rpc ResolveProject(ResolveProjectRequest) returns (ResolveProjectResponse);
 }
 
 // Presence takes the web page's reports of its newest input. serve dates each by its own clock and forwards it to
@@ -1646,6 +1653,37 @@ message PullQueuedResponse {
   string text = 1;
 }
 
+message ConversationModelsRequest {
+  string host = 1;
+}
+
+message ConversationModelsResponse {
+  repeated ConversationModelGroup groups = 1;
+}
+
+message ConversationModelGroup {
+  string harness = 1;
+  repeated ConversationModel models = 2;
+  bool unavailable = 3;
+}
+
+message ConversationModel {
+  string id = 1;
+  string name = 2;
+  // A supported selector, without a subscription availability check.
+  bool preset = 3;
+}
+
+message ResolveProjectRequest {
+  string host = 1;
+  string dir = 2;
+}
+
+message ResolveProjectResponse {
+  string dir = 1;
+  string repository_id = 2;
+}
+
 // HostStatusRequest asks for the host's status.
 message HostStatusRequest {
   // Include the directory inventory for session creation. Ordinary status reads omit it.
@@ -1669,6 +1707,8 @@ message HostStatusResponse {
 
   // Configured default even when offline. Empty uses the controller.
   string default_host = 5;
+  // Opaque signed-in principal for client state, included with folder inventory.
+  string owner_scope = 6;
 }
 
 // HostStat is one stat of the host.
@@ -1740,6 +1780,8 @@ message HostEntry {
   // Session roots and directories from this reachable host's latest heartbeat, when requested.
   // These are suggestions. Control.Start still validates the path on the selected host.
   repeated string folders = 16;
+  // Reported checkouts among these suggestions, including those without sessions.
+  repeated ResolveProjectResponse checkouts = 17;
 }
 
 // HostCpu is a host's cpu at one reading.

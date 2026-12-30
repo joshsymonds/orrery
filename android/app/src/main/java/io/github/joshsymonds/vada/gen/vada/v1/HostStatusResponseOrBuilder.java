@@ -123,4 +123,24 @@ public interface HostStatusResponseOrBuilder extends
    */
   com.google.protobuf.ByteString
       getDefaultHostBytes();
+
+  /**
+   * <pre>
+   * Opaque signed-in principal for client state, included with folder inventory.
+   * </pre>
+   *
+   * <code>string owner_scope = 6 [json_name = "ownerScope"];</code>
+   * @return The ownerScope.
+   */
+  java.lang.String getOwnerScope();
+  /**
+   * <pre>
+   * Opaque signed-in principal for client state, included with folder inventory.
+   * </pre>
+   *
+   * <code>string owner_scope = 6 [json_name = "ownerScope"];</code>
+   * @return The bytes for ownerScope.
+   */
+  com.google.protobuf.ByteString
+      getOwnerScopeBytes();
 }

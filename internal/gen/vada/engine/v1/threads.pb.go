@@ -30,8 +30,10 @@ type ProjectRequest struct {
 	PanesOnly bool `protobuf:"varint,2,opt,name=panes_only,json=panesOnly,proto3" json:"panes_only,omitempty"`
 	// Ordinary conversations still open in the inbox, after archive and closure rules.
 	ActiveSessionIds []string `protobuf:"bytes,3,rep,name=active_session_ids,json=activeSessionIds,proto3" json:"active_session_ids,omitempty"`
-	unknownFields    protoimpl.UnknownFields
-	sizeCache        protoimpl.SizeCache
+	// Resolve only these admitted or reported directories.
+	Directories   []*ProjectDirectory `protobuf:"bytes,4,rep,name=directories,proto3" json:"directories,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *ProjectRequest) Reset() {
@@ -85,6 +87,82 @@ func (x *ProjectRequest) GetActiveSessionIds() []string {
 	return nil
 }
 
+func (x *ProjectRequest) GetDirectories() []*ProjectDirectory {
+	if x != nil {
+		return x.Directories
+	}
+	return nil
+}
+
+type ProjectDirectory struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Host  string                 `protobuf:"bytes,1,opt,name=host,proto3" json:"host,omitempty"`
+	Dir   string                 `protobuf:"bytes,2,opt,name=dir,proto3" json:"dir,omitempty"`
+	// Optional fresh node observation for a manual path outside the inventory.
+	Checkout      string `protobuf:"bytes,3,opt,name=checkout,proto3" json:"checkout,omitempty"`
+	Root          string `protobuf:"bytes,4,opt,name=root,proto3" json:"root,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ProjectDirectory) Reset() {
+	*x = ProjectDirectory{}
+	mi := &file_vada_engine_v1_threads_proto_msgTypes[1]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ProjectDirectory) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ProjectDirectory) ProtoMessage() {}
+
+func (x *ProjectDirectory) ProtoReflect() protoreflect.Message {
+	mi := &file_vada_engine_v1_threads_proto_msgTypes[1]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ProjectDirectory.ProtoReflect.Descriptor instead.
+func (*ProjectDirectory) Descriptor() ([]byte, []int) {
+	return file_vada_engine_v1_threads_proto_rawDescGZIP(), []int{1}
+}
+
+func (x *ProjectDirectory) GetHost() string {
+	if x != nil {
+		return x.Host
+	}
+	return ""
+}
+
+func (x *ProjectDirectory) GetDir() string {
+	if x != nil {
+		return x.Dir
+	}
+	return ""
+}
+
+func (x *ProjectDirectory) GetCheckout() string {
+	if x != nil {
+		return x.Checkout
+	}
+	return ""
+}
+
+func (x *ProjectDirectory) GetRoot() string {
+	if x != nil {
+		return x.Root
+	}
+	return ""
+}
+
 type ProjectResponse struct {
 	state   protoimpl.MessageState `protogen:"open.v1"`
 	Threads []*v1.HeadlessSession  `protobuf:"bytes,1,rep,name=threads,proto3" json:"threads,omitempty"`
@@ -94,14 +172,18 @@ type ProjectResponse struct {
 	PaneRepositories map[string]string `protobuf:"bytes,3,rep,name=pane_repositories,json=paneRepositories,proto3" json:"pane_repositories,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
 	// Only for a targeted Shipper with joined history. Includes the requested
 	// address and the canonical address. Never grants send or queue authority.
-	HistoryIds    []string `protobuf:"bytes,4,rep,name=history_ids,json=historyIds,proto3" json:"history_ids,omitempty"`
+	HistoryIds []string `protobuf:"bytes,4,rep,name=history_ids,json=historyIds,proto3" json:"history_ids,omitempty"`
+	// Opaque keys in request order.
+	DirectoryKeys []string `protobuf:"bytes,5,rep,name=directory_keys,json=directoryKeys,proto3" json:"directory_keys,omitempty"`
+	// Design ID to directing conversation, only for ordinary rows.
+	Directors     map[string]string `protobuf:"bytes,6,rep,name=directors,proto3" json:"directors,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *ProjectResponse) Reset() {
 	*x = ProjectResponse{}
-	mi := &file_vada_engine_v1_threads_proto_msgTypes[1]
+	mi := &file_vada_engine_v1_threads_proto_msgTypes[2]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -113,7 +195,7 @@ func (x *ProjectResponse) String() string {
 func (*ProjectResponse) ProtoMessage() {}
 
 func (x *ProjectResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_vada_engine_v1_threads_proto_msgTypes[1]
+	mi := &file_vada_engine_v1_threads_proto_msgTypes[2]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -126,7 +208,7 @@ func (x *ProjectResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ProjectResponse.ProtoReflect.Descriptor instead.
 func (*ProjectResponse) Descriptor() ([]byte, []int) {
-	return file_vada_engine_v1_threads_proto_rawDescGZIP(), []int{1}
+	return file_vada_engine_v1_threads_proto_rawDescGZIP(), []int{2}
 }
 
 func (x *ProjectResponse) GetThreads() []*v1.HeadlessSession {
@@ -157,26 +239,51 @@ func (x *ProjectResponse) GetHistoryIds() []string {
 	return nil
 }
 
+func (x *ProjectResponse) GetDirectoryKeys() []string {
+	if x != nil {
+		return x.DirectoryKeys
+	}
+	return nil
+}
+
+func (x *ProjectResponse) GetDirectors() map[string]string {
+	if x != nil {
+		return x.Directors
+	}
+	return nil
+}
+
 var File_vada_engine_v1_threads_proto protoreflect.FileDescriptor
 
 const file_vada_engine_v1_threads_proto_rawDesc = "" +
 	"\n" +
-	"\x1cvada/engine/v1/threads.proto\x12\x0evada.engine.v1\x1a\x12vada/v1/vada.proto\"m\n" +
+	"\x1cvada/engine/v1/threads.proto\x12\x0evada.engine.v1\x1a\x12vada/v1/vada.proto\"\xb1\x01\n" +
 	"\x0eProjectRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1d\n" +
 	"\n" +
 	"panes_only\x18\x02 \x01(\bR\tpanesOnly\x12,\n" +
-	"\x12active_session_ids\x18\x03 \x03(\tR\x10activeSessionIds\"\xa7\x03\n" +
+	"\x12active_session_ids\x18\x03 \x03(\tR\x10activeSessionIds\x12B\n" +
+	"\vdirectories\x18\x04 \x03(\v2 .vada.engine.v1.ProjectDirectoryR\vdirectories\"h\n" +
+	"\x10ProjectDirectory\x12\x12\n" +
+	"\x04host\x18\x01 \x01(\tR\x04host\x12\x10\n" +
+	"\x03dir\x18\x02 \x01(\tR\x03dir\x12\x1a\n" +
+	"\bcheckout\x18\x03 \x01(\tR\bcheckout\x12\x12\n" +
+	"\x04root\x18\x04 \x01(\tR\x04root\"\xda\x04\n" +
 	"\x0fProjectResponse\x122\n" +
 	"\athreads\x18\x01 \x03(\v2\x18.vada.v1.HeadlessSessionR\athreads\x12U\n" +
 	"\frepositories\x18\x02 \x03(\v21.vada.engine.v1.ProjectResponse.RepositoriesEntryR\frepositories\x12b\n" +
 	"\x11pane_repositories\x18\x03 \x03(\v25.vada.engine.v1.ProjectResponse.PaneRepositoriesEntryR\x10paneRepositories\x12\x1f\n" +
 	"\vhistory_ids\x18\x04 \x03(\tR\n" +
-	"historyIds\x1a?\n" +
+	"historyIds\x12%\n" +
+	"\x0edirectory_keys\x18\x05 \x03(\tR\rdirectoryKeys\x12L\n" +
+	"\tdirectors\x18\x06 \x03(\v2..vada.engine.v1.ProjectResponse.DirectorsEntryR\tdirectors\x1a?\n" +
 	"\x11RepositoriesEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\x1aC\n" +
 	"\x15PaneRepositoriesEntry\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\x1a<\n" +
+	"\x0eDirectorsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x012\\\n" +
 	"\x0eServiceThreads\x12J\n" +
@@ -195,25 +302,29 @@ func file_vada_engine_v1_threads_proto_rawDescGZIP() []byte {
 	return file_vada_engine_v1_threads_proto_rawDescData
 }
 
-var file_vada_engine_v1_threads_proto_msgTypes = make([]protoimpl.MessageInfo, 4)
+var file_vada_engine_v1_threads_proto_msgTypes = make([]protoimpl.MessageInfo, 6)
 var file_vada_engine_v1_threads_proto_goTypes = []any{
 	(*ProjectRequest)(nil),     // 0: vada.engine.v1.ProjectRequest
-	(*ProjectResponse)(nil),    // 1: vada.engine.v1.ProjectResponse
-	nil,                        // 2: vada.engine.v1.ProjectResponse.RepositoriesEntry
-	nil,                        // 3: vada.engine.v1.ProjectResponse.PaneRepositoriesEntry
-	(*v1.HeadlessSession)(nil), // 4: vada.v1.HeadlessSession
+	(*ProjectDirectory)(nil),   // 1: vada.engine.v1.ProjectDirectory
+	(*ProjectResponse)(nil),    // 2: vada.engine.v1.ProjectResponse
+	nil,                        // 3: vada.engine.v1.ProjectResponse.RepositoriesEntry
+	nil,                        // 4: vada.engine.v1.ProjectResponse.PaneRepositoriesEntry
+	nil,                        // 5: vada.engine.v1.ProjectResponse.DirectorsEntry
+	(*v1.HeadlessSession)(nil), // 6: vada.v1.HeadlessSession
 }
 var file_vada_engine_v1_threads_proto_depIdxs = []int32{
-	4, // 0: vada.engine.v1.ProjectResponse.threads:type_name -> vada.v1.HeadlessSession
-	2, // 1: vada.engine.v1.ProjectResponse.repositories:type_name -> vada.engine.v1.ProjectResponse.RepositoriesEntry
-	3, // 2: vada.engine.v1.ProjectResponse.pane_repositories:type_name -> vada.engine.v1.ProjectResponse.PaneRepositoriesEntry
-	0, // 3: vada.engine.v1.ServiceThreads.Project:input_type -> vada.engine.v1.ProjectRequest
-	1, // 4: vada.engine.v1.ServiceThreads.Project:output_type -> vada.engine.v1.ProjectResponse
-	4, // [4:5] is the sub-list for method output_type
-	3, // [3:4] is the sub-list for method input_type
-	3, // [3:3] is the sub-list for extension type_name
-	3, // [3:3] is the sub-list for extension extendee
-	0, // [0:3] is the sub-list for field type_name
+	1, // 0: vada.engine.v1.ProjectRequest.directories:type_name -> vada.engine.v1.ProjectDirectory
+	6, // 1: vada.engine.v1.ProjectResponse.threads:type_name -> vada.v1.HeadlessSession
+	3, // 2: vada.engine.v1.ProjectResponse.repositories:type_name -> vada.engine.v1.ProjectResponse.RepositoriesEntry
+	4, // 3: vada.engine.v1.ProjectResponse.pane_repositories:type_name -> vada.engine.v1.ProjectResponse.PaneRepositoriesEntry
+	5, // 4: vada.engine.v1.ProjectResponse.directors:type_name -> vada.engine.v1.ProjectResponse.DirectorsEntry
+	0, // 5: vada.engine.v1.ServiceThreads.Project:input_type -> vada.engine.v1.ProjectRequest
+	2, // 6: vada.engine.v1.ServiceThreads.Project:output_type -> vada.engine.v1.ProjectResponse
+	6, // [6:7] is the sub-list for method output_type
+	5, // [5:6] is the sub-list for method input_type
+	5, // [5:5] is the sub-list for extension type_name
+	5, // [5:5] is the sub-list for extension extendee
+	0, // [0:5] is the sub-list for field type_name
 }
 
 func init() { file_vada_engine_v1_threads_proto_init() }
@@ -227,7 +338,7 @@ func file_vada_engine_v1_threads_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_vada_engine_v1_threads_proto_rawDesc), len(file_vada_engine_v1_threads_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   4,
+			NumMessages:   6,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

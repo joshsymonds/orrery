@@ -16,6 +16,8 @@ import (
 	fleetv1connect "github.com/joshsymonds/vada/internal/gen/vada/fleet/v1/fleetv1connect"
 	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
 	"github.com/joshsymonds/vada/internal/gen/vada/v1/vadav1connect"
+	"github.com/joshsymonds/vada/internal/holderhost"
+	"github.com/joshsymonds/vada/internal/node"
 	"github.com/joshsymonds/vada/internal/server"
 	"github.com/joshsymonds/vada/internal/waittest"
 )
@@ -38,6 +40,14 @@ func startRootedHost(t *testing.T, rig *paneWorkRig, roots ...string) {
 		Clock:    quietClock{},
 		Logger:   slog.New(slog.DiscardHandler),
 	}
+	agent, err := node.NewAgent(node.AgentConfig{
+		Holders:  holderhost.NewLocal(holderhost.LocalConfig{StateDir: cfg.StateDir}),
+		StateDir: cfg.StateDir, Roots: roots,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.HostWork = agent
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan error, 1)
 	go func() { done <- fleetagent.Take(ctx, cfg) }()
