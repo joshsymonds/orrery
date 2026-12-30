@@ -29,7 +29,8 @@ export async function interactions({page, go, width, height, log, rows, question
   const field = page.locator(".ft-field");
   const plus = page.locator(".ft-new");
   const prompt = page.locator('.field-starter [aria-label="Prompt"]');
-  const start = page.locator(".field-starter button.primary");
+  // Reopening a draft validates even the original checkout asynchronously.
+  const start = page.locator(".field-starter button.primary:enabled");
   const sessions = log.filter(e => e.start).map(e => e.start.id);
   const cycle = async options => {
     const handled = await page.evaluate(init => !document.activeElement.dispatchEvent(new KeyboardEvent(
@@ -127,13 +128,12 @@ export async function interactions({page, go, width, height, log, rows, question
   await go(page.locator(".fp-row").filter({hasText:"No send on close"}));
   assert.equal(await prompt.inputValue(),"No send on close");
   assert.equal(log.filter(e => e.start).length,2);
-  assert.equal(await start.isEnabled(),true);
   await go(start);
   await page.locator('.field-starter [role="alert"]').waitFor();
   assert.equal(await prompt.inputValue(),"No send on close");
   assert.equal(log.filter(e => e.start).length,3);
   await prompt.fill("Correction");
-  assert.ok(await start.isEnabled());
+  await start.waitFor();
   await go(field);
   await nodes.nth(4).waitFor({state:"attached"});
   assert.equal(await nodes.count(),5);
