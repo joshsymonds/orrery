@@ -3,6 +3,8 @@ package enginehost
 import (
 	"testing"
 
+	"google.golang.org/protobuf/proto"
+
 	v1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
 	"github.com/joshsymonds/vada/internal/roles"
 )
@@ -17,15 +19,18 @@ func TestConversationModelRouting(t *testing.T) {
 		{Harness: "antigravity", Models: []*v1.ConversationModel{{Id: "gpt-6.3-astra"}, {Id: "gemini-4-neon-high"}}},
 		{Harness: "muse", Unavailable: true}, {Harness: "agents", Models: []*v1.ConversationModel{{Id: "private"}}},
 	}}
+	want := &v1.ConversationModelsResponse{Groups: []*v1.ConversationModelGroup{
+		{Harness: "codex", Models: []*v1.ConversationModel{
+			{Id: "gpt-6-sol", Preset: true},
+			{Id: "gpt-6-sol+daybreak", Preset: true},
+			{Id: "gpt-6.3-astra", Preset: true},
+		}},
+		{Harness: "antigravity", Models: []*v1.ConversationModel{{Id: "gpt-6.3-astra"}, {Id: "gemini-4-neon-high"}}},
+		{Harness: "muse", Unavailable: true},
+	}}
 	catalog := conversationCatalog(models, routing, nil)
-	if len(catalog.Groups) != 3 || len(catalog.Groups[0].Models) != 3 || len(catalog.Groups[1].Models) != 2 ||
-		!catalog.Groups[2].Unavailable {
-		t.Fatal(catalog)
-	}
-	for i, want := range []string{"gpt-6-sol", "gpt-6-sol+daybreak", "gpt-6.3-astra"} {
-		if got := catalog.Groups[0].Models[i]; got.Id != want || !got.Preset {
-			t.Fatal(got)
-		}
+	if !proto.Equal(catalog, want) {
+		t.Errorf("catalog = %v, want %v", catalog, want)
 	}
 	for _, g := range catalog.Groups {
 		for _, model := range g.Models {
@@ -35,12 +40,8 @@ func TestConversationModelRouting(t *testing.T) {
 			}
 		}
 	}
-	if bad := conversationCatalog(
-		models,
-		roles.Routing{},
-		ErrBadModel,
-	); !bad.Groups[0].Unavailable ||
-		len(bad.Groups[1].Models) != 2 {
-		t.Fatal(bad)
+	want.Groups[0] = &v1.ConversationModelGroup{Harness: "codex", Unavailable: true}
+	if bad := conversationCatalog(models, roles.Routing{}, ErrBadModel); !proto.Equal(bad, want) {
+		t.Errorf("catalog after routing error = %v, want %v", bad, want)
 	}
 }
