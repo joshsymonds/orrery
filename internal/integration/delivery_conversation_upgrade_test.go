@@ -1,0 +1,198 @@
+package integration_test
+
+import (
+	"flag"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	v1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
+)
+
+// The ordinary suite rehearses replacement with its own build. For a release
+// rehearsal pass an independent predecessor package (see .vada/delivery.md).
+var upgradeFrom = flag.String("upgrade-from", "", "path to package containing predecessor bin/vada and bin/vadad")
+
+func TestConversationAfterUpgrade(t *testing.T) {
+	p := newDeliveryProject(t)
+	previous := *upgradeFrom
+	if previous == "" {
+		previous = filepath.Join(p.root, "prior")
+		if err := os.Mkdir(previous, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(os.Getenv(binDirEnv), filepath.Join(previous, "bin")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	f := &probeFleet{
+		deliveryProject: p,
+		packages:        map[string]string{priorBuild: previous, shippedBuild: filepath.Join(p.root, "next")},
+		args: []string{"-L", p.server, "--host", testHost, "--socket", p.socket, "--claude", p.fakeClaude,
+			"--sessions", "--session-shell", p.shell},
+	}
+	stepReadoptWrite(t, filepath.Join(p.root, "config", "vada", "role-definitions.toml"),
+		"[example-peer]\nharness = \"claude\"\n[astra-high]\nharness = \"claude\"\n")
+	f.startController(t, priorBuild)
+	f.upgradeController(t)
+	f.conversationRelease(t, false)
+	f.conversationRelease(t, true)
+	f.stopController(t)
+}
+
+// Only the bootstrap Design uses the predecessor's private control. Its
+// accepted manifest pins the exact binaries the Shipper is to install.
+func (f *probeFleet) upgradeController(t *testing.T) {
+	t.Helper()
+	const id = "bootstrap"
+	a := f.agreement()
+	a["designId"], a["publication"], a["audience"] = id, "PUBLICATION_REQUIRED", "test controller"
+	a["intent"] = "Upgrade the isolated controller and node"
+	delete(a, "artifact")
+	delete(a, "destinations")
+	f.agreed(t, a)
+	if code, body := f.request(t, "Control", fields{
+		"designId": id, "generation": "1", "operationId": "upgrade",
+		"shipping": fields{"mandate": true, "text": "Install this accepted controller and node in the test installation."},
+	}); code != 200 {
+		t.Fatal(code, body)
+	}
+	d := f.role(t, id, "Director", "agreement")
+	d.act(t, "commission", "commission", fields{"id": "package", "objective": "Pin release binaries",
+		"blueprints": []string{"empty", "populated"}, "owned": []string{"."}})
+	d.finish(t, "done", "Commissioned")
+	bin := os.Getenv(binDirEnv)
+	rev := f.accepted(t, f.role(t, id, "Engineer", "commission"),
+		"(cd "+quoted(bin)+" && sha256sum vada vadad) >manifest")
+	ship := f.role(t, id, "Shipper", "discover")
+	f.admitUpgrade(t, ship, "service:controller")
+	next := filepath.Join(f.packages[shippedBuild], "bin")
+	install := upgradeCapture(t, ship, "install", false,
+		`mkdir -p "$1"; cp "$2/vada" "$2/vadad" "$1"; manifest=$PWD/manifest; cd "$1"; sha256sum -c "$manifest"`,
+		next, bin)
+	if !slices.Equal(install.Attempt.DeliveryMandates, []string{id + "/upgrade"}) || install.Observation.Revision != rev {
+		t.Fatal("installation was not bound to the accepted manifest and bootstrap authority", install)
+	}
+	f.stopController(t)
+	f.startController(t, shippedBuild)
+	upgradeCapture(t, ship, "running", true,
+		`manifest=$PWD/manifest; cd "$1"; sha256sum -c "$manifest"; test vadad -ef "/proc/$2/exe"; test vada -ef "/proc/$3/exe"`,
+		next, fmt.Sprint(f.controller.cmd.Process.Pid), fmt.Sprint(f.local.cmd.Process.Pid))
+	confirmUpgrade(t, ship, "service:controller", "running")
+	ship.finish(t, "released", "Running controller and node match the accepted manifest")
+	d = f.role(t, id, "Director", "released")
+	d.act(t, "done", "fulfill", fields{"releases": []string{id + "-candidate"}, "explanation": "Verified installed binaries"})
+	d.finish(t, "done", "Delivered")
+	f.await(t, id, func(s *v1.Design) bool { return s.Delivered != nil })
+	t.Log("bootstrap verified", rev)
+}
+
+func (f *probeFleet) admitUpgrade(t *testing.T, ship *deliveryPeer, target string) {
+	t.Helper()
+	ship.act(t, "resolve", "audience", fields{"members": []fields{{"target": target, "state": "AUDIENCE_STATE_REQUIRED"}},
+		"source": "disposable installation"})
+	ship.notice(t, "Release admitted")
+	f.await(t, ship.design, func(d *v1.Design) bool { return len(d.Releases) > 0 && d.Releases[0].Batch != "" })
+}
+
+func upgradeCapture(t *testing.T, ship *deliveryPeer, id string, read bool, script string, args ...string) *v1.ActResponse {
+	t.Helper()
+	r := ship.act(t, id, "capture", fields{"argv": append([]string{"sh", "-ec", script, "upgrade"}, args...), "readback": read})
+	if o := r.Observation; o == nil || o.ExitCode == nil || *o.ExitCode != 0 {
+		t.Fatal(id, r)
+	}
+	return r
+}
+
+func confirmUpgrade(t *testing.T, ship *deliveryPeer, target, observation string) {
+	t.Helper()
+	ship.act(t, "confirm", "confirm", fields{"destination": target, "observation": observation,
+		"explanation": "Read back the exact installed build", "health": "healthy"})
+}
+
+// From here each Design gets one ordinary owner message. Both go through
+// independent Review. Only the second is owed to the disposable service.
+func (f *probeFleet) conversationRelease(t *testing.T, publish bool) {
+	t.Helper()
+	id, words, target := "control", "Fix the list and stop at acceptance.", "Accepted"
+	if publish {
+		id, words, target = "list", "Fix the list and ship it through the test Git remote to the test service.", "Released"
+	}
+	d := f.conversation(t, words)
+	a := f.proposal(id, "START", words)
+	a["publication"] = "PUBLICATION_ACCEPTANCE_ONLY"
+	if publish {
+		a["publication"], a["audience"] = "PUBLICATION_REQUIRED", "test service"
+	}
+	if receipt := submitDesigns(t, d, a); !strings.Contains(receipt, "EXECUTION_INTENT_ACTIVE") {
+		t.Fatal(receipt)
+	}
+	d.design, d.generation = id, 1
+	d.run(t, fields{"notice": true}, true)
+	d.act(t, "commission", "commission", fields{"id": "render", "objective": "Repair empty list",
+		"blueprints": []string{"empty"}, "owned": []string{"list"}, "target": target})
+	e := f.role(t, id, "Engineer", "commission")
+	rev := e.commit(t, repairList)
+	e.act(t, "submit", "submit", fields{"id": "fixed"})
+	e.finish(t, "ready", "Repaired")
+	for _, r := range wave(t, f.deliveryProject, rev) {
+		r.finish(t, "done", "No gaps")
+	}
+	f.next(t, "Reviewer", "materiality").finish(t, "done", "Conforms")
+	s := f.await(t, id, func(s *v1.Design) bool {
+		return len(s.Reviews) == 1 && s.Reviews[0].Conclusion == v1.Conclusion_CONCLUSION_ACCEPTED
+	})
+	if !publish {
+		d.act(t, "done", "fulfill", fields{"explanation": "Acceptance only"})
+		s = f.design(t, id)
+		if s.Delivered == nil || len(s.Releases) != 0 || len(s.Grants) != 0 || s.Agreements[0].DelegateDelivery ||
+			slices.ContainsFunc(s.Invocations, func(i *v1.Invocation) bool { return i.Role == "Shipper" }) {
+			t.Fatal("acceptance-only control", s)
+		}
+		t.Log("control accepted without publication", rev)
+		return
+	}
+	ship := f.role(t, id, "Shipper", "discover")
+	if !strings.Contains(ship.Prompt, "mandate") {
+		t.Fatal("START did not convey publication authority", ship.Prompt)
+	}
+	f.admitUpgrade(t, ship, "service:list")
+	f.rolloutList(t, ship, rev)
+	ship.finish(t, "released", "Installed list")
+	f.await(t, id, func(s *v1.Design) bool { return len(s.Releases) == 1 && s.Releases[0].Released })
+	d.act(t, "done", "fulfill", fields{"releases": []string{"fixed"}, "explanation": "Verified list"})
+	if f.design(t, id).Delivered == nil {
+		t.Fatal("missing fulfillment")
+	}
+}
+
+func (f *probeFleet) rolloutList(t *testing.T, ship *deliveryPeer, rev string) {
+	t.Helper()
+	remote := filepath.Join(f.root, "published.git")
+	f.git(t, "init", "-q", "--bare", "-b", "main", remote)
+	writes := filepath.Join(f.root, "writes")
+	const push = `echo push >>"$2"; git push "$1" HEAD:refs/heads/main`
+	r := upgradeCapture(t, ship, "push", false, push, remote, writes)
+	if r.Observation.Revision != rev || len(r.Attempt.DeliveryMandates) == 0 ||
+		slices.Contains(r.Attempt.DeliveryMandates, "bootstrap/upgrade") {
+		t.Fatal("unexpected publication inputs", r)
+	}
+	killVadad(t, f.controller)
+	f.local.stop(t)
+	f.startController(t, shippedBuild)
+	if s := f.inspect(t, 0).Design; len(s.Releases) != 1 || s.Releases[0].Released || s.Delivered != nil {
+		t.Fatal("interruption dropped the outstanding destination", s)
+	}
+	upgradeCapture(t, ship, "push", false, push, remote, writes)
+	if f.lines(t, "writes") != 1 || f.git(t, "--git-dir", remote, "rev-parse", "main") != rev {
+		t.Fatal("repeated or incorrect push")
+	}
+	upgradeCapture(t, ship, "activate", false, `git clone -q "$1" "$2"`, remote, f.target)
+	upgradeCapture(t, ship, "verify", true,
+		`cd "$1"; test "$(git rev-parse HEAD)" = "$2"; test "$(./list)" = "[]"; test "$(./list 3)" = "[3]"`, f.target, rev)
+	confirmUpgrade(t, ship, "service:list", "verify")
+	t.Log("one push, resumed and verified", rev)
+}
