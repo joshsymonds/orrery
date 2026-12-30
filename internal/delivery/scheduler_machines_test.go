@@ -13,6 +13,7 @@ import (
 	"github.com/joshsymonds/vada/internal/enginehost"
 	"github.com/joshsymonds/vada/internal/fleettest"
 	v1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
+	wire "github.com/joshsymonds/vada/internal/gen/vada/fleet/v1"
 	"github.com/joshsymonds/vada/internal/store"
 	"github.com/joshsymonds/vada/internal/waittest"
 )
@@ -114,7 +115,22 @@ func TestProjectSchedulingMixed(t *testing.T) {
 func TestSchedulerEC2(t *testing.T) {
 	f := newCaptureFixture(t)
 	ctx := t.Context()
-	nodes := fleettest.StartHosts(t, fleettest.Options{RunCommand: idleNode}, "spot-a", "spot-b")
+	// Renew after dispatch while the quiet reservation still holds the
+	// machine. The final sample and cost receipt must survive the renewal.
+	nodes := fleettest.StartHosts(t, fleettest.Options{
+		RunCommand: func(ctx context.Context, root, scope string, q *wire.CommandWork) (*wire.CommandAnswer, error) {
+			answer, err := idleNode(ctx, root, scope, q)
+			if err == nil && q.Operation == probeCommand {
+				file := filepath.Join(f.root, machineInventory)
+				var offers []machineOffer
+				if err = readPrivate(file, &offers); err == nil {
+					offers[0].Expires += time.Hour.Milliseconds()
+					err = persist(file, offers)
+				}
+			}
+			return answer, err
+		},
+	}, "spot-a", "spot-b")
 	f.steps = enginehost.NewSteps(enginehost.StepsConfig{Host: f.host, Hosts: nodes.Hosts})
 	s := f.state(t)
 	s.Reviews = nil
@@ -200,7 +216,14 @@ func TestSchedulerEC2(t *testing.T) {
 			"echo",
 			"synthetic",
 		},
-		Schedule: &v1.Schedule{Cpus: 1, MemoryMib: 512, Repeatable: true, Seconds: 60, Capabilities: []string{"build"}},
+		Schedule: &v1.Schedule{
+			Cpus:         1,
+			MemoryMib:    512,
+			Repeatable:   true,
+			Quiet:        true,
+			Seconds:      60,
+			Capabilities: []string{"build"},
+		},
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -209,6 +232,13 @@ func TestSchedulerEC2(t *testing.T) {
 	if done.Status.Phase != passed || done.Host != a.Name || done.Placement.Launches != 1 ||
 		done.Placement.CostMicros <= 0 {
 		t.Fatal(done)
+	}
+	if err := f.reconcileMachines(ctx); err != nil {
+		t.Fatal(err)
+	}
+	snap := schedulerSnapshot(t, f.Controller)
+	if len(snap.Live) != 0 || snap.Hosts[0].Host.ExpiresAt.UnixMilli() <= a.Expires || snap.Hosts[0].Host.Unavailable {
+		t.Fatal("quiet receipt or lease not recovered", snap)
 	}
 	if err := f.observeHost(ctx, a.Name); err != nil {
 		t.Fatal(err)

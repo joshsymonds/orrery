@@ -87,6 +87,7 @@ func TestSchedulerExpiredOffer(t *testing.T) {
 }
 
 func TestSchedulerRemoveIndividual(t *testing.T) {
+	t.Parallel()
 	for _, mode := range []string{"absent", "overlap"} {
 		t.Run(mode, func(t *testing.T) {
 			f := newPolicyFixture(t)

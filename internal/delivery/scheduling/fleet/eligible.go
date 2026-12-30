@@ -16,7 +16,7 @@ func (s *state) unfit(m *member, q Request, need Resources, now time.Time) []Rea
 	add := func(code ReasonCode, format string, args ...any) {
 		out = append(out, Reason{Code: code, Host: h.ID, Detail: fmt.Sprintf(format, args...)})
 	}
-	h.checkMembership(q, add)
+	s.checkMembership(h, q, add)
 	if q.Platform != h.Platform {
 		add(ReasonPlatform, "needs %s, host is %s", q.Platform, h.Platform)
 	}
@@ -26,9 +26,6 @@ func (s *state) unfit(m *member, q Request, need Resources, now time.Time) []Rea
 	}
 	if !allowedHost(q.Hosts, h.ID) {
 		add(ReasonPinned, "restricted to %v", q.Hosts)
-	}
-	if rule, restricted := s.PrivateHosts[q.Project]; restricted && len(q.Trust) > 0 && !rule.Allows(h) {
-		add(ReasonTrust, "%s", rule.reason())
 	}
 	if lacks := missingFrom(h.Trust, q.Trust); len(lacks) > 0 {
 		add(ReasonTrust, "not trusted for %v", lacks)
@@ -302,7 +299,11 @@ func (s *state) admit(p Policy, e *entry, m *member, now time.Time, why string) 
 	return r
 }
 
-func (h Host) checkMembership(q Request, add func(ReasonCode, string, ...any)) {
+func (s *state) checkMembership(h Host, q Request, add func(ReasonCode, string, ...any)) {
+	if rule, restricted := s.PrivateHosts[q.Project]; restricted && len(q.Trust) > 0 && !rule.Allows(h) {
+		add(ReasonTrust, "%s", rule.reason())
+	}
+
 	if h.Unavailable {
 		add(ReasonTrust, "waiting for verified machine inventory")
 	}

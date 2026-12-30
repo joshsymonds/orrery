@@ -24,28 +24,36 @@ func boundedMemory(fsys fs.FS, total, available int64) (int64, int64, error) {
 		}
 		const root = "sys/fs/cgroup"
 		for dir := filepath.Join(root, filepath.Clean("/"+name)); dir != "sys/fs"; dir = filepath.Dir(dir) {
-			limit, readErr := fs.ReadFile(fsys, filepath.Join(dir, "memory.max"))
-			if errors.Is(readErr, fs.ErrNotExist) || strings.TrimSpace(string(limit)) == "max" {
-				continue
+			total, available, err = groupMemory(fsys, dir, total, available)
+			if err != nil {
+				return 0, 0, err
 			}
-			if readErr != nil {
-				return 0, 0, fmt.Errorf("read memory limit: %w", readErr)
-			}
-			n, parseErr := strconv.ParseInt(strings.TrimSpace(string(limit)), 10, 64)
-			if parseErr != nil || n < 0 {
-				return 0, 0, errors.New("invalid cgroup memory limit")
-			}
-			current, readErr := fs.ReadFile(fsys, filepath.Join(dir, "memory.current"))
-			if readErr != nil {
-				return 0, 0, fmt.Errorf("read cgroup memory use: %w", readErr)
-			}
-			used, parseErr := strconv.ParseInt(strings.TrimSpace(string(current)), 10, 64)
-			if parseErr != nil || used < 0 {
-				return 0, 0, errors.New("invalid cgroup memory use")
-			}
-			total = min(n, total)
-			available = min(available, max(n-used, 0))
 		}
 	}
+	return total, available, nil
+}
+
+func groupMemory(fsys fs.FS, dir string, total, available int64) (int64, int64, error) {
+	limit, readErr := fs.ReadFile(fsys, filepath.Join(dir, "memory.max"))
+	if errors.Is(readErr, fs.ErrNotExist) || strings.TrimSpace(string(limit)) == "max" {
+		return total, available, nil
+	}
+	if readErr != nil {
+		return 0, 0, fmt.Errorf("read memory limit: %w", readErr)
+	}
+	n, parseErr := strconv.ParseInt(strings.TrimSpace(string(limit)), 10, 64)
+	if parseErr != nil || n < 0 {
+		return 0, 0, errors.New("invalid cgroup memory limit")
+	}
+	current, readErr := fs.ReadFile(fsys, filepath.Join(dir, "memory.current"))
+	if readErr != nil {
+		return 0, 0, fmt.Errorf("read cgroup memory use: %w", readErr)
+	}
+	used, parseErr := strconv.ParseInt(strings.TrimSpace(string(current)), 10, 64)
+	if parseErr != nil || used < 0 {
+		return 0, 0, errors.New("invalid cgroup memory use")
+	}
+	total = min(n, total)
+	available = min(available, max(n-used, 0))
 	return total, available, nil
 }

@@ -316,22 +316,36 @@ func (c *Controller) interpretSchedule(
 		d.Reply = "I couldn't verify the Scheduler decision. No change was made."
 		return d, nil
 	}
+	d.resolveIntent(ctx, c, intent, key, words, snap, projects, r, catalog)
+	return d, nil
+}
+
+func (d *schedulerDecision) resolveIntent(
+	ctx context.Context,
+	c *Controller,
+	intent schedulerIntent,
+	key, words string,
+	snap fleet.Snapshot,
+	projects schedulerProjects,
+	r roster,
+	catalog machineCatalog,
+) {
 	if intent.PrivateOnly &&
 		(intent.Action != preferProject || intent.Host == "" || !literalName(intent.Intent, intent.Host)) {
 		d.Reply = "No change. Which enrolled host should I prefer and restrict private inputs to?"
-		return d, nil
+		return
 	}
 	if intent.Action == projectLimitAction || intent.Action == projectLiftAction {
-		d.Change, d.Reply = intent.projectBudget(key, words, projectID, snap, projects)
-		return d, nil
+		d.Change, d.Reply = intent.projectBudget(key, words, d.ProjectID, snap, projects)
+		return
 	}
-	if projectID != "" {
-		d.Change, d.Reply = intent.forProject(key, words, projectID, snap, projects)
-		return d, nil
+	if d.ProjectID != "" {
+		d.Change, d.Reply = intent.forProject(key, words, d.ProjectID, snap, projects)
+		return
 	}
 	if intent.machineAction() {
 		d.Machine, d.Reply = intent.machineDecision(ctx, c, words, r, snap, projects, catalog)
-		return d, nil
+		return
 	}
 	d.Change, d.Reply = intent.resolve(key, snap, projects)
 	if d.Change != nil && intent.PrivateOnly {
@@ -342,7 +356,6 @@ func (c *Controller) interpretSchedule(
 		d.Change = nil
 		d.Reply = "No change. Please state the scheduling instruction directly, outside a question or quotation."
 	}
-	return d, nil
 }
 
 func (i schedulerIntent) resolve(
@@ -524,17 +537,14 @@ func (c *Controller) schedulerReadback(
 		return "", err
 	}
 	scope := "These rules govern scheduled commands only. Direct commands and sessions are unaffected."
+	if len(snap.PrivateHosts) != 0 {
+		scope = "Private input restrictions apply to direct and scheduled commands. Other scheduling rules affect scheduled commands only."
+	}
 	if d.Machine == nil && (d.Change == nil || d.Change.Limit == nil && !d.Change.PrivateOnly) {
 		scope += " Existing runs continue. No access or spending authority changes."
 	}
-	return d.Reply + c.projectFacts(
-		snap,
-		projects,
-	) + r.machineFacts(
-		projects,
-	) + c.inventoryFacts(
-		c.inventory(),
-	) + "\n" + scope, nil
+	facts := c.projectFacts(snap, projects) + r.machineFacts(projects) + c.inventoryFacts(c.inventory())
+	return d.Reply + facts + "\n" + scope, nil
 }
 
 // Describe only the policy still attributable to this message on readback.

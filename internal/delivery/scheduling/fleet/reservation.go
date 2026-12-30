@@ -297,20 +297,7 @@ func (l *Ledger) snapshot(ctx context.Context, history bool, closed map[string]b
 		}
 		out.Hosts = append(out.Hosts, s.status(l.policy, s.Hosts[id], now))
 	}
-	hold := func(r *holding) {
-		id := r.Request.Project
-		if _, ok := s.ProjectLimits[id]; ok && r.CeilingMicros > 0 {
-			fill(&out.projectHeld)
-			out.projectHeld[id] = addCost(out.projectHeld[id], r.CeilingMicros)
-		}
-	}
-	for _, r := range s.Live {
-		out.Live = append(out.Live, r.Reservation)
-		hold(r)
-	}
-	for _, r := range s.Unanswered {
-		hold(r)
-	}
+	s.snapshotHolds(&out)
 	if history {
 		if out.Settled, err = s.pending(closed); err != nil {
 			return Snapshot{}, err
@@ -462,4 +449,21 @@ func (s *state) resolveDispatch(t Ticket, at time.Time) (Reservation, error) {
 	delete(s.Unanswered, t.Request)
 	s.Epoch++
 	return r, nil
+}
+
+func (s *state) snapshotHolds(out *Snapshot) {
+	hold := func(r *holding) {
+		id := r.Request.Project
+		if _, ok := s.ProjectLimits[id]; ok && r.CeilingMicros > 0 {
+			fill(&out.projectHeld)
+			out.projectHeld[id] = addCost(out.projectHeld[id], r.CeilingMicros)
+		}
+	}
+	for _, r := range s.Live {
+		out.Live = append(out.Live, r.Reservation)
+		hold(r)
+	}
+	for _, r := range s.Unanswered {
+		hold(r)
+	}
 }

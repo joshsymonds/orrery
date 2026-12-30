@@ -272,6 +272,7 @@ func (p OwnerPolicy) ProjectReason(project string) *Reason {
 }
 
 const (
+	preferProject  = "prefer"
 	excludeProject = "exclude"
 	onlyProject    = "only"
 )
@@ -282,8 +283,8 @@ func (s *state) editProject(m *member, c PolicyChange) error {
 		return fmt.Errorf("%w: project required", ErrInvalid)
 	}
 	switch c.Action {
-	case "prefer", "unprefer":
-		p.Preferred = membership(p.Preferred, id, c.Action == "prefer")
+	case preferProject, "unprefer":
+		p.Preferred = membership(p.Preferred, id, c.Action == preferProject)
 	case excludeProject, "unexclude":
 		p.Excluded = membership(p.Excluded, id, c.Action == excludeProject)
 	case onlyProject:

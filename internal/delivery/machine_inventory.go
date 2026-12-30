@@ -198,6 +198,16 @@ func (c *Controller) reconcileMachines(ctx context.Context) error {
 			return failure
 		}
 	}
+	return c.syncMembers(ctx, r, wanted, status, catalog)
+}
+
+func (c *Controller) syncMembers(
+	ctx context.Context,
+	r roster,
+	wanted map[string]enrolled,
+	status map[string]fleet.Host,
+	catalog machineCatalog,
+) error {
 	for name, m := range wanted {
 		rule := r.Machines[m.Rule]
 		old, st := r.Hosts[name], status[name]

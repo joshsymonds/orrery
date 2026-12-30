@@ -17,7 +17,7 @@ func (p PrivateHost) Allows(h Host) bool {
 
 func (s *state) restrictPrivate(m *member, change PolicyChange) error {
 	id := change.Project
-	if change.Action != "prefer" || id == "" {
+	if change.Action != preferProject || id == "" {
 		return ErrInvalid
 	}
 	if s.PrivateHosts[id].Message != change.PriorPrivate {

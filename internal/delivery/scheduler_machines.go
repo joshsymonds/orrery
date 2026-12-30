@@ -326,6 +326,14 @@ func (r *roster) commitMachine(e *machineEdit) {
 	}
 }
 
+// A type may have gained another member while the Scheduler was
+// interpreting a drain. Only cross automatic changes when the same
+// target is still enrolled and no later owner operation intervened.
+func (edit *machineEdit) current(r roster) bool {
+	return r.FleetRevision == edit.Revision || edit.Action == drainMachine && edit.Revision >= r.LastOwnerRevision &&
+		edit.Member != "" && digestOf(r.Hosts[edit.Host]) == edit.Member
+}
+
 func (c *Controller) applyMachine(ctx context.Context, key string, e *machineEdit) (string, error) {
 	c.owning.Lock()
 	defer c.owning.Unlock()
@@ -337,8 +345,7 @@ func (c *Controller) applyMachine(ctx context.Context, key string, e *machineEdi
 		return "This owner instruction was already recorded. Current fleet policy follows.", nil
 	}
 	const stale = "No change. The fleet changed while I was checking. Please review the current membership."
-	if r.FleetRevision != e.Revision && !(e.Action == drainMachine && e.Revision >= r.LastOwnerRevision &&
-		e.Member != "" && digestOf(r.Hosts[e.Host]) == e.Member) {
+	if !e.current(r) {
 		return stale, nil
 	}
 	pending := &fleetChange{ID: key, Edit: e}
