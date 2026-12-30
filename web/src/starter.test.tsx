@@ -59,13 +59,9 @@ interface Opening {
   onClose?: () => void;
 }
 
-// withStarter opens the Starter in a fresh DOM over a fake server. It is unmounted and its DOM removed when the test ends,
-// or as soon as signal aborts if it times out first.
-async function withStarter(
-  signal: AbortSignal,
-  opening: Opening,
-  check: (container: HTMLElement, services: FakeServices) => Promise<void>,
-): Promise<void> {
+type CheckStarter = (container: HTMLElement, services: FakeServices) => Promise<void>;
+
+async function withServices(signal: AbortSignal, check: CheckStarter): Promise<void> {
   const window = installTestDom();
   const container = document.createElement("div");
   document.body.append(container);
@@ -78,6 +74,14 @@ async function withStarter(
   });
   const services = new FakeServices();
   try {
+    await check(container, services);
+  } finally {
+    await teardown();
+  }
+}
+
+async function withStarter(signal: AbortSignal, opening: Opening, check: CheckStarter): Promise<void> {
+  await withServices(signal, async (container, services) => {
     await act(() => {
       render(
         <Starter
@@ -94,9 +98,7 @@ async function withStarter(
       );
     });
     await check(container, services);
-  } finally {
-    await teardown();
-  }
+  });
 }
 
 // untilTurn waits for check one setImmediate turn at a time inside act, so the renders each turn lets through are applied.
@@ -345,6 +347,8 @@ test("Fleet default and a named choice equal to it have different wire values", 
   }));
 
 const origin = { ...api, project: "p1", name: "Project" };
+const destination = (dir: string, project = origin.project, name = origin.name) =>
+  ({ dir, project, name, repositoryId: "repo-" + project });
 const square = { x: -3, y: 17 };
 const catalog = [
   { harness: "codex", unavailable: false, models: [
@@ -363,16 +367,16 @@ function deferred<T>() {
   return { promise, resolve };
 }
 
-function fieldFixture(container: HTMLElement, services: FakeServices) {
+function fieldFixture(container: HTMLElement, services: FakeServices, storage?: Storage) {
   const confirmed: [FieldStart, boolean][] = [];
   const props: Omit<FieldStarterProps, "starts" | "draftKey"> = {
     clients: services.clients, hosts: reachable, sheet: false, onClose() {}, onPick() {},
     useCatalog: (_, host) => ({ host, loading: false, failed: false, groups: catalog }),
-    resolve: async () => origin,
+    resolve: async (_, dir) => destination(dir),
   };
   let starts: FieldStarts;
   function Workspace({ active, scope }: { active?: string; scope: string }) {
-    starts = useFieldStarts(services.clients, scope, (snapshot, edited) => confirmed.push([snapshot, edited]));
+    starts = useFieldStarts(services.clients, scope, (snapshot, edited) => confirmed.push([snapshot, edited]), storage);
     return active ? <FieldStarter starts={starts} draftKey={active} {...props} /> : null;
   }
   const show = (active?: string, scope = "owner") =>
@@ -402,7 +406,7 @@ function fieldFixture(container: HTMLElement, services: FakeServices) {
 }
 
 test("Field Start: a lost reply never lets edited text travel under the original id", t =>
-  withStarter(t.signal, {}, async (container, services) => {
+  withServices(t.signal, async (container, services) => {
     const view = fieldFixture(container, services);
     await view.open();
     await act(() => { view.starts.place("a", square); });
@@ -430,10 +434,11 @@ test("Field Start: a lost reply never lets edited text travel under the original
     await act(() => view.starts.reconcile([id]));
     await act(() => view.starts.reconcile([id]));
     assert.deepEqual(view.confirmed, [[{
-      ...origin, key: "a", square, prompt, id, harness: "codex", model: "gpt-6-sol+daybreak",
+      ...origin, expectedRepositoryId: "repo-p1", exactModel: true, key: "a", square, prompt, id, harness: "codex", model: "gpt-6-sol+daybreak",
     }, true]]);
     assert.equal(promptBox(container).value, prompt);
     await view.show("a");
+    await untilTurn(t.signal, () => !startButton(container).disabled, "checkout resolved after returning to the draft");
     assert.equal(promptBox(container).value, "second idea");
     assert.match(textOf(container), /Off the Field/);
     assert.equal(services.startCalls.length, 1);
@@ -447,7 +452,7 @@ test("Field Start: a lost reply never lets edited text travel under the original
   }));
 
 test("Field Start: reload and explicitly retry only the pending snapshot, even while editing another checkout", t =>
-  withStarter(t.signal, {}, async (container, services) => {
+  withServices(t.signal, async (container, services) => {
     const view = fieldFixture(container, services);
     await view.open();
     services.startError = new ConnectError("lost", Code.Unavailable);
@@ -471,7 +476,7 @@ test("Field Start: reload and explicitly retry only the pending snapshot, even w
   }));
 
 test("Field Start: pending can close, list handoff wins once over a delayed reply", t =>
-  withStarter(t.signal, {}, async (container, services) => {
+  withServices(t.signal, async (container, services) => {
     const view = fieldFixture(container, services);
     let closes = 0;
     view.props.onClose = () => { closes++; };
@@ -487,6 +492,9 @@ test("Field Start: pending can close, list handoff wins once over a delayed repl
     await act(turn);
     const id = services.startCalls[0].id;
     await act(() => view.starts.reconcile([id]));
+    assert.equal(view.confirmed.length, 1);
+    assert.equal(view.confirmed[0][0].id, id);
+    assert.equal(view.starts.get("a"), undefined);
     reply.resolve(id);
     await act(turn);
     assert.equal(services.startCalls.length, 1);
@@ -495,7 +503,7 @@ test("Field Start: pending can close, list handoff wins once over a delayed repl
   }));
 
 test("Field Starter focuses prompt, remembers location and engine through picking, and allows correction after refusal", t =>
-  withStarter(t.signal, {}, async (container, services) => {
+  withServices(t.signal, async (container, services) => {
     const view = fieldFixture(container, services);
     view.props.sheet = true;
     let picked = false;
@@ -505,8 +513,13 @@ test("Field Starter focuses prompt, remembers location and engine through pickin
     assert.equal(hostSelect(container).value, api.host);
     assert.equal(folderBox(container).value, api.dir);
     assert.match(textOf(container), /Could not check Meta Muse Code/);
-    const groups = [...container.querySelectorAll("optgroup")].map(group => group.label);
-    assert.deepEqual(groups, ["Codex", "Codex · Presets (unverified)", "Google Antigravity"]);
+    const groups = [...container.querySelectorAll("optgroup")].map(group =>
+      [group.label, [...group.querySelectorAll("option")].map(option => option.value)]);
+    assert.deepEqual(groups, [
+      ["Codex", ["gpt-6-sol"]],
+      ["Codex · Presets (unverified)", ["gpt-6-sol+daybreak"]],
+      ["Google Antigravity", ["variant-high"]],
+    ]);
     await typeInto(promptBox(container), prompt);
     await view.chooseModel("Variant High");
     await click(view.button("Pick a square"));
@@ -538,15 +551,15 @@ test("Field Starter focuses prompt, remembers location and engine through pickin
   }));
 
 test("Field Starter keeps an offline checkout and gates cross-project edits on a current explicit placement decision", t =>
-  withStarter(t.signal, {}, async (container, services) => {
+  withServices(t.signal, async (container, services) => {
     const view = fieldFixture(container, services);
     const seen: string[] = [];
     view.props.useCatalog = (_, host) => {
       seen.push(host);
       return { host: api.host, groups: catalog, loading: false, failed: false };
     };
-    const stale = deferred<typeof origin>();
-    view.props.resolve = async (_, dir) => dir === "/old" ? stale.promise : { name: "Elsewhere", project: "p2" };
+    const stale = deferred<ReturnType<typeof destination>>();
+    view.props.resolve = async (_, dir) => dir === "/old" ? stale.promise : destination(dir, "p2", "Elsewhere");
     await view.open("a", { ...origin, ...unreachable });
     await act(() => view.starts.place("a", square));
     await typeInto(promptBox(container), prompt);
@@ -559,7 +572,7 @@ test("Field Starter keeps an offline checkout and gates cross-project edits on a
     await typeInto(folderBox(container), "/old");
     await typeInto(folderBox(container), web.dir);
     await act(turn);
-    stale.resolve(origin);
+    stale.resolve(destination("/old"));
     await act(turn);
     await pressKey(promptBox(container), "Enter");
     assert.equal(services.startCalls.length, 0);
@@ -573,9 +586,9 @@ test("Field Starter keeps an offline checkout and gates cross-project edits on a
   }));
 
 test("Field Starter restores a destination decision for the exact checkout, never for another path", t =>
-  withStarter(t.signal, {}, async (container, services) => {
+  withServices(t.signal, async (container, services) => {
     const view = fieldFixture(container, services);
-    view.props.resolve = async () => ({ project: "p2", name: "Elsewhere" });
+    view.props.resolve = async (_, dir) => dir === origin.dir ? destination(dir) : destination(dir, "p2", "Elsewhere");
     await view.open();
     await typeInto(promptBox(container), prompt);
     await typeInto(folderBox(container), "/work/another");
@@ -589,12 +602,13 @@ test("Field Starter restores a destination decision for the exact checkout, neve
     assert.ok(startButton(container).disabled);
     assert.equal(services.startCalls.length, 0);
     await click(view.button("Restore original checkout"));
+    await act(turn);
     assert.equal(folderBox(container).value, api.dir);
     assert.equal(startButton(container).disabled, false);
   }));
 
 test("Field Starter checks a model against the new host and keeps Field identity separate from execution", t =>
-  withStarter(t.signal, {}, async (container, services) => {
+  withServices(t.signal, async (container, services) => {
     const view = fieldFixture(container, services);
     view.props.useCatalog = (_, host) => ({
       host, loading: false, failed: false, groups: host === web.host ? catalog.slice(2) : catalog,
@@ -617,7 +631,7 @@ test("Field Starter checks a model against the new host and keeps Field identity
   }));
 
 test("Field Start: a different id cannot confirm, even if that id appears in the session list", t =>
-  withStarter(t.signal, {}, async (container, services) => {
+  withServices(t.signal, async (container, services) => {
     const view = fieldFixture(container, services);
     services.startReply = async () => "other";
     await view.open();
@@ -631,7 +645,7 @@ test("Field Start: a different id cannot confirm, even if that id appears in the
   }));
 
 test("Field Start: a late reply after reload cannot consume the new workspace's receipt", t =>
-  withStarter(t.signal, {}, async (container, services) => {
+  withServices(t.signal, async (container, services) => {
     const view = fieldFixture(container, services);
     const reply = deferred<string>();
     services.startReply = () => reply.promise;
@@ -654,7 +668,7 @@ test("Field Start: a late reply after reload cannot consume the new workspace's 
   }));
 
 test("Field Start: cannot risk losing a pending identity when browser storage is unreadable", t =>
-  withStarter(t.signal, {}, async (container, services) => {
+  withServices(t.signal, async (container, services) => {
     window.localStorage.setItem("vada.field.starts.v1.owner", "truncated");
     const view = fieldFixture(container, services);
     await view.open();
@@ -667,7 +681,7 @@ test("Field Start: cannot risk losing a pending identity when browser storage is
   }));
 
 test("Field Starter shows unnamed controller presets and sends the exact ID", t =>
-  withStarter(t.signal, {}, async (container, services) => {
+  withServices(t.signal, async (container, services) => {
     const view = fieldFixture(container, services);
     view.props.useCatalog = (_, host) => ({
       host, loading: false, failed: false,
@@ -684,4 +698,295 @@ test("Field Starter shows unnamed controller presets and sends the exact ID", t 
     await act(turn);
     const [request] = services.startCalls;
     assert.deepEqual([request.harness,request.model],["codex","gpt-6-sol+daybreak"]);
+  }));
+
+test("Field Starter waits for a deliberate Enter after IME confirmation", t =>
+  withServices(t.signal, async (container, services) => {
+    const view = fieldFixture(container, services);
+    await view.open();
+    await typeInto(promptBox(container), "変換");
+    const confirmation = new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true });
+    Object.defineProperty(confirmation, "keyCode", { value: 229 });
+    await act(() => { promptBox(container).dispatchEvent(confirmation); });
+    await act(turn);
+    assert.equal(services.startCalls.length, 0);
+    assert.ok(!confirmation.defaultPrevented);
+    await typeInto(promptBox(container), "変換後");
+    await pressKey(promptBox(container), "Enter");
+    await act(turn);
+    assert.deepEqual(services.startCalls.map(call => call.prompt), ["変換後"]);
+  }));
+
+test("Field Starter preserves native model input while choosing its harness", t =>
+  withServices(t.signal, async (container, services) => {
+    const view = fieldFixture(container, services);
+    await view.open();
+    await typeInto(promptBox(container), prompt);
+    await view.chooseModel("Other model…");
+    const harness = container.querySelector<HTMLSelectElement>('[aria-label="Harness"]')!;
+    await chooseValue(harness, "claude");
+    assert.ok(startButton(container).disabled);
+    const id = "gpt-6-sol+daybreak";
+    await typeInto(container.querySelector<HTMLInputElement>('[aria-label="Native model ID"]')!, id);
+    await chooseValue(harness, "codex");
+    await click(startButton(container));
+    await act(turn);
+    assert.deepEqual(services.startCalls.map(c => [c.harness, c.model]), [["codex", id]]);
+  }));
+
+test("Field Starter leaves Escape to a visible menu and ignores modified, repeated and IME Escape", t =>
+  withServices(t.signal, async (container, services) => {
+    const view = fieldFixture(container, services);
+    let closes = 0;
+    view.props.onClose = () => { closes++; };
+    await view.open();
+    const box = promptBox(container);
+    const menu = document.createElement("div");
+    menu.setAttribute("role", "menu");
+    container.append(menu);
+    let dismissed = false;
+    document.addEventListener("keydown", event => {
+      event.preventDefault();
+      menu.remove();
+      dismissed = true;
+    }, { once: true });
+    await pressKey(box, "Escape");
+    assert.ok(dismissed);
+    for (const init of [{ shiftKey: true }, { ctrlKey: true }, { repeat: true }, { isComposing: true }]) {
+      await pressKey(box, "Escape", init);
+    }
+    const ime = new KeyboardEvent("keydown", { key: "Escape", bubbles: true });
+    Object.defineProperty(ime, "keyCode", { value: 229 });
+    box.dispatchEvent(ime);
+    assert.equal(closes, 0);
+    await pressKey(box, "Escape");
+    assert.equal(closes, 1);
+  }));
+
+test("Field Starter rechecks the original path after reload and requires a decision for its new project", t =>
+  withServices(t.signal, async (container, services) => {
+    const view = fieldFixture(container, services);
+    await view.open();
+    await act(() => { view.starts.place("a", square); });
+    await typeInto(promptBox(container), prompt);
+    view.props.resolve = async (_, dir) => dir === origin.dir ? destination(dir, "p2", "Replacement") : destination(dir);
+    await view.reload("a");
+    await act(turn);
+    assert.ok(startButton(container).disabled);
+    await typeInto(folderBox(container), "/work/other");
+    await act(turn);
+    assert.ok(!startButton(container).disabled);
+    await typeInto(folderBox(container), origin.dir);
+    await act(turn);
+    await pressKey(promptBox(container), "Enter");
+    assert.equal(services.startCalls.length, 0);
+    await click(view.button("Use Replacement off Field"));
+    await click(startButton(container));
+    await act(turn);
+    assert.equal(view.confirmed[0][0].project, "p2");
+    assert.equal(view.confirmed[0][0].square, undefined);
+  }));
+
+test("Field Starter detects checkout replacement after the form is ready and cancels a stale Start", t =>
+  withServices(t.signal, async (container, services) => {
+    const view = fieldFixture(container, services);
+    const replacement = destination(origin.dir, "p2", "Replacement");
+    let current = Promise.resolve(destination(origin.dir));
+    view.props.resolve = () => current;
+    await view.open();
+    await typeInto(promptBox(container), prompt);
+    assert.ok(!startButton(container).disabled);
+    current = Promise.resolve(replacement);
+    await click(startButton(container));
+    await act(turn);
+    assert.equal(services.startCalls.length, 0);
+    await click(view.button("Use Replacement off Field"));
+    const late = deferred<typeof replacement>();
+    current = late.promise;
+    await click(startButton(container));
+    await typeInto(promptBox(container), "changed");
+    late.resolve(replacement);
+    await act(turn);
+    assert.equal(services.startCalls.length, 0);
+    assert.ok(!startButton(container).disabled);
+  }));
+
+test("Field Starter isolates an unsavable edit from another draft's recoverable start", t =>
+  withServices(t.signal, async (container, services) => {
+    const view = fieldFixture(container, services);
+    await view.open("b");
+    await view.open();
+    const large = "x".repeat(5000);
+    const storage = window.localStorage;
+    const write = storage.setItem.bind(storage);
+    Object.defineProperty(storage, "setItem", { value(key: string, value: string) {
+      if (value.length > 3000) throw new Error("quota");
+      write(key, value);
+    }});
+    await typeInto(promptBox(container), large);
+    assert.match(alertTexts(container).join(" "), /Could not save/);
+    await click(startButton(container));
+    await act(turn);
+    assert.equal(services.startCalls.length, 0);
+    await view.show("b");
+    services.startError = new ConnectError("lost", Code.Unavailable);
+    await typeInto(promptBox(container), prompt);
+    await click(startButton(container));
+    await act(turn);
+    assert.deepEqual(services.startCalls.map(c => c.prompt), [prompt]);
+    await view.show("a");
+    assert.equal(promptBox(container).value, large);
+    assert.match(alertTexts(container).join(" "), /Could not save/);
+    await view.reload("b");
+    assert.equal(view.starts.get("b")?.pending?.id, services.startCalls[0].id);
+  }));
+
+test("Field Starter reload reconciles a placed start independently of a cloned browser window", t =>
+  withServices(t.signal, async (container, services) => {
+    const original = fieldFixture(container, services, window.sessionStorage);
+    await original.open();
+    await act(() => { original.starts.place("a", square); });
+    await typeInto(promptBox(container), prompt);
+    // Simulate a duplicate tab. Its initial storage is a copy with the same window scope.
+    const copy = new window.Storage();
+    for (const key of Object.keys(window.sessionStorage)) copy.setItem(key, window.sessionStorage.getItem(key)!);
+    const second = document.createElement("div");
+    const clone = fieldFixture(second, services, copy);
+    try {
+      await clone.show("a");
+      assert.equal(promptBox(second).value, prompt);
+      services.startError = new ConnectError("lost", Code.Unavailable);
+      await click(startButton(container));
+      await act(turn);
+      const id = services.startCalls[0].id;
+      await typeInto(promptBox(container), "original edit");
+      await typeInto(promptBox(second), "clone edit");
+      await clone.open("b");
+      await original.reload("a");
+      await clone.reload("a");
+      await act(() => original.starts.reconcile([id]));
+      await act(() => clone.starts.reconcile([id]));
+      assert.equal(clone.confirmed.length, 0);
+      assert.equal(promptBox(second).value, "clone edit");
+      assert.equal(promptBox(container).value, "original edit");
+      assert.equal(original.starts.get("b"), undefined);
+      assert.deepEqual(original.confirmed, [[{
+        ...origin, expectedRepositoryId: "repo-p1", exactModel: false, key: "a", square, prompt, id, harness: "", model: "",
+      }, true]]);
+      assert.equal(services.startCalls.length, 1);
+      assert.equal(window.localStorage.length, 0);
+    } finally {
+      await act(() => render(null, second));
+    }
+  }));
+
+test("Field Starter sends the resolved path and keeps it for a lost reply", t =>
+  withServices(t.signal, async (container, services) => {
+    const view = fieldFixture(container, services);
+    view.props.resolve = async () => destination("/work/real");
+    await view.open();
+    await typeInto(folderBox(container), "/work/link");
+    await typeInto(promptBox(container), prompt);
+    await act(turn);
+    services.startError = new ConnectError("lost", Code.Unavailable);
+    await click(startButton(container));
+    await act(turn);
+    assert.equal(services.startCalls[0].dir, "/work/real");
+    await view.reload("a");
+    services.startError = null;
+    await click(view.button("Retry original start"));
+    await act(turn);
+    assert.deepEqual(services.startCalls[1], services.startCalls[0]);
+    assert.equal(view.confirmed[0][0].dir, "/work/real");
+  }));
+
+test("Field Starter requires a canonical checkout and repository admission before starting", t =>
+  withServices(t.signal, async (container, services) => {
+    const view = fieldFixture(container, services);
+    let resolved = { ...destination(origin.dir), repositoryId: "" };
+    view.props.resolve = async () => resolved;
+    await view.open();
+    await typeInto(promptBox(container), prompt);
+    await act(turn);
+    assert.ok(startButton(container).disabled);
+    resolved = destination("");
+    await click(view.button("Check again"));
+    await act(turn);
+    await pressKey(promptBox(container), "Enter");
+    assert.equal(services.startCalls.length, 0);
+    resolved = destination(origin.dir);
+    await click(view.button("Check again"));
+    await act(turn);
+    assert.ok(!startButton(container).disabled);
+  }));
+
+test("Field Starter pins admission and exact model inputs for retry when inventory changes", t =>
+  withServices(t.signal, async (container, services) => {
+    const view = fieldFixture(container, services);
+    const control = services.clients.control;
+    const requests = t.mock.method(control, "start");
+    await view.open();
+    await view.chooseModel("Sol + Daybreak");
+    await typeInto(promptBox(container), prompt);
+    services.startError = new ConnectError("lost", Code.Unavailable);
+    await click(startButton(container));
+    await act(turn);
+    view.props.useCatalog = (_, host) => ({ host, loading: false, failed: true, groups: [] });
+    view.props.resolve = async () => destination("/replacement", "p2");
+    await view.reload("a");
+    services.startError = new ConnectError("model unavailable", Code.InvalidArgument);
+    await click(view.button("Retry original start"));
+    await act(turn);
+    const sent = requests.mock.calls.map(call => call.arguments[0]);
+    assert.equal(sent.length, 2);
+    assert.deepEqual(sent[1], sent[0]);
+    assert.deepEqual(sent[0], {
+      id: services.startCalls[0].id, prompt, dir: api.dir, host: api.host,
+      model: "gpt-6-sol+daybreak", harness: "codex", expectedRepositoryId: "repo-p1", exactModel: true,
+    });
+    assert.match(alertTexts(container).join(" "), /model unavailable/);
+    assert.equal(view.confirmed.length, 0);
+  }));
+
+test("Field Starter drops the last checkout check when switching away before Start", t =>
+  withServices(t.signal, async (container, services) => {
+    const view = fieldFixture(container, services);
+    const final = deferred<ReturnType<typeof destination>>();
+    let signal: AbortSignal | undefined;
+    let delaying = false;
+    view.props.resolve = async (_, dir, check) => {
+      if (!delaying) return destination(dir);
+      signal = check;
+      return final.promise;
+    };
+    await view.open();
+    await typeInto(promptBox(container), prompt);
+    delaying = true;
+    await pressKey(promptBox(container), "Enter");
+    await view.show();
+    assert.ok(signal?.aborted);
+    final.resolve(destination(origin.dir));
+    await act(turn);
+    assert.equal(services.startCalls.length, 0);
+    assert.equal(view.starts.get("a")?.prompt, prompt);
+  }));
+
+test("Field Starter keeps a legacy pending receipt for list confirmation without resending unguarded", t =>
+  withServices(t.signal, async (container, services) => {
+    const view = fieldFixture(container, services);
+    const id = "f".repeat(32);
+    const pending = { ...origin, id, key: "a", prompt, square, harness: "codex", model: "gpt-6-sol" };
+    const draft = { ...origin, origin, prompt: "edited", square, off: false, native: false,
+      harness: "", model: "", edited: true, pending };
+    window.localStorage.setItem("vada.field.starts.v1.owner", JSON.stringify([["a", draft]]));
+    await view.show("a");
+    await view.reload("a");
+    assert.doesNotMatch(textOf(container), /Retry original start/);
+    await pressKey(promptBox(container), "Enter");
+    await act(() => view.starts.reconcile([id]));
+    assert.deepEqual(view.confirmed, [[pending, true]]);
+    assert.equal(services.startCalls.length, 0);
+    await view.reload("a");
+    assert.equal(promptBox(container).value, "edited");
+    assert.equal(view.starts.get("a")?.pending, undefined);
   }));
