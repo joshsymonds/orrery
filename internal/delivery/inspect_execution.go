@@ -105,7 +105,10 @@ func (c *Controller) outputSince(
 }
 
 func inProgress(st *v1.ExecutionStatus) bool {
-	return st != nil && (st.Phase == pending || st.Phase == running)
+	// Canceling a held attempt advances its generation before the scheduler
+	// has reconciled it. The earlier hold cannot answer an await for that change.
+	return st != nil && (st.Phase == pending || st.Phase == running ||
+		st.Phase == waiting && st.ObservedGeneration < st.Generation)
 }
 func canReadBatch(i *v1.Invocation, b *v1.RetryBatch) bool {
 	return b != nil && (i == nil || i.Role == director || b.Actor == i.Id)

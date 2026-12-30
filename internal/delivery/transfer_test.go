@@ -186,3 +186,32 @@ func TestUncertainDecisionDuringTransfer(t *testing.T) {
 		t.Fatalf("continued from a snapshot after an uncertain pause: %v", err)
 	}
 }
+
+func TestAwaitAfterCancelIgnoresEarlierWaitingStatus(t *testing.T) {
+	f := newCheckFixture(t, "true")
+	s := f.state(t)
+	a := &v1.CommandAttempt{
+		Id: "cmd", Subject: subject(changeKind, "render"),
+		Status: status(waiting, "no capacity", "cmd", 1),
+	}
+	s.Attempts = append(s.Attempts, a)
+	read := func(await bool) error {
+		_, err := f.executionView(t.Context(), s, "", &v1.InspectRequest{Part: attemptPart, Id: a.Id, Await: await})
+		return err
+	}
+	if err := read(true); err != nil {
+		t.Fatal("a current placement hold should be visible", err)
+	}
+	cancelAttempt(a, stopped)
+	if err := read(false); err != nil {
+		t.Fatal("read during cancellation", err)
+	}
+	if err := read(true); !errors.Is(err, errAwait) {
+		t.Fatalf("await returned the pre-cancellation hold: %v", err)
+	}
+	assess(a.Status, stopped, "canceled", a.Id, 2)
+	a.Ended = 2
+	if err := read(true); err != nil {
+		t.Fatal("await after cancellation", err)
+	}
+}

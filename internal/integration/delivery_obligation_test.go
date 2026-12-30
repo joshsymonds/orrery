@@ -99,7 +99,10 @@ func TestDeliveryObligationFulfillWithRunningOmitted(t *testing.T) {
 	}
 	d.act(t, "delivered", "fulfill", decision)
 	d.finish(t, "done", "Delivered")
-	s := p.returned(t, d.Session)
+	p.returned(t, d.Session)
+	// The Director's turn can finish before recovery records the omitted
+	// Engineer's stop. Wait for that specific invocation as well.
+	s := p.returned(t, wire.Session)
 	if s.Delivered == nil || len(s.Invocations) != 4 || s.Invocations[1].Id != wire.Session ||
 		s.Invocations[1].State != "ended" ||
 		s.Invocations[1].Fault == "" {
