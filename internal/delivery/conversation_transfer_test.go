@@ -285,12 +285,45 @@ func TestConversationControlTransferChoice(t *testing.T) {
 		t.Fatal(err)
 	}
 	deny(f.route(t, "same-title", "Transfer Design example to Project Notes.", nextChat), connect.CodeInvalidArgument)
+	if err := f.db.RenameSession(ctx, thirdChat, "Project Notes!"); err != nil {
+		t.Fatal(err)
+	}
+	deny(f.route(t, "punctuation", "Transfer Design example to Project Notes!", nextChat), connect.CodeInvalidArgument)
 	if err := f.db.RenameSession(ctx, thirdChat, "Planning"); err != nil {
 		t.Fatal(err)
 	}
 	r := f.route(t, "named", "Transfer Design example to Project Notes.", "Project Notes")
 	if _, err := f.Control(ctx, r); err != nil || f.state(t).DirectorSession != nextChat {
 		t.Fatal(err)
+	}
+}
+
+func TestConversationControlTransferTitle(t *testing.T) {
+	f, ctx := boundConversation(t)
+	f.addChat(t, nextChat, "Release (QA)")
+	f.addChat(t, thirdChat, "Release QA")
+	before := f.state(t)
+	words := "Transfer Design example in this chat, along with its history, to the chat named Release (QA), please."
+	r := f.route(t, "wrong-title", words, thirdChat)
+	_, err := f.Control(ctx, r)
+	after := f.state(t)
+	if connect.CodeOf(err) != connect.CodePermissionDenied || after.version != before.version ||
+		after.record.Conversation != controlSession || after.DirectorSession != controlSession {
+		t.Fatalf("wrong title moved control to %q at version %d: %v", after.DirectorSession, after.version, err)
+	}
+
+	// The same verified message authorizes only the literal title.
+	r.Msg.OperationId = "right-title"
+	r.Msg.Action = &v1.ControlRequest_DirectorSession{DirectorSession: nextChat}
+	if _, err = f.Control(ctx, r); err != nil {
+		t.Fatal(err)
+	}
+	after = f.state(t)
+	if after.version != before.version+1 || after.record.Conversation != nextChat ||
+		after.DirectorSession != nextChat ||
+		after.Notices[0].Recipient != nextChat ||
+		after.History[len(after.History)-1].Detail != nextChat {
+		t.Fatal("wrong destination", after.Design)
 	}
 }
 

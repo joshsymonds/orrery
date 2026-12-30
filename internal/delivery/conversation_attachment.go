@@ -113,10 +113,10 @@ func handoffDestination(words, id, actor string) string {
 	if !ownerintent.Names(words, id) {
 		return ""
 	}
-	text := handoffText(words, id)
+	text, prose := handoffText(words, id)
 	mentions := func(phrases ...string) bool {
 		for _, phrase := range phrases {
-			if strings.Contains(text, " "+phrase+" ") {
+			if strings.Contains(prose, " "+phrase+" ") {
 				return true
 			}
 		}
@@ -124,14 +124,14 @@ func handoffDestination(words, id, actor string) string {
 	}
 	// If the owner gives a qualified name, a different word elsewhere
 	// in the same turn cannot select a second Design.
-	if mentions("design") && (!mentions("design _") || strings.Count(text, " design ") != 1) {
+	if mentions("design") && (!mentions("design _") || strings.Count(prose, " design ") != 1) {
 		return ""
 	}
 	if mentions("not", "don't", "don’t", "never", "instead", "if", "or", "another") {
 		return ""
 	}
 	var address string
-	for clause := range strings.SplitSeq(text, ";") {
+	for clause := range strings.SplitSeq(text, "\n") {
 		if !strings.Contains(clause, " _ ") {
 			continue
 		}
@@ -144,28 +144,38 @@ func handoffDestination(words, id, actor string) string {
 	return address
 }
 
-func handoffText(words, id string) string {
-	// Keep the literal target separate from the request and destination.
-	// A Design named "attach" or "here" cannot itself supply either.
+// Keep the prose checks for conflicting instructions separate from the
+// address. Inside a destination even a period can be part of a chat title.
+func handoffText(words, id string) (string, string) {
 	tokens := strings.Fields(words)
+	prose := make([]string, len(tokens))
+	var named bool
+	address := len(tokens)
 	for i, token := range tokens {
-		if ownerintent.Names(token, id) {
-			tokens[i] = "_"
-		} else {
-			tokens[i] = strings.Trim(strings.ToLower(token), "(),.:;!")
-			if tokens[i] == "_" {
-				return "" // A different literal must never stand in for the masked ID.
-			}
+		word := strings.ToLower(token)
+		prose[i] = strings.Trim(word, "(),.:;!")
+		switch {
+		case ownerintent.Names(token, id):
+			prose[i] = "_"
+			named = true
+		case prose[i] == "_":
+			return "", "" // A different literal must never stand in for the masked ID.
+		case named && address == len(tokens) && (word == "to" || word == "into"):
+			address = i + 1
 		}
-		// Preserve clause boundaries without splitting dotted Design IDs.
+		// Fields removed newlines, so one can safely mark a clause break.
 		switch {
 		case token != id && strings.TrimRight(token, ".!;") != token:
-			tokens[i] += " ;"
+			prose[i] += " \n"
 		case strings.HasSuffix(token, ","):
-			tokens[i] += " ,"
+			prose[i] += " ,"
 		}
 	}
-	return " " + strings.Join(tokens, " ") + " "
+	text := " " + strings.Join(prose[:address], " ") + " "
+	if address < len(tokens) {
+		text += strings.ToLower(strings.Join(tokens[address:], " ")) + " "
+	}
+	return text, " " + strings.Join(prose, " ") + " "
 }
 
 func handoffClause(clause, actor string) string {
@@ -194,7 +204,7 @@ func handoffDirection(before, rest string) string {
 	// A comma or conjunction alone can be inside the transfer. Only
 	// separate a follow-up action with its own verb and destination.
 	action := " " + rest
-	for _, start := range []string{" , ", " and ", " then "} {
+	for _, start := range []string{", ", " and ", " then ", ". ", "! ", "; "} {
 		for _, follow := range []string{"send the receipt ", "send a receipt ", "post the result ", "report back "} {
 			action, _, _ = strings.Cut(action, start+follow)
 		}
@@ -247,15 +257,28 @@ func handoffAddress(direction, actor string) string {
 			return ""
 		}
 	}
+	// Retain a possible title ending for resolution against the eligible
+	// sessions. Punctuation after a courtesy belongs to the courtesy.
 	address = strings.TrimSpace(address)
 	for _, suffix := range []string{"please", "kindly", "thanks", "thank you"} {
-		address = strings.TrimSuffix(address, " "+suffix)
+		if name, ok := strings.CutSuffix(withoutStop(address), " "+suffix); ok {
+			address = strings.TrimSpace(strings.TrimSuffix(name, ","))
+		}
 	}
-	address = strings.TrimSuffix(address, " ,")
-	if !directed && !localHandoff(address, actor) {
+	if local := withoutStop(address); localHandoff(local, actor) {
+		return local
+	}
+	if !directed {
 		return ""
 	}
 	return address
+}
+
+func withoutStop(text string) string {
+	if strings.TrimRight(text, ".!;,") != text {
+		return text[:len(text)-1]
+	}
+	return text
 }
 
 func handoffOrigin(source, actor string) bool {

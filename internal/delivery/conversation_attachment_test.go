@@ -2,6 +2,7 @@ package delivery
 
 import (
 	"os"
+	"strings"
 	"testing"
 
 	"connectrpc.com/connect"
@@ -320,6 +321,20 @@ func TestHandoffDirection(t *testing.T) {
 		}
 		if !explicitHandoff("From my old chat, transfer Design list, to "+ref+", please.", "list", controlSession) {
 			t.Error("refused destination after comma", ref)
+		}
+	}
+}
+
+func TestHandoffTitlePunctuation(t *testing.T) {
+	t.Parallel()
+	for _, title := range []string{
+		"Release (QA)", "Release: QA", "Release, QA", "Release;QA", "Release... QA", "St. Louis", "Go! Team",
+	} {
+		words := "Transfer Design list to the chat named " + title + ", please."
+		address := handoffDestination(words, "list", controlSession)
+		name, other := handoffName(address)
+		if other || !strings.EqualFold(name, title) {
+			t.Errorf("destination %q became %q", title, name)
 		}
 	}
 }

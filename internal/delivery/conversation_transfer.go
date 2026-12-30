@@ -47,6 +47,7 @@ func (c *Controller) conversationTransfer(ctx context.Context, s *state, actor s
 func resolveHandoff(h *store.DeliveryHandoff, actor, address, request string) error {
 	var origin bool
 	name, other := handoffName(address)
+	var matched string
 	for _, row := range h.Sessions {
 		if row.ID == actor {
 			origin = true
@@ -54,32 +55,46 @@ func resolveHandoff(h *store.DeliveryHandoff, actor, address, request string) er
 				continue
 			}
 		}
-		if protocol.DeliverySession(row.ID) || !other && !matchesChat(name, row.ID, row.Title) {
+		match := name
+		if !other {
+			match = matchingAddress(name, row.ID, row.Title)
+		}
+		if protocol.DeliverySession(row.ID) || match == "" {
 			continue
 		}
 		if h.Destination != "" {
 			return invalid("which conversation should receive this Design? Name one chat in this checkout")
 		}
-		h.Destination = row.ID
+		h.Destination, matched = row.ID, match
 	}
 	if !origin || h.Destination == "" || h.Destination == actor || request == "" ||
-		request != h.Destination && !strings.EqualFold(request, name) {
+		request != h.Destination && !strings.EqualFold(request, matched) {
 		return denied("which conversation should receive this Design? Use its name or ID in this checkout")
 	}
 	return nil
 }
 
-func matchesChat(name, id, title string) bool {
+func matchingAddress(literal, id, title string) string {
+	name := withoutStop(literal)
+	if name == id {
+		return id
+	}
 	// A session ID must never match another chat's display title.
 	const sessionIDLength = 32
 	if len(name) == sessionIDLength && strings.Trim(name, "0123456789abcdef") == "" {
-		return name == id
+		return ""
 	}
-	return name != "" && (name == id || strings.EqualFold(name, strings.TrimSpace(title)))
+	// A final mark can belong to either the title or the sentence.
+	// Count both matches so the tool cannot decide between them.
+	title = strings.TrimSpace(title)
+	if strings.EqualFold(name, title) || strings.EqualFold(literal, title) {
+		return title
+	}
+	return ""
 }
 
 func handoffName(address string) (string, bool) {
-	switch address {
+	switch withoutStop(address) {
 	case "the other session", "the other chat", "the other conversation", "the other one":
 		return "other", true
 	}
