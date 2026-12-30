@@ -320,6 +320,10 @@ func (c *Controller) consultShipper(
 	if err != nil {
 		return "", "", fmt.Errorf("prepare Shipper conversation: %w", err)
 	}
+	view.Original, err = c.rememberBasis(ctx, messageID, view.basis(ownerText))
+	if err != nil {
+		return "", "", err
+	}
 	raw, err := c.ShipperChat.Call(ctx, shipSchema, shipPrompt+string(input))
 	var choice shipChoice
 	if err != nil {
