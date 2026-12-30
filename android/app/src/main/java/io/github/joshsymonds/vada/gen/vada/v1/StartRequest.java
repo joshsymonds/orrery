@@ -26,6 +26,7 @@ public  final class StartRequest extends
     host_ = "";
     title_ = "";
     harness_ = "";
+    expectedRepositoryId_ = "";
   }
   public static final int DIR_FIELD_NUMBER = 1;
   private java.lang.String dir_;
@@ -494,6 +495,111 @@ public  final class StartRequest extends
     checkByteStringIsUtf8(value);
     harness_ = value.toStringUtf8();
 
+  }
+
+  public static final int EXPECTED_REPOSITORY_ID_FIELD_NUMBER = 14;
+  private java.lang.String expectedRepositoryId_;
+  /**
+   * <pre>
+   * When set, refuse a new start if the admitted directory no longer belongs to this repository.
+   * </pre>
+   *
+   * <code>string expected_repository_id = 14 [json_name = "expectedRepositoryId"];</code>
+   * @return The expectedRepositoryId.
+   */
+  @java.lang.Override
+  public java.lang.String getExpectedRepositoryId() {
+    return expectedRepositoryId_;
+  }
+  /**
+   * <pre>
+   * When set, refuse a new start if the admitted directory no longer belongs to this repository.
+   * </pre>
+   *
+   * <code>string expected_repository_id = 14 [json_name = "expectedRepositoryId"];</code>
+   * @return The bytes for expectedRepositoryId.
+   */
+  @java.lang.Override
+  public com.google.protobuf.ByteString
+      getExpectedRepositoryIdBytes() {
+    return com.google.protobuf.ByteString.copyFromUtf8(expectedRepositoryId_);
+  }
+  /**
+   * <pre>
+   * When set, refuse a new start if the admitted directory no longer belongs to this repository.
+   * </pre>
+   *
+   * <code>string expected_repository_id = 14 [json_name = "expectedRepositoryId"];</code>
+   * @param value The expectedRepositoryId to set.
+   */
+  private void setExpectedRepositoryId(
+      java.lang.String value) {
+    java.util.Objects.requireNonNull(value);
+
+    expectedRepositoryId_ = value;
+  }
+  /**
+   * <pre>
+   * When set, refuse a new start if the admitted directory no longer belongs to this repository.
+   * </pre>
+   *
+   * <code>string expected_repository_id = 14 [json_name = "expectedRepositoryId"];</code>
+   */
+  private void clearExpectedRepositoryId() {
+
+    expectedRepositoryId_ = getDefaultInstance().getExpectedRepositoryId();
+  }
+  /**
+   * <pre>
+   * When set, refuse a new start if the admitted directory no longer belongs to this repository.
+   * </pre>
+   *
+   * <code>string expected_repository_id = 14 [json_name = "expectedRepositoryId"];</code>
+   * @param value The bytes for expectedRepositoryId to set.
+   */
+  private void setExpectedRepositoryIdBytes(
+      com.google.protobuf.ByteString value) {
+    checkByteStringIsUtf8(value);
+    expectedRepositoryId_ = value.toStringUtf8();
+
+  }
+
+  public static final int EXACT_MODEL_FIELD_NUMBER = 15;
+  private boolean exactModel_;
+  /**
+   * <pre>
+   * When true, preserve the explicit harness and native model without registry substitution.
+   * </pre>
+   *
+   * <code>bool exact_model = 15 [json_name = "exactModel"];</code>
+   * @return The exactModel.
+   */
+  @java.lang.Override
+  public boolean getExactModel() {
+    return exactModel_;
+  }
+  /**
+   * <pre>
+   * When true, preserve the explicit harness and native model without registry substitution.
+   * </pre>
+   *
+   * <code>bool exact_model = 15 [json_name = "exactModel"];</code>
+   * @param value The exactModel to set.
+   */
+  private void setExactModel(boolean value) {
+
+    exactModel_ = value;
+  }
+  /**
+   * <pre>
+   * When true, preserve the explicit harness and native model without registry substitution.
+   * </pre>
+   *
+   * <code>bool exact_model = 15 [json_name = "exactModel"];</code>
+   */
+  private void clearExactModel() {
+
+    exactModel_ = false;
   }
 
   public static io.github.joshsymonds.vada.gen.vada.v1.StartRequest parseFrom(
@@ -1080,6 +1186,115 @@ public  final class StartRequest extends
       return this;
     }
 
+    /**
+     * <pre>
+     * When set, refuse a new start if the admitted directory no longer belongs to this repository.
+     * </pre>
+     *
+     * <code>string expected_repository_id = 14 [json_name = "expectedRepositoryId"];</code>
+     * @return The expectedRepositoryId.
+     */
+    @java.lang.Override
+    public java.lang.String getExpectedRepositoryId() {
+      return instance.getExpectedRepositoryId();
+    }
+    /**
+     * <pre>
+     * When set, refuse a new start if the admitted directory no longer belongs to this repository.
+     * </pre>
+     *
+     * <code>string expected_repository_id = 14 [json_name = "expectedRepositoryId"];</code>
+     * @return The bytes for expectedRepositoryId.
+     */
+    @java.lang.Override
+    public com.google.protobuf.ByteString
+        getExpectedRepositoryIdBytes() {
+      return instance.getExpectedRepositoryIdBytes();
+    }
+    /**
+     * <pre>
+     * When set, refuse a new start if the admitted directory no longer belongs to this repository.
+     * </pre>
+     *
+     * <code>string expected_repository_id = 14 [json_name = "expectedRepositoryId"];</code>
+     * @param value The expectedRepositoryId to set.
+     * @return This builder for chaining.
+     */
+    public Builder setExpectedRepositoryId(
+        java.lang.String value) {
+      copyOnWrite();
+      instance.setExpectedRepositoryId(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * When set, refuse a new start if the admitted directory no longer belongs to this repository.
+     * </pre>
+     *
+     * <code>string expected_repository_id = 14 [json_name = "expectedRepositoryId"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearExpectedRepositoryId() {
+      copyOnWrite();
+      instance.clearExpectedRepositoryId();
+      return this;
+    }
+    /**
+     * <pre>
+     * When set, refuse a new start if the admitted directory no longer belongs to this repository.
+     * </pre>
+     *
+     * <code>string expected_repository_id = 14 [json_name = "expectedRepositoryId"];</code>
+     * @param value The bytes for expectedRepositoryId to set.
+     * @return This builder for chaining.
+     */
+    public Builder setExpectedRepositoryIdBytes(
+        com.google.protobuf.ByteString value) {
+      copyOnWrite();
+      instance.setExpectedRepositoryIdBytes(value);
+      return this;
+    }
+
+    /**
+     * <pre>
+     * When true, preserve the explicit harness and native model without registry substitution.
+     * </pre>
+     *
+     * <code>bool exact_model = 15 [json_name = "exactModel"];</code>
+     * @return The exactModel.
+     */
+    @java.lang.Override
+    public boolean getExactModel() {
+      return instance.getExactModel();
+    }
+    /**
+     * <pre>
+     * When true, preserve the explicit harness and native model without registry substitution.
+     * </pre>
+     *
+     * <code>bool exact_model = 15 [json_name = "exactModel"];</code>
+     * @param value The exactModel to set.
+     * @return This builder for chaining.
+     */
+    public Builder setExactModel(boolean value) {
+      copyOnWrite();
+      instance.setExactModel(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * When true, preserve the explicit harness and native model without registry substitution.
+     * </pre>
+     *
+     * <code>bool exact_model = 15 [json_name = "exactModel"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearExactModel() {
+      copyOnWrite();
+      instance.clearExactModel();
+      return this;
+    }
+
     // @@protoc_insertion_point(builder_scope:vada.v1.StartRequest)
   }
   @java.lang.Override
@@ -1103,10 +1318,12 @@ public  final class StartRequest extends
             "host_",
             "title_",
             "harness_",
+            "expectedRepositoryId_",
+            "exactModel_",
           };
           java.lang.String info =
-              "\u0000\u0007\u0000\u0000\u0001\r\u0007\u0000\u0000\u0000\u0001\u0208\u0002\u0208" +
-              "\u0003\u0208\u0004\u0208\u0005\u0208\u0007\u0208\r\u0208";
+              "\u0000\t\u0000\u0000\u0001\u000f\t\u0000\u0000\u0000\u0001\u0208\u0002\u0208\u0003" +
+              "\u0208\u0004\u0208\u0005\u0208\u0007\u0208\r\u0208\u000e\u0208\u000f\u0007";
           return newMessageInfo(DEFAULT_INSTANCE, info, objects);
       }
       case GET_DEFAULT_INSTANCE: {

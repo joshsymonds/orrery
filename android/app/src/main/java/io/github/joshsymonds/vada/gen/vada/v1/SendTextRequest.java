@@ -22,6 +22,7 @@ public  final class SendTextRequest extends
     pane_ = "";
     text_ = "";
     host_ = "";
+    expectedSession_ = "";
   }
   public static final int PANE_FIELD_NUMBER = 1;
   private java.lang.String pane_;
@@ -231,6 +232,73 @@ public  final class SendTextRequest extends
       com.google.protobuf.ByteString value) {
     checkByteStringIsUtf8(value);
     host_ = value.toStringUtf8();
+
+  }
+
+  public static final int EXPECTED_SESSION_FIELD_NUMBER = 4;
+  private java.lang.String expectedSession_;
+  /**
+   * <pre>
+   * When set, act only if the pane still belongs to this Vada session.
+   * </pre>
+   *
+   * <code>string expected_session = 4 [json_name = "expectedSession"];</code>
+   * @return The expectedSession.
+   */
+  @java.lang.Override
+  public java.lang.String getExpectedSession() {
+    return expectedSession_;
+  }
+  /**
+   * <pre>
+   * When set, act only if the pane still belongs to this Vada session.
+   * </pre>
+   *
+   * <code>string expected_session = 4 [json_name = "expectedSession"];</code>
+   * @return The bytes for expectedSession.
+   */
+  @java.lang.Override
+  public com.google.protobuf.ByteString
+      getExpectedSessionBytes() {
+    return com.google.protobuf.ByteString.copyFromUtf8(expectedSession_);
+  }
+  /**
+   * <pre>
+   * When set, act only if the pane still belongs to this Vada session.
+   * </pre>
+   *
+   * <code>string expected_session = 4 [json_name = "expectedSession"];</code>
+   * @param value The expectedSession to set.
+   */
+  private void setExpectedSession(
+      java.lang.String value) {
+    java.util.Objects.requireNonNull(value);
+
+    expectedSession_ = value;
+  }
+  /**
+   * <pre>
+   * When set, act only if the pane still belongs to this Vada session.
+   * </pre>
+   *
+   * <code>string expected_session = 4 [json_name = "expectedSession"];</code>
+   */
+  private void clearExpectedSession() {
+
+    expectedSession_ = getDefaultInstance().getExpectedSession();
+  }
+  /**
+   * <pre>
+   * When set, act only if the pane still belongs to this Vada session.
+   * </pre>
+   *
+   * <code>string expected_session = 4 [json_name = "expectedSession"];</code>
+   * @param value The bytes for expectedSession to set.
+   */
+  private void setExpectedSessionBytes(
+      com.google.protobuf.ByteString value) {
+    checkByteStringIsUtf8(value);
+    expectedSession_ = value.toStringUtf8();
 
   }
 
@@ -552,6 +620,75 @@ public  final class SendTextRequest extends
       return this;
     }
 
+    /**
+     * <pre>
+     * When set, act only if the pane still belongs to this Vada session.
+     * </pre>
+     *
+     * <code>string expected_session = 4 [json_name = "expectedSession"];</code>
+     * @return The expectedSession.
+     */
+    @java.lang.Override
+    public java.lang.String getExpectedSession() {
+      return instance.getExpectedSession();
+    }
+    /**
+     * <pre>
+     * When set, act only if the pane still belongs to this Vada session.
+     * </pre>
+     *
+     * <code>string expected_session = 4 [json_name = "expectedSession"];</code>
+     * @return The bytes for expectedSession.
+     */
+    @java.lang.Override
+    public com.google.protobuf.ByteString
+        getExpectedSessionBytes() {
+      return instance.getExpectedSessionBytes();
+    }
+    /**
+     * <pre>
+     * When set, act only if the pane still belongs to this Vada session.
+     * </pre>
+     *
+     * <code>string expected_session = 4 [json_name = "expectedSession"];</code>
+     * @param value The expectedSession to set.
+     * @return This builder for chaining.
+     */
+    public Builder setExpectedSession(
+        java.lang.String value) {
+      copyOnWrite();
+      instance.setExpectedSession(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * When set, act only if the pane still belongs to this Vada session.
+     * </pre>
+     *
+     * <code>string expected_session = 4 [json_name = "expectedSession"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearExpectedSession() {
+      copyOnWrite();
+      instance.clearExpectedSession();
+      return this;
+    }
+    /**
+     * <pre>
+     * When set, act only if the pane still belongs to this Vada session.
+     * </pre>
+     *
+     * <code>string expected_session = 4 [json_name = "expectedSession"];</code>
+     * @param value The bytes for expectedSession to set.
+     * @return This builder for chaining.
+     */
+    public Builder setExpectedSessionBytes(
+        com.google.protobuf.ByteString value) {
+      copyOnWrite();
+      instance.setExpectedSessionBytes(value);
+      return this;
+    }
+
     // @@protoc_insertion_point(builder_scope:vada.v1.SendTextRequest)
   }
   @java.lang.Override
@@ -571,10 +708,11 @@ public  final class SendTextRequest extends
             "pane_",
             "text_",
             "host_",
+            "expectedSession_",
           };
           java.lang.String info =
-              "\u0000\u0003\u0000\u0000\u0001\u0003\u0003\u0000\u0000\u0000\u0001\u0208\u0002\u0208" +
-              "\u0003\u0208";
+              "\u0000\u0004\u0000\u0000\u0001\u0004\u0004\u0000\u0000\u0000\u0001\u0208\u0002\u0208" +
+              "\u0003\u0208\u0004\u0208";
           return newMessageInfo(DEFAULT_INSTANCE, info, objects);
       }
       case GET_DEFAULT_INSTANCE: {

@@ -2114,7 +2114,11 @@ type StartRequest struct {
 	// The new conversation's title. Empty means none.
 	Title string `protobuf:"bytes,7,opt,name=title,proto3" json:"title,omitempty"`
 	// The requested harness (claude or codex). Empty selects the default harness.
-	Harness       string `protobuf:"bytes,13,opt,name=harness,proto3" json:"harness,omitempty"`
+	Harness string `protobuf:"bytes,13,opt,name=harness,proto3" json:"harness,omitempty"`
+	// When set, refuse a new start if the admitted directory no longer belongs to this repository.
+	ExpectedRepositoryId string `protobuf:"bytes,14,opt,name=expected_repository_id,json=expectedRepositoryId,proto3" json:"expected_repository_id,omitempty"`
+	// When true, preserve the explicit harness and native model without registry substitution.
+	ExactModel    bool `protobuf:"varint,15,opt,name=exact_model,json=exactModel,proto3" json:"exact_model,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2196,6 +2200,20 @@ func (x *StartRequest) GetHarness() string {
 		return x.Harness
 	}
 	return ""
+}
+
+func (x *StartRequest) GetExpectedRepositoryId() string {
+	if x != nil {
+		return x.ExpectedRepositoryId
+	}
+	return ""
+}
+
+func (x *StartRequest) GetExactModel() bool {
+	if x != nil {
+		return x.ExactModel
+	}
+	return false
 }
 
 // StartResponse carries the id of the started session.
@@ -6420,9 +6438,11 @@ type SendTextRequest struct {
 	// The Vada name of the host the pane runs on: the controller's, or a hosts.toml host's. Empty names the
 	// controller's host while hosts.toml lists no other host, and is invalid_argument once one does. A name with no
 	// agent is not_found. The call waits until the host answers or the client goes.
-	Host          string `protobuf:"bytes,3,opt,name=host,proto3" json:"host,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Host string `protobuf:"bytes,3,opt,name=host,proto3" json:"host,omitempty"`
+	// When set, act only if the pane still belongs to this Vada session.
+	ExpectedSession string `protobuf:"bytes,4,opt,name=expected_session,json=expectedSession,proto3" json:"expected_session,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *SendTextRequest) Reset() {
@@ -6472,6 +6492,13 @@ func (x *SendTextRequest) GetText() string {
 func (x *SendTextRequest) GetHost() string {
 	if x != nil {
 		return x.Host
+	}
+	return ""
+}
+
+func (x *SendTextRequest) GetExpectedSession() string {
+	if x != nil {
+		return x.ExpectedSession
 	}
 	return ""
 }
@@ -6536,9 +6563,11 @@ type SendKeysRequest struct {
 	// The Vada name of the host the pane runs on: the controller's, or a hosts.toml host's. Empty names the
 	// controller's host while hosts.toml lists no other host, and is invalid_argument once one does. A name with no
 	// agent is not_found. The call waits until the host answers or the client goes.
-	Host          string `protobuf:"bytes,4,opt,name=host,proto3" json:"host,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Host string `protobuf:"bytes,4,opt,name=host,proto3" json:"host,omitempty"`
+	// When set, act only if the pane still belongs to this Vada session.
+	ExpectedSession string `protobuf:"bytes,5,opt,name=expected_session,json=expectedSession,proto3" json:"expected_session,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *SendKeysRequest) Reset() {
@@ -6595,6 +6624,13 @@ func (x *SendKeysRequest) GetExpectQuestion() string {
 func (x *SendKeysRequest) GetHost() string {
 	if x != nil {
 		return x.Host
+	}
+	return ""
+}
+
+func (x *SendKeysRequest) GetExpectedSession() string {
+	if x != nil {
+		return x.ExpectedSession
 	}
 	return ""
 }
@@ -6657,9 +6693,11 @@ type MarkSeenRequest struct {
 	// The Vada name of the host the pane runs on: the controller's, or a hosts.toml host's. Empty names the
 	// controller's host while hosts.toml lists no other host, and is invalid_argument once one does. A name with no
 	// agent is not_found. The call waits until the host answers or the client goes.
-	Host          string `protobuf:"bytes,3,opt,name=host,proto3" json:"host,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Host string `protobuf:"bytes,3,opt,name=host,proto3" json:"host,omitempty"`
+	// When set, act only if the pane still belongs to this Vada session.
+	ExpectedSession string `protobuf:"bytes,4,opt,name=expected_session,json=expectedSession,proto3" json:"expected_session,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *MarkSeenRequest) Reset() {
@@ -6709,6 +6747,13 @@ func (x *MarkSeenRequest) GetReadUpTo() int64 {
 func (x *MarkSeenRequest) GetHost() string {
 	if x != nil {
 		return x.Host
+	}
+	return ""
+}
+
+func (x *MarkSeenRequest) GetExpectedSession() string {
+	if x != nil {
+		return x.ExpectedSession
 	}
 	return ""
 }
@@ -6768,9 +6813,11 @@ type PullQueuedRequest struct {
 	// The Vada name of the host the pane runs on: the controller's, or a hosts.toml host's. Empty names the
 	// controller's host while hosts.toml lists no other host, and is invalid_argument once one does. A name with no
 	// agent is not_found. The call waits until the host answers or the client goes.
-	Host          string `protobuf:"bytes,2,opt,name=host,proto3" json:"host,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Host string `protobuf:"bytes,2,opt,name=host,proto3" json:"host,omitempty"`
+	// When set, act only if the pane still belongs to this Vada session.
+	ExpectedSession string `protobuf:"bytes,3,opt,name=expected_session,json=expectedSession,proto3" json:"expected_session,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *PullQueuedRequest) Reset() {
@@ -6813,6 +6860,13 @@ func (x *PullQueuedRequest) GetPane() string {
 func (x *PullQueuedRequest) GetHost() string {
 	if x != nil {
 		return x.Host
+	}
+	return ""
+}
+
+func (x *PullQueuedRequest) GetExpectedSession() string {
+	if x != nil {
+		return x.ExpectedSession
 	}
 	return ""
 }
@@ -7181,8 +7235,10 @@ type HostStatusRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Include the directory inventory for session creation. Ordinary status reads omit it.
 	IncludeFolders bool `protobuf:"varint,1,opt,name=include_folders,json=includeFolders,proto3" json:"include_folders,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// Project identities for suggested checkouts. Also includes folders.
+	IncludeCheckouts bool `protobuf:"varint,2,opt,name=include_checkouts,json=includeCheckouts,proto3" json:"include_checkouts,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *HostStatusRequest) Reset() {
@@ -7222,6 +7278,13 @@ func (x *HostStatusRequest) GetIncludeFolders() bool {
 	return false
 }
 
+func (x *HostStatusRequest) GetIncludeCheckouts() bool {
+	if x != nil {
+		return x.IncludeCheckouts
+	}
+	return false
+}
+
 // HostStatusResponse carries the host's name and its stats.
 type HostStatusResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -7236,7 +7299,7 @@ type HostStatusResponse struct {
 	Hosts []*HostEntry `protobuf:"bytes,4,rep,name=hosts,proto3" json:"hosts,omitempty"`
 	// Configured default even when offline. Empty uses the controller.
 	DefaultHost string `protobuf:"bytes,5,opt,name=default_host,json=defaultHost,proto3" json:"default_host,omitempty"`
-	// Opaque signed-in principal for client state, included with folder inventory.
+	// Opaque signed-in principal for client state, included even on ordinary polls.
 	OwnerScope    string `protobuf:"bytes,6,opt,name=owner_scope,json=ownerScope,proto3" json:"owner_scope,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -8830,7 +8893,7 @@ const file_vada_v1_vada_proto_rawDesc = "" +
 	"\x0f_claude_sessionB\r\n" +
 	"\v_transcriptB\x17\n" +
 	"\x15_conversation_summary\"\x10\n" +
-	"\x0eSessionRemoved\"\x81\x02\n" +
+	"\x0eSessionRemoved\"\xd8\x02\n" +
 	"\fStartRequest\x12\x10\n" +
 	"\x03dir\x18\x01 \x01(\tR\x03dir\x12\x16\n" +
 	"\x06prompt\x18\x02 \x01(\tR\x06prompt\x12\x14\n" +
@@ -8838,7 +8901,10 @@ const file_vada_v1_vada_proto_rawDesc = "" +
 	"\x02id\x18\x04 \x01(\tR\x02id\x12\x12\n" +
 	"\x04host\x18\x05 \x01(\tR\x04host\x12\x14\n" +
 	"\x05title\x18\a \x01(\tR\x05title\x12\x18\n" +
-	"\aharness\x18\r \x01(\tR\aharnessJ\x04\b\x06\x10\aJ\x04\b\b\x10\tJ\x04\b\t\x10\n" +
+	"\aharness\x18\r \x01(\tR\aharness\x124\n" +
+	"\x16expected_repository_id\x18\x0e \x01(\tR\x14expectedRepositoryId\x12\x1f\n" +
+	"\vexact_model\x18\x0f \x01(\bR\n" +
+	"exactModelJ\x04\b\x06\x10\aJ\x04\b\b\x10\tJ\x04\b\t\x10\n" +
 	"J\x04\b\n" +
 	"\x10\vJ\x04\b\v\x10\fJ\x04\b\f\x10\rR\x05aboutR\vdescriptionR\x04codeR\x06colourR\fplace_columnR\tplace_row\"\x1f\n" +
 	"\rStartResponse\x12\x0e\n" +
@@ -9171,32 +9237,36 @@ const file_vada_v1_vada_proto_rawDesc = "" +
 	"\bactivity\x18\a \x01(\tR\bactivity\x12\x18\n" +
 	"\astarted\x18\b \x01(\x03R\astarted\x12\x14\n" +
 	"\x05ended\x18\t \x01(\x03R\x05endedJ\x04\b\n" +
-	"\x10\vR\x06design\"M\n" +
+	"\x10\vR\x06design\"x\n" +
 	"\x0fSendTextRequest\x12\x12\n" +
 	"\x04pane\x18\x01 \x01(\tR\x04pane\x12\x12\n" +
 	"\x04text\x18\x02 \x01(\tR\x04text\x12\x12\n" +
-	"\x04host\x18\x03 \x01(\tR\x04host\"*\n" +
+	"\x04host\x18\x03 \x01(\tR\x04host\x12)\n" +
+	"\x10expected_session\x18\x04 \x01(\tR\x0fexpectedSession\"*\n" +
 	"\x10SendTextResponse\x12\x16\n" +
-	"\x06queued\x18\x01 \x01(\bR\x06queued\"\x8f\x01\n" +
+	"\x06queued\x18\x01 \x01(\bR\x06queued\"\xba\x01\n" +
 	"\x0fSendKeysRequest\x12\x12\n" +
 	"\x04pane\x18\x01 \x01(\tR\x04pane\x12\x12\n" +
 	"\x04keys\x18\x02 \x03(\tR\x04keys\x12,\n" +
 	"\x0fexpect_question\x18\x03 \x01(\tH\x00R\x0eexpectQuestion\x88\x01\x01\x12\x12\n" +
-	"\x04host\x18\x04 \x01(\tR\x04hostB\x12\n" +
+	"\x04host\x18\x04 \x01(\tR\x04host\x12)\n" +
+	"\x10expected_session\x18\x05 \x01(\tR\x0fexpectedSessionB\x12\n" +
 	"\x10_expect_question\"*\n" +
 	"\x10SendKeysResponse\x12\x16\n" +
-	"\x06queued\x18\x01 \x01(\bR\x06queued\"k\n" +
+	"\x06queued\x18\x01 \x01(\bR\x06queued\"\x96\x01\n" +
 	"\x0fMarkSeenRequest\x12\x12\n" +
 	"\x04pane\x18\x01 \x01(\tR\x04pane\x12!\n" +
 	"\n" +
 	"read_up_to\x18\x02 \x01(\x03H\x00R\breadUpTo\x88\x01\x01\x12\x12\n" +
-	"\x04host\x18\x03 \x01(\tR\x04hostB\r\n" +
+	"\x04host\x18\x03 \x01(\tR\x04host\x12)\n" +
+	"\x10expected_session\x18\x04 \x01(\tR\x0fexpectedSessionB\r\n" +
 	"\v_read_up_to\"*\n" +
 	"\x10MarkSeenResponse\x12\x16\n" +
-	"\x06queued\x18\x01 \x01(\bR\x06queued\";\n" +
+	"\x06queued\x18\x01 \x01(\bR\x06queued\"f\n" +
 	"\x11PullQueuedRequest\x12\x12\n" +
 	"\x04pane\x18\x01 \x01(\tR\x04pane\x12\x12\n" +
-	"\x04host\x18\x02 \x01(\tR\x04host\"(\n" +
+	"\x04host\x18\x02 \x01(\tR\x04host\x12)\n" +
+	"\x10expected_session\x18\x03 \x01(\tR\x0fexpectedSession\"(\n" +
 	"\x12PullQueuedResponse\x12\x12\n" +
 	"\x04text\x18\x01 \x01(\tR\x04text\"/\n" +
 	"\x19ConversationModelsRequest\x12\x12\n" +
@@ -9216,9 +9286,10 @@ const file_vada_v1_vada_proto_rawDesc = "" +
 	"\x03dir\x18\x02 \x01(\tR\x03dir\"O\n" +
 	"\x16ResolveProjectResponse\x12\x10\n" +
 	"\x03dir\x18\x01 \x01(\tR\x03dir\x12#\n" +
-	"\rrepository_id\x18\x02 \x01(\tR\frepositoryId\"<\n" +
+	"\rrepository_id\x18\x02 \x01(\tR\frepositoryId\"i\n" +
 	"\x11HostStatusRequest\x12'\n" +
-	"\x0finclude_folders\x18\x01 \x01(\bR\x0eincludeFolders\"\xde\x01\n" +
+	"\x0finclude_folders\x18\x01 \x01(\bR\x0eincludeFolders\x12+\n" +
+	"\x11include_checkouts\x18\x02 \x01(\bR\x10includeCheckouts\"\xde\x01\n" +
 	"\x12HostStatusResponse\x12\x12\n" +
 	"\x04host\x18\x01 \x01(\tR\x04host\x12'\n" +
 	"\x05stats\x18\x02 \x03(\v2\x11.vada.v1.HostStatR\x05stats\x12\x1d\n" +

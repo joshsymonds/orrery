@@ -512,7 +512,7 @@ public  final class HostStatusResponse extends
   private java.lang.String ownerScope_;
   /**
    * <pre>
-   * Opaque signed-in principal for client state, included with folder inventory.
+   * Opaque signed-in principal for client state, included even on ordinary polls.
    * </pre>
    *
    * <code>string owner_scope = 6 [json_name = "ownerScope"];</code>
@@ -524,7 +524,7 @@ public  final class HostStatusResponse extends
   }
   /**
    * <pre>
-   * Opaque signed-in principal for client state, included with folder inventory.
+   * Opaque signed-in principal for client state, included even on ordinary polls.
    * </pre>
    *
    * <code>string owner_scope = 6 [json_name = "ownerScope"];</code>
@@ -537,7 +537,7 @@ public  final class HostStatusResponse extends
   }
   /**
    * <pre>
-   * Opaque signed-in principal for client state, included with folder inventory.
+   * Opaque signed-in principal for client state, included even on ordinary polls.
    * </pre>
    *
    * <code>string owner_scope = 6 [json_name = "ownerScope"];</code>
@@ -551,7 +551,7 @@ public  final class HostStatusResponse extends
   }
   /**
    * <pre>
-   * Opaque signed-in principal for client state, included with folder inventory.
+   * Opaque signed-in principal for client state, included even on ordinary polls.
    * </pre>
    *
    * <code>string owner_scope = 6 [json_name = "ownerScope"];</code>
@@ -562,7 +562,7 @@ public  final class HostStatusResponse extends
   }
   /**
    * <pre>
-   * Opaque signed-in principal for client state, included with folder inventory.
+   * Opaque signed-in principal for client state, included even on ordinary polls.
    * </pre>
    *
    * <code>string owner_scope = 6 [json_name = "ownerScope"];</code>
@@ -1190,7 +1190,7 @@ public  final class HostStatusResponse extends
 
     /**
      * <pre>
-     * Opaque signed-in principal for client state, included with folder inventory.
+     * Opaque signed-in principal for client state, included even on ordinary polls.
      * </pre>
      *
      * <code>string owner_scope = 6 [json_name = "ownerScope"];</code>
@@ -1202,7 +1202,7 @@ public  final class HostStatusResponse extends
     }
     /**
      * <pre>
-     * Opaque signed-in principal for client state, included with folder inventory.
+     * Opaque signed-in principal for client state, included even on ordinary polls.
      * </pre>
      *
      * <code>string owner_scope = 6 [json_name = "ownerScope"];</code>
@@ -1215,7 +1215,7 @@ public  final class HostStatusResponse extends
     }
     /**
      * <pre>
-     * Opaque signed-in principal for client state, included with folder inventory.
+     * Opaque signed-in principal for client state, included even on ordinary polls.
      * </pre>
      *
      * <code>string owner_scope = 6 [json_name = "ownerScope"];</code>
@@ -1230,7 +1230,7 @@ public  final class HostStatusResponse extends
     }
     /**
      * <pre>
-     * Opaque signed-in principal for client state, included with folder inventory.
+     * Opaque signed-in principal for client state, included even on ordinary polls.
      * </pre>
      *
      * <code>string owner_scope = 6 [json_name = "ownerScope"];</code>
@@ -1243,7 +1243,7 @@ public  final class HostStatusResponse extends
     }
     /**
      * <pre>
-     * Opaque signed-in principal for client state, included with folder inventory.
+     * Opaque signed-in principal for client state, included even on ordinary polls.
      * </pre>
      *
      * <code>string owner_scope = 6 [json_name = "ownerScope"];</code>

@@ -149,4 +149,34 @@ public interface StartRequestOrBuilder extends
    */
   com.google.protobuf.ByteString
       getHarnessBytes();
+
+  /**
+   * <pre>
+   * When set, refuse a new start if the admitted directory no longer belongs to this repository.
+   * </pre>
+   *
+   * <code>string expected_repository_id = 14 [json_name = "expectedRepositoryId"];</code>
+   * @return The expectedRepositoryId.
+   */
+  java.lang.String getExpectedRepositoryId();
+  /**
+   * <pre>
+   * When set, refuse a new start if the admitted directory no longer belongs to this repository.
+   * </pre>
+   *
+   * <code>string expected_repository_id = 14 [json_name = "expectedRepositoryId"];</code>
+   * @return The bytes for expectedRepositoryId.
+   */
+  com.google.protobuf.ByteString
+      getExpectedRepositoryIdBytes();
+
+  /**
+   * <pre>
+   * When true, preserve the explicit harness and native model without registry substitution.
+   * </pre>
+   *
+   * <code>bool exact_model = 15 [json_name = "exactModel"];</code>
+   * @return The exactModel.
+   */
+  boolean getExactModel();
 }
