@@ -157,7 +157,7 @@ func TestConversationScopeDecisions(t *testing.T) {
 func TestConversationFileSettings(t *testing.T) {
 	y := newYard(t)
 	y.agree()
-	y.design("list", y.commit(y.base, map[string]string{"list": shippedList}), func(d *v1.Design) {
+	y.design("list", y.base, func(d *v1.Design) {
 		a := d.Agreements[0]
 		a.Intent = "Print lists"
 		a.SingleReviewer = true
