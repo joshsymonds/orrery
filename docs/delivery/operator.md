@@ -46,7 +46,8 @@ limits. Changing the audience requires a fresh resolution. Ending at acceptance 
 When earlier file settings supply the audience, they bound delivery. A draft, a restart, a replay or
 a later expansion of repository permissions cannot extend the agreement.
 
-Ask the Director to pause or resume the Design, explain an outstanding wait or change placement.
+Ask the Director to [pause or resume the Design](durable-execution.md#control-from-the-conversation),
+explain an outstanding wait or change placement.
 Ask the Shipper about holds and publication limits and the Scheduler about machine eligibility.
 Use the private controls below for direct inspection and recovery.
 
@@ -93,7 +94,8 @@ acceptance notices arrive here. Use `delivery_director_inspect` for full Directo
 name the Design, its generation and a distinct operation ID for each decision.
 
 For a private CLI agreement, supply an existing owner conversation as `directorSession`.
-To attach it later, use the following command with the current generation and session ID.
+To attach an unbound Design later, ask “Attach Design list to this conversation” from the original
+local checkout. For private recovery use the following command with the current generation and session ID.
 If the Design already has an origin, only that conversation can direct it.
 This preserves work, Review and open waits. It leaves a paused Design paused.
 

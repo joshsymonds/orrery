@@ -100,7 +100,9 @@ both tags point to the same commit. Vada neither fetches tags from a remote nor 
 The Director and independent Review roles run read-only. Mapping, discovery, materiality,
 verification, assessment, convergence and closure use the native Review handoffs. Remote role tools require a
 node that authenticates the calling holder and a matching active step on the admitted host.
-Agreement and Control stay on the private owner socket.
+Private agreement and owner controls stay on the controller socket. A node-verified conversation
+can submit a Design and use [scoped controls](durable-execution.md#control-from-the-conversation)
+through the relay. The controller rechecks the session and the current owner instruction.
 
 The controller verifies ancestry and ownership against retained commits. Assignment contributions
 and integrated Changes are transferred into the Engineer's repository for assembly. Returning work

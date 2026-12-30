@@ -87,7 +87,8 @@ Designs and `delivery_director_inspect` for detailed role reads. The controller 
 across harness replacements and host moves. It starts no separate Director for these Designs.
 
 Private `vada delivery agree` can name an existing owner conversation with `directorSession`.
-Without a binding, the owner receives notices until they attach a conversation with
+Without a binding, the owner receives notices until they attach a conversation through
+[an explicit handoff](durable-execution.md#control-from-the-conversation) or
 `vada delivery control`. No step can take the Director role. A shared Release uses a member's
 conversation for assembly and Review decisions. Each member retains its own fulfillment decision.
 On upgrade, open Designs with a recorded origin return to it once any old Director turn settles.
