@@ -216,6 +216,9 @@ func (c *Controller) checkAdmission(
 		c.startHosted(s, r, k, a.policy)
 	}
 	if cmd.Origin == deliveryCommand {
+		if err := s.checkRetests(k); err != nil {
+			return err
+		}
 		if r.Released {
 			return denied("publication already confirmed; inspect the observed outcome")
 		}
@@ -356,6 +359,9 @@ func (c *Controller) confirmDelivery(
 	current := proto.CloneOf(a)
 	current.Actor = i.Id
 	if err := c.authorizeDelivery(ctx, s, current, proof.Destination); err != nil {
+		return err
+	}
+	if err := s.checkRetests(s.candidate(r.Candidate)); err != nil {
 		return err
 	}
 	proof.Explanation, _ = capture.Prose(proof.Explanation)

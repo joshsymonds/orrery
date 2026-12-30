@@ -419,12 +419,14 @@ func (c *Controller) conflicted(ctx context.Context, s *state, ch *v1.Change, ea
 	return c.save(ctx, s)
 }
 
+func sameSources(a, b *state) bool {
+	return slices.EqualFunc(a.Sources, b.Sources, func(x, y *v1.ShippingMember) bool { return proto.Equal(x, y) })
+}
+
 // previousResolution preserves fixes across a fast-forward of the base.
 // Sharing just one member is enough for evidence, never for code.
 func (c *Controller) previousResolution(ctx context.Context, s, prior *state) (string, *acceptance.Conflict, error) {
-	if prior == nil || !slices.EqualFunc(prior.Sources, s.Sources, func(a, b *v1.ShippingMember) bool {
-		return proto.Equal(a, b)
-	}) {
+	if prior == nil || !sameSources(prior, s) {
 		return "", nil, nil
 	}
 	k := prior.Candidates[len(prior.Candidates)-1]
@@ -596,6 +598,9 @@ func (c *Controller) resolve(ctx context.Context, s *state, m *v1.Submission) er
 		return nil
 	}
 	k := s.candidate(m.Id)
+	if s.unchangedCorrection(k) {
+		return stale("the failing assembly is unchanged. Submit a fix or record why a fresh check can now pass")
+	}
 	l, err := s.acceptances()
 	if err != nil {
 		return err

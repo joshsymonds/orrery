@@ -1426,7 +1426,7 @@ func (c *Controller) conclude(
 	case why != "":
 		b.State, b.Detail = batchDissolved, why
 		l.bar(b, c.now())
-	case r.GetReleased() || !verified(r):
+	case r.GetReleased() || !verified(r) || find(designs, b.Host).finishingCorrection():
 	default:
 		// The same members are combined with the new base and accepted again.
 		// Receipts that they already have stay.

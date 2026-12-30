@@ -79,6 +79,41 @@ base. Check the resulting revision again. An unrelated target, changed sources o
 cannot authorize reuse. Existing bounded Reviews from before this change keep their original verdict
 requirements through correction.
 
+### Correcting an assembly before publication
+
+A failed required check records a Finding on the combined Candidate. Its ID leads to the exact
+attempt, revision and exit. The same transaction clears the current submission and sends one
+notice to the Engineer of Change `combination`. A missing receipt remains uncertain. The controller
+cannot infer a code defect from it.
+
+The delegated Shipper also tests interactions that the frozen checks miss. Use `run_command` with
+`readback:true` for these probes in the accepted checkout **before** any publication command.
+For a code defect, use these actions in the **combined Design** with separate operation IDs.
+In this example the probe is `reader` and the Finding operation ID is `missing-field`.
+
+1. Record `{"finding":{"text":"The consumer rejects an empty list","observations":["reader"]}}`.
+2. Send `{"ask":{"event":"correction:missing-field","detail":"The accepted pair fails the empty-list case"}}`
+   and return blocked. Other delegated questions still go to the lead source Design.
+3. The combined Director inspects the evidence. For a confirmed defect use
+   `{"correct":{"change":"combination","finding":"missing-field"}}` here. This ends the question and
+   withdraws the unwritten Release. To keep the same revision and clarify the procedure, use `answer`.
+   Reconcile any publication already attempted before changing software.
+4. The Engineer starts at the failed assembly. Preserve all sources, reproduce the failure, correct
+   the interaction and submit the tested commit under a new Candidate ID before returning ready.
+   For a transient failure, explain in a disposition why the same revision merits a fresh attempt.
+   A later checkout commit cannot replace the submission.
+5. After the applicable checks, the new Shipper retests the affected behavior on the exact Release
+   revision. Inspect the Finding for the original Observation ID. Record the comparison, for example
+   `{"observe":{"text":"The reader now accepts the empty list","observations":["reader","reader-again"]}}`.
+   A write or confirmation requires the link to a successful readback in the current environment.
+   The Shipper judges what the probe establishes and must withhold publication if the defect remains.
+
+If main moves during correction, finish the active correction and its checks before replanning.
+For the same ordered sources the original counterexample follows the correction under its batch ID.
+Use the qualified Observation ID in the comparison and retest on the new revision. Check the current
+target, all source mandates, holds and remaining destinations again. Recover a lost response with
+the same operation ID. Inspect uncertain effects before any further write.
+
 ### A commit that the project prepared
 
 A signature makes another commit, so a project that signs has to do it before running the release checks. `Propose` returns what a plan
