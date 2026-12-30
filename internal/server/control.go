@@ -70,8 +70,10 @@ func (c controlServer) Start(
 	if pageDefault {
 		host = c.defaultHost
 	}
-	var pageDir string
-	if pageDefault || req.Msg.GetId() != "" {
+	var pageDir, guardedDir string
+	if req.Msg.ExpectedRepositoryId != "" || req.Msg.ExactModel {
+		guardedDir, dir = dir, ""
+	} else if pageDefault || req.Msg.GetId() != "" {
 		pageDir, dir = dir, ""
 	} else {
 		var err error
@@ -83,15 +85,18 @@ func (c controlServer) Start(
 	var id string
 	err := c.forward(ctx, func(ctx context.Context, engine enginev1connect.EngineClient) error {
 		resp, err := engine.Start(ctx, connect.NewRequest(&enginev1.StartRequest{
-			Dir:         dir,
-			Prompt:      req.Msg.GetPrompt(),
-			Harness:     req.Msg.GetHarness(),
-			Model:       req.Msg.GetModel(),
-			Id:          req.Msg.GetId(),
-			Client:      req.Header().Get(HeaderClient),
-			Host:        host,
-			PageDefault: pageDefault,
-			PageDir:     pageDir,
+			Dir:                  dir,
+			Prompt:               req.Msg.GetPrompt(),
+			Harness:              req.Msg.GetHarness(),
+			Model:                req.Msg.GetModel(),
+			Id:                   req.Msg.GetId(),
+			Client:               req.Header().Get(HeaderClient),
+			Host:                 host,
+			PageDefault:          pageDefault,
+			PageDir:              pageDir,
+			GuardedDir:           guardedDir,
+			ExpectedRepositoryId: req.Msg.ExpectedRepositoryId,
+			ExactModel:           req.Msg.ExactModel,
 		}))
 		if err != nil {
 			return wrapEngine("start", err)

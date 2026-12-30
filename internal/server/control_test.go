@@ -322,7 +322,7 @@ func controlCalls(dir string) []controlCall {
 				})))
 			},
 			engine: &enginev1.StartRequest{
-				PageDefault: true, PageDir: dir, Prompt: "synthetic prompt", Harness: "codex", Model: "gpt-5",
+				PageDefault: true, GuardedDir: dir, Prompt: "synthetic prompt", Harness: "codex", Model: "gpt-5",
 				Id: synthSessionID, Client: client, ExactModel: true, ExpectedRepositoryId: "chosen",
 			},
 			reply: &vadav1.StartResponse{Id: fakeStartedID},

@@ -51,7 +51,10 @@ type StartRequest struct {
 	// When set, refuse a new start if the admitted directory no longer belongs to this repository.
 	ExpectedRepositoryId string `protobuf:"bytes,18,opt,name=expected_repository_id,json=expectedRepositoryId,proto3" json:"expected_repository_id,omitempty"`
 	// When true, preserve the explicit harness and native model without registry substitution.
-	ExactModel    bool `protobuf:"varint,19,opt,name=exact_model,json=exactModel,proto3" json:"exact_model,omitempty"`
+	ExactModel bool `protobuf:"varint,19,opt,name=exact_model,json=exactModel,proto3" json:"exact_model,omitempty"`
+	// Instead of page_dir for guarded starts. Older daemons see no directory
+	// and cannot accept a new opener while ignoring its preconditions.
+	GuardedDir    string `protobuf:"bytes,20,opt,name=guarded_dir,json=guardedDir,proto3" json:"guarded_dir,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -175,6 +178,13 @@ func (x *StartRequest) GetExactModel() bool {
 		return x.ExactModel
 	}
 	return false
+}
+
+func (x *StartRequest) GetGuardedDir() string {
+	if x != nil {
+		return x.GuardedDir
+	}
+	return ""
 }
 
 // StartResponse names the started session.
@@ -2263,7 +2273,7 @@ var File_vada_engine_v1_engine_proto protoreflect.FileDescriptor
 
 const file_vada_engine_v1_engine_proto_rawDesc = "" +
 	"\n" +
-	"\x1bvada/engine/v1/engine.proto\x12\x0evada.engine.v1\x1a\x1avada/engine/v1/goals.proto\"\xdc\x03\n" +
+	"\x1bvada/engine/v1/engine.proto\x12\x0evada.engine.v1\x1a\x1avada/engine/v1/goals.proto\"\xfd\x03\n" +
 	"\fStartRequest\x12\x10\n" +
 	"\x03dir\x18\x01 \x01(\tR\x03dir\x12\x16\n" +
 	"\x06prompt\x18\x02 \x01(\tR\x06prompt\x12\x14\n" +
@@ -2278,7 +2288,9 @@ const file_vada_engine_v1_engine_proto_rawDesc = "" +
 	"\bpage_dir\x18\x11 \x01(\tR\apageDir\x124\n" +
 	"\x16expected_repository_id\x18\x12 \x01(\tR\x14expectedRepositoryId\x12\x1f\n" +
 	"\vexact_model\x18\x13 \x01(\bR\n" +
-	"exactModelJ\x04\b\a\x10\bJ\x04\b\t\x10\n" +
+	"exactModel\x12\x1f\n" +
+	"\vguarded_dir\x18\x14 \x01(\tR\n" +
+	"guardedDirJ\x04\b\a\x10\bJ\x04\b\t\x10\n" +
 	"J\x04\b\n" +
 	"\x10\vJ\x04\b\v\x10\fJ\x04\b\f\x10\rJ\x04\b\r\x10\x0eR\x05aboutR\vdescriptionR\x04codeR\x06colourR\fplace_columnR\tplace_row\"\x1f\n" +
 	"\rStartResponse\x12\x0e\n" +

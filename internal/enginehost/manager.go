@@ -601,6 +601,8 @@ func (m *Manager) Reach(ctx context.Context, id string) (SessionReach, error) {
 // stored in the write that creates the session, so either both are stored or neither is. An op of With must not fail on
 // what the store holds: the Writer would send the write again and hold up every session.
 type StartRequest struct {
+	project         projectGuard
+	ExactModel      bool
 	PlacementReason string
 	PageDefault     bool
 	PageFolder      bool
@@ -766,7 +768,7 @@ func (m *Manager) recordStart(ctx context.Context, id string, req StartRequest, 
 		return "", failure
 	}
 	from := m.now()
-	sp, err := m.sessionSpawn(req.Harness, req.Model)
+	sp, err := m.startSelection(req)
 	m.interval(ctx, id, "context", from, sp, err)
 	if err != nil {
 		return "", err
@@ -3424,6 +3426,18 @@ const activityHint = "When you already give a progress update before a group of 
 // a named harness with no model, keeps its own default.
 func (m *Manager) sessionSpawn(harness, model string) (spawnSpec, error) {
 	return sessionSpawnBy(harness, model, m.routing)
+}
+
+// An explicit native pair must survive registry edits between listing and
+// admission. Reuse the same validation and launch defaults with no aliases.
+func (m *Manager) startSelection(req StartRequest) (spawnSpec, error) {
+	if !req.ExactModel {
+		return m.sessionSpawn(req.Harness, req.Model)
+	}
+	if req.Harness == "" || req.Model == "" {
+		return spawnSpec{}, fmt.Errorf("%w: choose a harness and model", errStartPlacement)
+	}
+	return sessionSpawnBy(req.Harness, req.Model, func() (roles.Routing, error) { return roles.Routing{}, nil })
 }
 
 // routing reads the controller's current provider routing.
