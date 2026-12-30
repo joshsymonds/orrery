@@ -10,6 +10,8 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"google.golang.org/protobuf/proto"
+
 	"github.com/joshsymonds/vada/internal/delivery/assurance"
 	"github.com/joshsymonds/vada/internal/delivery/obligation"
 	v1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
@@ -130,7 +132,11 @@ func (p *page) director(v view) {
 	}
 	p.line("Work authorized", authorized)
 	p.owed(v)
-	p.destinations(a.GetDestinations())
+	if m := obligation.Mandate(v.d, v.project); m != nil {
+		p.line("Owner mandate", clip(Mandate(m), maxPrimary))
+	} else {
+		p.destinations(a.GetDestinations())
+	}
 	p.changes(v)
 	p.candidates(v)
 	p.releases(v)
@@ -464,6 +470,7 @@ func (p *page) owed(v view) {
 	s := obligation.Of(v.d)
 	p.line("Publication", "owed whatever each Change targets, until established or amended by the owner")
 	p.line("Audience", clip(s.Audience, maxExtract))
+	p.bounds(v.agreement.GetDeliveryBounds())
 	members := make([]string, 0, len(s.Members))
 	for _, m := range s.Members {
 		if s.Resolved {
@@ -473,6 +480,15 @@ func (p *page) owed(v view) {
 	}
 	p.list("Audience member", members)
 	p.list("Outstanding", s.Outstanding)
+}
+
+func (p *page) bounds(b *v1.DeliveryBounds) {
+	if b == nil {
+		return
+	}
+	p.line("Repository decision", clip(b.Provenance, maxExtract))
+	p.list("Destination limit", b.Destinations)
+	p.list("Exclusion", b.Exclusions)
 }
 
 // investigates reports a Shipper that looks for a route before anything is authorized.
@@ -712,6 +728,7 @@ func (v view) amended() string {
 		{"base", now.GetBase() == before.GetBase()},
 		{"publication", now.GetPublication() == before.GetPublication()},
 		{"audience", now.GetAudience() == before.GetAudience()},
+		{"delivery bounds", proto.Equal(now.GetDeliveryBounds(), before.GetDeliveryBounds())},
 
 		{"work authority", now.GetAuthorizeWork() == before.GetAuthorizeWork()},
 		{"destinations", slices.Equal(now.GetDestinations(), before.GetDestinations())},
@@ -1033,12 +1050,23 @@ func (p *page) deliveryAccess(v view, r *v1.Release) {
 	}
 }
 
+func (p *page) publicationNotice(d *v1.Design, a *v1.AgreeRequest) {
+	if obligation.Owed(d) {
+		p.line("Publication", "owed to "+clip(a.Audience, maxExtract))
+		p.bounds(a.DeliveryBounds)
+		p.line("Owner mandate", obligation.Mandate(d, nil).GetId())
+	} else if a.Publication == v1.Publication_PUBLICATION_ACCEPTANCE_ONLY {
+		p.line("Publication", "ends at acceptance")
+	}
+}
+
 func (p *page) handoff(d *v1.Design, n *v1.Notice) {
 	switch n.Cause {
 	case "agreement", "amendment":
 		if len(d.Agreements) > 0 {
 			a := d.Agreements[len(d.Agreements)-1]
 			p.line("Intent", clip(a.Intent, maxPrimary))
+			p.publicationNotice(d, a)
 			if n.Cause == "amendment" {
 				v := view{d: d, agreement: a, i: &v1.Invocation{Generation: d.Generation}}
 				p.line("Changed", v.amended())

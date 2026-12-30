@@ -28,6 +28,11 @@ func (c *Controller) resolveSubmission(
 			return err
 		}
 	}
+	// Draft terms belong to the original checkout, even when another
+	// checkout has the same path and HEAD. Compare only resolved identities.
+	if prior := s.Draft.GetRepository(); prior != "" && prior != a.Repository {
+		a.Publication, a.Audience = m.Publication, m.Audience
+	}
 	if m.Decision != draftDecision && s.GetCheckout().GetBranch() != "" && a.Repository == s.Checkout.Repository &&
 		(m.Repository == "." || s.Draft != nil) {
 		s.publishBranch = s.Checkout

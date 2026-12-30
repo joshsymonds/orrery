@@ -96,9 +96,10 @@ message ScopeMember {
 }
 
 message AgreeRequest {
+  DeliveryBounds delivery_bounds = 104;
   // Private owner only. Bind the initial agreement to an existing owner conversation.
   string director_session = 103;
-  // Private owner only. Delegate delivery of this agreement under its intent and constraints.
+  // Private owner decision or derived by the controller on verified conversational START.
   bool delegate_delivery = 102;
   string operation_id = 1;
   string design_id = 2;
@@ -1032,6 +1033,10 @@ message SubmitDesignsRequest {
 }
 
 message DesignReceipt {
+  string audience = 101;
+  // Instruction ID at commit. Read current shipping records before acting.
+  string mandate = 102;
+  DeliveryBounds delivery_bounds = 103;
   string design_id = 1;
   string operation_id = 2;
   DesignDecision decision = 3;
@@ -1938,4 +1943,12 @@ message ProjectCheckout {
   string host = 1;
   string directory = 2;
   string repository = 3;
+}
+
+// Limits at agreement, separate from private file grants. Later repository
+// decisions can narrow these, never expand the agreed scope by themselves.
+message DeliveryBounds {
+  repeated string destinations = 1;
+  repeated string exclusions = 2;
+  string provenance = 3;
 }

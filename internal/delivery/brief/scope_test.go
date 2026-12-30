@@ -59,3 +59,29 @@ func TestScopeInBrief(t *testing.T) {
 		})
 	}
 }
+
+func TestPublicationNoticeAndBrief(t *testing.T) {
+	d := record()
+	a := d.Agreements[0]
+	a.Publication, a.Audience = v1.Publication_PUBLICATION_REQUIRED, "online stores"
+	a.DeliveryBounds = &v1.DeliveryBounds{
+		Destinations: []string{"service:store"},
+		Exclusions:   []string{"pilot"},
+		Provenance:   "owner approved",
+	}
+	d.Instructions = []*v1.ShippingInstruction{
+		{Design: "list", Id: "list/begin", Generation: 1, Mandate: true, Text: "Deliver accepted work."},
+	}
+	notice := &v1.Notice{Cause: "agreement"}
+	check := func(text string) {
+		contains(t, text, "online stores", "service:store", "pilot", "owner approved", "list/begin")
+	}
+	check(brief.Notice(d, notice))
+	for _, i := range calls() {
+		if i.Role == "Director" || i.Role == "Shipper" {
+			check(brief.Prompt(d, i))
+		}
+	}
+	d.Instructions = append(d.Instructions, &v1.ShippingInstruction{Withdraw: "list/begin"})
+	omits(t, brief.Notice(d, notice), "list/begin")
+}

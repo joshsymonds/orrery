@@ -186,7 +186,7 @@ func TestRemoteProjectShipping(t *testing.T) {
 	y.git("add", ".")
 	y.git("-c", "user.name=Example", "-c", "user.email=a@example.test", "commit", "-qm", "project")
 	y.steps = enginehost.NewSteps(enginehost.StepsConfig{Host: y.host, Hosts: nodes.Hosts})
-	const words = "Start the change for this project."
+	const words = "Start the change for this project and deliver to the online services."
 	if err := y.db.ApplyEngine(ctx, []store.EngineOp{
 		store.EngineAdd{ID: "talk", Kind: store.KindEngine, Host: "desk", Dir: y.repo},
 		store.EnginePrompt{
@@ -210,6 +210,7 @@ func TestRemoteProjectShipping(t *testing.T) {
 			OwnerInstruction: words,
 			Decision:         startDecision,
 			Publication:      publicationRequired,
+			Audience:         "online services",
 			Intent:           "Deliver the change",
 			Blueprints:       []*v1.Blueprint{{Id: "list", Expected: "show the list"}},
 		}
@@ -242,7 +243,7 @@ func TestRemoteProjectShipping(t *testing.T) {
 	}
 	s := y.state("first")
 	repo := s.agreement().Repository
-	if repo == y.repo || s.Environment.GetVersion() == "" || s.delegated() ||
+	if repo == y.repo || s.Environment.GetVersion() == "" || !s.delegated() ||
 		len(s.Environment.Recipe.GetScheduling().GetHosts()) != 1 {
 		t.Fatalf("unexpected configuration %v %v", s.agreement(), s.Environment)
 	}

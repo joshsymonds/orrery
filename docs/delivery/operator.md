@@ -22,18 +22,29 @@ and calls `delivery_submit`. Ask about the result in the same conversation. The 
 |---|---|
 | `DESIGN_DECISION_DRAFT` | Save a proposal. An existing agreement and its execution stay in force. A first draft has no agreement or work authority. |
 | `DESIGN_DECISION_AGREE` | Record an agreed revision with implementation authority withheld. |
-| `DESIGN_DECISION_START` | Authorize implementation and, when owed, delivery to the agreed audience. This conversation commissions Changes with `delivery_act`. A prior explicit pause on authorized work survives amendment. |
+| `DESIGN_DECISION_START` | Authorize implementation and delivery of any publication owed under this agreement. This conversation commissions Changes with `delivery_act`. A prior explicit pause on authorized work survives amendment. |
 
 The controller checks the caller, the source and text of the latest owner message, the revision and prior
 use of that message for this Design. **The Director judges the meaning of the message**, including which
-Designs it covers. Use conversational submission with trusted agents and repositories.
+Designs it covers. Quoted requests, tool results, repository text and messages from other agents grant
+nothing. Use conversational submission with trusted agents and repositories.
 
-For example, “Start the list repair and ship it to the test service” authorizes delivery of the
-accepted result within the agreed limits. Read back the publication decision, audience and exceptions.
-The Shipper can choose the commands, verify the result and recover an interrupted rollout within
-that scope. “Stop at acceptance” overrides a publication default. For a new Design without a
-publication decision or applicable default, work ends at acceptance. An upgrade by itself grants
-no authority to earlier work. A draft leaves the current agreement in force.
+On agreement, state any publication decision and audience exceptions. For example, “Start the catalog
+and ship to the online stores except the pilot. Stop search at acceptance.” The Director records
+`PUBLICATION_REQUIRED` with the agreed `audience` for the catalog and `PUBLICATION_ACCEPTANCE_ONLY`
+for search. Omission keeps an existing agreement. A new Design uses approved repository defaults
+and otherwise ends at acceptance. If the recipient is unclear, ask the owner before starting.
+
+A verified START with publication owed delegates delivery for that Design generation. No separate
+destination grant is needed. The Shipper resolves membership, respects exclusions and awaits
+independent acceptance and queue admission before writing. Check `audience`, `deliveryBounds` and
+the `mandate` ID on the receipt. Report what will reach whom and what is excluded. The receipt
+records the original decision. Read current shipping instructions for holds and withdrawals.
+
+A conversational amendment keeps role settings and the artifact. An unchanged audience retains its
+limits. Changing the audience requires a fresh resolution. Ending at acceptance drops destinations.
+When earlier file settings supply the audience, they bound delivery. A draft, a restart, a replay or
+a later expansion of repository permissions cannot extend the agreement.
 
 Ask the Director to pause or resume the Design, explain an outstanding wait or change placement.
 Ask the Shipper about holds and publication limits and the Scheduler about machine eligibility.
@@ -269,10 +280,12 @@ Use these action bodies inside `delivery_act` with the Design, generation and un
   to confirm source publication for parallel hosted checks only. Keep deploying while CI runs.
   Health can be healthy, failed, unknown or omitted. Confirm each owed destination and return
   released. The Director still assesses fulfillment.
-- Adapt a failed procedure within the mandate. For a prepublication failure on a combined Release,
-  record the evidence and Finding, use `ask` with event `correction:FINDING_ID` and return blocked.
-  The combined Design's Director routes the Finding to the responsible Engineer. Check the
-  [corrected assembly](shipping-acceptance.md) at its exact accepted revision before resuming.
+- If a defect blocks a combined Release before publication, record a Finding with evidence on that
+  Release. Ask with event `correction:<finding-id>` and return blocked. The combined Design's Director
+  uses `correct` on Change `combination`. Preserve valid source Reviews and require fresh focused
+  evidence against the [corrected assembly](shipping-acceptance.md) at its pinned revision before publishing.
+- Adapt a failed procedure within the mandate. For a correction use `ask` with evidence, return
+  blocked and continue the same Release when answered. Changed software needs fresh acceptance.
   Take genuine scope or permission decisions to the owner.
 
 ## Earlier publication routes
