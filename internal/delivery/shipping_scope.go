@@ -57,8 +57,8 @@ func (s *state) resolveAudience(
 	if err != nil {
 		return invalid(err.Error())
 	}
-	if err = withinAudience(s.agreement().DeliveryBounds, obligation.Members(s.Design)); err != nil {
-		return err
+	if failure := withinAudience(s.agreement().DeliveryBounds, obligation.Members(s.Design)); failure != nil {
+		return failure
 	}
 	for _, k := range s.Candidates {
 		s.reach(ctx, k)

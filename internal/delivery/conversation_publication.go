@@ -148,8 +148,8 @@ func (s *state) currentPublication(ctx context.Context, m *v1.ShippingMember, r 
 	if err != nil {
 		return err
 	}
-	if err = s.checkPublicationPolicy(p); err != nil {
-		return err
+	if failure := s.checkPublicationPolicy(p); failure != nil {
+		return failure
 	}
 	// Earlier private agreements can have concrete targets without a
 	// resolved audience. Check the actual destinations of this source too.
