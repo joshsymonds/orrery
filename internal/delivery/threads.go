@@ -625,6 +625,11 @@ func (d *threadDirectory) directoryRoot(at projectLocation, dir *v1.ProjectDirec
 			return d.remoteRoot(projectLocation{at.host, dir.Checkout}, dir.Root)
 		}
 	}
+	// No checkout at a freshly admitted remote path supersedes even an
+	// ancestor or retained checkout in the last heartbeat.
+	if at.host != "" && dir.Checked {
+		return at
+	}
 	return d.root(at)
 }
 

@@ -17,6 +17,7 @@ import (
 	"tailscale.com/client/tailscale/apitype"
 	"tailscale.com/tailcfg"
 
+	enginev1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
 	fleetv1 "github.com/joshsymonds/vada/internal/gen/vada/fleet/v1"
 	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
 	"github.com/joshsymonds/vada/internal/gen/vada/v1/vadav1connect"
@@ -463,6 +464,16 @@ func (w folderWork) Call(_ context.Context, _ string, work *fleetv1.Work) (*flee
 	return &fleetv1.Result{Ok: true, Folder: folder}, w.err
 }
 
+type removedCheckout struct{}
+
+func (removedCheckout) Project(_ context.Context, req *connect.Request[enginev1.ProjectRequest]) (*connect.Response[enginev1.ProjectResponse], error) {
+	key := "old"
+	if dir := req.Msg.Directories[0]; dir.Checked && dir.Checkout == "" && dir.Root == "" {
+		key = "ordinary"
+	}
+	return connect.NewResponse(&enginev1.ProjectResponse{DirectoryKeys: []string{key}}), nil
+}
+
 // PageFolders judges a folder on the controller against the home directory and on another host by that host's answer.
 func TestPageFoldersAdmit(t *testing.T) {
 	t.Parallel()
@@ -495,6 +506,14 @@ func TestPageFoldersAdmit(t *testing.T) {
 		if got != tc.want || (err != nil) != (tc.want == "") || err != nil && !errors.Is(err, ErrBadDir) {
 			t.Errorf("Admit(%s, %s) = %q, %v, want %q", tc.host, tc.dir, got, err, tc.want)
 		}
+	}
+	guard := projectGuard{expected: "old", threads: removedCheckout{}}
+	if got, err := folders.admit(t.Context(), otherHost, link, guard); err == nil || got != "" {
+		t.Errorf("accepted stale checkout: %q, %v", got, err)
+	}
+	guard.expected = "ordinary"
+	if got, err := folders.admit(t.Context(), otherHost, link, guard); err != nil || got != filepath.Join(root, "alpha") {
+		t.Errorf("ordinary folder: %q, %v", got, err)
 	}
 	folders.Work = folderWork{root: root, err: connect.NewError(connect.CodeUnavailable, errors.New("offline"))}
 	if _, err := admit(otherHost, link); !errors.Is(err, ErrHostUnreachable) {

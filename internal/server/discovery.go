@@ -56,6 +56,7 @@ func (s hostServer) ResolveProject(
 		Dir:      result.Folder,
 		Checkout: result.CheckoutDir,
 		Root:     result.CheckoutRoot,
+		Checked:  true,
 	}
 	keys := s.projectKeys(ctx, []*engine.ProjectDirectory{dir})
 	if !filepath.IsAbs(dir.Dir) || len(keys) != 1 || keys[0] == "" {

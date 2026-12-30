@@ -99,8 +99,10 @@ type ProjectDirectory struct {
 	Host  string                 `protobuf:"bytes,1,opt,name=host,proto3" json:"host,omitempty"`
 	Dir   string                 `protobuf:"bytes,2,opt,name=dir,proto3" json:"dir,omitempty"`
 	// Optional fresh node observation for a manual path outside the inventory.
-	Checkout      string `protobuf:"bytes,3,opt,name=checkout,proto3" json:"checkout,omitempty"`
-	Root          string `protobuf:"bytes,4,opt,name=root,proto3" json:"root,omitempty"`
+	Checkout string `protobuf:"bytes,3,opt,name=checkout,proto3" json:"checkout,omitempty"`
+	Root     string `protobuf:"bytes,4,opt,name=root,proto3" json:"root,omitempty"`
+	// A live folder check, even when it found no checkout. Inventory lookups leave this false.
+	Checked       bool `protobuf:"varint,5,opt,name=checked,proto3" json:"checked,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -161,6 +163,13 @@ func (x *ProjectDirectory) GetRoot() string {
 		return x.Root
 	}
 	return ""
+}
+
+func (x *ProjectDirectory) GetChecked() bool {
+	if x != nil {
+		return x.Checked
+	}
+	return false
 }
 
 type ProjectResponse struct {
@@ -263,12 +272,13 @@ const file_vada_engine_v1_threads_proto_rawDesc = "" +
 	"\n" +
 	"panes_only\x18\x02 \x01(\bR\tpanesOnly\x12,\n" +
 	"\x12active_session_ids\x18\x03 \x03(\tR\x10activeSessionIds\x12B\n" +
-	"\vdirectories\x18\x04 \x03(\v2 .vada.engine.v1.ProjectDirectoryR\vdirectories\"h\n" +
+	"\vdirectories\x18\x04 \x03(\v2 .vada.engine.v1.ProjectDirectoryR\vdirectories\"\x82\x01\n" +
 	"\x10ProjectDirectory\x12\x12\n" +
 	"\x04host\x18\x01 \x01(\tR\x04host\x12\x10\n" +
 	"\x03dir\x18\x02 \x01(\tR\x03dir\x12\x1a\n" +
 	"\bcheckout\x18\x03 \x01(\tR\bcheckout\x12\x12\n" +
-	"\x04root\x18\x04 \x01(\tR\x04root\"\xda\x04\n" +
+	"\x04root\x18\x04 \x01(\tR\x04root\x12\x18\n" +
+	"\achecked\x18\x05 \x01(\bR\achecked\"\xda\x04\n" +
 	"\x0fProjectResponse\x122\n" +
 	"\athreads\x18\x01 \x03(\v2\x18.vada.v1.HeadlessSessionR\athreads\x12U\n" +
 	"\frepositories\x18\x02 \x03(\v21.vada.engine.v1.ProjectResponse.RepositoriesEntryR\frepositories\x12b\n" +
