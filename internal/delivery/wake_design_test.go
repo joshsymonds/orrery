@@ -196,7 +196,10 @@ func TestWakeDesignEnvironmentApproval(t *testing.T) {
 	s.Agreements = []*v1.AgreeRequest{{
 		DesignId: s.id, AuthorizeWork: true, Repository: y.repo, Base: y.git("rev-parse", "HEAD"),
 	}}
-	y.discover(ctx, s)
+	// A fresh checkout now starts immediately. Exercise the wake for a
+	// previously configured environment that needs restoration.
+	s.Environment = y.source(ctx, s)
+	y.prerequisite(s, "restore the saved project environment")
 	var kicks int
 	y.DesignChanged = func() { kicks++ }
 	if err := y.save(ctx, s); err != nil {
