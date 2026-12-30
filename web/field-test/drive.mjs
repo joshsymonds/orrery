@@ -82,9 +82,17 @@ async function reply(step) {
   }
   assert.equal(await current.getAttribute("data-session"),step.session);
   await composer.fill(step.text);
-  const send = page.waitForResponse(r => r.url().endsWith("Inbox/Send"));
-  await go(current.locator("button.go"));
-  const result = await send;
+  const send = current.locator("button.go");
+  const obstruction = await send.evaluate(button => {
+    const rect = button.getBoundingClientRect();
+    const hit = document.elementFromPoint(rect.x+rect.width/2,rect.y+rect.height/2);
+    return button.contains(hit) ? "" : hit?.outerHTML ?? "outside viewport";
+  });
+  assert.equal(obstruction,"");
+  const [result] = await Promise.all([
+    page.waitForResponse(r => r.url().endsWith("Inbox/Send")),
+    go(send),
+  ]);
   const {say} = body(result.request()).message;
   assert.ok(result.ok(),await result.text());
   assert.equal(say.text,step.text);
