@@ -7,10 +7,10 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/joshsymonds/vada/internal/delivery/scheduling/fleet"
 	"github.com/joshsymonds/vada/internal/store"
+	"github.com/joshsymonds/vada/internal/waittest"
 )
 
 func projectThreadYard(t *testing.T) *yard {
@@ -65,9 +65,11 @@ func TestRepositoryInterruptedLimit(t *testing.T) {
 			if err = web.say(ctx, id, "older", words, 1); err != nil {
 				t.Fatal(err)
 			}
+			guard, stop := waittest.Guard(t)
+			defer stop()
 			select {
 			case <-wait.calls:
-			case <-time.After(30 * time.Second):
+			case <-guard:
 				t.Fatal("Shipper never received the project prompt")
 			}
 			if test.lower {
