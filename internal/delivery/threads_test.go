@@ -639,17 +639,23 @@ func TestThreadSchedulingRounds(t *testing.T) {
 }
 
 func TestThreadDirectorBindings(t *testing.T) {
-	y := newYard(t)
-	y.agree()
+	t.Parallel()
+	y := newStoreYard(t)
 	remoteThreadRows(t, y, store.EngineAdd{ID: "origin", Dir: y.repo, Host: "local"},
 		store.EngineAdd{ID: "other", Dir: y.repo, Host: "local"})
-	for _, id := range []string{"plan-two", "plan-one", "missing"} {
-		y.design(id, y.base, func(d *v1.Design) {
-			if id != "missing" {
-				d.DirectorSession = "origin"
-			}
-		})
+	bind := func(id, session string) {
+		t.Helper()
+		s := y.state(id)
+		s.Draft = &v1.AgreeRequest{DesignId: id, Repository: y.repo}
+		s.DirectorSession = session
+		s.record.Conversation = session
+		if err := y.save(t.Context(), s); err != nil {
+			t.Fatal(err)
+		}
 	}
+	bind("plan-two", "origin")
+	bind("plan-one", "origin")
+	bind("missing", "missing-conversation")
 	web, _, _ := threadClients(t, y, true)
 	check := func(want map[string][]string) {
 		t.Helper()
