@@ -25,8 +25,9 @@ Keep hosted checks running in parallel. Investigate failures and verify the runn
 
 Start with what changed since the last applicable result, including inputs outside the tree and interactions introduced
 by a merge. Name the behavior at risk and run the smallest check that can expose a regression. Reuse results whose
-inputs and assertions still hold. Explain any broader run by the gap it closes. For applicable local coverage
-retries in the same checkout, use `just cover-resume` or `just check-resume`. Use fresh runs for timing or
+inputs and assertions still hold. Before each broad rerun, record the gap in prior results
+and why a focused check cannot close it. Use `just cover-resume` or `just check-resume` for retries in the same
+worktree or scheduled workspace captures by the same invocation on the same host. Use fresh runs for timing or
 changed external inputs. See [resuming local coverage](CONTRIBUTING.md#resuming-local-coverage).
 
 ## Principles

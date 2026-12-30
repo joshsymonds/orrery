@@ -101,10 +101,19 @@ Reuse applicable results, explain remaining gaps and run the full check only whe
 
 `just cover` and `just check` start fresh. After a failed package or test correction, choose
 `just cover-resume` to complete coverage or `just check-resume` to include the other full checks.
-These use successful results from the previous local coverage attempt in this worktree. Go still builds
+They reuse passing packages from the last attempt in this worktree. For scheduled workspace
+captures, the same Engineer invocation can resume in a new checkout on the same worker. Go still builds
 the current package set and merges coverage for the whole program. The report lists reused packages in
 `test-artifacts/reused`. Their CPU costs are the original measurements. Use a fresh run for timing,
 changed external services or other inputs outside the checkout.
+
+For a scheduled retry keep the toolchain, Go flags and test settings steady when they still apply.
+The worker supplies `VADA_WORKSPACE_CACHE_KEY` to scope the cache to the invocation, agreement, host
+and environment. The coverage script serializes updates under `$XDG_CACHE_HOME/vada/coverage`
+(default `~/.cache/vada/coverage`). A different scope or a missing cache starts fresh. Shared
+scheduler jobs, Candidate verification and publication receive no workspace cache key.
+Before repeating a broad check, record which risk the prior results leave open and why a focused
+test cannot resolve it. A local coverage run is not a prerequisite for submitting every Candidate.
 
 Only a passing package with matching test binary, settings and coverage inputs can contribute a saved
 profile. A test edit reruns the affected binary and relevant source scans. A Go production edit reruns affected binaries and tests that build external commands. Coverage

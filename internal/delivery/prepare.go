@@ -152,10 +152,26 @@ func (j *job) runEnvironment(ctx context.Context, clk clock.Clock, p *profile, r
 	return nil
 }
 
+// workspaceCacheKey lets project tools resume work across disposable checkouts
+// of one invocation. The tool must still match its own inputs. Shared commands,
+// independent verification and publication must not inherit workspace results.
+func (j *job) workspaceCacheKey() string {
+	a := j.Attempt
+	if j.Source == nil || a.Origin != workspaceCapture || a.Actor == "" || a.Schedule == nil || a.Schedule.Reuse {
+		return ""
+	}
+	return digestOf([]any{
+		a.Actor, a.Agreement, a.Host, j.RootID, a.Manifest.Environment, a.Manifest.Inputs, a.Schedule.External,
+	})
+}
+
 func (j *job) runPrepared(ctx context.Context, clk clock.Clock, env capture.Environment, r *receipt) error {
 	// The preparation can have taken longer than the permit allows.
 	if j.late(clk) {
 		return errLate
+	}
+	if key := j.workspaceCacheKey(); key != "" {
+		env.Values = append(env.Values, "VADA_WORKSPACE_CACHE_KEY="+key)
 	}
 	var err error
 	env.Progress = func(result capture.Result) {

@@ -66,9 +66,9 @@ func (v view) duty() string {
 			"On blocked, weigh evidence and doubts. Resolve Closure on existing Finding IDs. Retry only with reason to expect progress. " +
 			"Keep other work moving. Record answers and dependencies with delivery_act. Ask only for owner decisions."
 	case Engineer:
-		const triage = "In verification compare earlier Candidate checks. Reuse if inputs and assertions hold. " +
-			"Check merge interactions. Test gaps narrowly. Explain broader runs. Honor project rules. " +
-			"Check pressure. If useful, retry the same revision in healthy conditions."
+		const triage = "Reuse earlier Candidate verification if inputs and assertions hold. Test merge interactions. " +
+			"Before broader reruns, record the gap in prior results that focused tests miss. " +
+			"Honor project rules. Check pressure. If useful, retry the same revision in healthy conditions."
 		if v.integrating() {
 			return "You are the Shipper integrating accepted sources. This turn can edit and test, never publish. " +
 				"Merge the target and all source commits. Preserve their behavior and correct only integration defects. " +
@@ -81,9 +81,9 @@ func (v view) duty() string {
 				"shows the problem. Submit the committed result for its own checks and Review. The owner decides what " +
 				"the sources leave open. " + triage
 		}
-		return "Own corrections. Integrate as work arrives. Work test-first where possible. " +
+		return "Own corrections. Integrate early. Work test-first where possible. " +
 			"Keep the failing example, control or measurement. Label later comparisons retrospective. " +
-			"Avoid unrequested limits. Assert behavior, reuse test harnesses and safe setup. " +
+			"Avoid unrequested limits. Test behavior, reuse test harnesses and safe setup. " +
 			"See Blueprint reuse guidance. For decisions ask the Director. " + triage
 	case Implementer:
 		return "Complete this Assignment within its owned paths. Use targeted TDD where applicable, keep the shared examples as " +

@@ -73,6 +73,9 @@ func (c *Controller) writeOrder(s *state, a *v1.CommandAttempt, o *order) error 
 	o.Repeatable = n.Repeatable
 	o.Schedule = n
 	o.Origin = a.Origin
+	if a.Origin == workspaceCapture && !n.Reuse {
+		o.Actor, o.Agreement = a.Actor, a.Agreement
+	}
 	o.StartBy = a.GetGuard().GetStartBy()
 	if i := s.invocation(a.Actor); i != nil && i.Host != "" && i.Host != c.host && a.Origin == workspaceCapture {
 		o.Remote = true

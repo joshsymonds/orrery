@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Real go test -exec, race, coverage merge, CPU records and socket checks in a tiny module.
 set -euo pipefail
+unset VADA_WORKSPACE_CACHE_KEY
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 cd "$(dirname "$0")/.."
@@ -17,7 +18,7 @@ for name in integration delivery enginehost; do
 func Answer() int { return 42 }" >"internal/$name/value.go"
     cat >"internal/$name/value_test.go" <<GO
 package $name
-import ("os"; "testing"; "fmt"; "path/filepath")
+import ("os"; "testing"; "fmt"; "path/filepath"; "strings")
 func TestAnswer(t *testing.T) {
     f, err := os.OpenFile(os.Getenv("RUN_LOG"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600)
     if err != nil { t.Fatal(err) }
@@ -26,6 +27,9 @@ func TestAnswer(t *testing.T) {
     if "$name" == "delivery" {
         err = os.MkdirAll(filepath.Join(os.Getenv("TMUX_TMPDIR"), fmt.Sprint("tmux-",os.Getuid())), 0700)
         if err != nil { t.Fatal(err) }
+    }
+    if prefix := os.Getenv("CHECK_LDFLAGS"); prefix != "" && !strings.HasPrefix(os.Getenv("NIX_LDFLAGS"), prefix) {
+        t.Fatal("unexpected linker flags", os.Getenv("NIX_LDFLAGS"))
     }
     if Answer() != 42 { t.Error("wrong answer") }
 }
@@ -56,6 +60,37 @@ grep -q 'packages run=1 reused=2' "$work/output"
 sort coverage.out >"$work/resumed"
 run all 0 "$all"
 sort coverage.out | cmp - "$work/resumed"
+
+# Scheduled captures use disposable repositories, even on the same worker.
+# Keep the Go toolchain cache outside the fixture cache.
+(
+    export XDG_CACHE_HOME="$work/cache"
+    export VADA_WORKSPACE_CACHE_KEY="$(printf 'a%.0s' {1..64})"
+    # devenv puts a checkout-specific path under a regular file on the
+    # linker search path. A real library directory must survive unchanged.
+    touch "$work/first-devenv-shell-env" "$work/second-devenv-shell-env"
+    mkdir -p "$work/real-devenv-shell-env/lib"
+    export CHECK_LDFLAGS="-rpath $work/real-devenv-shell-env/lib"
+    export NIX_LDFLAGS="-rpath $work/first-devenv-shell-env/lib $CHECK_LDFLAGS ${NIX_LDFLAGS:-}"
+    git clone -q "$work/repo" "$work/first"
+    git clone -q "$work/repo" "$work/second"
+    cd "$work/first"
+    git checkout -q HEAD^
+    run all 1 "$all"
+    cd "$work/second"
+    export NIX_LDFLAGS="${NIX_LDFLAGS/first-devenv-shell-env/second-devenv-shell-env}"
+    rm -rf "$work/first"
+    run resume 0 integration
+    grep -q 'packages run=1 reused=2' "$work/output"
+    sort coverage.out | cmp - "$work/resumed"
+    # A fresh run must actually test, and a failed package loses its pass.
+    sed -i 's/!= 42/!= 0/' internal/delivery/value_test.go
+    run all 1 "$all"
+    cd "$work/repo"
+    run resume 0 delivery
+    export VADA_WORKSPACE_CACHE_KEY="$(printf 'b%.0s' {1..64})"
+    run resume 0 "$all"
+)
 # Corruption cannot stand in for measured coverage or a passing test.
 slot=$(printf 'internal/delivery' | sha256sum | cut -d' ' -f1)
 truncate -s 15 ".git/vada-coverage/$slot.gz"

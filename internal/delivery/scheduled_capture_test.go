@@ -8,6 +8,9 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"google.golang.org/protobuf/proto"
+
+	"github.com/joshsymonds/vada/internal/delivery/scheduling/transport"
 	"github.com/joshsymonds/vada/internal/enginehost"
 	"github.com/joshsymonds/vada/internal/fleettest"
 	v1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
@@ -52,7 +55,7 @@ func TestScheduledRemoteEngineerCapture(t *testing.T) {
 		t.Fatal(err)
 	}
 	q := &v1.Capture{
-		Argv: []string{"cat", "marker"}, Blueprints: []string{"marker"},
+		Argv: []string{"sh", "-c", `test -n "$VADA_WORKSPACE_CACHE_KEY" && cat marker`}, Blueprints: []string{"marker"},
 		Schedule: &v1.Schedule{Cpus: 1, MemoryMib: 512},
 	}
 	reject := func(id string) {
@@ -127,5 +130,43 @@ func TestScheduledRemoteEngineerCapture(t *testing.T) {
 	f.advanceUntil(t, nil, func(s *state) bool { return s.attempt("placed").Ended != 0 })
 	if o := f.recorded(t, "placed"); o.GetExitCode() != 0 || strings.TrimSpace(o.Evidence.Text) != "placed" {
 		t.Fatal(o)
+	}
+}
+
+func TestWorkspaceCacheKey(t *testing.T) {
+	a := &v1.CommandAttempt{
+		Actor: engineer, Agreement: 1, Host: "builder", Origin: workspaceCapture,
+		Schedule: &v1.Schedule{}, Manifest: &v1.InputManifest{Environment: "project-a"},
+	}
+	j := job{Attempt: a, Source: &transport.Source{}}
+	first := j.workspaceCacheKey()
+	a.Execution, a.Id, a.Manifest.Revision = "retry", "new-command", "fix"
+	if first == "" || j.workspaceCacheKey() != first {
+		t.Fatal("workspace retry lost its cache")
+	}
+	for _, change := range []func(*v1.CommandAttempt){
+		func(q *v1.CommandAttempt) { q.Actor = "another engineer" },
+		func(q *v1.CommandAttempt) { q.Agreement++ },
+		func(q *v1.CommandAttempt) { q.Host = "other" },
+		func(q *v1.CommandAttempt) { q.Manifest.Environment = "project-b" },
+		func(q *v1.CommandAttempt) { q.Manifest.Inputs = map[string]string{"closure": "another"} },
+		func(q *v1.CommandAttempt) { q.Schedule.External = []string{"different inputs"} },
+	} {
+		j.Attempt = proto.CloneOf(a)
+		change(j.Attempt)
+		if j.workspaceCacheKey() == first {
+			t.Fatalf("cache shared across changed scope: %v", j.Attempt)
+		}
+	}
+	for _, origin := range []string{candidateCapture, priorCapture, deliveryCommand, deliveryRead, ordinary} {
+		j.Attempt.Origin = origin
+		if j.workspaceCacheKey() != "" {
+			t.Fatalf("workspace cache available to %s", origin)
+		}
+	}
+	j.Attempt = a
+	a.Schedule.Reuse = true
+	if j.workspaceCacheKey() != "" {
+		t.Fatal("shared command inherited a workspace cache")
 	}
 }

@@ -55,8 +55,24 @@ case "$mode" in
     all|resume)
         profile="$PWD/coverage.out"
         executor="$PWD/scripts/coverage-resume.py"
-        VADA_COVER_DIR=$(git rev-parse --path-format=absolute --git-path vada-coverage)
-        mkdir -p "$VADA_COVER_DIR"
+        # A scheduled retry has a new checkout. Keep its previous attempt
+        # on this worker and serialize updates to the set of package receipts.
+        if [[ ${VADA_WORKSPACE_CACHE_KEY:-} =~ ^[a-f0-9]{64}$ ]]; then
+            VADA_COVER_DIR="${XDG_CACHE_HOME:-$HOME/.cache}/vada/coverage/$VADA_WORKSPACE_CACHE_KEY"
+            mkdir -p -m 700 "$VADA_COVER_DIR"
+            exec {coverage_lock}<"$VADA_COVER_DIR"
+            flock -x "$coverage_lock"
+            # devenv prepends a different runpath for each checkout. Its
+            # shell snapshot is a file, so it cannot supply any libraries.
+            # Remove only that entry before linking. Keep hashing every byte.
+            if [[ ${NIX_LDFLAGS:-} =~ ^-rpath[[:space:]](/[^[:space:]]+-devenv-shell-env)/lib([[:space:]]|$) &&
+                  -f ${BASH_REMATCH[1]} ]]; then
+                export NIX_LDFLAGS=${NIX_LDFLAGS#"${BASH_REMATCH[0]}"}
+            fi
+        else
+            VADA_COVER_DIR=$(git rev-parse --path-format=absolute --git-path vada-coverage)
+            mkdir -p "$VADA_COVER_DIR"
+        fi
         unset VADA_COVER_READ
         if [[ $mode == resume && -f $VADA_COVER_DIR/complete ]]; then
             export VADA_COVER_READ=1

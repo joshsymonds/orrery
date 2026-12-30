@@ -53,6 +53,10 @@ def run(binary, *args):
             if path.is_file():
                 key.update(os.fsencode(path.name) + b"\0" + hashlib.sha256(path.read_bytes()).digest())
     for arg in args:
+        # The runner always writes artifacts to the same checkout-relative
+        # directory. Only its absolute prefix changes between scheduled runs.
+        if arg == f"-test.outputdir={ROOT}/test-artifacts":
+            arg = "-test.outputdir=test-artifacts"
         if not arg.startswith(("-test.coverprofile=", "-test.gocoverdir=")):
             key.update(b"\0" + os.fsencode(arg))
     for name in ("GOFLAGS", "GOMAXPROCS", "GORACE", "GODEBUG", "VADA_TEST_PG_TMPDIR", "PATH"):

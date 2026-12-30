@@ -139,6 +139,8 @@ func (o *order) workerAttempt(f *flight) *v1.CommandAttempt {
 	r := f.Reservation
 	a := &v1.CommandAttempt{
 		Execution: o.Request.ID,
+		Actor:     o.Actor,
+		Agreement: o.Agreement,
 		Host:      r.Host,
 		Origin:    o.Origin,
 		Schedule:  o.Schedule,

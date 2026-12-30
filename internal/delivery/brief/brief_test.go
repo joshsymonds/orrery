@@ -473,7 +473,7 @@ func TestEngineerBrief(t *testing.T) {
 		text,
 		"submit before returning ready",
 		"capture:<operationId>", "verification", "pressure",
-		"earlier Candidate", "merge interactions", "assertions", "broader",
+		"earlier Candidate", "merge interactions", "assertions", "broader", "record the gap", "prior results",
 		"unrequested limits", "reuse test harnesses",
 		"render reconnect receipt once",
 		"list prints []",
