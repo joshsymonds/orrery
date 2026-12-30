@@ -213,7 +213,6 @@ func independentProject(t *testing.T, y *yard) *yard {
 	other := &yard{Controller: y.Controller, t: t, dir: t.TempDir()}
 	other.repo = other.target("repo")
 	y.git("clone", "-q", y.repo, other.repo)
-	other.git("config", "--local", "vada.environment", "host")
 	other.policy = map[string]any{"stages": []any{other.stage("local", "app")}}
 	other.agree()
 	other.design("second", other.commit(other.base, map[string]string{"list": shippedList}), other.to("app"))

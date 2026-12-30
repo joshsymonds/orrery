@@ -193,7 +193,6 @@ func TestDeliveryMandateScope(t *testing.T) {
 	other := y.target("other")
 	y.git("clone", "-q", y.repo, other)
 	y.repo = other
-	y.git("config", "--local", "vada.environment", "host")
 	y.design("foreign", y.commit(y.base, map[string]string{"notes": "other"}), intended(publicationRequired))
 	y.settle()
 	if _, err := y.deliveryAction("foreign", "denied", inspect); err == nil {

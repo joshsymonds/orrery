@@ -52,7 +52,6 @@ func newSerialCheckFixture(t *testing.T, script string, intervals clock.Clock) *
 		t.Fatal(err)
 	}
 	git("init", "-q", "-b", "main")
-	git("config", "--local", "vada.environment", "host")
 	git("commit", "-q", "--allow-empty", "-m", "Example")
 	return seedCheckFixture(t, dir, git("rev-parse", "HEAD"), script, intervals)
 }

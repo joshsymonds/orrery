@@ -26,6 +26,7 @@ import (
 
 const (
 	inconclusive   = "inconclusive"
+	agreementCause = "agreement"
 	ready          = "ready"
 	reviewing      = "reviewing"
 	availablePhase = "available"
@@ -465,7 +466,7 @@ func (c *Controller) applyAgreement(ctx context.Context, s *state, a *v1.AgreeRe
 	}
 	maskAgreement(a)
 	s.Draft = nil
-	cause := "agreement"
+	cause := agreementCause
 	if s.Generation > 0 {
 		if a.SingleReviewer && !s.agreement().SingleReviewer {
 			return denied("keep bounded Review on this Design")

@@ -70,7 +70,6 @@ func deliberate(t *testing.T, selected string, remoteDirector bool) {
 		checkout := t.TempDir()
 		p.git(t, "clone", "--quiet", "--no-local", p.repo, checkout)
 		p.repo = checkout
-		p.git(t, "config", "--local", "vada.environment", "host")
 		t.Logf("controller %s node root %s, checkout %s, initial host %s", testHost, p.root, p.repo, selected)
 	}
 	var d *deliveryPeer

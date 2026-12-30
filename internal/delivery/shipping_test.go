@@ -71,7 +71,6 @@ func newSerialYard(t *testing.T) *yard {
 	t.Helper()
 	y := newStoreYard(t)
 	y.git("init", "-q", "-b", "main")
-	y.git("config", "--local", "vada.environment", "host")
 	y.write("list", "#!/bin/sh\necho null\n")
 	y.write("notes", "notes\n")
 	y.policy = map[string]any{"stages": []any{y.stage("local", "app")}}

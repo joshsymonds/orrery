@@ -4,20 +4,24 @@ An authorized role can submit a command once and recover the result across contr
 [State](state.md) defines the mandate, [interfaces](interfaces.md) describes the
 participants and [evidence](evidence.md) explains how to judge a result.
 
-## Approve the source
+## Start with the project
 
-Save drafts freely. First authorization selects the local source checkout named by the agreement.
-Vada identifies its host, Git common directory and worktree administrative directory, including
-their filesystem identities. It looks for an approved profile there, an explicit host selection
-or a local compatibility command. Without one, the owner gets one prerequisite. Work stays queued.
-Inspect the proposal and configure the Design on the private session socket.
+First authorization identifies the source by host and Git common and worktree directories,
+including their filesystem identities. Vada reuses an existing profile or the agreed checkout
+configuration. A plain source starts immediately with reduced host tools. The Director and
+Engineers can use the project's documented build and test commands. No Git setting or
+environment selection is required. On upgrade, Vada resumes authorized work waiting only
+for that first selection.
+
+Inspect the active profile and suggested setup with the following command. Suggestions
+do not activate project files, import variables or grant access to private inputs.
 
 ```sh
 echo '{"designId":"list","part":"environment"}' | vada delivery inspect
-echo '{"designId":"list","generation":1,"operationId":"plain","environment":{"activate":"host"}}' | vada delivery control
 ```
 
-For a plain source you can also set `git config --local vada.environment host` before commissioning.
+## Optional project settings
+
 Run the following kind of control from the selected project context to register exported values.
 Use only test-scoped values appropriate for everyone who can run project code.
 

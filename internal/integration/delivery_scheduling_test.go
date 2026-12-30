@@ -664,7 +664,6 @@ exec %s "$@"
 // registering the project, creating a Design or mapping a controller path.
 func TestSchedulingOrdinaryCheckouts(t *testing.T) {
 	p := newDeliveryProject(t)
-	p.git(t, "config", "--local", "--unset", "vada.environment")
 	remote, head := p.destinationCheckout(t)
 	p.capacity(t, 0)
 	secret := p.destination(t)

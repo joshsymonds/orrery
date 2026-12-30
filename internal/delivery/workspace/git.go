@@ -128,12 +128,6 @@ func Source(ctx context.Context, repo string) (string, string, error) {
 	return common, admin, nil
 }
 
-// HostProfile recognizes only an explicit local host selection.
-func HostProfile(ctx context.Context, repo string) bool {
-	text, err := git(ctx, repo, nil, "config", "--local", "--no-includes", "--get", "vada.environment")
-	return err == nil && strings.TrimSpace(text) == "host"
-}
-
 // HasEntry distinguishes an absent entry from failure to read the tree.
 func HasEntry(ctx context.Context, repo, revision, name string) (bool, error) {
 	out, err := git(ctx, repo, nil, "ls-tree", "-z", revision, "--", name)

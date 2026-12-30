@@ -386,10 +386,15 @@ with an ID for a particular result or omit the ID for history.
 
 ## Handoffs and evidence
 
-First authorization requires an explicit [project environment](durable-execution.md).
-A plain source can use `git config --local vada.environment host`. Declare dependencies in
-the project recipe and describe acceptance in Blueprints. New agreements reject `checks` and
-`checkTimeoutSeconds`.
+First authorization uses the existing [project environment](durable-execution.md) or defaults
+to reduced host tools for a plain source. Use the project's build and test instructions.
+The Director plans any needed fixtures, accounts and dependencies as part of the Design.
+For example, a signed-in journey can include creating a disposable test account, exercising
+the journey and cleaning up. Keep credentials out of the record. Use existing permissions
+and surface a decision only when it exceeds the agreed authority. After commissioning,
+verify that Engineers start and resolve holds before reporting progress.
+
+Describe acceptance in Blueprints. New agreements reject `checks` and `checkTimeoutSeconds`.
 
 Engineers use targeted captures. Discovery inspects source independently. Materiality consolidates
 reports, examines existing receipts and can request a focused source trace. When a runtime

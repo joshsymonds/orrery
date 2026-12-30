@@ -213,7 +213,7 @@ func (c *Controller) reviewView(
 		}
 		blindDiscovery(view)
 		out.Design = view
-	case "agreement":
+	case agreementCause:
 		d.Agreements = []*v1.AgreeRequest{s.agreement()}
 	case diffPart, "files", "patch":
 		if err := s.reviewDiff(ctx, i, req, out); err != nil {

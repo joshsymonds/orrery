@@ -106,11 +106,22 @@ func (c *Controller) source(ctx context.Context, s *state) *v1.ProjectEnvironmen
 	return env
 }
 
+// Older controllers queued authorized work until the owner selected a profile.
+// Only retire that initial choice, never a wait for an existing approval.
+func (s *state) waitingForEnvironmentChoice() bool {
+	e := s.Environment
+	return e != nil && e.Version == "" && e.Recipe == nil && e.Status.GetPhase() == waiting &&
+		e.Status.GetCondition().GetReason() == "configure environment for "+s.agreement().Repository+
+			" with owner control (activate host or approve project inputs)"
+}
+
 func (c *Controller) discover(ctx context.Context, s *state) {
 	env := c.source(ctx, s)
 	repo := s.agreement().Repository
+	previous := s.Environment
+	legacy := s.waitingForEnvironmentChoice()
 	s.Environment = env
-	if env.Repository == "" {
+	if env.Repository == "" || legacy && sourceKey(previous) != sourceKey(env) {
 		c.prerequisite(s, "restore the agreed project checkout")
 		return
 	}
@@ -121,8 +132,17 @@ func (c *Controller) discover(ctx context.Context, s *state) {
 		return
 	}
 	var saved v1.ProjectEnvironment
-	if readPrivate(profilePath(c.root, sourceKey(env)), &saved) == nil && !c.refreshCheckout(s, &saved) {
-		s.Environment = &saved
+	err := readPrivate(profilePath(c.root, sourceKey(env)), &saved)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		c.prerequisite(s, "restore the saved project environment")
+		return
+	}
+	if err == nil && !c.refreshCheckout(s, &saved) {
+		if legacy {
+			c.rebind(s, &saved)
+		} else {
+			s.Environment = &saved
+		}
 		if s.Checkout != nil {
 			s.observedSource = &saved
 		}
@@ -134,14 +154,22 @@ func (c *Controller) discover(ctx context.Context, s *state) {
 		}
 		return
 	}
-	if workspace.HostProfile(ctx, repo) {
-		if c.configureProfile(ctx, s, &v1.ProjectRecipe{Activate: hostTools}, hostTools) == nil {
-			if s.publishProfile != nil {
-				s.publishProfile.automatic = true
-			}
-			return
-		}
+	c.defaultEnvironment(ctx, s)
+}
+
+// An agreed base needs no additional setup or private bindings to start.
+func (c *Controller) defaultEnvironment(ctx context.Context, s *state) {
+	recipe := &v1.ProjectRecipe{Activate: hostTools, ApprovedRevision: s.agreement().Base}
+	if failure := c.configureProfile(ctx, s, recipe, hostTools); failure != nil {
+		c.prerequisite(s, failure.Error())
+		return
 	}
+	if s.publishProfile != nil {
+		s.publishProfile.automatic = true
+	}
+}
+
+func suggestEnvironment(env *v1.ProjectEnvironment, repo string) {
 	for _, name := range []string{"flake.nix", "devenv.nix", ".envrc", "package.json", "Makefile", "justfile", ".vada.json"} {
 		if exists(repo, name) {
 			env.Proposal = append(env.Proposal, name)
@@ -149,7 +177,6 @@ func (c *Controller) discover(ctx context.Context, s *state) {
 	}
 	env.Proposal = append(env.Proposal, recipeProposal(repo)...)
 	env.Proposal = append(env.Proposal, hostTools)
-	c.prerequisite(s, "configure environment for "+repo+" with owner control (activate host or approve project inputs)")
 }
 
 func (c *Controller) prerequisite(s *state, reason string) {
@@ -204,6 +231,10 @@ func (c *Controller) configureProfile(ctx context.Context, s *state, r *v1.Proje
 		Source: sourceKey(env),
 	}
 	env.Provenance = "source approval"
+	if p.FromHost {
+		env.Provenance = "default host tools"
+		suggestEnvironment(env, repo)
+	}
 	if err := p.pinInputs(ctx, repo, r); err != nil {
 		return invalid(err.Error())
 	}

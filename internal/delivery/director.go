@@ -76,10 +76,16 @@ func (c *Controller) dispatchDirector(ctx context.Context, s *state) error {
 				continue
 			}
 		}
+		guidance := ""
+		if (n.Cause == agreementCause || n.Cause == "amendment") && s.agreement().GetAuthorizeWork() {
+			guidance = "Own build and test setup within the Design. Use project conventions and arrange any fixtures. " +
+				"Verify each commissioned Engineer starts and resolve holds before reporting progress.\n"
+		}
 		req := enginehost.DeliverRequest{ID: n.Recipient, PromptID: key, Text: fmt.Sprintf(
-			"You direct Design %s, generation %d. Inspect with delivery_inspect and record decisions with delivery_act.\n%s",
+			"You direct Design %s, generation %d. Inspect with delivery_inspect and record decisions with delivery_act.\n%s%s",
 			s.id,
 			s.Generation,
+			guidance,
 			brief.Notice(s.Design, n),
 		)}
 		c.startDirectorNotice(ctx, s, n.Id, req)

@@ -19,16 +19,20 @@ import (
 
 func TestDeliveryMissingEnvironment(t *testing.T) {
 	p := newDeliveryProject(t)
-	p.git(t, "config", "--local", "--unset", "vada.environment")
 	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	p.agree(t)
-	_, body := p.request(t, "Inspect", fields{"designId": "list"})
-	if !strings.Contains(body, "configure environment") || len(p.requests) != 0 {
-		t.Fatalf("expected durable prerequisite before launch: %.480s", body)
+	env := p.inspect(t, 0).Design.Environment
+	if env.GetRecipe().GetActivate() != "host" || env.GetStatus().GetPhase() != "ready" {
+		t.Fatalf("expected reduced host tools without owner intervention: %v", env)
 	}
-	p.control(t, "configure", "environment", fields{"activate": "host"})
-	p.next(t, "Director", "agreement")
+	d := p.next(t, "Director", "agreement")
+	if !strings.Contains(d.Prompt, "test setup") || !strings.Contains(d.Prompt, "Engineer starts") {
+		t.Fatalf("Director missed setup and launch responsibility: %s", d.Prompt)
+	}
+	d.act(t, "commission", "commission", orderedChange("render", "list"))
+	d.send(t, fields{"prose": "Commissioned"})
+	p.next(t, "Engineer", "commission")
 }
 
 func TestDeliveryPrivateProfile(t *testing.T) {
@@ -630,7 +634,6 @@ func TestDeliveryAsyncExit(t *testing.T) {
 
 func TestDeliveryRecipe(t *testing.T) {
 	p := newDeliveryProject(t)
-	p.git(t, "config", "--local", "--unset", "vada.environment")
 	file := filepath.Join(p.repo, ".vada.json")
 	recipe := `{"activate":"host","export":["PROJECT_REGION"],"files":[{"source":".env.test","optional":true}]}`
 	stepReadoptWrite(t, file, recipe)
@@ -641,13 +644,17 @@ func TestDeliveryRecipe(t *testing.T) {
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	p.agree(t)
 	_, body := p.request(t, "Inspect", fields{"designId": "list", "part": "environment"})
-	if !strings.Contains(body, "PROJECT_REGION") || !strings.Contains(body, ".env.test") || len(p.requests) != 0 {
+	if !strings.Contains(body, "PROJECT_REGION") || !strings.Contains(body, ".env.test") {
 		t.Error(body)
 	}
+	r := p.inspect(t, 0).Design.Environment.GetRecipe()
+	if r.GetActivate() != "host" || len(r.Export)+len(r.Files) != 0 {
+		t.Fatalf("unapproved proposal became active or blocked launch: %v", r)
+	}
+	p.next(t, "Director", "agreement")
 	raw := `{"designId":"list","generation":1,"operationId":"approve","environment":{"recipe":".vada.json","export":["PROJECT_REGION"]}}`
 	got := runCommand(t, vadaExe, raw, append(p.env, "PROJECT_REGION=example-binding"), "delivery", "control")
 	wantExit(t, got, 0)
-	p.next(t, "Director", "agreement")
 	stepReadoptWrite(t, file, `{"activate":"host","share":true}`)
 	code, b := p.request(
 		t,
