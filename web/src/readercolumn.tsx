@@ -1,4 +1,5 @@
 import type { ComponentChildren, JSX } from "preact";
+import type { FieldReading } from "./fieldreading";
 import { DesktopContext } from "./desktop/context";
 import { ownsRow } from "./desktop/restore";
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "preact/hooks";
@@ -84,6 +85,7 @@ export interface AskCalls {
 
 // ReaderColumnProps are the state and callbacks a reader column draws from. App keeps all of it; the column only draws.
 export interface ReaderColumnProps {
+  fieldThread?: FieldReading;
   column: "cursor" | "pinned";
   clients: Clients;
   now: number;
@@ -160,6 +162,7 @@ export interface ReaderColumnProps {
 // shown row's dock visible. The column keeps only how its reader is scrolled: whether it is at the newest line, and
 // whether the owner tapped the folded head open since.
 export function ReaderColumn({
+  fieldThread,
   column,
   clients,
   now,
@@ -199,8 +202,15 @@ export function ReaderColumn({
   sight = noHosts,
 }: ReaderColumnProps): JSX.Element {
   const desktop = useContext(DesktopContext);
-  const view = column === "cursor" && row && ownsRow(desktop, row) ? desktop : undefined;
+  const view = fieldThread ?? (column === "cursor" && row && ownsRow(desktop, row) ? desktop : undefined);
   const names = columnNames[column];
+  useEffect(() => {
+    if (!fieldThread?.active || !row) return;
+    const box = inputs.current.get(row.key);
+    if (!box) return;
+    box.focus({preventScroll:true});
+    fieldThread.restore(box);
+  }, [fieldThread?.active,row?.key]);
   const rowKey = row?.key ?? "";
   const goal = conversation?.state?.session;
   const [goalIssue, setGoalIssue] = useState("");
@@ -244,7 +254,7 @@ export function ReaderColumn({
       aria-label={names.label}
       hidden={row === null}
     >
-      {row !== null && (
+      {!fieldThread && row !== null && (
         <Head
           {...head(row, conversation)}
           row={row}

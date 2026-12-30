@@ -4,6 +4,7 @@ import { activityNote } from "./activity";
 import { Component, createElement, Fragment, type ComponentChildren, type JSX } from "preact";
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 
+import type { FieldReading } from "./fieldreading";
 import type { ViewContext } from "./desktop/context";
 import { agentFinishedTask, TaskLine } from "./backgroundrow";
 import { EventBlock, YouBlock } from "./blocks";
@@ -109,7 +110,7 @@ export function Reader({
   hint = "Say something below to begin.",
   trouble = noTrouble,
 }: {
-  desktop?: ViewContext;
+  desktop?: ViewContext | FieldReading;
   conversation: Conversation | null;
   trouble?: Trouble;
   seenAt: number;
@@ -177,7 +178,7 @@ export function Reader({
   const currentAt = (index: number): number => (index === focusItem ? focusStart : -1);
   const usesWindow = () => !desktop && !window.matchMedia(pagingQuery).matches;
   const scrollBox = () => root.current && (usesWindow() ? document.documentElement : root.current);
-  const visible = !desktop || desktop.window.selected === desktop.tab.id;
+  const visible = !desktop || ("active" in desktop ? desktop.active : desktop.window.selected === desktop.tab.id);
   // A scroll event from our own write can arrive after the next reply or reflow has
   // moved the end, before ResizeObserver runs. Remember where the browser actually
   // stopped so that the new gap alone cannot turn off following or save a false anchor.

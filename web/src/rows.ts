@@ -30,6 +30,7 @@ export interface Row {
   // A headless session's execution details, until its conversation stream updates them.
   serviceRole?: string;
   repositoryId?: string;
+  directorDesigns?: readonly string[];
   roleStatus?: string;
   schedulerHosts?: readonly Pick<HeadlessSession["schedulerHosts"][number], "name" | "status">[];
   placementReason?: string;

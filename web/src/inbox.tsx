@@ -36,6 +36,7 @@ export interface InboxProps {
   onView: (view: View) => void;
   onRetry?: () => void;
   onNew: () => void;
+  onField?: () => void;
   unread: number;
   onNotices: () => void;
   // onHosts is the head's Hosts control, which opens the hosts view. The head draws it only when given.
@@ -89,6 +90,7 @@ export function Inbox({
   onView,
   onRetry,
   onNew,
+  onField,
   unread,
   onNotices,
   onHosts,
@@ -147,6 +149,7 @@ export function Inbox({
           </button>
         </span>
       </header>
+      {onField && <button type="button" class="btn quiet field-entry" onClick={onField}>Open Field</button>}
       {band}
       {showChips && (
         <div class="inbox-attn">
@@ -290,6 +293,7 @@ interface BodyProps {
   renderConvo: (convo: Convo, project: Project) => VNode;
   onRetry?: () => void;
   onNew: () => void;
+  onField?: () => void;
   onOpenProject?: (key: string) => void;
   moving?: ReadonlySet<string>;
   sight: HostSight;
@@ -315,6 +319,7 @@ function Body({
   renderConvo,
   onRetry,
   onNew,
+  onField,
   onOpenProject,
   moving,
   sight,

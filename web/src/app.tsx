@@ -31,6 +31,7 @@ import { HeldCard, type HeldPill, HeldSheet } from "./heldcard";
 import { hostsToChoose, liveHosts } from "./hostreach";
 import { HostsView } from "./hostsview";
 import { type HostSight, heardWords, hostOffline, sightOf } from "./hostreach";
+import type { FieldReading } from "./fieldreading";
 import { Inbox } from "./inbox";
 import { InboxRail } from "./inboxrail";
 import { ageText, InboxRow, type RowMore } from "./inboxrow";
@@ -182,7 +183,7 @@ export function App(props: AppProps) {
   // A focus change while restoration is pending cancels the same intent
   // that the eventual composer will consume.
   const [focus] = useState(() => new ReaderFocus());
-  const activeView = !view || !!selectedOwner(view);
+  const activeView = !props.suspended && (!view || !!selectedOwner(view));
   useLayoutEffect(() => {
     if (!activeView) return;
     document.addEventListener("focusin", focus.cancel);
@@ -196,6 +197,9 @@ export function App(props: AppProps) {
 }
 
 interface AppProps {
+  onField?: (row: Row | null) => void;
+  suspended?: boolean;
+  fieldThread?: FieldReading;
   onSessionStarted?: (row: Row) => void;
   rowsComplete?: boolean;
   restoredRow?: Row;
@@ -229,6 +233,7 @@ interface AppProps {
 }
 
 function LiveApp({
+  suspended, onField, fieldThread,
   focus,
   restoredRow,
   onTargetChanged,
@@ -255,7 +260,7 @@ function LiveApp({
 }: AppProps & { focus: ReaderFocus }) {
   const openTab = useContext(tabActions);
   const desktop = useContext(DesktopContext);
-  const owner = desktop ? selectedOwner(desktop) : "browser";
+  const owner = suspended || fieldThread?.active === false ? null : desktop ? selectedOwner(desktop) : "browser";
   const activeView = !!owner;
   const local = useStartedSessions(inventoryRows);
   const listedRows = local.rows;
@@ -508,7 +513,7 @@ function LiveApp({
   // The trees before the chips and the search narrow them. The rail's tiles come from the inbox's tree whatever view the
   // list shows, so a project keeps its tile and count in the Archived view.
   const serving = host?.host ?? "";
-  const book = useSchedules(clients.schedules, inventoryRows, activeView);
+  const book = useSchedules(clients.schedules, inventoryRows, activeView && !fieldThread);
   const { schedules } = book;
   const routes = useMemo(() => scheduleRoutes(inventoryRows, serving), [inventoryRows, serving]);
   const scheduleCounts = useMemo(() => countSchedules(schedules, serving, routes), [schedules, serving, routes]);
@@ -575,7 +580,7 @@ function LiveApp({
   const watchedRow = accountsOpen || hostsOpen ? null : cursorRow;
   // The middle conversation's session totals, the one read the title row's readout and the Usage panel both draw. The
   // panel shows only while the read holds some totals.
-  const usageTotals = useSessionTotals(clients, cursorRow);
+  const usageTotals = useSessionTotals(clients, fieldThread ? null : cursorRow);
   const usageShown = usagePanelOpen && usageTotals.length > 0;
   // The panel shuts when the middle has no totals: when the latest read answers none, and when the middle moves to another
   // conversation, whose totals are none until its own read answers, as a move of the cursor shuts a list panel. So a later
@@ -751,7 +756,7 @@ function LiveApp({
   // onViewing reports the viewing key of the cursor's row each time that row's kind or id changes, so the page's presence
   // reports name what it shows.
   useEffect(() => {
-    onViewing?.(viewingOf(cursorRow));
+    if (activeView) onViewing?.(viewingOf(cursorRow));
   }, [cursorRow?.kind, cursorRow?.id, activeView]);
 
   // A search field opened by / or the head's control takes its focus once the render that draws it has run.
@@ -1938,6 +1943,7 @@ function LiveApp({
         !!(pickerOpen || starter || renaming || noticesOpen || openMenu ||
           (editing && !boxOpened) || (active === inputRef.current && !boxOpened)));
     };
+    if (fieldThread) return;
     apply();
     if (!desktop || !owner || document.hasFocus()) return;
     window.addEventListener("focus", apply, { once: true });
@@ -2000,7 +2006,7 @@ function LiveApp({
   // Transfer keyboard ownership in the same commit as composer focus. A passive effect
   // leaves the previous split pane listening during the first keystroke after a switch.
   useLayoutEffect(() => {
-    if (!activeView) return;
+    if (!activeView || fieldThread) return;
     const listener = (event: KeyboardEvent) => handler.current?.(event);
     document.addEventListener("keydown", listener);
     return () => document.removeEventListener("keydown", listener);
@@ -2150,6 +2156,7 @@ function LiveApp({
   const middleColumn = (
     <ReaderColumn
       column="cursor"
+      fieldThread={fieldThread}
       clients={clients}
       now={now}
       sight={sight}
@@ -2225,6 +2232,10 @@ function LiveApp({
   }, [collapsed]);
 
   useEffect(() => { if (!activeView) setUsageOpen(false); }, [activeView]);
+  if (fieldThread) return <>
+    {escapeErrors.map(error => <p key={error} role="alert">{error}</p>)}
+    {middleColumn}
+  </>;
   return (
     <main class="app">
       {desktop?.usageSlot && showStrip && createPortal(<>
@@ -2285,6 +2296,7 @@ function LiveApp({
         )}
         <div class="list" hidden={reading ? !sidebar : listHides}>
           {(!reading || sidebar) && <Inbox
+            onField={onField && (() => onField(cursorRow))}
             view={view}
             state={!answered ? "loading" : listFailed ? "error" : "ready"}
             projects={projects}

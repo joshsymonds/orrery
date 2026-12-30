@@ -4,6 +4,7 @@ import { type SendOutcome, isReceiptFailure } from "./actions";
 import type { JSX, Ref } from "preact";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 
+import type { FieldReading } from "./fieldreading";
 import type { ViewContext } from "./desktop/context";
 import { selected } from "./desktop/restore";
 import { Ctl } from "./ctl";
@@ -120,7 +121,7 @@ export interface DockHandle {
 // working session that has an interrupt: Send now interrupts the turn and says each cancelled text again, and the texts
 // it could not say go back into the box. The waits line counts the pending events that wait on the owner.
 export function Dock(props: {
-  desktop?: ViewContext;
+  desktop?: ViewContext | FieldReading;
   facts: DockFacts; // the row's facts, which the state line and the placeholder read
   reading?: boolean;
   intent?: string;
@@ -183,6 +184,7 @@ export function Dock(props: {
   }
   const narrow = !window.matchMedia(deskQuery).matches;
   const { desktop, session } = props;
+  const field = desktop && "active" in desktop ? desktop : undefined;
   // Native input already updates the textarea. Keep its current value for
   // sends and parent redraws without rebuilding the dock on each keystroke.
   const draft = useRef(desktop?.pane.draft ?? "");
@@ -403,7 +405,7 @@ export function Dock(props: {
   }, []);
 
   async function submit(): Promise<void> {
-    if (!mounted.current || (desktop && !selected(desktop))) return;
+    if (!mounted.current || (desktop && !("active" in desktop ? desktop.active : selected(desktop)))) return;
     const sent = draft.current;
     if (inFlight.current || sent.trim() === "") {
       return;
@@ -414,7 +416,7 @@ export function Dock(props: {
     inFlight.current = true;
     let retry: SayDraft | undefined;
     if (session && desktop) {
-      const [digest] = await Promise.all([draftDigest(sent), desktop.flushDraft?.(), restoring.current]);
+      const [digest] = await Promise.all([draftDigest(sent), "flushDraft" in desktop ? desktop.flushDraft?.() : undefined, restoring.current]);
       if (!mounted.current || !unchanged()) {
         inFlight.current = false;
         return;
@@ -652,7 +654,7 @@ export function Dock(props: {
           {line.clock !== "" && <span class="clock">{line.clock}</span>}
           <span class="end">
             {line.control === "interrupt" && onInterrupt !== undefined && (
-              <Ctl label="Interrupt" icon="stop" tone="bad" kbd="esc" onClick={onInterrupt} />
+              <Ctl label="Interrupt" icon="stop" tone="bad" kbd={field ? undefined : "esc"} onClick={onInterrupt} />
             )}
             {line.control === "interrupting" && <Ctl label="Interrupting…" disabled />}
             {line.control === "resume" && resume !== undefined && (
@@ -716,7 +718,9 @@ export function Dock(props: {
         <div class="dock-input">
           <textarea
             ref={inputRef}
-            placeholder={placeholder(facts, narrow)}
+            aria-label={field ? "Message" : undefined}
+            onSelect={field && (event => field.select(event.currentTarget))}
+            placeholder={field ? "Write a reply…" : placeholder(facts, narrow)}
             rows={1}
             value={draft.current}
             onInput={({ currentTarget: box, isComposing }) => {
@@ -727,8 +731,9 @@ export function Dock(props: {
             onFocus={() => setFocused(true)}
             onBlur={() => setFocused(false)}
           />
+          {field && <small>Saved in Chats</small>}
           <button type="button" class="go" aria-label="send" onClick={() => void submit()}>
-            ↑
+            {field ? "Send →" : "↑"}
           </button>
         </div>
       </div>

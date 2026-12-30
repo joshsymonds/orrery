@@ -1,0 +1,91 @@
+import type { Row } from "./rows";
+import { projectOf } from "./tree";
+
+export interface Target {
+  host: string;
+  dir: string;
+  repositoryId: string;
+}
+export type Home = Target & {id: string; name: string};
+
+export function checkout(target: Target): Home {
+  const {host, dir, repositoryId} = target;
+  return {host, dir, repositoryId, id: repositoryId ? JSON.stringify(["repository",repositoryId])
+    : JSON.stringify(["directory",host,dir]), name: projectOf(dir,host,"","checkout").name};
+}
+
+export function rowCheckout(row: Row): Home | undefined {
+  if (!row.host || !row.project.startsWith("/")) return;
+  return checkout({host:row.host, dir:row.project, repositoryId:row.repositoryId ?? ""});
+}
+
+interface Entry {
+  id: string;
+  title: string;
+  preview: string;
+  activity: string;
+  unread: boolean;
+  director: boolean;
+  sessionId?: string;
+  unavailable?: string;
+}
+interface Project {
+  id: string;
+  name: string;
+  targets: Home[];
+  chats: Entry[];
+}
+
+export function fieldInventory(targets: Target[], rows: Row[], homes: ReadonlyMap<string, Home>) {
+  const projects = new Map<string,Project>();
+  const sessions = new Map<string,{row: Row; home: Home}>();
+  const add = (home: Home) => {
+    const project = projects.get(home.id) ?? {id:home.id, name:home.name, targets:[], chats:[]} as Project;
+    if (!project.targets.some(t => t.host === home.host && t.dir === home.dir)) project.targets.push(home);
+    projects.set(home.id, project);
+    return project;
+  };
+  for (const target of targets) add(checkout(target));
+  const duplicates = new Set<string>();
+  const seen = new Set<string>();
+  for (const row of rows) {
+    for (const id of ["session:"+row.archiveId, ...(row.directorDesigns ?? []).map(d => "design:"+d)]) {
+      if (seen.has(id)) duplicates.add(id);
+      seen.add(id);
+    }
+  }
+  for (const row of rows) {
+    const live = rowCheckout(row);
+    const session = row.archiveId;
+    const home = homes.get(session) ?? live;
+    if (!home || row.serviceRole) continue;
+    const project = add(home);
+    if (live && live.id === home.id) add(live);
+    if (row.archived) continue;
+    const unavailable = !session ? "Live pane only. No durable session to reopen."
+      : duplicates.has("session:"+session) ? "Multiple rows for this session. Refresh to retry." : undefined;
+    if (!unavailable) sessions.set(session, {row,home});
+    const designs = row.directorDesigns?.length ? row.directorDesigns : [""];
+    for (const design of designs) {
+      const reason = unavailable || (design && duplicates.has("design:"+design) ? "Ambiguous Director binding" : undefined);
+      project.chats.push({
+        id: JSON.stringify([design || null,session || row.key]), title:design || row.label || "Conversation",
+        preview:(row.question || row.summary || row.conversationSummary || "").slice(0,512),
+        director:!!design, sessionId:reason ? undefined : session, unavailable:reason,
+        activity:row.state, unread:row.unseen,
+      });
+    }
+  }
+  const names = new Set<string>();
+  const repeated = new Set<string>();
+  for (const project of projects.values()) {
+    if (names.has(project.name)) repeated.add(project.name);
+    names.add(project.name);
+  }
+  for (const project of projects.values()) {
+    if (!repeated.has(project.name)) continue;
+    const {host,dir} = project.targets[0];
+    project.name += " · " + host + " " + dir;
+  }
+  return {projects, sessions};
+}

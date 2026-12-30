@@ -8,6 +8,7 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 
 import { App } from "./app";
+import { fieldReading } from "./fieldreading";
 import { createClients } from "./client";
 import { deviceStorageKey } from "./device";
 import { dockLines } from "./dockwords";
@@ -407,4 +408,48 @@ test("Say delivery before Send answers clears only the unchanged draft", async (
   assert.equal(box().value, "");
   await load();
   assert.equal(box().value, "");
+});
+
+
+test("Field retains identical drafts independently across a late receipt, switches and remount", async t => {
+  const win = installTestDom();
+  const container = document.createElement("div");
+  document.body.append(container);
+  const sent: ClientMessage[] = [];
+  let finish!: () => void;
+  const waiting = new Promise<void>(resolve => { finish = resolve; });
+  const { clients } = serve(async message => {
+    sent.push(message);
+    await waiting;
+    return create(InboxSendResponseSchema, { receipt: { id:message.id, state:ReceiptState.DELIVERED } });
+  });
+  const other = {...sessionRow,key:"s2",id:"s2",archiveId:"s2"};
+  const draw = async (item: Row) => {
+    await act(() => {
+      render(<App key={item.id} clients={clients} now={now} rows={[item]} restoredRow={item}
+        fieldThread={fieldReading("profile", item.id, "copy", true)} />, container);
+    });
+  };
+  try {
+    await draw(sessionRow);
+    assert.ok(!container.querySelector(".inbox"));
+    await typeInto(composer(container), "same");
+    await pressIn(composer(container), "Enter");
+    await until(t.signal, () => sent.length === 1, "A sends");
+    await draw(other);
+    await typeInto(composer(container), "same");
+    finish();
+    await act(turn);
+    await draw(sessionRow);
+    assert.equal(composer(container).value, "");
+    await draw(other);
+    assert.equal(composer(container).value, "same");
+    assert.equal(fieldReading("different", other.id, "copy", true).pane.draft, "");
+    assert.deepEqual(sent.map(m => sayOf(m).id), ["s1"]);
+  } finally {
+    finish();
+    await act(() => render(null, container));
+    container.remove();
+    await removeTestDom(win);
+  }
 });
