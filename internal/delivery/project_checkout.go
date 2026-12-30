@@ -113,7 +113,7 @@ func (c *Controller) refreshCheckout(s *state, saved *v1.ProjectEnvironment) boo
 		return false
 	}
 	var prior profile
-	return readPrivate(profilePath(c.root, saved.Version), &prior) == nil && prior.FromCheckout
+	return readPrivate(profilePath(c.root, saved.Version), &prior) == nil && (prior.FromCheckout || prior.FromHost)
 }
 
 // Use the agreed base even when the session has moved since the draft.

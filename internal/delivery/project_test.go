@@ -510,7 +510,14 @@ func TestLocalProjectReplacement(t *testing.T) {
 		y.discover(t.Context(), s)
 		return s
 	}
+	// A prior plain Design installed only the automatic host default.
+	y.commitCheckout()
+	y.base = y.git("rev-parse", "HEAD")
+	y.design("plain", y.base, nil)
 	first := prepare("one", projectTOML)
+	if len(first.Environment.GetRecipe().GetScheduling().GetHosts()) == 0 {
+		t.Fatal("host default masked scheduling from the agreed .vada.toml")
+	}
 	concurrent := prepare("two", strings.Replace(projectTOML, "builder", "other", 1))
 	if err := y.save(ctx, first); err != nil {
 		t.Fatal(err)
