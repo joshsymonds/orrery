@@ -33,6 +33,9 @@ func TestDeliveryMissingEnvironment(t *testing.T) {
 	d.act(t, "commission", "commission", orderedChange("render", "list"))
 	d.send(t, fields{"prose": "Commissioned"})
 	p.next(t, "Engineer", "commission")
+	if got := p.inspect(t, 0).Design; len(got.Attempts) != 0 || len(got.Observations) != 0 {
+		t.Fatal("a plain host launch ran preparation and recorded unrelated evidence")
+	}
 }
 
 func TestDeliveryPrivateProfile(t *testing.T) {
@@ -280,10 +283,12 @@ func TestDeliverySampleIdentity(t *testing.T) {
 		killVadad(t, daemon)
 		conn.Close()
 		daemon = p.startVadad(t, true)
-		s := p.until(t, func(s *v1.Design) bool { return len(s.Observations) >= 2 })
-		if len(s.Attempts) != 2 || s.Attempts[0].Manifest.Identity == "" ||
-			s.Attempts[0].Manifest.Identity != s.Attempts[1].Manifest.Identity ||
-			s.Attempts[0].Execution == s.Attempts[1].Execution {
+		s := p.until(t, func(s *v1.Design) bool {
+			return endedCapture(s, first.Attempt.Id) != nil && endedCapture(s, third.Attempt.Id) != nil
+		})
+		a, b := endedCapture(s, first.Attempt.Id), endedCapture(s, third.Attempt.Id)
+		if len(s.Attempts) != 2 || a.Manifest.Identity == "" ||
+			a.Manifest.Identity != b.Manifest.Identity || a.Execution == b.Execution {
 			t.Fatal(s.Attempts)
 		}
 		if data, err := os.ReadFile(filepath.Join(p.root, "checks")); err != nil || string(data) != "run\nrun\n" {

@@ -515,11 +515,12 @@ func TestGuardedCommandSurvivesTheController(t *testing.T) {
 // the permit has ended.
 func TestGuardedCommandCannotStartLate(t *testing.T) {
 	w := newSite(t)
-	w.set("api", "v1")
+	w.set("controller", "v1")
+	w.set("schema", "same")
 	w.agree()
 	w.start("list")
-	w.permit("list", "go", &v1.ShippingInstruction{}, "deploy service api")
-	w.propose("list", w.plan("deploy", w.change("service", "api", "deploy", "v1", "v2")))
+	w.permit("list", "go", &v1.ShippingInstruction{}, "deploy service controller")
+	w.propose("list", w.watched(3600))
 	s := w.state("list")
 	h := &operations{shipment{c: w.Controller, s: s, r: s.release("list-candidate"), k: s.Candidates[0]}}
 	p := w.ledgerOf("list").Transitions[0]
@@ -533,13 +534,25 @@ func TestGuardedCommandCannotStartLate(t *testing.T) {
 	if err = h.Prepare(t.Context(), p, "expired"); err != nil {
 		t.Fatal(err)
 	}
-	past := rollout.Start{By: time.Now().Add(-time.Second)}
+	past := rollout.Start{RecoverAt: time.Now().Add(time.Hour), By: time.Now().Add(-time.Second)}
 	if err = h.Dispatch(t.Context(), p, rollout.Dispatch{Execution: "expired"}, past); err != nil {
 		t.Fatal(err)
 	}
 	if got, err = h.Await(t.Context(), p, "expired"); err != nil || !got.NotStarted || got.Detail != notStarted {
 		t.Fatalf("Await = %+v, %v, want a refusal by the command host", got, err)
 	}
+	// A later deployment must not be rolled back by this stale request.
+	w.set("controller", "v2")
+	if _, err = Recover(
+		w.dir,
+		"expired",
+		clock.System{},
+		true,
+	); err == nil ||
+		!strings.Contains(err.Error(), "not started") {
+		t.Fatalf("restoring a command that never ran: %v", err)
+	}
+	w.has("controller", "v2")
 	w.writes(0)
 }
 
@@ -961,6 +974,41 @@ func TestGuardedHostDiesWhileItActs(t *testing.T) {
 }
 
 // The owner's own restoration is done once, and stays on record.
+func TestGuardedPendingRestoration(t *testing.T) {
+	w := newSite(t)
+	w.set("controller", "v1")
+	w.set("answers", "no")
+	w.set("schema", "same")
+	w.write("tools/change", changeTool+`
+if [ "$(cat "$world/controller")" = v1 ]; then exit 75; fi
+`)
+	w.agree()
+	w.start("list")
+	w.permit("list", "go", &v1.ShippingInstruction{}, "deploy service controller")
+	w.propose("list", w.watched(3600))
+	ctx, die := context.WithCancel(t.Context())
+	w.launch(ctx)
+	die()
+	w.Wait()
+	execution := w.ledgerOf("list").Transitions[0].Attempts[0].Execution
+	w.until("the receipt", func() bool { return exists(filepath.Join(w.root, "commands", execution), "receipt") })
+	first, err := Recover(w.dir, execution, clock.System{}, true)
+	if err != nil || first.Recovery.GetOutcome() != "restoration_pending" {
+		t.Fatalf("a transient identity settled a supervised restoration: %+v, %v", first, err)
+	}
+	w.set("controller", "v2")
+	if _, err = Recover(
+		w.dir,
+		execution,
+		clock.System{},
+		true,
+	); err == nil ||
+		!strings.Contains(err.Error(), "supervisor") {
+		t.Fatalf("second request during restoration: %v", err)
+	}
+	w.writes(2)
+}
+
 func TestGuardedOwnerRestoresOnce(t *testing.T) {
 	w := newSite(t)
 	w.set("controller", "v1")
@@ -976,12 +1024,13 @@ func TestGuardedOwnerRestoresOnce(t *testing.T) {
 	w.Wait()
 	execution := w.ledgerOf("list").Transitions[0].Attempts[0].Execution
 	w.until("the receipt", func() bool { return exists(filepath.Join(w.root, "commands", execution), "receipt") })
-	if _, err := Recover(w.dir, execution, clock.System{}, true); err != nil {
-		t.Fatal(err)
+	first, err := Recover(w.dir, execution, clock.System{}, true)
+	if err != nil || !first.Ended || first.Recovery.GetOutcome() != string(rollout.NotApplied) {
+		t.Fatalf("first restoration unconfirmed: %+v, %v", first, err)
 	}
-	if _, err := Recover(w.dir, execution, clock.System{}, true); err == nil ||
+	if second, err := Recover(w.dir, execution, clock.System{}, true); err == nil ||
 		!strings.Contains(err.Error(), "already restored") {
-		t.Fatalf("the second restoration: %v", err)
+		t.Fatalf("the second restoration: %+v, %v", second, err)
 	}
 	report, err := Recover(w.dir, execution, clock.System{}, false)
 	if err != nil || report.Recovery.Outcome != string(rollout.NotApplied) {

@@ -415,6 +415,9 @@ func (p *Progress) answerable(decision Decision) error {
 	if len(p.ReplacedBy) > 0 {
 		return errors.New("it was replaced")
 	}
+	if p.latest().restorationPending() && decision.Settled == "" {
+		return errors.New("settle the restoration supervisor first")
+	}
 	if decision.Verify && decision.Settled != "" {
 		return errors.New("a decision has the health looked at again or settles a command, not both")
 	}

@@ -21,9 +21,19 @@ func (p *deliveryProject) holdFirstCheck(t *testing.T) <-chan net.Conn {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { listener.Close() })
 	held := make(chan net.Conn, 1)
+	accepted := make(chan struct{})
+	t.Cleanup(func() {
+		listener.Close()
+		<-accepted
+		select {
+		case conn := <-held:
+			conn.Close()
+		default:
+		}
+	})
 	go func() {
+		defer close(accepted)
 		if conn, acceptErr := listener.Accept(); acceptErr == nil {
 			held <- conn
 		}

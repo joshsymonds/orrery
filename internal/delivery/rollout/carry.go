@@ -501,6 +501,10 @@ func (r *pass) reconcile(ctx context.Context, p *Progress, a *Dispatch) error {
 	}
 	// A supervisor may still put the prior state back even when the target
 	// is visible. A transient identity cannot stand for its final receipt.
+	if a.restorationPending() {
+		a.close(Unknown, a.Recovered.Detail, r.now())
+		return r.stop(ctx, p, Unknown, a.Detail, false)
+	}
 	if a.ExitCode == Unsettled && !p.settled() {
 		a.close(
 			Unknown,
@@ -590,7 +594,7 @@ func (r *pass) unfinished(ctx context.Context, p *Progress, a *Dispatch) error {
 			return err
 		}
 		// A host verdict cannot settle the external supervisor's writes.
-		if away && (a.ExitCode != Unsettled || a.Settled != "") {
+		if away && !a.supervisorPending() {
 			return r.recovered(ctx, p, a)
 		}
 	}

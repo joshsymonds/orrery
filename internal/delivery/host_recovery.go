@@ -145,7 +145,7 @@ func (j *job) supervise(clk clock.Clock, dir string) error {
 	if err != nil || who != byHost {
 		return err
 	}
-	return j.settle(clk, dir, func(t *rollout.Transition) (rollout.Outcome, string) { return j.recover(clk, t) })
+	return j.settle(clk, dir, func(t *rollout.Transition) (rollout.Outcome, string) { return j.recover(clk, dir, t) })
 }
 
 func (j *job) settle(clk clock.Clock, dir string, act func(*rollout.Transition) (rollout.Outcome, string)) error {
@@ -164,7 +164,7 @@ func (j *job) settle(clk clock.Clock, dir string, act func(*rollout.Transition) 
 // recover judges the result where nobody else can. It restores only what it saw
 // fail, and only under the permit that came with the command. A check without a
 // result shows no failure.
-func (j *job) recover(clk clock.Clock, t *rollout.Transition) (rollout.Outcome, string) {
+func (j *job) recover(clk clock.Clock, dir string, t *rollout.Transition) (rollout.Outcome, string) {
 	outcome, why := j.ask(clk, t, t.Recovery.Health)
 	if outcome == rollout.Healthy {
 		return rollout.Healthy, "the health check passed without the controller"
@@ -179,13 +179,13 @@ func (j *job) recover(clk clock.Clock, t *rollout.Transition) (rollout.Outcome, 
 	case guard.RestoreUntil != 0 && clk.Now().UnixMilli() >= guard.RestoreUntil:
 		return rollout.Unknown, why + ". Nothing was restored: the permit to restore has ended. Somebody has to intervene."
 	}
-	outcome, restored := j.restore(clk, t)
+	outcome, restored := j.restore(clk, dir, t)
 	return outcome, why + ". " + restored
 }
 
 // restore puts the earlier state back, if the failed one is still there and
 // the earlier one still works with what is stored.
-func (j *job) restore(clk clock.Clock, t *rollout.Transition) (rollout.Outcome, string) {
+func (j *job) restore(clk clock.Clock, dir string, t *rollout.Transition) (rollout.Outcome, string) {
 	// What the plan does not take back, such as a published version, stays.
 	changes := t.Restoration()
 	if found := j.differ(clk, t, changes, func(c rollout.Change) string { return c.Desired }); found != "" {
@@ -200,9 +200,23 @@ func (j *job) restore(clk clock.Clock, t *rollout.Transition) (rollout.Outcome, 
 		c := &back.Changes[n]
 		c.Expect, c.Desired = c.Desired, c.Expect
 	}
+	// Leave a durable warning across a crash, even when the original apply was synchronous.
+	pending := &v1.HostRecovery{
+		Outcome: string(
+			rollout.RestorationPending,
+		),
+		Detail:     "settle the restoration supervisor before relying on resource identities",
+		UnixMillis: clk.Now().UnixMilli(),
+	}
+	if err := persist(filepath.Join(dir, recoveryFile), pending); err != nil {
+		return rollout.Unknown, "Nothing was restored: could not record restoration intent: " + err.Error()
+	}
 	ran := j.again(clk, &back, *t.Recovery.Restore)
 	if strings.HasPrefix(ran.Limit, notStarted) {
 		return rollout.Unknown, "Nothing was restored: the time to start had passed after the checks. Somebody has to intervene."
+	}
+	if ran.Result.ExitCode == rollout.Unsettled || ran.Result.ExitCode == capture.NoExit {
+		return rollout.RestorationPending, pending.Detail
 	}
 	if found := j.differ(clk, t, changes, func(c rollout.Change) string { return c.Expect }); found != "" {
 		return rollout.Failed, fmt.Sprintf("The restoration exited with %d: %s", ran.Result.ExitCode, found)
@@ -367,7 +381,8 @@ func Recover(stateDir, execution string, clk clock.Clock, restore bool) (*HostRe
 		}
 	}
 	var j job
-	if dir == "" || readPrivate(filepath.Join(dir, "request"), &j) != nil || j.Attempt.GetGuard() == nil {
+	if dir == "" || readPrivate(filepath.Join(dir, "request"), &j) != nil || j.Attempt.GetGuard() == nil ||
+		j.Attempt.GetExecution() != execution {
 		return nil, fmt.Errorf("no guarded command %q on this host", execution)
 	}
 	plan, err := j.plan()
@@ -470,12 +485,11 @@ func (j *job) restoreUnderLease(clk clock.Clock, dir string) error {
 		return errors.New("the controller has judged this command, decide there")
 	}
 	var ended receipt
-	if err := readPrivate(
-		filepath.Join(dir, "receipt"),
-		&ended,
-	); err != nil ||
-		ended.Result.ExitCode == rollout.Unsettled {
+	if !loadWorkerReceipt(dir, j.Attempt.GetExecution(), &ended) || ended.Result.ExitCode == rollout.Unsettled {
 		return errors.New("settle the command's supervisor before restoring through the controller")
+	}
+	if outcomeOf(&ended).NotStarted {
+		return errors.New("cannot restore a command that was not started")
 	}
 	var last v1.HostRecovery
 	if exists(dir, recoveryFile) {
@@ -486,17 +500,13 @@ func (j *job) restoreUnderLease(clk clock.Clock, dir string) error {
 	if last.Outcome == string(rollout.NotApplied) {
 		return errors.New("the earlier state was already restored")
 	}
-	// A crash during the write must leave an unknown result, never the earlier verdict.
-	if err := persist(
-		filepath.Join(dir, recoveryFile),
-		&v1.HostRecovery{Outcome: string(rollout.Unknown), Detail: "owner restoration started; inspect the resources"},
-	); err != nil {
-		return err
+	if last.Outcome == string(rollout.RestorationPending) {
+		return errors.New("settle the restoration supervisor through the controller")
 	}
 	// The owner permits this by asking, so an earlier limit does not count.
 	j.Attempt.Guard.RestoreUntil = 0
 	return j.settle(clk, dir, func(t *rollout.Transition) (rollout.Outcome, string) {
-		outcome, detail := j.restore(clk, t)
+		outcome, detail := j.restore(clk, dir, t)
 		return outcome, "At the owner's request. " + detail
 	})
 }

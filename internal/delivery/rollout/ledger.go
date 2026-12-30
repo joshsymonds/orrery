@@ -24,6 +24,17 @@ type Ledger struct {
 // as after a lost connection to a supervisor. A Synchronous binding does not outweigh it.
 const Unsettled = 75
 
+// RestorationPending means a host restoration can still write after the original command returned.
+const RestorationPending Outcome = "restoration_pending"
+
+func (a *Dispatch) supervisorPending() bool {
+	return a.Settled == "" && a.ExitCode == Unsettled || a.restorationPending()
+}
+
+func (a *Dispatch) restorationPending() bool {
+	return a != nil && a.Settled == "" && a.Recovered != nil && a.Recovered.Outcome == RestorationPending
+}
+
 // Progress is one frozen Transition and what became of it.
 type Progress struct {
 	Transition Transition `json:"transition"`
@@ -406,6 +417,9 @@ func (p *Progress) Choices() []string {
 	if p.Stop == nil {
 		return nil
 	}
+	if p.latest().restorationPending() {
+		return []string{"settle"}
+	}
 	if p.Confirmed() {
 		return []string{"verify"}
 	}
@@ -465,7 +479,8 @@ func (p *Progress) latest() *Dispatch {
 
 // outstanding returns the last dispatch while its result is unknown, or nil.
 func (p *Progress) outstanding() *Dispatch {
-	if a := p.latest(); a != nil && !p.Confirmed() && (a.Outcome == Intended || a.Outcome == Unknown) {
+	a := p.latest()
+	if a.restorationPending() || a != nil && !p.Confirmed() && (a.Outcome == Intended || a.Outcome == Unknown) {
 		return a
 	}
 	return nil
@@ -486,8 +501,11 @@ func (p *Progress) acted(a *Dispatch) bool {
 // settled reports whether no write of the last dispatch can still happen.
 func (p *Progress) settled() bool {
 	a := p.latest()
+	if a.restorationPending() {
+		return false
+	}
 	return a == nil || a.Outcome == NotApplied || a.Outcome == Confirmed || a.Settled != "" ||
-		a.Returned && a.ExitCode >= 0 && a.ExitCode != Unsettled && p.Transition.Apply.Binding.Synchronous
+		a.Returned && a.ExitCode >= 0 && !a.supervisorPending() && p.Transition.Apply.Binding.Synchronous
 }
 
 func (l *Ledger) clone() (Ledger, error) {

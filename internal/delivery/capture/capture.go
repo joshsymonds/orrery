@@ -116,7 +116,7 @@ func execute(ctx context.Context, clk clock.Clock, dir string, argv []string, e 
 	if report != nil {
 		tree = scheduledTree(e.Execution)
 	}
-	seen, runErr := await(ctx, clk, waited, written.ended, tree)
+	seen, runErr := await(ctx, clk, waited, written, tree)
 	outErr := written.finish()
 	if failure := launchError(report, seen.exit); failure != nil {
 		return unseen, errors.Join(failure, runErr, outErr, closeErr)
@@ -141,7 +141,7 @@ type sight struct {
 
 // await waits for the command to exit and for its output to end, and leaves no process of tree running.
 func await(
-	ctx context.Context, clk clock.Clock, waited <-chan error, ended <-chan struct{}, tree processTree,
+	ctx context.Context, clk clock.Clock, waited <-chan error, written *output, tree processTree,
 ) (sight, error) {
 	var seen sight
 	select {
@@ -151,10 +151,12 @@ func await(
 		}
 		seen.exit = true
 		select {
-		case <-ended:
+		case <-written.ended:
 			seen.output = true
 		case <-clk.After(settle):
+			seen.output = written.writersClosed()
 		case <-ctx.Done():
+			seen.output = written.writersClosed()
 		}
 		return seen, tree.stop()
 	case <-ctx.Done():

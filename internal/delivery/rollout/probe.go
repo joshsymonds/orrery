@@ -116,6 +116,9 @@ func (r *pass) conclude(ctx context.Context, p *Progress, outcome Outcome, detai
 		if err != nil || p.Wait != nil {
 			return err
 		}
+		if a.restorationPending() {
+			return r.stop(ctx, p, Unknown, a.Recovered.Detail, false)
+		}
 		if away && len(p.at(desired)) != len(p.Transition.Changes) {
 			outcome, detail = Failed, "while the controller was away: "+a.Recovered.Detail+"; "+p.found()
 		}

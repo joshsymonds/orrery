@@ -2,6 +2,7 @@ package integration_test
 
 import (
 	"os"
+	"slices"
 	"strings"
 	"testing"
 
@@ -210,7 +211,9 @@ func TestDeliveryAwaitAssembly(t *testing.T) {
 	case <-guard:
 		t.Fatal("baseline check never started")
 	}
-	after := p.until(t, func(s *v1.Design) bool { return len(s.Observations) > 0 })
+	after := p.until(t, func(s *v1.Design) bool {
+		return slices.ContainsFunc(s.Observations, func(o *v1.Observation) bool { return o.Id == "baseline" })
+	})
 	if o := observed(t, after, "baseline"); o.Revision != p.base || o.GetExitCode() != 1 {
 		t.Fatal("baseline result attached to the wrong inputs", o)
 	}

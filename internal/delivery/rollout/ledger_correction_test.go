@@ -549,6 +549,48 @@ func TestLedgerKeepsTheClaimOfAnUnsettledCommand(t *testing.T) {
 	w.refuses(next, "settle it first")
 }
 
+func TestLedgerRestorationStartsDuringVerification(t *testing.T) {
+	w := newWorld(t)
+	w.keeps = true // The original receipt predates the host's recovery.
+	w.recovered = &rollout.Recovered{
+		Outcome: rollout.RestorationPending,
+		Detail:  "restoration supervisor still working",
+	}
+	w.propose(w.guardedSwitch(service("api")))
+	w.advance()
+	p := w.stopped("switch", rollout.Unknown, "supervisor")
+	if len(w.claims) != 1 || !p.Unsettled() || !slices.Equal(p.Choices(), []string{"settle"}) {
+		t.Fatalf("late restoration lost its claim: %s", show(p))
+	}
+	w.mustDecide("switch", rollout.Decision{ID: "ended", Settled: "supervisor-ended"})
+	if len(w.claims) != 0 {
+		t.Fatal("settled restoration still claimed")
+	}
+}
+
+func TestLedgerWaitsForRestorationSupervisor(t *testing.T) {
+	w := newWorld(t)
+	one := w.transition("switch", service("canary"))
+	one.Probes = []rollout.Probe{probe("sessions")}
+	one.Recovery = &rollout.Recovery{WithinSeconds: 300, Health: probe("answers")}
+	w.recovered = &rollout.Recovered{
+		Outcome: rollout.RestorationPending,
+		Detail:  "restoration supervisor still working",
+	}
+	w.apply["switch"] = func() int32 { w.reach(one); return 0 }
+	w.propose(one)
+	w.advance()
+	p := w.stopped("switch", rollout.Unknown, "supervisor")
+	if len(w.claims) != 1 || len(p.Receipts) != 0 {
+		t.Fatal("transient identity settled a live writer")
+	}
+	w.mustDecide("switch", rollout.Decision{ID: "ended", Settled: "supervisor-ended"})
+	l := w.ledger()
+	if len(w.claims) != 0 || l.Find("switch").Unsettled() {
+		t.Fatal("settled restoration still claimed")
+	}
+}
+
 func TestLedgerWaitsForSupervisorEvenAtDesiredIdentity(t *testing.T) {
 	w := newWorld(t)
 	one := w.transition("switch", service("canary"))

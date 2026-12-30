@@ -224,7 +224,7 @@ func (c *Controller) configureProfile(ctx context.Context, s *state, r *v1.Proje
 	}
 	env.Provenance = "source approval"
 	if p.FromHost {
-		env.Provenance = "default host tools"
+		env.Provenance = defaultHostProvenance
 		suggestEnvironment(env, repo)
 	}
 	if err := p.pinInputs(ctx, repo, r); err != nil {
@@ -531,17 +531,18 @@ func closeRoot(root *os.Root) {
 }
 
 const (
-	flakeTools       = "flake"
-	hostTools        = "host"
-	shellFlags       = "-ec"
-	direnvTools      = "direnv"
-	devenvTools      = "devenv"
-	pathName         = "PATH"
-	workspaceCapture = "capture"
-	baseCapture      = "retrospective"
-	installedCapture = "installation"
-	environmentPart  = "environment"
-	reuseRelease     = "reuse-release"
+	flakeTools            = "flake"
+	hostTools             = "host"
+	shellFlags            = "-ec"
+	direnvTools           = "direnv"
+	devenvTools           = "devenv"
+	pathName              = "PATH"
+	workspaceCapture      = "capture"
+	baseCapture           = "retrospective"
+	installedCapture      = "installation"
+	environmentPart       = "environment"
+	defaultHostProvenance = "default host tools"
+	reuseRelease          = "reuse-release"
 )
 
 func approveRevision(ctx context.Context, repo string, r *v1.ProjectRecipe) error {

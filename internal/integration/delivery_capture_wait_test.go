@@ -9,6 +9,15 @@ import (
 	"github.com/joshsymonds/vada/internal/waittest"
 )
 
+func endedCapture(s *v1.Design, id string) *v1.CommandAttempt {
+	for _, a := range s.Attempts {
+		if a.Id == id && a.Ended != 0 {
+			return a
+		}
+	}
+	return nil
+}
+
 func TestDeliveryCaptureWait(t *testing.T) {
 	p := newDeliveryProject(t)
 	held := p.holdFirstCheck(t)
@@ -17,13 +26,15 @@ func TestDeliveryCaptureWait(t *testing.T) {
 	e := p.direct(t, "")
 	p.control(t, "enable", "environment", fields{"activate": "host", "share": true})
 	request := fields{"argv": []string{"./check"}, "revision": p.base, "async": true, "share": true}
-	e.act(t, "first", "capture", request)
+	first := e.act(t, "first", "capture", request).Attempt.Id
 	guard, stop := waittest.Guard(t)
 	defer stop()
 	select {
 	case conn := <-held:
 		defer conn.Close()
-		e.act(t, "comparison", "capture", request)
+		if joined := e.act(t, "comparison", "capture", request).Attempt.Id; joined != first {
+			t.Fatal("comparison did not share the first capture", joined, first)
+		}
 		revision := e.commit(t, "sed -i 's/:-null/-/' list")
 		wait := fields{"event": "capture:comparison", "detail": "Need the base result"}
 		e.act(t, "yield", "wait", wait)
@@ -37,7 +48,7 @@ func TestDeliveryCaptureWait(t *testing.T) {
 		killVadad(t, daemon)
 		conn.Close()
 		daemon = p.startVadad(t, true)
-		s := p.until(t, func(s *v1.Design) bool { return s.Attempts[0].Ended != 0 })
+		s := p.until(t, func(s *v1.Design) bool { return endedCapture(s, first) != nil })
 		if !s.Waits[0].Satisfied || len(s.Invocations) != 2 || s.Invocations[1].State != "queued" {
 			t.Fatal("completion must queue one wake with the receipt", s.Waits, s.Invocations)
 		}
@@ -66,8 +77,8 @@ func TestDeliveryCaptureBeforeWait(t *testing.T) {
 	daemon := p.startVadad(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	e := p.direct(t, "")
-	e.act(t, "probe", "capture", fields{"argv": []string{"echo", "probe-output"}, "async": true})
-	s := p.until(t, func(s *v1.Design) bool { return len(s.Observations) > 0 })
+	probe := e.act(t, "probe", "capture", fields{"argv": []string{"echo", "probe-output"}, "async": true})
+	s := p.until(t, func(s *v1.Design) bool { return endedCapture(s, probe.Attempt.Id) != nil })
 	if len(s.Signals) != 0 || len(s.Notices) != 1 {
 		t.Fatal("unsolicited completion", s.Signals, s.Notices)
 	}

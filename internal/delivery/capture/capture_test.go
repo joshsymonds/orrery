@@ -456,3 +456,37 @@ func TestBindingRedaction(t *testing.T) {
 		t.Fatal(r)
 	}
 }
+
+// A progress callback can still be persisting the last line after the writer
+// has exited. Expiring the grace period must not invalidate the observation.
+func TestExitWhileReportingProgress(t *testing.T) {
+	t.Parallel()
+	reader, writer, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reader.Close()
+	started, resume := make(chan struct{}), make(chan struct{})
+	written := followOutput(reader, Environment{Progress: func(Result) {
+		close(started)
+		<-resume
+	}})
+	if _, err = writer.WriteString("v2\n"); err != nil {
+		t.Fatal(err)
+	}
+	if err = writer.Close(); err != nil {
+		t.Fatal(err)
+	}
+	<-started
+	waited := make(chan error, 1)
+	waited <- nil
+	tree := processTree{root: -1, mark: newMark()}
+	seen, err := await(t.Context(), settleClock{expire: true}, waited, written, tree)
+	close(resume)
+	if err = errors.Join(err, written.finish()); err != nil {
+		t.Fatal(err)
+	}
+	if !seen.exit || !seen.output || written.text.result().Text != "v2\n" {
+		t.Fatalf("lost a complete observation while recording progress: %+v", seen)
+	}
+}

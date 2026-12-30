@@ -24,7 +24,7 @@ func (c *Controller) roleReady(ctx context.Context, s *state, i *v1.Invocation) 
 	if r == nil || !c.preparationAvailable(ctx, s, i) {
 		return false, nil
 	}
-	if plainRole(e) {
+	if plainRole(e) && s.latestPreparation(i, e.Version) == nil {
 		i.EnvironmentVersion = e.Version
 		return true, nil
 	}
@@ -173,5 +173,5 @@ func plainRole(e *v1.ProjectEnvironment) bool {
 	r := e.Recipe
 	return r.Activate == hostTools && len(r.Files) == 0 && len(r.Dependencies) == 0 && len(r.Inputs) == 0 &&
 		r.Recipe == "" && len(r.Export) == 0 &&
-		e.Provenance == "source approval"
+		(e.Provenance == "source approval" || e.Provenance == defaultHostProvenance)
 }

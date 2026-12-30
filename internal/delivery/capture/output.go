@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"slices"
 	"strings"
@@ -189,4 +190,24 @@ func redactBinding(text, value string) string {
 		offset = end
 	}
 	return result.String()
+}
+
+// A slow progress sink can keep the reader busy after the last writer has
+// closed. Check before stopping descendants so a killed writer never counts
+// as a complete observation. finish still drains any buffered output.
+func (o *output) writersClosed() bool {
+	conn, err := o.file.SyscallConn()
+	if err != nil {
+		return false
+	}
+	var closed bool
+	err = conn.Control(func(fd uintptr) {
+		if fd > math.MaxInt32 {
+			return
+		}
+		fds := []unix.PollFd{{Fd: int32(fd), Events: unix.POLLIN}}
+		n, pollErr := unix.Poll(fds, 0)
+		closed = pollErr == nil && n == 1 && fds[0].Revents&unix.POLLHUP != 0
+	})
+	return err == nil && closed
 }
