@@ -816,17 +816,14 @@ func sendKeys(
 	return nil
 }
 
-// markPaneSeen sets pane id's seen time: now when readUpTo is nil, else the time it
-// points to, which must be 0 or more. After the mark is written, report receives the pane and the stored time; a nil
-// report, or a pane that still holds no seen time, reports nothing. The pane's lock covers the write and the report,
-// so two seen posts to one pane never store an earlier time last, and their reports arrive in the order the times
-// were stored. A negative time is 400, and a failed write or report is internalError, with the mark kept. The caller
-// has checked that the pane exists.
+// markPaneSeen writes now or advances to readUpTo, then reports the pane, stored time and session guard.
+// The lock orders writes and calls to the reporter. Delivery to the controller can still be delayed.
+// A negative time is a bad request. A failed report leaves the mark in place.
 func markPaneSeen(
 	ctx context.Context,
 	tmux *tmuxctl.Client,
 	locks *paneLocks,
-	report cli.SeenReporter,
+	report SeenReporter,
 	id string,
 	readUpTo *int64,
 	expected string,
@@ -854,7 +851,7 @@ func markPaneSeen(
 			return mismatch
 		}
 	}
-	if err = report(id, seen); err != nil {
+	if err = report(id, seen, expected); err != nil {
 		return internalError(err)
 	}
 	return nil

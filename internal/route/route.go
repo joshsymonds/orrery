@@ -69,8 +69,8 @@ type InboxSink interface {
 	// Raise records a as an alert of the inbox. settled is called once the inbox has settled the alert, so the notice
 	// that raised it can be ended with it. A failed raise is logged, and the notice stays raised.
 	Raise(ctx context.Context, a alertinbox.Alert, settled func()) error
-	// SeenKey records that the owner saw the notices of key at at, in unix seconds.
-	SeenKey(ctx context.Context, key notice.Key, at int64)
+	// SeenKey records which notices the owner saw and when, in unix seconds.
+	SeenKey(ctx context.Context, target alertinbox.SeenTarget, at int64)
 }
 
 // Source is what a notice needs to be rebuilt after a restart. Kind names the source and Data is its bytes. A zero
@@ -165,13 +165,13 @@ type Router struct {
 	// read cannot revive a stale notice.
 	attachRetry      *attachRetry
 	beforeAttach     map[notice.Key]bool
-	seenBeforeAttach map[notice.Key]int64
+	seenBeforeAttach map[alertinbox.SeenTarget]int64
 }
 
 // entry is a notice waiting for its route. Its fields are guarded by Router.mu, except n, which never changes. phase
 // is the wait ent is in, due is when that wait runs out in unix ms, and row is the id of ent's stored row, 0 for none.
 // silent is the Silent flag of that row. alertID is the id of the alert ent raises in the Inbox, kept in its row, and
-// empty when no Inbox is set.
+// empty when no Inbox or explicit ID is set.
 type entry struct {
 	seq         uint64
 	n           Notice
@@ -214,7 +214,7 @@ func New(cfg Config) *Router {
 		rowPuts:          make(map[int64]*entry),
 		rowDeletes:       make(map[int64]notice.Key),
 		beforeAttach:     make(map[notice.Key]bool),
-		seenBeforeAttach: make(map[notice.Key]int64),
+		seenBeforeAttach: make(map[alertinbox.SeenTarget]int64),
 	}
 	router.idle = sync.NewCond(&router.mu)
 	return router
@@ -239,8 +239,8 @@ func (r *Router) Notify(ctx context.Context, incoming Notice) {
 	r.seq++
 	at := r.cfg.Now().Unix()
 	ent := &entry{seq: r.seq, n: incoming, at: at, phase: phaseDeciding, due: at * 1000}
+	ent.alertID = incoming.AlertID
 	if r.cfg.Inbox != nil {
-		ent.alertID = incoming.AlertID
 		ent.mintID()
 	}
 	r.pending[incoming.Key] = ent
@@ -263,21 +263,32 @@ func (r *Router) Changed(key notice.Key) {
 // Seen forwards seen to the Inbox, which records that the owner saw key's notices at seen. It ends the pending notice for
 // key when that notice was recorded at or before seen. Without an Inbox nothing is forwarded.
 func (r *Router) Seen(ctx context.Context, key notice.Key, seen int64) {
+	r.seen(ctx, alertinbox.SeenTarget{Key: key}, seen)
+}
+
+// SeenPane handles a node report. A delayed guarded report follows the session
+// recorded at the transition, even if a different session now owns the same pane.
+func (r *Router) SeenPane(ctx context.Context, key notice.Key, seen int64, expected string) {
+	r.seen(ctx, alertinbox.PaneTarget(key, expected), seen)
+}
+
+func (r *Router) seen(ctx context.Context, target alertinbox.SeenTarget, seen int64) {
+	key := target.Key
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.seenBeforeAttach != nil {
-		r.seenBeforeAttach[key] = max(r.seenBeforeAttach[key], seen)
+		r.seenBeforeAttach[target] = max(r.seenBeforeAttach[target], seen)
 	}
 	if r.cfg.Inbox != nil {
-		r.cfg.Inbox.SeenKey(ctx, key, seen)
+		r.cfg.Inbox.SeenKey(ctx, target, seen)
 	}
 	for ent := range r.committing {
-		if ent.n.Key == key && seen >= ent.at {
+		if ent.n.Key == key && seen >= ent.at && target.Matches(ent.alertID) {
 			r.committing[ent] = true
 		}
 	}
 	for pending, ent := range r.pending {
-		if (ent.n.Key == key || pending == key) && seen >= ent.at {
+		if (ent.n.Key == key || pending == key) && seen >= ent.at && target.Matches(ent.alertID) {
 			r.endLocked(ent, None, reasonSeen)
 		}
 	}

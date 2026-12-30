@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/joshsymonds/vada/internal/alertinbox"
 	"github.com/joshsymonds/vada/internal/deskstream"
 	"github.com/joshsymonds/vada/internal/notice"
 	"github.com/joshsymonds/vada/internal/route"
@@ -611,4 +612,47 @@ func TestAttachRetryRespectsLiveNotices(t *testing.T) {
 	f.checkActiveTimers(t, 0)
 	inbox.checkRaised(t, paneAlert(testPane, stateDone))
 	checkRows(t, s, withAlert(rowFor(4, testPane, stateDone, clockStart, rowRaised, 0)))
+}
+
+// A report received before Attach can settle only a row of the same session.
+// Nor should a stored notice be rebuilt with a replacement's snapshot.
+func TestRestorePaneSeenBySession(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	s := openStore(t, filepath.Join(t.TempDir(), "vada.db"))
+	f := newFake()
+	inbox := &fakeInbox{}
+	rebuild := func(pane, session string) route.Rebuild {
+		n := f.notice(pane, stateWaiting, false)
+		n.AlertID = alertinbox.PaneTarget(n.Key, session).MintID()
+		return rebuildAs(n)
+	}
+	r := newInboxRouter(t, f, inbox, map[string]route.Rebuild{
+		testSourceKind:  rebuild(testPane, "current"),
+		otherSourceKind: rebuild(otherPane, "current"),
+		thirdSourceKind: rebuild(thirdPane, "replacement"),
+	})
+	want := paneAlert(testPane, stateWaiting)
+	for i, pane := range []string{testPane, otherPane, thirdPane} {
+		key := notice.Key{Pane: pane}
+		row := rowFor(int64(i+1), pane, stateWaiting, clockStart, rowDeciding, 0)
+		row.AlertID = alertinbox.PaneTarget(key, "current").MintID()
+		switch pane {
+		case testPane:
+			want.ID = row.AlertID
+			r.SeenPane(ctx, key, clockStart, "former")
+		case otherPane:
+			row.SourceKind = otherSourceKind
+			r.SeenPane(ctx, key, clockStart, "current")
+		case thirdPane:
+			row.SourceKind = thirdSourceKind
+		}
+		if err := s.PutNotice(ctx, row); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r.Attach(ctx, s)
+	r.Wait()
+	inbox.checkRaised(t, want)
+	checkRaisedRow(t, s, want.ID)
 }

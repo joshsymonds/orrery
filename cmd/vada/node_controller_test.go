@@ -385,17 +385,25 @@ func TestControllerPanesThroughNodeMarkSeenReachesFleetOnce(t *testing.T) {
 	panes := httptest.NewServer(host.Handler())
 	t.Cleanup(panes.Close)
 	client := vadav1connect.NewPanesClient(panes.Client(), panes.URL)
-	readUpTo := int64(controllerSeenAt)
-	if _, err := client.MarkSeen(t.Context(), connect.NewRequest(&vadav1.MarkSeenRequest{
-		Pane: pane, ReadUpTo: &readUpTo,
-	})); err != nil {
-		t.Fatalf("Panes.MarkSeen: %v", err)
+	tmux, err := tmuxctl.New(server)
+	if err != nil {
+		t.Fatal(err)
 	}
-
-	got := <-fleet.seen
-	if got.GetPane() != pane || got.GetSeen() != controllerSeenAt {
-		t.Errorf("ReportSeen got pane %q at %d, want pane %q at %d",
-			got.GetPane(), got.GetSeen(), pane, controllerSeenAt)
+	const owner = "synthetic-owner"
+	if err = tmux.SetPaneOption(t.Context(), pane, protocol.OptionID, owner); err != nil {
+		t.Fatal(err)
+	}
+	readUpTo := int64(controllerSeenAt)
+	for _, expected := range []string{"", owner} {
+		if _, err = client.MarkSeen(t.Context(), connect.NewRequest(&vadav1.MarkSeenRequest{
+			Pane: pane, ReadUpTo: &readUpTo, ExpectedSession: expected,
+		})); err != nil {
+			t.Fatalf("Panes.MarkSeen: %v", err)
+		}
+		want := &fleetv1.ReportSeenRequest{Pane: pane, Seen: controllerSeenAt, ExpectedSession: expected}
+		if got := <-fleet.seen; !proto.Equal(got, want) {
+			t.Errorf("ReportSeen got %v, want %v", got, want)
+		}
 	}
 }
 

@@ -1196,6 +1196,9 @@ message ReportSeenRequest {
 
   // When the pane was seen, in unix seconds.
   int64 seen = 2;
+
+  // When set, only notices for this Vada session on the pane were seen.
+  string expected_session = 3;
 }
 
 // ReportSeenResponse is the reply to a ReportSeen. It has no fields.

@@ -4785,9 +4785,11 @@ type ReportSeenRequest struct {
 	// The tmux pane id, % followed by digits.
 	Pane string `protobuf:"bytes,1,opt,name=pane,proto3" json:"pane,omitempty"`
 	// When the pane was seen, in unix seconds.
-	Seen          int64 `protobuf:"varint,2,opt,name=seen,proto3" json:"seen,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Seen int64 `protobuf:"varint,2,opt,name=seen,proto3" json:"seen,omitempty"`
+	// When set, only notices for this Vada session on the pane were seen.
+	ExpectedSession string `protobuf:"bytes,3,opt,name=expected_session,json=expectedSession,proto3" json:"expected_session,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *ReportSeenRequest) Reset() {
@@ -4832,6 +4834,13 @@ func (x *ReportSeenRequest) GetSeen() int64 {
 		return x.Seen
 	}
 	return 0
+}
+
+func (x *ReportSeenRequest) GetExpectedSession() string {
+	if x != nil {
+		return x.ExpectedSession
+	}
+	return ""
 }
 
 // ReportSeenResponse is the reply to a ReportSeen. It has no fields.
@@ -7472,10 +7481,11 @@ const file_vada_fleet_v1_fleet_proto_rawDesc = "" +
 	"\x0eWakePaneAnswer\x12\x12\n" +
 	"\x04woke\x18\x01 \x01(\bR\x04woke\"+\n" +
 	"\vWriteAnswer\x12\x1c\n" +
-	"\tduplicate\x18\x01 \x01(\bR\tduplicate\";\n" +
+	"\tduplicate\x18\x01 \x01(\bR\tduplicate\"f\n" +
 	"\x11ReportSeenRequest\x12\x12\n" +
 	"\x04pane\x18\x01 \x01(\tR\x04pane\x12\x12\n" +
-	"\x04seen\x18\x02 \x01(\x03R\x04seen\"\x14\n" +
+	"\x04seen\x18\x02 \x01(\x03R\x04seen\x12)\n" +
+	"\x10expected_session\x18\x03 \x01(\tR\x0fexpectedSession\"\x14\n" +
 	"\x12ReportSeenResponse\";\n" +
 	"\x11ReportReadRequest\x12\x12\n" +
 	"\x04pane\x18\x01 \x01(\tR\x04pane\x12\x12\n" +

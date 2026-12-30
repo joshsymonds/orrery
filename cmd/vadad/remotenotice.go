@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"sync/atomic"
 
+	"github.com/joshsymonds/vada/internal/alertinbox"
 	"github.com/joshsymonds/vada/internal/daemon"
 	"github.com/joshsymonds/vada/internal/deskstream"
 	"github.com/joshsymonds/vada/internal/node"
@@ -92,6 +93,7 @@ func (r *relay) remoteNotice(
 	failure, failed := stopFailureText(transition)
 	key := notice.Key{Pane: transition.PaneID, Host: transition.Host}
 	incoming := route.Notice{
+		AlertID:  alertinbox.PaneTarget(key, snapshot.ID).MintID(),
 		Key:      key,
 		State:    string(transition.To),
 		Watching: r.remoteWatching(key, transition.To == protocol.StateDone),
@@ -122,8 +124,8 @@ func (r *relay) remoteNotice(
 	return incoming
 }
 
-// newestSnapshot returns the newest snapshot the host sent of snapshot's pane, which the relay's remotePanes holds, or
-// snapshot itself when none is held. A read that fails is logged, and snapshot is used.
+// newestSnapshot takes newer text only from the session that made this notice.
+// A missing snapshot or a failed read leaves the original text in place.
 func (r *relay) newestSnapshot(ctx context.Context, host string, snapshot node.PaneSnapshot) node.PaneSnapshot {
 	if r.panes == nil {
 		return snapshot
@@ -133,7 +135,7 @@ func (r *relay) newestSnapshot(ctx context.Context, host string, snapshot node.P
 		r.logger.ErrorContext(ctx, "read pane snapshot", "host", host, "pane", snapshot.Pane, "error", err)
 		return snapshot
 	}
-	if !ok {
+	if !ok || newest.ID != snapshot.ID {
 		return snapshot
 	}
 	return newest

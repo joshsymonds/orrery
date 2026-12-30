@@ -6,11 +6,13 @@ import (
 	"sync"
 	"time"
 
-	"github.com/joshsymonds/vada/internal/cli"
 	"github.com/joshsymonds/vada/internal/conversation"
 	enginev1connect "github.com/joshsymonds/vada/internal/gen/vada/engine/v1/enginev1connect"
 	"github.com/joshsymonds/vada/internal/tmuxctl"
 )
+
+// SeenReporter reports the stored time and the optional Vada session checked by MarkSeen.
+type SeenReporter func(pane string, seen int64, expectedSession string) error
 
 // HostPanesConfig configures HostPanesHandler: the tmux client of this machine, the Vada name that each listed pane
 // names as its host, the clock, the timer that its streams run on, the sends that mark each echo, and the reporters of
@@ -34,7 +36,7 @@ type HostPanesConfig struct {
 	// conversation. Nil marks no echo.
 	Sends func(ctx context.Context, pane string, from, to int64) ([]conversation.Send, error)
 	// Seen receives the pane and the seen time it holds after each MarkSeen succeeds, or is nil to report nothing.
-	Seen cli.SeenReporter
+	Seen SeenReporter
 	// Read receives the pane and the read time after each Screen, Conversation or WatchConversation read, dated by Now,
 	// or is nil to report nothing.
 	Read ReadReporter

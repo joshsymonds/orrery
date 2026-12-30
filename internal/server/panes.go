@@ -13,7 +13,6 @@ import (
 
 	"connectrpc.com/connect"
 
-	"github.com/joshsymonds/vada/internal/cli"
 	"github.com/joshsymonds/vada/internal/conversation"
 	v1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
 	vadav1connect "github.com/joshsymonds/vada/internal/gen/vada/v1/vadav1connect"
@@ -35,7 +34,7 @@ type panesServer struct {
 	queues                *conversation.Queues
 	textLocks             *paneLocks
 	seenLocks             *paneLocks
-	report                cli.SeenReporter
+	report                SeenReporter
 	readReport            ReadReporter
 	sends                 sendsReader
 	now                   func() time.Time
@@ -66,7 +65,7 @@ func newPanesServer(
 	newest *conversation.Newest,
 	queues *conversation.Queues,
 	textLocks, seenLocks *paneLocks,
-	report cli.SeenReporter,
+	report SeenReporter,
 	readReport ReadReporter,
 	sends sendsReader,
 	now func() time.Time,

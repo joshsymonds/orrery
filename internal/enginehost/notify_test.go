@@ -272,7 +272,7 @@ func (h holdingInbox) Raise(ctx context.Context, a alertinbox.Alert, _ func()) e
 }
 
 // SeenKey records that the owner saw the notices of key at at.
-func (h holdingInbox) SeenKey(ctx context.Context, key notice.Key, at int64) {
+func (h holdingInbox) SeenKey(ctx context.Context, key alertinbox.SeenTarget, at int64) {
 	h.inbox.SeenKey(ctx, key, at)
 }
 

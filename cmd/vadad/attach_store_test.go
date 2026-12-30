@@ -38,10 +38,10 @@ func (i *recordInbox) Raise(_ context.Context, a alertinbox.Alert, _ func()) err
 }
 
 // SeenKey records key.
-func (i *recordInbox) SeenKey(_ context.Context, key notice.Key, _ int64) {
+func (i *recordInbox) SeenKey(_ context.Context, target alertinbox.SeenTarget, _ int64) {
 	i.mu.Lock()
 	defer i.mu.Unlock()
-	i.seen = append(i.seen, key)
+	i.seen = append(i.seen, target.Key)
 }
 
 // TestRouterWithoutStoreRaisesToInbox checks that a router with no store attached raises its notice in the inbox it is
