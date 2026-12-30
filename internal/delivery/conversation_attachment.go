@@ -134,6 +134,7 @@ func handoffText(words, id string) string {
 }
 
 func handoffToCaller(clause, actor string) bool {
+	clause = strings.ReplaceAll(clause, " hand it off ", " hand off it ")
 	for _, verb := range []string{"attach", "transfer", "hand off", "handoff", "take over"} {
 		before, rest, ok := strings.Cut(clause, " "+verb+" ")
 		if !ok {
@@ -166,11 +167,27 @@ func handoffDirection(before, rest string) string {
 		case "", "design", "the design":
 			return direction
 		}
-	} else if strings.Contains(before+" ", " _ ") {
+	} else if handoffTopic(before) {
 		// "For Design list, take over here" or "Design list, transfer it ...".
 		return strings.TrimPrefix(strings.TrimSpace(action)+" ", "it ")
 	}
 	return ""
+}
+
+// An omitted object or "it" can refer back to a standalone Design topic.
+// A longer phrase such as "the receipt for Design list" names a different object.
+func handoffTopic(before string) bool {
+	topic := strings.TrimSpace(strings.ReplaceAll(before, " ,", ""))
+	for _, courtesy := range []string{"please", "kindly"} {
+		topic = strings.TrimPrefix(strings.TrimSuffix(topic, " "+courtesy), courtesy+" ")
+	}
+	if lead, rest, ok := strings.Cut(topic, " "); ok {
+		switch lead {
+		case "for", "regarding", "about":
+			topic = rest
+		}
+	}
+	return topic == "_" || topic == "design _" || topic == "the design _"
 }
 
 func handoffAddress(before, rest string) string {

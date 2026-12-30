@@ -169,17 +169,19 @@ func TestConversationControlUnstartedHandoff(t *testing.T) {
 		t.Helper()
 		away := transfer(op, words)
 		if _, err := f.ReadDesign(ctx, read); connect.CodeOf(err) != connect.CodePermissionDenied {
-			t.Error("outgoing transfer exposed the handoff view", words, err)
+			t.Error("unexpected handoff view", words, err)
 		}
 		if _, err := f.Control(ctx, away); connect.CodeOf(err) != connect.CodePermissionDenied {
-			t.Error("outgoing transfer authorized the caller", words, err)
+			t.Error("unexpected Director transfer", words, err)
 		}
 		if after, e := f.load(ctx, s.id); e != nil || !after.unbound() || after.version != s.version {
-			t.Fatal("outgoing transfer changed the Design", words, e)
+			t.Fatal("refused handoff changed the Design", words, e)
 		}
 	}
 	deny("away", "Transfer Design list from this chat to the other one.")
 	deny("receipt", "From this conversation, transfer Design list elsewhere, then send the receipt to this chat.")
+	deny("file", "Find the receipt for Design list, attach it here.")
+	deny("forward", "Find the receipt for Design list, transfer it to this chat.")
 	r := transfer("handoff", "Transfer Design list from the other one to this chat, please.")
 	if _, err = f.ReadDesign(ctx, read); err != nil {
 		t.Fatal(err)
@@ -233,6 +235,10 @@ func TestHandoffNamesOneDesign(t *testing.T) {
 		"Transfer Design list here, to the other session.",
 		"Transfer the receipt for Design list to this chat.",
 		"Attach a copy of Design list to this conversation.",
+		"Regarding the file for Design list, please attach it to this conversation.",
+		"Design list receipt, transfer it to this session.",
+		"For Design list, find the receipt, attach it here.",
+		"Find the receipt for Design list, hand it off to this chat.",
 		"Inspect Design list. Transfer other to this conversation.",
 		"Inspect Design list. Transfer _ to this conversation.",
 	} {
@@ -243,6 +249,8 @@ func TestHandoffNamesOneDesign(t *testing.T) {
 	for _, words := range []string{
 		"For Design list, please take over here.",
 		"Design list, please transfer it to this conversation.",
+		"Design list, please hand it off to this chat.",
+		"Regarding Design list, attach it here.",
 		"Please attach the Design list to this chat.",
 		"Transfer Design list to this chat. Send the receipt to my phone.",
 		"Transfer Design list to this chat, then send the receipt to my phone.",
