@@ -1,6 +1,6 @@
 // Drive the production bundle against deterministic Connect responses. Keep
 // these image fixtures separate from the isolated receiving-peer proof.
-import { interactions } from "./interactions.mjs";
+import { checkSquare, chooseSquare, interactions } from "./interactions.mjs";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
@@ -105,9 +105,20 @@ try {
     const go = async locator => (typeof locator === "string" ? page.locator(locator) : locator)[mobile?"tap":"click"]();
     const capture = async name => {
       await page.mouse.move(0,0);
-      if (mobile) await page.waitForTimeout(450);
       await page.evaluate(async () => { await document.fonts.ready; await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))); });
-      const data = await page.screenshot({path:join(path,name+".png"),caret:"hide",animations:"disabled"});
+      const frame = () => page.screenshot({caret:"hide",animations:"disabled"});
+      let data = await frame();
+      // Chromium's touch highlight can outlive DOM readiness and CSS animations.
+      if (mobile) {
+        const deadline = Date.now()+6000;
+        for (let stable = 1; stable < 4;) {
+          const next = await frame();
+          stable = next.equals(data) ? stable+1 : 1;
+          assert.ok(Date.now() < deadline, name+" did not settle");
+          data = next;
+        }
+      }
+      await writeFile(join(path,name+".png"),data);
       assert.equal(data.readUInt32BE(16),width);
       assert.equal(data.readUInt32BE(20),height);
     };
@@ -124,12 +135,14 @@ try {
         await message.waitFor();
         await field();
       }
+      await page.locator(".fp-node").nth(2).waitFor();
       await capture("01-field");
       await go(".ft-new");
       const starter = page.locator(".field-starter");
       const prompt = starter.locator('[aria-label="Prompt"]');
       await prompt.waitFor();
       await page.waitForFunction(() => document.activeElement?.getAttribute("aria-label") === "Prompt");
+      await starter.locator('[aria-label="Model"] option[value="gpt-6-sol+daybreak"]').waitFor({state:"attached"});
       await capture("02-ask");
       await starter.locator('[aria-label="Model"]').selectOption("gpt-6-sol+daybreak");
       assert.equal(await starter.locator('[aria-label="Harness"]').inputValue(),"codex");
@@ -143,24 +156,32 @@ try {
       await field();
       const view = await page.locator(".fp-viewport").boundingBox();
       const xy = [view.x+60,view.y+88];
-      if (mobile) await page.touchscreen.tap(...xy); else await page.mouse.click(...xy);
+      const square = await chooseSquare(page,mobile,...xy);
       await starter.locator(".start-square").waitFor();
       await capture("05-place");
-      await prompt.fill("What is happening?");
+      const placed = "What is happening?";
+      await prompt.fill(placed);
       await go(starter.locator("button.primary"));
       await page.locator(".fw-thread:visible .fw-place").filter({hasText:"Show on Field"}).waitFor();
       await go(".fw-thread:visible .fw-place");
-      await page.locator(".fp-node[data-highlight=true]").waitFor();
+      const marker = page.locator(".fp-node[data-highlight=true]");
+      await marker.waitFor();
+      assert.ok((await marker.innerText()).includes(placed));
+      await checkSquare(marker,square,log);
       await capture("06-placed");
       await go(".fp-chats");
+      await page.locator(".fp-row").filter({hasText:question}).waitFor();
       await capture("07-chats");
       await go(page.locator(".fp-row").filter({hasText:question}));
       assert.equal(await message.inputValue(),"Unsent follow-up");
+      await page.locator(".fw-thread:visible").getByText(replies[0],{exact:true}).waitFor();
       await capture("08-resume");
       await go(page.locator(".ft-open").filter({hasText:"Starling"}).first());
+      await page.locator(".fw-thread:visible").getByText(questions[0][2],{exact:true}).waitFor();
       await capture("09-director");
       await field();
       await go(".fp-project");
+      await page.locator(".fp-row").filter({hasText:"Common Frame"}).waitFor();
       await capture("10-projects");
       await go(page.locator(".fp-row").filter({hasText:"Common Frame"}));
       await page.locator(".fp-empty").waitFor();
@@ -171,6 +192,7 @@ try {
       assert.deepEqual([starts[0].start.host,starts[0].start.dir,starts[0].start.harness,starts[0].start.model],
         [host,dir,"codex","gpt-6-sol+daybreak"]);
       const steps = await interactions({page,go,width,height,log,rows,question,transcripts});
+      assert.deepEqual(log.filter(e => e.start).map(e => e.start.prompt),[question,placed,"No send on close"]);
       assert.ok(!log.some(e => e.unexpected));
       assert.deepEqual(issues,[]);
       await writeFile(join(path,"trace.json"),JSON.stringify({revision,browser:browser.version(),width,height,colorScheme,steps,log},null,2));

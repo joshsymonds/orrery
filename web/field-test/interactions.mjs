@@ -1,5 +1,25 @@
 import assert from "node:assert/strict";
 
+// Measure the displayed grid before input. Show on Field recenters it, so
+// compare the rendered point relative to the new origin after navigation.
+export async function chooseSquare(page, mobile, x, y) {
+  const origin = await page.locator(".fp-world").boundingBox();
+  const snap = offset => Math.round(offset / 30) * 30 || 0;
+  const expected = [snap(x-origin.x),snap(y-origin.y)];
+  if (mobile) await page.touchscreen.tap(x,y); else await page.mouse.click(x,y);
+  return expected;
+}
+
+export async function checkSquare(marker, expected, log) {
+  const actual = await marker.evaluate(node => {
+    const point = node.closest(".fp-point").getBoundingClientRect();
+    const world = node.closest(".fp-world").getBoundingClientRect();
+    return [point.x-world.x,point.y-world.y];
+  });
+  assert.deepEqual(actual,expected);
+  log.push({placement:{expected,actual}});
+}
+
 // Continue from the last reference state. Input is dispatched in the
 // focused element, including shortcuts Chromium may reserve for its own UI.
 export async function interactions({page, go, width, height, log, rows, question, transcripts}) {
@@ -65,13 +85,14 @@ export async function interactions({page, go, width, height, log, rows, question
   await go(".fw-thread:visible .fw-place");
   const view = await page.locator(".fp-viewport").boundingBox();
   const xy = [view.x+view.width*.57,view.y+view.height*.34];
-  if (width < 760) await page.touchscreen.tap(...xy); else await page.mouse.click(...xy);
+  const square = await chooseSquare(page,width < 760,...xy);
   await selected.locator(".fw-place").filter({hasText:"Show on Field"}).waitFor();
   assert.equal(await message.inputValue(),"Unsent follow-up");
   await go(".fw-thread:visible .fw-place");
   const marker = page.locator(".fp-node[data-highlight=true]");
   await marker.waitFor();
   assert.ok((await marker.innerText()).includes(question));
+  await checkSquare(marker,square,log);
   await go(marker);
   await active(sessions[0]);
   await page.reload();
@@ -111,6 +132,7 @@ export async function interactions({page, go, width, height, log, rows, question
   await go(start);
   await page.locator('.field-starter [role="alert"]').waitFor();
   assert.equal(await prompt.inputValue(),"No send on close");
+  assert.equal(log.filter(e => e.start).length,3);
   await prompt.fill("Correction");
   assert.ok(await start.isEnabled());
   await go(field);
