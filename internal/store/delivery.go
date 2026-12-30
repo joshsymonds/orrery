@@ -88,6 +88,36 @@ func (instruction *DeliveryInstruction) check(ctx context.Context, queries *sqlc
 	if instruction == nil {
 		return nil
 	}
+	if err := instruction.checkPrompt(ctx, queries); err != nil || instruction.Repository == "" {
+		return err
+	}
+	row, err := queries.GetDelivery(ctx, instruction.Repository)
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		if instruction.RepositoryVersion == 0 {
+			return nil
+		}
+	case err != nil:
+		return fmt.Errorf("read repository defaults: %w", err)
+	case row.Version == instruction.RepositoryVersion:
+		return nil
+	}
+	return fmt.Errorf("%w: repository defaults changed before commit", ErrDeliveryConflict)
+}
+
+func (instruction *DeliveryInstruction) checkPrompt(ctx context.Context, queries *sqlcgen.Queries) error {
+	if instruction.AllowAbsent && instruction.Seq == 0 {
+		// An interrupt or withdrawn prompt also gives a zero sequence through
+		// designInstruction. Only a missing row preserves this snapshot.
+		_, err := queries.LatestDesignInstruction(ctx, instruction.Session)
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil
+		}
+		if err != nil {
+			return fmt.Errorf("read owner message: %w", err)
+		}
+		return fmt.Errorf("%w: owner instruction arrived before commit", ErrDeliveryConflict)
+	}
 	seq, _, err := designInstruction(ctx, queries, instruction.Session)
 	if err != nil {
 		return err
@@ -98,8 +128,8 @@ func (instruction *DeliveryInstruction) check(ctx context.Context, queries *sqlc
 	return nil
 }
 
-// SaveDeliveryDecision also checks the owner's instruction within the write
-// transaction, so an interrupt, withdrawal or newer prompt can supersede it.
+// SaveDeliveryDecision checks the owner's instruction and repository defaults
+// in the same transaction as the write.
 func (s *Store) SaveDeliveryDecision(
 	ctx context.Context,
 	record DeliveryRecord,
