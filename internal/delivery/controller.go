@@ -148,6 +148,7 @@ type state struct {
 	savedNotice    *v1.Notice // last notice addressed to the Director at load or commit
 	retiring       []string   // shelved ledgers whose claims must end before this save
 	operation      string
+	ownerPrompt    *store.DeliveryInstruction
 	observedSource *v1.ProjectEnvironment
 	publishProfile *profile
 	publishBranch  *v1.ProjectCheckout
@@ -325,7 +326,7 @@ func (c *Controller) commitSnapshot(
 			return fmt.Errorf("stage approved source: %w", err)
 		}
 	}
-	if err := c.db.SaveDeliveryVersion(ctx, row, history, outputs); err != nil {
+	if err := c.db.SaveDeliveryDecision(ctx, row, history, outputs, s.ownerPrompt); err != nil {
 		if s.publishProfile != nil {
 			err = errors.Join(err, c.recoverSource(context.WithoutCancel(ctx), s.publishProfile.Source))
 		}
@@ -335,6 +336,7 @@ func (c *Controller) commitSnapshot(
 	s.savedNotice = latestDirectorNotice(s.Design)
 	s.record.Outputs = record.Outputs
 	s.version++
+	s.ownerPrompt = nil
 	s.observedSource = nil
 	s.rowClosed = row.Closed
 	c.indexDirector(s)
@@ -743,7 +745,7 @@ func (c *Controller) inspect(
 	actor string,
 	req *v1.InspectRequest,
 ) (*connect.Response[v1.InspectResponse], error) {
-	if req.Part == "pressure" {
+	if req.Part == pressurePart {
 		return c.pressureView(ctx, actor, req)
 	}
 	l := c.gate(req.DesignId)
@@ -758,7 +760,7 @@ func (c *Controller) inspect(
 		if s.version == 0 {
 			return nil, refuse(connect.CodeNotFound, "unknown Design")
 		}
-		if req.Await || req.Part == attemptPart || req.Part == "batch" || req.Part == environmentPart {
+		if req.Await || req.Part == attemptPart || req.Part == batchPart || req.Part == environmentPart {
 			read := c.executionView
 			if req.Part == deliberationPart {
 				read = c.view

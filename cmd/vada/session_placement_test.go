@@ -24,6 +24,18 @@ func TestSessionPlacementTools(t *testing.T) {
 	if result.code == 0 || len(fake.take()) != 0 {
 		t.Fatal("session could initiate its own move")
 	}
+	result = runToolCommand(
+		t,
+		getenv,
+		daemon,
+		`{"id":"conversation","host":"b","operation":"once","ownerInstruction":"Move this chat to b"}`,
+		"session_move",
+	)
+	calls = fake.take()
+	if result.code != 0 || len(calls) != 1 || calls[0].path != enginev1connect.SessionPlacementMoveProcedure ||
+		calls[0].header.Get(protocol.HeaderSession) != "conversation" {
+		t.Fatalf("conversation move %+v %+v", result, calls)
+	}
 	delete(env, protocol.EnvSession)
 	result = runToolCommand(t, getenv, daemon, `{"id":"conversation","host":"b","operation":"once"}`, "session_move")
 	calls = fake.take()

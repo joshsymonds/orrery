@@ -352,6 +352,8 @@ service SessionPlacement {
 }
 
 message MoveRequest {
+  // Conversation only. Cite the latest verified owner message to move this session.
+  string owner_instruction = 100;
   string id = 1;
   string host = 2;
   string harness = 3;
