@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"os/exec"
@@ -299,6 +300,7 @@ func (d dropStart) Do(req *http.Request) (*http.Response, error) {
 // Its only control channel is a pair of pipes. See hooks.d.ts.
 type proofDriver struct {
 	cmd     *exec.Cmd
+	input   io.WriteCloser
 	send    *json.Encoder
 	receive *json.Decoder
 }
@@ -332,7 +334,7 @@ func openProofDriver(t *testing.T, p *deliveryProject, base string, ids map[stri
 			_ = cmd.Wait()
 		}
 	})
-	d := &proofDriver{cmd, json.NewEncoder(in), json.NewDecoder(out)}
+	d := &proofDriver{cmd, in, json.NewEncoder(in), json.NewDecoder(out)}
 	d.step(t, "open", fields{"base": base, "login": exampleLogin, "host": testHost, "dir": p.repo, "bindings": ids})
 	return d
 }
@@ -347,6 +349,11 @@ func (d *proofDriver) step(t *testing.T, stage string, params fields) proofRecei
 	params["stage"] = stage
 	if err := d.send.Encode(params); err != nil {
 		t.Fatal(err)
+	}
+	if stage == "close" {
+		if err := d.input.Close(); err != nil {
+			t.Fatal(err)
+		}
 	}
 	var r proofReceipt
 	if err := d.receive.Decode(&r); err != nil {
