@@ -828,3 +828,24 @@ func TestLedgerSettlementReplayAfterRetry(t *testing.T) {
 	}
 	w.wrote("A")
 }
+
+func TestLedgerRetriesAfterRestorationSettles(t *testing.T) {
+	w := newWorld(t)
+	one := w.guardedSwitch(service("controller"))
+	one.Apply.Binding.Repeatable = true
+	w.propose(one)
+	w.crashes("before the receipt")
+	first := w.ledger().Transitions[0].Attempts[0].Execution
+	ended := w.runs[first]
+	ended.Recovered = &rollout.Recovered{Outcome: rollout.RestorationPending, Detail: "restoration supervisor"}
+	w.runs[first], w.keeps = ended, true
+	w.held["service:controller"] = "v1"
+	w.advance()
+	w.stopped("switch", rollout.Unknown, "supervisor")
+	w.mustDecide("switch", rollout.Decision{ID: "ended", Settled: "supervisor-ended"})
+	w.wrote("switch")
+	w.mustDecide("switch", rollout.Decision{ID: "again"})
+	w.advance()
+	w.done("switch")
+	w.wrote("switch", "switch")
+}

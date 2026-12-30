@@ -814,8 +814,17 @@ func (s *state) settles(l *rollout.Ledger, d *v1.RolloutDecision) error {
 	if p == nil || len(p.Attempts) == 0 {
 		return invalid("no command of transition " + d.Transition + " was dispatched")
 	}
+	a := p.Attempts[len(p.Attempts)-1]
+	after := a.At.UnixMilli()
+	if done := a.Recovered; done != nil && done.Outcome == rollout.RestorationPending {
+		// Both the host's write and the controller learning of it must precede the evidence.
+		after = max(after, done.At.UnixMilli())
+		if p.Stop != nil {
+			after = max(after, p.Stop.At.UnixMilli())
+		}
+	}
 	for _, o := range s.Observations {
-		if o.Id == d.Settled && o.UnixMillis > p.Attempts[len(p.Attempts)-1].At.UnixMilli() {
+		if o.Id == d.Settled && o.UnixMillis > after {
 			return nil
 		}
 	}

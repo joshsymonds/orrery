@@ -93,7 +93,7 @@ type Dispatch struct {
 // Recovered is what a host did while the controller was away.
 type Recovered struct {
 	// Outcome is Healthy when nothing was wrong, NotApplied when the earlier state was restored, Failed when the
-	// restoration failed, and Unknown when somebody has to intervene.
+	// restoration failed, RestorationPending while a supervisor may still write, and Unknown for other doubts.
 	Outcome Outcome   `json:"outcome"`
 	Detail  string    `json:"detail"`
 	At      time.Time `json:"at"`
@@ -491,6 +491,9 @@ func (p *Progress) outstanding() *Dispatch {
 func (p *Progress) acted(a *Dispatch) bool {
 	switch done := a.Recovered; {
 	case done == nil || done.Outcome == Healthy:
+		return false
+	case done.Outcome == RestorationPending && a.Settled != "":
+		// The host retains the initial warning. Settlement and fresh reads now govern retries.
 		return false
 	case done.Outcome != Unknown || !a.Judged:
 		return true

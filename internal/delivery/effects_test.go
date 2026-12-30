@@ -1380,3 +1380,25 @@ func TestGuardedReleaseEndsWithItsDesign(t *testing.T) {
 		t.Fatalf("the result of the write was lost: %v", one)
 	}
 }
+
+func TestGuardedRestorationNeedsFreshEvidence(t *testing.T) {
+	t.Parallel()
+	s := state{Design: &v1.Design{Observations: []*v1.Observation{
+		{Id: "old", UnixMillis: 200},
+		{Id: "same", UnixMillis: 300},
+		{Id: "after", UnixMillis: 301},
+	}}}
+	l := rollout.Ledger{Transitions: []rollout.Progress{{
+		Transition: rollout.Transition{ID: "deploy"},
+		Attempts: []rollout.Dispatch{{
+			At:        time.UnixMilli(100),
+			Recovered: &rollout.Recovered{Outcome: rollout.RestorationPending, At: time.UnixMilli(300)},
+		}},
+	}}}
+	for _, id := range []string{"old", "same", "after"} {
+		err := s.settles(&l, &v1.RolloutDecision{Transition: "deploy", Settled: id})
+		if (err == nil) != (id == "after") {
+			t.Errorf("evidence %q for a restoration: %v", id, err)
+		}
+	}
+}

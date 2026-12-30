@@ -541,7 +541,8 @@ func (p *Progress) checkReceipts(now time.Time) {
 
 // missing decides about a command whose effects are not all there, while nothing else has changed them.
 func (r *pass) missing(ctx context.Context, p *Progress, a *Dispatch, left string) error {
-	if a.ExitCode == 0 && r.waits(p, a) {
+	// Settlement already established that no later effect can appear.
+	if a.ExitCode == 0 && a.Settled == "" && r.waits(p, a) {
 		return r.wait(ctx, p, Wait{Reason: "waits for " + left, Until: r.now().Add(p.Transition.pause())})
 	}
 	if why := p.unread(); why != "" && r.now().Before(a.ReadBy) {
