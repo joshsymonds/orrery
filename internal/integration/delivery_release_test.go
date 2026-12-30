@@ -287,13 +287,16 @@ func TestReleaseOfSignedSource(t *testing.T) {
 		t.Fatalf("no alert warns of the pin: %v", alerts)
 	}
 
+	// The stopped transition is visible before the successor receives its
+	// prompt. Crash with that Shipper attached so the unpin must use the
+	// same live session after restart, with no duplicate publication.
+	shipper = p.carriesOn(t, batch.Id)
 	killVadad(t, daemon)
 	p.source.elsewhere(t, p.source.config, "host.nix", "{ }\n")
 	daemon = p.startVadad(t, true)
 	p.await(t, batch.Id, stopped)
 	wantRemotes(2)
 
-	shipper = p.carriesOn(t, batch.Id)
 	shipper.act(t, "propose-unpin", "transition", p.repins(
 		"unpin", "unpin", "restore", signed, p.previous, fields{"restores": "pin"}, "The canary failed"))
 	p.await(t, batch.Id, func(d *v1.Design) bool { return operations(d)["unpin"] == "waiting" })
