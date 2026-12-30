@@ -52,6 +52,18 @@ def run(binary, *args):
         for path in sorted((ROOT / "internal/node").glob("*.go")):
             if path.is_file():
                 key.update(os.fsencode(path.name) + b"\0" + hashlib.sha256(path.read_bytes()).digest())
+    # TestWatchIdleReply builds the fleet helper outside the test binary.
+    # Include its local Go dependencies without invalidating delivery for
+    # unrelated production edits. Non-Go inputs already enter via fixtures.
+    if package == "internal/delivery":
+        dirs = subprocess.check_output(
+            ["go", "list", "-deps", "-f", "{{if and .Module .Module.Main}}{{.Dir}}{{end}}",
+             "./scripts/delivery/fleet"], cwd=ROOT, text=True,
+        )
+        for directory in sorted(dirs.splitlines()):
+            for path in sorted(Path(directory).glob("*.go")):
+                if path.is_file() and not path.name.endswith("_test.go"):
+                    key.update(os.fsencode(path.relative_to(ROOT)) + b"\0" + hashlib.sha256(path.read_bytes()).digest())
     for arg in args:
         # The runner always writes artifacts to the same checkout-relative
         # directory. Only its absolute prefix changes between scheduled runs.

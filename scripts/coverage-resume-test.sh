@@ -35,6 +35,14 @@ func TestAnswer(t *testing.T) {
 }
 GO
 done
+# Like TestWatchIdleReply, the delivery test depends on a separately built
+# fleet helper. Changing the helper does not change the delivery test binary.
+mkdir -p scripts/delivery/fleet internal/redact
+echo 'package redact
+const Value = "first"' >internal/redact/marker.go
+echo 'package main
+import "example.org/fixture/internal/redact"
+const marker = "original" + redact.Value' >scripts/delivery/fleet/watch.go
 sed -i 's/!= 42/!= 0/' internal/integration/value_test.go
 git add .
 git -c user.name=Test -c user.email=test@example.org commit -qm initial
@@ -88,6 +96,13 @@ sort coverage.out | cmp - "$work/resumed"
     run all 1 "$all"
     cd "$work/repo"
     run resume 0 delivery
+    git clone -q "$work/repo" "$work/third"
+    cd "$work/third"
+    sed -i 's/original/revised/' scripts/delivery/fleet/watch.go
+    run resume 0 'delivery integration'
+    grep -q 'packages run=2 reused=1' "$work/output"
+    sed -i 's/first/next/' internal/redact/marker.go
+    run resume 0 'delivery integration'
     export VADA_WORKSPACE_CACHE_KEY="$(printf 'b%.0s' {1..64})"
     run resume 0 "$all"
 )
