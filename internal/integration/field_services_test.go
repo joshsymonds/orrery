@@ -59,6 +59,10 @@ func TestFieldDirectorRecipient(t *testing.T) {
 		t.Fatalf("wrong thread: %v %v", stream.Msg(), stream.Err())
 	}
 	const question = "Why did we choose JSON for lists?"
+	promptCount := func(peer *deliveryPeer) int {
+		return promptsStoredWith(t, p.historyOf(t, peer.Session), "")
+	}
+	beforeFirst, beforeSecond := promptCount(first), promptCount(second)
 	inbox := api.NewInboxClient(&http.Client{}, base)
 	_, err = inbox.Send(t.Context(), guardedRequest(&v1.InboxSendRequest{Message: &v1.ClientMessage{
 		Id:        "ask-about-lists",
@@ -70,6 +74,10 @@ func TestFieldDirectorRecipient(t *testing.T) {
 	}
 	if got := second.run(t, fields{"notice": true}, true); !strings.Contains(got, question) {
 		t.Fatal(got)
+	}
+	firstDelta, secondDelta := promptCount(first)-beforeFirst, promptCount(second)-beforeSecond
+	if firstDelta != 0 || secondDelta != 1 {
+		t.Fatalf("new prompts for list and lists = (%d, %d), want (0, 1)", firstDelta, secondDelta)
 	}
 }
 
