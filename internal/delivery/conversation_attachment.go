@@ -100,7 +100,7 @@ func explicitHandoff(words, id, actor string) bool {
 	}
 	// A follow-up such as "send the receipt to this chat" has its own destination.
 	for clause := range strings.SplitSeq(text, ";") {
-		if strings.Contains(clause, " _ ") && handoffToCaller(clause, actor) {
+		if handoffToCaller(clause, actor) {
 			return true
 		}
 	}
@@ -121,10 +121,13 @@ func handoffText(words, id string) string {
 			}
 		}
 		// Preserve clause boundaries without splitting dotted Design IDs.
-		if tokens[i] == "and" {
+		switch {
+		case tokens[i] == "and", tokens[i] == "then":
 			tokens[i] = ";"
-		} else if token != id && strings.TrimRight(token, ".!;") != token {
+		case token != id && strings.TrimRight(token, ".!;") != token:
 			tokens[i] += " ;"
+		case strings.HasSuffix(token, ","):
+			tokens[i] += " ,"
 		}
 	}
 	return " " + strings.Join(tokens, " ") + " "
@@ -132,30 +135,66 @@ func handoffText(words, id string) string {
 
 func handoffToCaller(clause, actor string) bool {
 	for _, verb := range []string{"attach", "transfer", "hand off", "handoff", "take over"} {
-		if _, rest, ok := strings.Cut(clause, " "+verb+" "); ok {
-			return localDestination(" "+rest, actor)
+		before, rest, ok := strings.Cut(clause, " "+verb+" ")
+		if !ok {
+			continue
 		}
+		address := handoffAddress(before, rest)
+		local := false
+		for _, ref := range []string{"here", "this conversation", "this chat", "this session", actor} {
+			// The source can precede the verb or follow the address.
+			if strings.Contains(clause, " from "+ref+" ") {
+				return false
+			}
+			local = local || strings.HasPrefix(address, ref+" ")
+		}
+		return local
 	}
 	return false
 }
 
-// An explicit destination takes precedence over incidental location words.
-// Without one, accept local forms such as "take over here" or "attach _ in this chat".
-func localDestination(rest, actor string) bool {
-	rest = strings.ReplaceAll(rest, " into ", " to ")
-	_, destination, directed := strings.Cut(rest, " to ")
-	local := strings.HasPrefix(rest, " here ") || strings.Contains(rest, " _ here ") ||
-		strings.Contains(rest, " as director here ")
-	addressed := false
-	for _, ref := range []string{"here", "this conversation", "this chat", "this session", actor} {
-		if strings.Contains(rest, " from "+ref+" ") {
-			return false
+// Match the Design as the object of the handoff. A receipt for a Design
+// can also be transferred, with a destination of its own.
+func handoffDirection(before, rest string) string {
+	rest = strings.ReplaceAll(" "+rest, " into ", " to ")
+	rest = strings.ReplaceAll(rest, " , to ", " to ")
+	// A comma can introduce a separate action with its own address.
+	action, _, _ := strings.Cut(rest, " ,")
+	object, direction, named := strings.Cut(action+" ", " _ ")
+	if named {
+		switch strings.TrimSpace(object) {
+		case "", "design", "the design":
+			return direction
 		}
-		addressed = addressed || strings.HasPrefix(destination, ref+" ")
-		local = local || strings.Contains(rest, " in "+ref+" ")
+	} else if strings.Contains(before+" ", " _ ") {
+		// "For Design list, take over here" or "Design list, transfer it ...".
+		return strings.TrimPrefix(strings.TrimSpace(action)+" ", "it ")
 	}
+	return ""
+}
+
+func handoffAddress(before, rest string) string {
+	direction := strings.TrimPrefix(handoffDirection(before, rest), "as director ")
+	source, address, directed := strings.Cut(" "+direction, " to ")
 	if directed {
-		return addressed && !strings.Contains(destination, " to ")
+		if strings.Contains(" "+address, " to ") || source != "" && !handoffSource(source) {
+			return ""
+		}
+		return address
 	}
-	return local
+	if in, ok := strings.CutPrefix(direction, "in "); ok {
+		return in
+	}
+	if strings.HasPrefix(direction, "here ") {
+		return "here "
+	}
+	return ""
+}
+
+// A "from ... to ..." pair must end the source at a name or a session
+// reference. Don't skip intervening text such as "with a copy to ...".
+func handoffSource(source string) bool {
+	name, ok := strings.CutPrefix(source, " from ")
+	return ok && name != "" && (!strings.Contains(name, " ") || strings.HasSuffix(name, " chat") ||
+		strings.HasSuffix(name, " conversation") || strings.HasSuffix(name, " session") || strings.HasSuffix(name, " one"))
 }

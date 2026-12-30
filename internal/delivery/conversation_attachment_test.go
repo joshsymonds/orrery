@@ -165,16 +165,21 @@ func TestConversationControlUnstartedHandoff(t *testing.T) {
 	}
 	read := connect.NewRequest(&v1.ReadDesignRequest{DesignId: s.id, Part: handoffPart})
 	read.Header().Set(protocol.HeaderSession, controlSession)
-	away := transfer("away", "Transfer Design list from this chat to the other one.")
-	if _, err = f.ReadDesign(ctx, read); connect.CodeOf(err) != connect.CodePermissionDenied {
-		t.Error("outgoing transfer exposed the handoff view", err)
+	deny := func(op, words string) {
+		t.Helper()
+		away := transfer(op, words)
+		if _, err := f.ReadDesign(ctx, read); connect.CodeOf(err) != connect.CodePermissionDenied {
+			t.Error("outgoing transfer exposed the handoff view", words, err)
+		}
+		if _, err := f.Control(ctx, away); connect.CodeOf(err) != connect.CodePermissionDenied {
+			t.Error("outgoing transfer authorized the caller", words, err)
+		}
+		if after, e := f.load(ctx, s.id); e != nil || !after.unbound() || after.version != s.version {
+			t.Fatal("outgoing transfer changed the Design", words, e)
+		}
 	}
-	if _, err = f.Control(ctx, away); connect.CodeOf(err) != connect.CodePermissionDenied {
-		t.Error("outgoing transfer authorized the caller", err)
-	}
-	if after, e := f.load(ctx, s.id); e != nil || !after.unbound() || after.version != s.version {
-		t.Fatal("outgoing transfer changed the Design", e)
-	}
+	deny("away", "Transfer Design list from this chat to the other one.")
+	deny("receipt", "From this conversation, transfer Design list elsewhere, then send the receipt to this chat.")
 	r := transfer("handoff", "Transfer Design list from the other one to this chat, please.")
 	if _, err = f.ReadDesign(ctx, read); err != nil {
 		t.Fatal(err)
@@ -220,6 +225,14 @@ func TestHandoffNamesOneDesign(t *testing.T) {
 		"Transfer Design list to the other one. Report back here.",
 		"Transfer Design list elsewhere. Send the receipt to this chat.",
 		"Transfer Design list elsewhere and send the receipt to this session.",
+		"Transfer Design list elsewhere, then send the receipt to this chat.",
+		"Transfer Design list elsewhere, send the receipt to this chat.",
+		"Transfer Design list elsewhere then post the result in this conversation.",
+		"Transfer Design list elsewhere with a copy to this session.",
+		"Transfer Design list from my old chat elsewhere with a copy to this session.",
+		"Transfer Design list here, to the other session.",
+		"Transfer the receipt for Design list to this chat.",
+		"Attach a copy of Design list to this conversation.",
 		"Inspect Design list. Transfer other to this conversation.",
 		"Inspect Design list. Transfer _ to this conversation.",
 	} {
@@ -227,22 +240,36 @@ func TestHandoffNamesOneDesign(t *testing.T) {
 			t.Error("ambiguous target", words)
 		}
 	}
-	if !explicitHandoff("For Design list, please take over here.", "list", controlSession) {
-		t.Error("named handoff must not depend on word order")
-	}
-	if !explicitHandoff("Transfer Design list to this chat. Send the receipt to my phone.", "list", controlSession) {
-		t.Error("a separate destination for the receipt changed the handoff")
+	for _, words := range []string{
+		"For Design list, please take over here.",
+		"Design list, please transfer it to this conversation.",
+		"Please attach the Design list to this chat.",
+		"Transfer Design list to this chat. Send the receipt to my phone.",
+		"Transfer Design list to this chat, then send the receipt to my phone.",
+	} {
+		if !explicitHandoff(words, "list", controlSession) {
+			t.Error("refused named handoff", words)
+		}
 	}
 }
 
 func TestHandoffDirection(t *testing.T) {
 	t.Parallel()
 	for _, ref := range []string{"here", "this chat", "this conversation", "this session", controlSession} {
+		if explicitHandoff("Transfer Design list here, from "+ref+".", "list", controlSession) {
+			t.Error("ignored conflicting source after destination", ref)
+		}
+		if explicitHandoff("From "+ref+", transfer Design list to this chat.", "list", controlSession) {
+			t.Error("ignored conflicting source before verb", ref)
+		}
 		if explicitHandoff("Transfer Design list from "+ref+" to the other one.", "list", controlSession) {
 			t.Error("accepted source as destination", ref)
 		}
 		if !explicitHandoff("Please transfer Design list from the other one to "+ref+".", "list", controlSession) {
 			t.Error("refused destination", ref)
+		}
+		if !explicitHandoff("From my old chat, transfer Design list, to "+ref+", please.", "list", controlSession) {
+			t.Error("refused destination after comma", ref)
 		}
 	}
 }
