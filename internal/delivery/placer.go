@@ -321,6 +321,26 @@ func (c *Controller) abandoned(ctx context.Context, dir string, designs map[stri
 
 // placeRound plans the whole queue once and starts what it admitted. It returns when time alone calls for another.
 func (c *Controller) placeRound(ctx context.Context) (time.Duration, error) {
+	// Standalone ledger simulations have no controller membership store.
+	if c.db == nil {
+		return c.placeVerified(ctx)
+	}
+	r, _, err := c.roster(ctx)
+	if err != nil {
+		return 0, err
+	}
+	if len(r.Machines) == 0 {
+		return c.placeVerified(ctx)
+	}
+	if failure := c.reconcileMachines(ctx); failure != nil {
+		return 0, failure
+	}
+	// Provider inventory may change without a connected machine or a queue event.
+	next, err := c.placeVerified(ctx)
+	return sooner(next, observeEvery), err
+}
+
+func (c *Controller) placeVerified(ctx context.Context) (time.Duration, error) {
 	snap, err := c.ledger.Pending(ctx, c.placing.closed)
 	if err != nil {
 		return 0, fmt.Errorf("read fleet: %w", err)
@@ -580,6 +600,13 @@ func (c *Controller) observeHost(ctx context.Context, host string) error {
 	now, failure := c.sample(ctx, host, "")
 	if failure != nil {
 		return failure
+	}
+	if member.Rule != "" {
+		target := member.Target
+		target.Boot = now.Boot
+		if !c.machineCurrent(ctx, host, target) {
+			return fmt.Errorf("unverified machine %s", host)
+		}
 	}
 	if now.Root != member.Target.Root {
 		return fmt.Errorf("%s was rebuilt; enroll it again", host)

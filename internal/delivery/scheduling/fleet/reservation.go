@@ -281,7 +281,13 @@ func (l *Ledger) snapshot(ctx context.Context, history bool, closed map[string]b
 	}
 	now := l.now()
 	out := Snapshot{
-		Version: rec.version, Epoch: s.Epoch, At: now, PlacementOff: s.PlacementOff, Offer: s.Offer, Totals: s.Totals,
+		ProjectLimits: s.ProjectLimits,
+		Version:       rec.version,
+		Epoch:         s.Epoch,
+		At:            now,
+		PlacementOff:  s.PlacementOff,
+		Offer:         s.Offer,
+		Totals:        s.Totals,
 	}
 	for _, id := range s.hostIDs() {
 		if until := s.Hosts[id].Owner.ReservedUntil; !until.IsZero() &&
@@ -362,7 +368,7 @@ func (s *state) status(p Policy, m *member, now time.Time) HostStatus {
 	st := HostStatus{
 		Owner: m.Owner,
 		Host:  m.Host, Boot: m.Boot, SeenAt: m.SeenAt, Fresh: m.fresh(p, now), Draining: m.Draining, DrainBy: m.DrainBy,
-		Unmanaged: m.Unmanaged, SpentMicros: s.Spent[m.Host.ID],
+		Unmanaged: m.Unmanaged, SpentMicros: s.Spent[m.Host.account()],
 	}
 	if !now.Before(st.Owner.ReservedUntil) {
 		st.Owner.ReservedUntil = time.Time{}
@@ -371,10 +377,14 @@ func (s *state) status(p Policy, m *member, now time.Time) HostStatus {
 	for _, r := range live {
 		st.Held = st.Held.plus(r.charge())
 		st.OverrunMilliCPU += r.Overrun
-		st.CommittedMicros = addCost(st.CommittedMicros, r.CeilingMicros)
+	}
+	for _, r := range s.Live {
+		if r.account() == m.Host.account() {
+			st.CommittedMicros = addCost(st.CommittedMicros, r.CeilingMicros)
+		}
 	}
 	for _, r := range s.Unanswered {
-		if r.Host == m.Host.ID {
+		if r.account() == m.Host.account() {
 			st.CommittedMicros = addCost(st.CommittedMicros, r.CeilingMicros)
 		}
 	}
@@ -427,7 +437,7 @@ func (s *state) resolveDispatch(t Ticket, at time.Time) (Reservation, error) {
 		s.Totals.Launches++
 		s.Totals.QueueTime += r.StartedAt.Sub(r.Request.Submitted)
 		s.Totals.CostMicros = addCost(s.Totals.CostMicros, r.CostMicros)
-		s.Spent[r.Host] = addCost(s.Spent[r.Host], r.CostMicros)
+		s.chargeHost(held, r.CostMicros)
 		if b := s.Budgets[r.Request.Budget]; b != nil {
 			b.Spent = addCost(b.Spent, r.CostMicros)
 		}

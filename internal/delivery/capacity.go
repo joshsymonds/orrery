@@ -168,9 +168,14 @@ func busyTime(fsys fs.FS) (time.Duration, error) {
 }
 
 func usedMemory(fsys fs.FS) (int64, error) {
+	total, available, err := memoryCapacity(fsys)
+	return total - available, err
+}
+
+func memoryCapacity(fsys fs.FS) (int64, int64, error) {
 	data, err := fs.ReadFile(fsys, "proc/meminfo")
 	if err != nil {
-		return 0, fmt.Errorf("read memory use: %w", err)
+		return 0, 0, fmt.Errorf("read memory use: %w", err)
 	}
 	values := map[string]int64{}
 	for line := range strings.Lines(string(data)) {
@@ -184,9 +189,9 @@ func usedMemory(fsys fs.FS) (int64, error) {
 		}
 	}
 	if values["MemTotal"] == 0 || values["MemAvailable"] > values["MemTotal"] {
-		return 0, errors.New("proc/meminfo does not say how much memory is available")
+		return 0, 0, errors.New("proc/meminfo does not say how much memory is available")
 	}
-	return values["MemTotal"] - values["MemAvailable"], nil
+	return values["MemTotal"], values["MemAvailable"], nil
 }
 
 const kibibyte = 1024
