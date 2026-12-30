@@ -86,15 +86,23 @@ func (legacySharing) Approve(_ context.Context, r reuse.Request) (reuse.Grant, e
 	return reuse.Grant{Approved: true, Boundary: r.Inputs.Repository, Version: "opt-in/1", MaxAge: keepResults}, nil
 }
 
-func TestSharedLegacyPairAcrossRestart(t *testing.T) {
-	f := scheduledPair(t, &v1.SchedulingPolicy{Hosts: []*v1.HostGrant{{Host: "local"}}})
-	ctx, s := t.Context(), f.state(t)
+// A concurrently starting process can briefly inherit the lease. Use the
+// controller's normal reopen path with the earlier approval policy.
+func (f *captureFixture) openLegacySharing(t *testing.T) {
+	t.Helper()
+	ctx := t.Context()
 	f.closeSharing(ctx)
 	store, err := f.awaitStore(ctx, filepath.Join(f.root, "results"), legacySharing{sharing{f.Controller}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	f.shared = store
+}
+
+func TestSharedLegacyPairAcrossRestart(t *testing.T) {
+	f := scheduledPair(t, &v1.SchedulingPolicy{Hosts: []*v1.HostGrant{{Host: "local"}}})
+	ctx, s := t.Context(), f.state(t)
+	f.openLegacySharing(t)
 	p, err := f.approvedProfile(s.Environment.Version)
 	if err != nil {
 		t.Fatal(err)
