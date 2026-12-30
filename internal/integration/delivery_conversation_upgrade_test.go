@@ -110,7 +110,7 @@ func (f *probeFleet) upgradeController(t *testing.T) {
 
 func (f *probeFleet) admitUpgrade(t *testing.T, ship *deliveryPeer, target string) {
 	t.Helper()
-	ship.act(
+	ship.upgradeAction(
 		t,
 		"resolve",
 		"audience",
@@ -118,7 +118,14 @@ func (f *probeFleet) admitUpgrade(t *testing.T, ship *deliveryPeer, target strin
 			"source": "disposable installation"},
 	)
 	ship.notice(t, "Release admitted")
-	f.await(t, ship.design, func(d *v1.Design) bool { return len(d.Releases) > 0 && d.Releases[0].Batch != "" })
+	if releases := f.design(t, ship.design).Releases; len(releases) != 1 || releases[0].Batch == "" {
+		t.Fatal("admission notice without a bound batch", releases)
+	}
+}
+
+func (ship *deliveryPeer) upgradeAction(t *testing.T, id, action string, input fields) {
+	t.Helper()
+	ship.run(t, fields{"mcp": "delivery_act", "input": ship.action(id, action, input)["input"]}, true)
 }
 
 func upgradeCapture(
@@ -128,15 +135,15 @@ func upgradeCapture(
 	read bool,
 	script string,
 	args ...string,
-) *v1.ActResponse {
+) *v1.RunCommandResponse {
 	t.Helper()
-	r := ship.act(
-		t,
-		id,
-		"capture",
-		fields{"argv": append([]string{"sh", "-ec", script, "upgrade"}, args...), "readback": read},
-	)
-	if o := r.Observation; o == nil || o.ExitCode == nil || *o.ExitCode != 0 {
+	r := ship.runMCPCommand(t, fields{
+		"operationId": id,
+		"argv":        append([]string{"sh", "-ec", script, "upgrade"}, args...),
+		"readback":    read,
+		"await":       true,
+	})
+	if r.OperationId != id || r.Attempt == nil || r.Observation == nil || r.ExitCode == nil || *r.ExitCode != 0 {
 		t.Fatal(id, r)
 	}
 	return r
@@ -144,7 +151,7 @@ func upgradeCapture(
 
 func confirmUpgrade(t *testing.T, ship *deliveryPeer, target, observation string) {
 	t.Helper()
-	ship.act(t, "confirm", "confirm", fields{"destination": target, "observation": observation,
+	ship.upgradeAction(t, "confirm", "confirm", fields{"destination": target, "observation": observation,
 		"explanation": "Read back the exact installed build", "health": "healthy"})
 }
 
@@ -227,8 +234,9 @@ func (f *probeFleet) rolloutList(t *testing.T, ship *deliveryPeer, rev string) {
 		!slices.Contains(s.Scope.Members[0].Awaits, "fixed") || len(s.Scope.Outstanding) == 0 {
 		t.Fatal("interruption dropped the outstanding destination", s)
 	}
-	upgradeCapture(t, ship, "push", false, push, remote, writes)
-	if f.lines(t, "writes") != 1 || f.git(t, "--git-dir", remote, "rev-parse", "main") != rev {
+	replay := upgradeCapture(t, ship, "push", false, push, remote, writes)
+	if replay.Observation.Id != r.Observation.Id || f.lines(t, "writes") != 1 ||
+		f.git(t, "--git-dir", remote, "rev-parse", "main") != rev {
 		t.Fatal("repeated or incorrect push")
 	}
 	upgradeCapture(t, ship, "activate", false, `git clone -q "$1" "$2"`, remote, f.target)
