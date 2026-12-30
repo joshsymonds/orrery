@@ -19,6 +19,7 @@ interface Gesture {
 export function useCamera(scope: string, project: string, picking: boolean) {
   const viewport = useRef<HTMLDivElement>(null);
   const gesture = useRef<Gesture>();
+  const layout = useRef<{ width: number; height: number }>();
   const [size, setSize] = useState({ width: 0, height: 0 });
   const [camera, setCamera] = useState(() => readCamera(scope, project));
   const [hover, setHover] = useState<Square>();
@@ -32,7 +33,11 @@ export function useCamera(scope: string, project: string, picking: boolean) {
     const el = viewport.current!;
     function measure() {
       reset();
-      setSize({ width: el.clientWidth, height: el.clientHeight });
+      const next = { width: el.clientWidth, height: el.clientHeight };
+      // Choose the contact arrangement at first layout. Resizing changes
+      // the visible area of the world, never the contacts' coordinates.
+      if (next.width && next.height) layout.current ??= next;
+      setSize(next);
     }
     measure();
     const observer = new ResizeObserver(measure);
@@ -56,6 +61,8 @@ export function useCamera(scope: string, project: string, picking: boolean) {
     const dx = e.clientX - drag.start.x;
     const dy = e.clientY - drag.start.y;
     if (!drag.moved && Math.hypot(dx, dy) < 6) return;
+    // Keep receiving moves if the originating marker goes off screen.
+    if (!drag.moved && drag.button && e.type === "pointermove") e.currentTarget.setPointerCapture(e.pointerId);
     drag.moved = true;
     const next = { x: drag.camera.x - dx, y: drag.camera.y - dy };
     setCamera(next);
@@ -90,7 +97,8 @@ export function useCamera(scope: string, project: string, picking: boolean) {
       drag.released = true;
       if (next) saveCamera(scope, project, next);
     },
-    onLostPointerCapture() {
+    onLostPointerCapture(e: Pointer) {
+      if (e.currentTarget.hasPointerCapture(e.pointerId)) return;
       if (!gesture.current?.released) reset();
     },
     onPointerCancel: reset,
@@ -112,5 +120,5 @@ export function useCamera(scope: string, project: string, picking: boolean) {
   }
 
   const origin = { x: size.width / 2 - camera.x, y: size.height / 2 - camera.y };
-  return { viewport, size, camera, center, handlers, tap, origin, hover };
+  return { viewport, size, layout: layout.current ?? size, camera, center, handlers, tap, origin, hover };
 }

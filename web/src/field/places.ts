@@ -1,4 +1,4 @@
-import { useEffect, useState } from "preact/hooks";
+import { useLayoutEffect, useState } from "preact/hooks";
 import { pitch } from "./grid";
 import type { FieldTarget, Square } from "./types";
 
@@ -7,7 +7,8 @@ const cameraKey = (scope: string, project: string) => JSON.stringify(["vada.fiel
 export function readCamera(scope: string, project: string): Square {
   try {
     const p = scope && project && JSON.parse(window.localStorage.getItem(cameraKey(scope, project)) ?? "null");
-    if (Number.isFinite(p?.x) && Number.isFinite(p?.y)) return { x: p.x, y: p.y };
+    if (Math.abs(p?.x) <= Number.MAX_SAFE_INTEGER && Math.abs(p?.y) <= Number.MAX_SAFE_INTEGER &&
+        Number.isFinite(p.x) && Number.isFinite(p.y)) return { x: p.x, y: p.y };
   } catch { /* A damaged or disabled profile starts at the origin. */ }
   return { x: 0, y: 0 };
 }
@@ -97,10 +98,13 @@ export async function placeSession(
     return "unavailable";
   }
   const name = topic(scope, projectId);
-  window.dispatchEvent(new Event(name));
-  const channel = subscribe(name);
+  // Broadcast from the listening channel itself so it cannot receive its own
+  // update. A write with no mounted view still needs to notify other windows.
+  const watch = watches.get(name);
+  watch?.refresh();
+  const channel = watch?.channel ?? subscribe(name);
   channel?.postMessage(null);
-  channel?.close();
+  if (!watch?.channel) channel?.close();
   return result;
 }
 
@@ -120,31 +124,60 @@ async function readPlaces(scope: string, project: string) {
 
 const empty: ReadonlyMap<string, Square> = new Map();
 
-export function useFieldPlaces(scope: string, projectId: string): ReadonlyMap<string, Square> {
-  const name = topic(scope, projectId);
-  const [snapshot, set] = useState({ name: "", places: empty });
-  useEffect(() => {
-    if (!scope || !projectId) return;
-    let version = 0;
-    const refresh = () => {
-      const start = ++version;
-      readPlaces(scope, projectId).then(places => {
-        if (start === version) set({ name, places });
-      }).catch(() => { /* Keep the last good snapshot. Writes report failure to the caller. */ });
-    };
-    const channel = subscribe(name);
-    if (channel) channel.onmessage = refresh;
-    window.addEventListener(name, refresh);
-    window.addEventListener("focus", refresh);
-    window.addEventListener("pageshow", refresh);
-    refresh();
+// Keep one live snapshot for the workspace and its mounted board. Stop watching
+// (and discard the data) as soon as the last consumer leaves this project.
+interface Snapshot {
+  name: string;
+  places: ReadonlyMap<string, Square>;
+  state: "loading" | "ready" | "failed";
+}
+const pending: Snapshot = { name: "", places: empty, state: "loading" };
+const watches = new Map<string, ReturnType<typeof watchPlaces>>();
+
+function watchPlaces(name: string, scope: string, projectId: string) {
+  const listeners = new Set<(snapshot: Snapshot) => void>();
+  let snapshot = pending;
+  let version = 0;
+  const refresh = () => {
+    const start = ++version;
+    readPlaces(scope, projectId).catch(() => undefined).then(places => {
+      if (start !== version) return;
+      snapshot = places ? { name, places, state: "ready" } : { name, places: snapshot.places, state: "failed" };
+      for (const update of listeners) update(snapshot);
+    });
+  };
+  const channel = subscribe(name);
+  if (channel) channel.onmessage = refresh;
+  window.addEventListener("focus", refresh);
+  window.addEventListener("pageshow", refresh);
+  refresh();
+  function listen(update: (snapshot: Snapshot) => void) {
+    listeners.add(update);
+    update(snapshot);
     return () => {
-      version++;
+      listeners.delete(update);
+      if (listeners.size) return;
+      watches.delete(name);
       channel?.close();
-      window.removeEventListener(name, refresh);
       window.removeEventListener("focus", refresh);
       window.removeEventListener("pageshow", refresh);
     };
+  }
+  return { listen, refresh, channel };
+}
+
+export function usePlacementSnapshot(scope: string, projectId: string) {
+  const name = topic(scope, projectId);
+  const [snapshot, set] = useState(pending);
+  useLayoutEffect(() => {
+    if (!scope || !projectId) return;
+    const watch = watches.get(name) ?? watchPlaces(name, scope, projectId);
+    watches.set(name, watch);
+    return watch.listen(set);
   }, [scope, projectId]);
-  return snapshot.name === name ? snapshot.places : empty;
+  return snapshot.name === name ? snapshot : pending;
+}
+
+export function useFieldPlaces(scope: string, projectId: string): ReadonlyMap<string, Square> {
+  return usePlacementSnapshot(scope, projectId).places;
 }

@@ -1,8 +1,9 @@
 import { useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import ribbon from "../brand/ribbon.json";
+import { overlayOpen, plainEscape } from "../desktop/focus";
 import { useCamera } from "./camera";
 import { eligible, markers } from "./grid";
-import { useFieldPlaces } from "./places";
+import { usePlacementSnapshot } from "./places";
 import type { FieldChat, FieldProps, Square } from "./types";
 
 const paths = {
@@ -106,38 +107,47 @@ export function Field(props: FieldProps) {
 function Board(props: FieldProps) {
   const { scope, project, chats, pick, highlight } = props;
   const gridId = useId();
-  const places = useFieldPlaces(scope, project.id);
-  const { viewport, size, camera, center, handlers, tap, origin, hover } = useCamera(scope, project.id, !!pick);
-  const points = useMemo(() => markers(chats, places, size.width, size.height), [chats, places, size]);
+  const { places, state } = usePlacementSnapshot(scope, project.id);
+  const { viewport, size, layout, camera, center, handlers, tap, origin, hover } = useCamera(scope, project.id, !!pick);
+  const points = useMemo(() => markers(chats, places, layout.width, layout.height), [chats, places, layout]);
   const [menu, setMenu] = useState<"projects" | "chats" | null>(null);
   const [notice, setNotice] = useState("");
   const [selected, select] = useState(highlight);
   const current = useRef<HTMLButtonElement>(null);
   const closeButton = useRef<HTMLButtonElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
-  const wanted = points.find(m => m.chat.id === highlight)?.square;
+  const wanted = highlight ? points.entries.get(highlight)?.square : undefined;
+  const centered = useRef<string>();
+  const focusPending = useRef(false);
 
   useLayoutEffect(() => {
     setNotice("");
     setMenu(null);
-  }, [!!pick]);
+  }, [!!pick, props.inert]);
   useLayoutEffect(() => { select(highlight); }, [highlight]);
   useLayoutEffect(() => {
-    if (!wanted || !size.width || selected !== highlight) return;
+    if (!highlight) centered.current = undefined;
+    if (state === "loading" || !wanted || !size.width || selected !== highlight || centered.current === highlight) return;
+    centered.current = highlight;
+    focusPending.current = true;
     center({ x: wanted.x + Math.min(95, size.width / 4), y: wanted.y });
-    current.current?.focus({ preventScroll: true });
-  }, [highlight, selected, wanted?.x, wanted?.y, size.width]);
+  }, [highlight, selected, wanted?.x, wanted?.y, size.width, state]);
+  // The destination can be outside the previous viewport.
+  useLayoutEffect(() => {
+    if (!focusPending.current || !current.current) return;
+    current.current.focus({ preventScroll: true });
+    focusPending.current = false;
+  });
 
   function close() {
     setMenu(null);
     trigger.current?.focus({ preventScroll: true });
   }
   useLayoutEffect(() => {
-    if (!menu && !pick) return;
+    if (props.inert || (!menu && !pick)) return;
     closeButton.current?.focus({ preventScroll: true });
     function escape(e: KeyboardEvent) {
-      if (e.key !== "Escape" || e.defaultPrevented || e.isComposing ||
-          (e.target instanceof Element && e.target.closest('dialog,[role="dialog"]'))) return;
+      if (!plainEscape(e) || overlayOpen()) return;
       e.preventDefault();
       e.stopImmediatePropagation();
       if (menu) close();
@@ -145,10 +155,16 @@ function Board(props: FieldProps) {
     }
     document.addEventListener("keydown", escape, true);
     return () => document.removeEventListener("keydown", escape, true);
-  }, [menu, pick]);
+  }, [menu, pick, props.inert]);
 
   function choose(square: Square) {
-    if (points.some(m => m.square.x === square.x && m.square.y === square.y)) {
+    if (state !== "ready") {
+      setNotice("Can’t check saved squares yet. Try again or start off the Field.");
+      return;
+    }
+    // Missing and archived sessions keep their durable reservations, even
+    // when they have no active marker or row to display.
+    if (points.occupied(square)) {
       setNotice("Square occupied. Pick another square.");
       return;
     }
@@ -162,18 +178,19 @@ function Board(props: FieldProps) {
       const square = tap(e);
       if (menu) { close(); return; }
       const button = (e.target as Element).closest("button");
-      if (button) {
+      if (pick && square) choose(square);
+      else if (button) {
         if (!square && e.detail !== 0) return;
-        const marker = points.find(m => m.chat.id === button.dataset.entry);
+        const marker = points.entries.get(button.dataset.entry!);
         if (pick) setNotice("Square occupied. Pick another square.");
         else if (marker) props.onOpen(marker.chat);
       } else if (square) choose(square);
     }}>
       {grid(gridId, origin)}
       <div class="fp-world" style={{ transform: `translate(${origin.x}px,${origin.y}px)` }}>
-        {!points.length && !pick && <div class="fp-empty">Tap a square to place a conversation here.</div>}
+        {!points.entries.size && !pick && <div class="fp-empty">Tap a square to place a conversation here.</div>}
         {hover && <div class="fp-hover" style={{ left: hover.x, top: hover.y }} />}
-        {points.map(({ chat, square, badge }) => {
+        {points.visible(origin, size.width, size.height).map(({ chat, square, badge }) => {
           const col = square.x + origin.x;
           const reverse = col > size.width - 215 && col > size.width / 2;
           const room = Math.max(65, (reverse ? col : size.width - col) - 45);

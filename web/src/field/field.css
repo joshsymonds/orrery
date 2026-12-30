@@ -21,13 +21,15 @@
 .fp-point, .fp-hover { position: absolute; }
 .fp-hover { width: 30px; height: 30px; margin: -15px; background: color-mix(in srgb, var(--fp-accent) 10%, transparent); }
 .fp-board .fp-node {
-  position: absolute; top: -36px; left: -31px; min-height: 72px; pointer-events: auto; color: var(--fp-tint);
+  position: absolute; top: -36px; left: -31px; min-height: 72px; pointer-events: none; color: var(--fp-tint);
   gap: 12px; padding: 6px 8px; text-align: left; white-space: normal; line-height: 1.2;
   width: max-content; border-radius: 10px;
 }
-.fp-node svg { overflow: visible; }
+.fp-node svg { overflow: visible; pointer-events: auto; }
 .fp-name {
-  display: grid; gap: 5px; width: min(var(--fp-room), 205px); flex: none; font-size: 17px;
+  display: grid; gap: 5px; pointer-events: auto; width: max-content;
+  --fp-label-width: min(var(--fp-room), 205px);
+  max-width: var(--fp-label-width); flex: none; font-size: 17px;
   color: var(--v-fg); letter-spacing: -.018em; font-weight: 600;
   text-shadow: 0 1px 1px var(--v-page), 0 0 4px var(--v-page), 0 0 6px var(--v-page);
 }
@@ -41,6 +43,7 @@
   background: color-mix(in srgb, var(--v-raised) 90%, transparent); box-shadow: var(--v-shadow); z-index: 1;
 }
 .fp-node:hover .fp-name { text-decoration: underline; }
+.fp-node[data-highlight=true] .fp-name { width: var(--fp-label-width); }
 .fp-board .fp-node[data-highlight=true] {
   background: color-mix(in srgb, var(--fp-tint) 10%, var(--v-page)); box-shadow: 0 0 0 1.5px var(--fp-tint); z-index: 1;
 }
@@ -107,7 +110,7 @@
   .fp-corner button { padding-inline: 7px; }
   .fp-corner .fp-project { font-size: 15px; gap: 6px; padding-inline: 7px; }
   .fp-project .fp-logo { width: 28px; height: 28px; }
-  .fp-name { font-size: 16px; width: 132px; }
+  .fp-name { font-size: 16px; --fp-label-width: 132px; }
   .fp-name b { font-size: 11px; letter-spacing: 0; text-transform: none; }
   .fp-pick { position: static; grid-area: 1 / 1 / 2 / 3; transform: none; justify-content: center; border-radius: 0; padding: 5px 8px 6px; }
   .fp-panel, .fp-panel[data-menu=projects] {
