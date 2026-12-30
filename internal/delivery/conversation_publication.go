@@ -44,6 +44,10 @@ func amendRoutes(m *v1.DesignSubmission, a *v1.AgreeRequest) error {
 	}
 	a.Publication = publicationRequired
 	a.Destinations = slices.Clone(m.Destinations)
+	if a.DeliveryBounds.GetDestinationsAreAudience() {
+		// An explicit replacement changes the derived audience too.
+		a.Audience = ""
+	}
 	return nil
 }
 
@@ -87,25 +91,32 @@ func reconcilePublication(a *v1.AgreeRequest, p repositoryPolicy, first bool) er
 			"repository delivery was revoked; resolve publication with the owner or agree to stop at acceptance",
 		)
 	}
-	if err := publicationAudience(a, p); err != nil {
+	bounds := proto.CloneOf(a.DeliveryBounds)
+	if bounds == nil {
+		bounds = new(v1.DeliveryBounds)
+	}
+	if err := publicationAudience(a, p, bounds); err != nil {
 		return err
 	}
-	if err := limitAgreement(a, p); err != nil {
+	if err := limitAgreement(a, p, bounds); err != nil {
 		return err
 	}
 	a.DelegateDelivery = a.AuthorizeWork
 	return nil
 }
 
-func publicationAudience(a *v1.AgreeRequest, p repositoryPolicy) error {
-	if a.Audience == "" {
-		a.Audience = strings.Join(a.Destinations, ", ")
+func publicationAudience(a *v1.AgreeRequest, p repositoryPolicy, bounds *v1.DeliveryBounds) error {
+	if len(a.Destinations) > 0 {
+		bounds.Destinations = slices.Clone(a.Destinations)
+	} else if len(bounds.Destinations) == 0 {
+		bounds.Destinations = slices.Clone(p.Destinations)
 	}
-	if a.Audience == "" && p.Mandate {
+	if a.Audience == "" && len(a.Destinations) == 0 && p.Mandate {
 		a.Audience = p.Audience
-		if a.Audience == "" {
-			a.Audience = strings.Join(p.Destinations, ", ")
-		}
+	}
+	if a.Audience == "" && (len(a.Destinations) > 0 || p.Mandate) && len(bounds.Destinations) > 0 {
+		a.Audience = strings.Join(bounds.Destinations, ", ")
+		bounds.DestinationsAreAudience = true
 	}
 	if a.AuthorizeWork && strings.TrimSpace(a.Audience) == "" {
 		return invalid("who should receive the accepted work? supply the agreed audience or end at acceptance")
@@ -113,11 +124,7 @@ func publicationAudience(a *v1.AgreeRequest, p repositoryPolicy) error {
 	return nil
 }
 
-func limitAgreement(a *v1.AgreeRequest, p repositoryPolicy) error {
-	bounds := proto.CloneOf(a.DeliveryBounds)
-	if bounds == nil {
-		bounds = new(v1.DeliveryBounds)
-	}
+func limitAgreement(a *v1.AgreeRequest, p repositoryPolicy, bounds *v1.DeliveryBounds) error {
 	for _, excluded := range p.Exclusions {
 		if !slices.Contains(bounds.Exclusions, excluded) {
 			bounds.Exclusions = append(bounds.Exclusions, excluded)
@@ -126,17 +133,12 @@ func limitAgreement(a *v1.AgreeRequest, p repositoryPolicy) error {
 	if slices.Contains(bounds.Exclusions, a.Audience) {
 		return denied("the agreed audience is excluded; resolve the exception with the owner")
 	}
-	if len(a.Destinations) > 0 {
-		bounds.Destinations = slices.Clone(a.Destinations)
-	} else if len(bounds.Destinations) == 0 {
-		bounds.Destinations = slices.Clone(p.Destinations)
-	}
-	if len(bounds.Destinations) > 0 {
+	if count := len(bounds.Destinations); count > 0 {
 		bounds.Destinations = slices.DeleteFunc(bounds.Destinations, func(dest string) bool {
 			return slices.Contains(bounds.Exclusions, dest) ||
 				len(p.Destinations) > 0 && !slices.Contains(p.Destinations, dest)
 		})
-		if len(bounds.Destinations) < len(a.Destinations) {
+		if len(bounds.Destinations) < count && (bounds.DestinationsAreAudience || len(a.Destinations) > 0) {
 			return denied("resolve the excluded destination with the owner before agreeing publication")
 		}
 		if len(bounds.Destinations) == 0 {

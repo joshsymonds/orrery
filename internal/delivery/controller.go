@@ -149,6 +149,7 @@ type state struct {
 	retiring       []string   // shelved ledgers whose claims must end before this save
 	operation      string
 	ownerPrompt    *store.DeliveryInstruction
+	agreementPath  string // recheck this local submission after policy and profile discovery
 	observedSource *v1.ProjectEnvironment
 	publishProfile *profile
 	publishBranch  *v1.ProjectCheckout
@@ -309,6 +310,9 @@ func (c *Controller) commitSnapshot(
 	record *v1.DeliveryRecord,
 	digest []byte,
 ) (result error) {
+	if s.agreementPath != "" && workspace.CheckoutID(s.agreementPath) != s.record.AgreementCheckoutId {
+		return stale("checkout changed before commit; restore the agreed checkout and retry")
+	}
 	if b := s.publishBranch; b != nil {
 		if err := c.stageBranch(ctx, s, row, history); err != nil {
 			return err
@@ -337,6 +341,7 @@ func (c *Controller) commitSnapshot(
 	s.record.Outputs = record.Outputs
 	s.version++
 	s.ownerPrompt = nil
+	s.agreementPath = ""
 	s.observedSource = nil
 	s.rowClosed = row.Closed
 	c.indexDirector(s)

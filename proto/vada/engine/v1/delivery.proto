@@ -953,7 +953,7 @@ message Design {
 message DeliveryRecord {
   // Local Git registration of an absolute-path draft, independent of the active agreement.
   string draft_checkout_id = 44;
-  // Original Git registration for an unbound agreement without an execution profile.
+  // Original local Git registration for an absolute-path agreement.
   string agreement_checkout_id = 45;
   // Substantive state covered by the latest mandatory Director notice.
   bytes director_notice_digest = 43;
@@ -1960,4 +1960,6 @@ message DeliveryBounds {
   repeated string destinations = 1;
   repeated string exclusions = 2;
   string provenance = 3;
+  // The destinations themselves name the agreed recipients. None can be silently dropped.
+  bool destinations_are_audience = 4;
 }

@@ -50,7 +50,31 @@ func TestDraftPublicationStaysWithCheckout(t *testing.T) {
 	if _, err := y.recordDecision(draft); err != nil {
 		t.Fatal(err)
 	}
+	// Keep a second Design on the same checkout, one step further along.
+	second := proto.CloneOf(draft)
+	second.DesignId, second.OperationId = "agreed", "proposal"
+	y.ownerDecision(second)
+	if _, err := y.recordDecision(second); err != nil {
+		t.Fatal(err)
+	}
+	agree := &v1.DesignSubmission{
+		DesignId: second.DesignId, OperationId: "agree", ExpectedDraft: second.OperationId,
+		Decision: agreeDecision, OwnerInstruction: "Agree without starting.",
+	}
+	y.ownerDecision(agree)
+	if r, err := y.recordDecision(agree); err != nil || r.Audience != second.Audience || r.Mandate != "" {
+		t.Fatal(r, err)
+	}
 	y.Controller = y.restarted()
+	resume := &v1.DesignSubmission{
+		DesignId: second.DesignId, OperationId: "resume", ExpectedGeneration: 1,
+		Decision: startDecision, OwnerInstruction: "Start as agreed.",
+	}
+	y.ownerDecision(resume)
+	pending := y.state(second.DesignId)
+	if err := y.submit(t.Context(), pending, publicationActor, resume, new(v1.DesignReceipt)); err != nil {
+		t.Fatal(err)
+	}
 	original := y.target("original")
 	if err := os.Rename(y.repo, original); err != nil {
 		t.Fatal(err)
@@ -58,6 +82,12 @@ func TestDraftPublicationStaysWithCheckout(t *testing.T) {
 	y.repo = original
 	y.git("clone", "-q", original, draft.Repository)
 	y.repo = draft.Repository
+	refusedWith(t, y.save(t.Context(), pending), "checkout")
+	_, err := y.recordDecision(resume)
+	refusedWith(t, err, "checkout")
+	if s := y.state(second.DesignId); s.Generation != 1 || s.mandate() != nil {
+		t.Fatal("replacement checkout inherited agreed publication")
+	}
 	start := &v1.DesignSubmission{
 		DesignId: "list", OperationId: "start", ExpectedDraft: "begin",
 		Decision: startDecision, OwnerInstruction: "Start the draft.",
@@ -155,6 +185,45 @@ func TestLegacyPublicationConflict(t *testing.T) {
 	p := repositoryPolicy{Exclusions: []string{"service:east"}}
 	if err := reconcilePublication(a, p, false); err == nil {
 		t.Fatal("an excluded legacy destination supplied the audience", a)
+	}
+}
+
+func TestLegacyAudienceAfterAgreement(t *testing.T) {
+	y := newYard(t)
+	y.policy = nil
+	y.agree()
+	y.design("list", y.base, func(d *v1.Design) {
+		a := d.Agreements[0]
+		a.Intent, a.Publication = "Print lists", publicationRequired
+		a.Destinations = []string{"service:west", "service:east"}
+	})
+	agree := &v1.DesignSubmission{
+		DesignId: "list", OperationId: "agree", ExpectedGeneration: 1,
+		Decision: agreeDecision, OwnerInstruction: "Agree to both services without starting.",
+	}
+	y.ownerDecision(agree)
+	r, err := y.recordDecision(agree)
+	if err != nil || r.Audience != "service:west, service:east" || r.Mandate != "" {
+		t.Fatal(r, err)
+	}
+	y.Controller = y.restarted()
+	y.saveTerms(1, repositoryPolicy{Exclusions: []string{"service:east"}})
+	start := &v1.DesignSubmission{
+		DesignId: "list", OperationId: "start", ExpectedGeneration: r.Generation,
+		Decision: startDecision, OwnerInstruction: "Start as agreed.",
+	}
+	y.ownerDecision(start)
+	_, err = y.recordDecision(start)
+	refusedWith(t, err, "excluded destination")
+	if y.state("list").mandate() != nil {
+		t.Fatal("excluded east still owed under a west-only mandate")
+	}
+	start.OperationId, start.OwnerInstruction = "narrow", "Start for service:west only."
+	start.Destinations = []string{"service:west"}
+	y.ownerDecision(start)
+	if got, err := y.recordDecision(start); err != nil || got.Mandate != "list/narrow" || got.Audience != "service:west" ||
+		!slices.Equal(got.DeliveryBounds.GetDestinations(), start.Destinations) {
+		t.Fatalf("owner narrowed the audience: %v %v", got, err)
 	}
 }
 

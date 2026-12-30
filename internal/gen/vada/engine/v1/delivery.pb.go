@@ -7786,7 +7786,7 @@ type DeliveryRecord struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Local Git registration of an absolute-path draft, independent of the active agreement.
 	DraftCheckoutId string `protobuf:"bytes,44,opt,name=draft_checkout_id,json=draftCheckoutId,proto3" json:"draft_checkout_id,omitempty"`
-	// Original Git registration for an unbound agreement without an execution profile.
+	// Original local Git registration for an absolute-path agreement.
 	AgreementCheckoutId string `protobuf:"bytes,45,opt,name=agreement_checkout_id,json=agreementCheckoutId,proto3" json:"agreement_checkout_id,omitempty"`
 	// Substantive state covered by the latest mandatory Director notice.
 	DirectorNoticeDigest []byte `protobuf:"bytes,43,opt,name=director_notice_digest,json=directorNoticeDigest,proto3" json:"director_notice_digest,omitempty"`
@@ -15564,12 +15564,14 @@ func (x *ProjectCheckout) GetRepository() string {
 // Limits at agreement, separate from private file grants. Later repository
 // decisions can narrow these, never expand the agreed scope by themselves.
 type DeliveryBounds struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Destinations  []string               `protobuf:"bytes,1,rep,name=destinations,proto3" json:"destinations,omitempty"`
-	Exclusions    []string               `protobuf:"bytes,2,rep,name=exclusions,proto3" json:"exclusions,omitempty"`
-	Provenance    string                 `protobuf:"bytes,3,opt,name=provenance,proto3" json:"provenance,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state        protoimpl.MessageState `protogen:"open.v1"`
+	Destinations []string               `protobuf:"bytes,1,rep,name=destinations,proto3" json:"destinations,omitempty"`
+	Exclusions   []string               `protobuf:"bytes,2,rep,name=exclusions,proto3" json:"exclusions,omitempty"`
+	Provenance   string                 `protobuf:"bytes,3,opt,name=provenance,proto3" json:"provenance,omitempty"`
+	// The destinations themselves name the agreed recipients. None can be silently dropped.
+	DestinationsAreAudience bool `protobuf:"varint,4,opt,name=destinations_are_audience,json=destinationsAreAudience,proto3" json:"destinations_are_audience,omitempty"`
+	unknownFields           protoimpl.UnknownFields
+	sizeCache               protoimpl.SizeCache
 }
 
 func (x *DeliveryBounds) Reset() {
@@ -15621,6 +15623,13 @@ func (x *DeliveryBounds) GetProvenance() string {
 		return x.Provenance
 	}
 	return ""
+}
+
+func (x *DeliveryBounds) GetDestinationsAreAudience() bool {
+	if x != nil {
+		return x.DestinationsAreAudience
+	}
+	return false
 }
 
 var File_vada_engine_v1_delivery_proto protoreflect.FileDescriptor
@@ -17203,7 +17212,7 @@ const file_vada_engine_v1_delivery_proto_rawDesc = "" +
 	"\tdirectory\x18\x02 \x01(\tR\tdirectory\x12\x1e\n" +
 	"\n" +
 	"repository\x18\x03 \x01(\tR\n" +
-	"repository\"t\n" +
+	"repository\"\xb0\x01\n" +
 	"\x0eDeliveryBounds\x12\"\n" +
 	"\fdestinations\x18\x01 \x03(\tR\fdestinations\x12\x1e\n" +
 	"\n" +
@@ -17211,7 +17220,8 @@ const file_vada_engine_v1_delivery_proto_rawDesc = "" +
 	"exclusions\x12\x1e\n" +
 	"\n" +
 	"provenance\x18\x03 \x01(\tR\n" +
-	"provenance*e\n" +
+	"provenance\x12:\n" +
+	"\x19destinations_are_audience\x18\x04 \x01(\bR\x17destinationsAreAudience*e\n" +
 	"\vPublication\x12\x1b\n" +
 	"\x17PUBLICATION_UNSPECIFIED\x10\x00\x12\x18\n" +
 	"\x14PUBLICATION_REQUIRED\x10\x01\x12\x1f\n" +

@@ -511,7 +511,7 @@ func (c *Controller) recordAgreement(s *state, a *v1.AgreeRequest, cause string)
 	s.Agreements = append(s.Agreements, a)
 	s.beginDirectorGeneration()
 	s.Execution = paused
-	if !a.AuthorizeWork && s.Environment == nil && s.unbound() {
+	if !a.AuthorizeWork && s.Environment == nil && s.Checkout == nil && s.agreementPath == "" {
 		// Agreement alone records identity independently of any draft,
 		// without activating a profile or changing execution permissions.
 		s.record.AgreementCheckoutId = workspace.CheckoutID(a.Repository)
