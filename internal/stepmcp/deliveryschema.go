@@ -140,8 +140,8 @@ func deliveryNotes() map[protoreflect.FullName]string {
 		query + "repository":             "Absolute Git checkout path on the controller.",
 		query + "revision":               "What would ship, compared with the integration branch.",
 		query + "proposal":               "Complete guide text. Returns a patch for somebody with write access.",
-		proposal + "publication":         "State whether publication is owed or the Design ends at acceptance. Omit to keep an earlier decision.",
-		proposal + "audience":            "Who must have the published outcome, in the owner's words, when publication is required.",
+		proposal + "publication":         "State the owner’s exception or decision. Omit to keep an earlier decision, otherwise use the approved repository default or end at acceptance.",
+		proposal + "audience":            "Who must receive the outcome, including exceptions. Use the owner's words. Omit to retain an agreed audience or use an approved default.",
 
 		audience + "Decision.source":            "Membership basis or change",
 		audience + "Decision.observed":          "Unix ms or now",

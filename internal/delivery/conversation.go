@@ -139,8 +139,10 @@ func (c *Controller) submit(
 	h.Detail = strings.TrimSpace(source + "\n" + h.Detail)
 	out.DesignId, out.OperationId, out.Decision = s.id, m.OperationId, m.Decision
 	out.Generation, out.Execution, out.Publication = s.Generation, s.Execution, a.Publication
+	out.Audience, out.DeliveryBounds = a.Audience, a.DeliveryBounds
 	if m.Decision != draftDecision {
 		out.Publication = obligation.Decision(s.Design)
+		out.Mandate = s.mandate().GetId()
 	}
 	return nil
 }
@@ -164,7 +166,7 @@ func (s *state) proposed(m *v1.DesignSubmission) (*v1.AgreeRequest, error) {
 			return nil, invalid("supply Design content")
 		}
 	}
-	a.DelegateDelivery = false // Only the private owner endpoint delegates command authority.
+	a.DelegateDelivery = false // Determine authority afresh after resolving the repository.
 	// The scope can be all that the owner decided, with the rest unchanged.
 	a.Publication = cmp.Or(m.Publication, a.Publication, s.Draft.GetPublication())
 	if a.Audience = cmp.Or(m.Audience, a.Audience, s.Draft.GetAudience()); a.Publication == acceptanceOnly {
@@ -172,11 +174,7 @@ func (s *state) proposed(m *v1.DesignSubmission) (*v1.AgreeRequest, error) {
 		a.Audience = m.Audience
 	}
 	if s.Generation > 0 {
-		current := s.agreement()
-		if len(current.Destinations) > 0 || current.Artifact != "" {
-			return nil, denied("use the private owner command to amend a Design with publication settings")
-		}
-		a.Profiles = current.Profiles
+		s.keepSettings(a)
 	}
 	if len(m.Checks) > 0 {
 		return nil, invalid("describe behavior in Blueprints instead of specifying commands")
@@ -277,14 +275,16 @@ func (c *Controller) instruction(ctx context.Context, s *state, actor, words str
 	if s.version != 0 && s.record.Conversation != actor {
 		return "", denied("choose a new Design ID or use the originating conversation")
 	}
-	if actor == s.DirectorSession && actor != "" {
-		if source, err := s.directorInstruction(actor, words); err == nil {
-			return source, nil
-		}
-	}
 	seq, text, err := c.db.DesignInstruction(ctx, actor)
 	if err != nil {
 		return "", fmt.Errorf("check owner instruction: %w", err)
+	}
+	// A private Director message can authorize a decision only while the
+	// conversation has no later owner instruction.
+	if actor == s.DirectorSession && actor != "" && seq == s.record.InstructionSeq {
+		if source, err := s.directorInstruction(actor, words); err == nil {
+			return source, nil
+		}
 	}
 	if strings.TrimSpace(text) != words {
 		return "", denied("cite the latest owner message in full and verbatim")
@@ -297,6 +297,10 @@ func (c *Controller) instruction(ctx context.Context, s *state, actor, words str
 		return "", stale("owner message already recorded for this Design")
 	}
 	s.record.InstructionSeq = seq
+	// Don't uncover an older private message once this prompt is consumed.
+	if h := s.lastOwnerAction(); h.GetCause() == "message" {
+		s.record.DirectorMessage = h.OperationId
+	}
 	return fmt.Sprintf("owner message %d: %s", seq, capture.Summary(words)), nil
 }
 
@@ -305,21 +309,24 @@ func (s *state) directorInstruction(actor, words string) (string, error) {
 	if i == nil || i.Role != director || i.State != running || !s.authorized(i) {
 		return "", denied("submit as the active Director of this Design")
 	}
-	for n := len(s.History) - 1; n >= 0; n-- {
-		h := s.History[n]
-		if h.Actor != owner {
-			continue
-		}
-		if h.Generation != s.Generation || h.Cause != "message" || strings.TrimSpace(h.Detail) != words {
-			break
-		}
-		if h.OperationId == s.record.DirectorMessage {
-			return "", stale("owner message already recorded for this Design")
-		}
-		s.record.DirectorMessage = h.OperationId
-		return "owner message " + h.OperationId, nil
+	h := s.lastOwnerAction()
+	if h == nil || h.Generation != s.Generation || h.Cause != "message" || strings.TrimSpace(h.Detail) != words {
+		return "", denied("cite the current owner message for this Design")
 	}
-	return "", denied("cite the current owner message for this Design")
+	if h.OperationId == s.record.DirectorMessage {
+		return "", stale("owner message already recorded for this Design")
+	}
+	s.record.DirectorMessage = h.OperationId
+	return "owner message " + h.OperationId, nil
+}
+
+func (s *state) lastOwnerAction() *v1.HistoryEntry {
+	for n := len(s.History) - 1; n >= 0; n-- {
+		if s.History[n].Actor == owner {
+			return s.History[n]
+		}
+	}
+	return nil
 }
 
 func (c *Controller) submitAgreement(ctx context.Context, s *state, actor string, a *v1.AgreeRequest) error {
@@ -328,7 +335,23 @@ func (c *Controller) submitAgreement(ctx context.Context, s *state, actor string
 	if s.Generation == 0 && !protocol.DeliverySession(actor) {
 		s.DirectorSession = actor
 	}
-	return c.applyAgreement(ctx, s, a)
+	if err := c.publicationAgreement(ctx, s, a); err != nil {
+		return err
+	}
+	if err := c.applyAgreement(ctx, s, a); err != nil {
+		return err
+	}
+	// Reaffirming identical terms is a settings update. Keep any withdrawal,
+	// and leave queued commands bound to their original instruction.
+	if !a.DelegateDelivery || s.Generation == a.ExpectedGeneration {
+		return nil
+	}
+	if err := withinAudience(a.DeliveryBounds, obligation.Members(s.Design)); err != nil {
+		return err
+	}
+	return s.instruct(a.OperationId, &v1.ShippingInstruction{
+		Mandate: true, Text: "Deliver the accepted work to " + a.Audience + " within this agreement.",
+	}, nil, c.now())
 }
 
 // transferDirector runs under the Design gate. The owner names the original

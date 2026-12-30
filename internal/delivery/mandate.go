@@ -183,7 +183,7 @@ func (c *Controller) authorizeDelivery(ctx context.Context, s *state, cmd *v1.Co
 	if err != nil {
 		return err
 	}
-	if failure := c.deliveryTerms(s, r, k, a, cmd, confirming); failure != nil {
+	if failure := c.deliveryTerms(ctx, s, r, k, a, cmd, confirming); failure != nil {
 		return failure
 	}
 	return c.checkAdmission(ctx, s, r, k, a, cmd)
@@ -244,6 +244,7 @@ func (s *state) finishedDelivery(m *v1.ShippingMember, batch string) bool {
 }
 
 func (c *Controller) deliveryTerms(
+	ctx context.Context,
 	s *state,
 	r *v1.Release,
 	k *v1.Candidate,
@@ -273,7 +274,7 @@ func (c *Controller) deliveryTerms(
 		if until := grant.Until; until != 0 && (cmd.Guard == nil || until < cmd.Guard.StartBy) {
 			cmd.Guard = &v1.CommandGuard{StartBy: until}
 		}
-		if err := d.checkDestinations(a, m, r, now); err != nil {
+		if err := d.checkDestinations(ctx, a, m, r, now); err != nil {
 			return err
 		}
 	}
@@ -287,7 +288,16 @@ func (c *Controller) deliveryTerms(
 	return nil
 }
 
-func (s *state) checkDestinations(a *approvals, m *v1.ShippingMember, r *v1.Release, now time.Time) error {
+func (s *state) checkDestinations(
+	ctx context.Context,
+	a *approvals,
+	m *v1.ShippingMember,
+	r *v1.Release,
+	now time.Time,
+) error {
+	if err := s.currentPublication(ctx); err != nil {
+		return err
+	}
 	// Nothing can mechanically infer an arbitrary command's indirect effects.
 	// Respect even a narrow hold on this job before starting the process.
 	for _, i := range a.standing {

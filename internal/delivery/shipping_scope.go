@@ -57,6 +57,9 @@ func (s *state) resolveAudience(
 	if err != nil {
 		return invalid(err.Error())
 	}
+	if err := withinAudience(s.agreement().DeliveryBounds, obligation.Members(s.Design)); err != nil {
+		return err
+	}
 	for _, k := range s.Candidates {
 		s.reach(ctx, k)
 		s.credit(s.release(k.Submission.Id))
@@ -116,7 +119,9 @@ func (s *state) authority(k *v1.Candidate) []string {
 			}
 		}
 	}
-	return out
+	return slices.DeleteFunc(out, func(dest string) bool {
+		return !permitsDestination(s.agreement().DeliveryBounds, dest)
+	})
 }
 
 // needed leaves the destinations at which this Design wants a publication.

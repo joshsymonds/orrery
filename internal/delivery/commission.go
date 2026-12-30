@@ -630,6 +630,14 @@ func (c *Controller) control(ctx context.Context, s *state, m *v1.ControlRequest
 	case *v1.ControlRequest_Discovery:
 		return s.authorizeDiscovery(a.Discovery, c.now())
 	case *v1.ControlRequest_Message:
+		// Bind this private instruction to the conversation's current position.
+		if s.DirectorSession != "" {
+			seq, _, err := c.db.DesignInstruction(ctx, s.DirectorSession)
+			if err != nil {
+				return fmt.Errorf("check conversation before owner message: %w", err)
+			}
+			s.record.InstructionSeq = seq
+		}
 		return s.message(m.OperationId, a.Message)
 	case *v1.ControlRequest_Observe:
 		if err := knowledge.OwnerObservation(s.Design, m, c.now()); err != nil {
