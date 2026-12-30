@@ -116,10 +116,31 @@ export function connectTabs(bridge: DesktopBridge, draw: (state: Workspace) => v
   // reading position per pane matter. Never put a backlog of obsolete disk writes
   // ahead of a gesture, and drain pending edits before a move or window close.
   const saves = new Map<string, Edit>();
+  let selection: { id: string } | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
   function queue(action: () => Promise<void>) {
+    selection = undefined;
     pending = pending.then(action).catch(() => report("Window update failed. Check the connection and try again."));
     return pending;
+  }
+  // Field resolves relative cycling locally. Replace consecutive absolute
+  // selections only until dispatch. Other edits and conflict retries keep
+  // their position and target in the queue.
+  function select(id: string) {
+    flush();
+    if (selection) {
+      selection.id = id;
+      return pending;
+    }
+    const request = {id};
+    const done = queue(() => {
+      if (selection === request) selection = undefined;
+      return update(win => {
+        if (win.tabs.some(tab => tab.id === request.id)) win.selected = request.id;
+      });
+    });
+    selection = request;
+    return done;
   }
   function flush() {
     if (!saves.size) return pending;
@@ -221,7 +242,7 @@ export function connectTabs(bridge: DesktopBridge, draw: (state: Workspace) => v
         unsubscribe();
       };
     },
-    save, flush,
+    save, flush, select,
     edit: (edit: Edit) => enqueue(() => update(edit)),
     title: (title: string) => enqueue(async () => { await send({ kind: "title", title }); }),
     newWindow: () => enqueue(async () => { await createWindow(); }),
@@ -289,13 +310,13 @@ function tabGroups(w: WindowState) {
   return { pinned, open };
 }
 
-function tabDirection(e: KeyboardEvent) {
+export function tabDirection(e: KeyboardEvent) {
   if (e.defaultPrevented || e.isComposing || e.keyCode === 229 || e.altKey) return 0;
   // Gnomon's keyd translates Cmd+Shift+[ and ] into Ctrl+Shift+Tab and Ctrl+Tab.
   if (e.ctrlKey && !e.metaKey && e.key === "Tab") return e.shiftKey ? -1 : 1;
   if (e.metaKey && e.shiftKey && !e.ctrlKey) {
-    if (e.key === "{" || e.code === "BracketLeft") return -1;
-    if (e.key === "}" || e.code === "BracketRight") return 1;
+    if (e.key === "[" || e.key === "{" || e.code === "BracketLeft") return -1;
+    if (e.key === "]" || e.key === "}" || e.code === "BracketRight") return 1;
   }
   return 0;
 }

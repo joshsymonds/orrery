@@ -73,6 +73,10 @@ message Work {
   // followed by decimal: the controller holds that id in memory and never stores it.
   string id = 1;
 
+  // On Take, carry a session-guarded action's pane number only here.
+  // Older hosts see an invalid empty pane instead of ignoring the guard.
+  string guarded_pane = 82;
+
   // The kind of work the item asks the host to do.
   oneof kind {
     // Screen asks the host for the text of one of its panes, as vada.v1.Panes.Screen answers it.
@@ -162,6 +166,7 @@ message Work {
     // controller's. The host answers with the session and pane the action reached.
     OpenPane open_pane = 41;
     CommandWork run_command = 80;
+    ConversationModels conversation_models = 81;
   }
 
   // Field 36 and the name withdraw were the Withdraw field, which Cancel replaces.
@@ -288,6 +293,7 @@ enum WorkKind {
   // The kind of open_pane.
   WORK_KIND_OPEN_PANE = 41;
   WORK_KIND_RUN_COMMAND = 80;
+  WORK_KIND_CONVERSATION_MODELS = 81;
 
   // The value 36 and the name WORK_KIND_WITHDRAW were the kind of withdraw, which cancel replaces.
   reserved 36;
@@ -302,10 +308,13 @@ enum WorkKind {
   reserved "WORK_KIND_UPDATE_VADA", "WORK_KIND_COMMAND", "WORK_KIND_GATE_LAUNCH", "WORK_KIND_GATE_STOP", "WORK_KIND_GATE_CLEAR", "WORK_KIND_EXIT_RECORD", "WORK_KIND_KILL_LEFTOVERS", "WORK_KIND_PROCESS_ALIVE", "WORK_KIND_HOLDER_ALIVE", "WORK_KIND_AGENT_FOLDER";
 }
 
+message ConversationModels {}
+
 // CheckFolder names a directory a check_folder Work resolves on the host.
 message CheckFolder {
   // The directory to resolve.
   string dir = 1;
+  bool include_checkout = 2;
 }
 
 // Launch names the session a launch Work starts under a holder on the host, and the launch it starts it with.
@@ -872,6 +881,9 @@ message Result {
 
   // The resolved directory a check_folder Work answers with.
   string folder = 6;
+  // When requested, the admitted directory's nearest checkout and common root.
+  string checkout_dir = 82;
+  string checkout_root = 83;
 
   // Why a failed call failed, as an enum. RESULT_CODE_UNSPECIFIED is a Result with no code.
   ResultCode result_code = 26;
@@ -923,6 +935,7 @@ message Result {
     // OpenPane answers an open_pane Work with the session and pane the picker action reached.
     OpenAnswer open_pane = 29;
     CommandAnswer run_command = 80;
+    vada.v1.ConversationModelsResponse conversation_models = 81;
   }
 
   reserved 24;
@@ -1183,6 +1196,9 @@ message ReportSeenRequest {
 
   // When the pane was seen, in unix seconds.
   int64 seen = 2;
+
+  // When set, only notices for this Vada session on the pane were seen.
+  string expected_session = 3;
 }
 
 // ReportSeenResponse is the reply to a ReportSeen. It has no fields.

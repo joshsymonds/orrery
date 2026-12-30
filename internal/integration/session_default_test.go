@@ -89,6 +89,7 @@ func TestSessionDefaultPlacement(t *testing.T) {
 	})
 	// Only the remote node can admit this directory, outside serve's home.
 	dir := filepath.Join(p.root, "destination")
+	keys := checkFieldDiscovery(t, p, host, dir)
 	if err := send(ui, "", filepath.Join(dir, "missing")); err == nil ||
 		!strings.Contains(err.Error(), "on host destination ") ||
 		!strings.Contains(err.Error(), "no such file or directory") ||
@@ -106,9 +107,7 @@ func TestSessionDefaultPlacement(t *testing.T) {
 	localID := strings.TrimSpace(local.stdout)
 	p.waitForBlock(t, localID, "fake reply 1")
 	const named = "2234567890abcdef1234567890abcdef"
-	if err := send(named, "destination", dir); err != nil {
-		t.Fatal(err)
-	}
+	checkFieldStart(t, host, control, named, dir, keys["destination"])
 	p.waitForBlock(t, named, "fake reply 1")
 	stepID := p.defaultStep(t, daemon, localID)
 	witness, err := os.ReadFile(filepath.Join(dir, "peers"))
@@ -139,7 +138,8 @@ func TestSessionDefaultPlacement(t *testing.T) {
 			t.Fatalf("inspect %s: %s %v", id, out.stdout, err)
 		}
 		matches := func(row *v1.HeadlessSession) bool {
-			return row.GetId() == id && row.Host == name && row.Dir == folder && row.PlacementReason == want
+			return row.GetId() == id && row.Host == name && row.Dir == folder && row.PlacementReason == want &&
+				row.RepositoryId == keys[name]
 		}
 		if !slices.ContainsFunc(list.Msg.Sessions, matches) {
 			t.Fatalf("missing %s on %s (%s) from list", id, name, want)

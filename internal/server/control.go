@@ -70,10 +70,13 @@ func (c controlServer) Start(
 	if pageDefault {
 		host = c.defaultHost
 	}
-	var pageDir string
-	if pageDefault || req.Msg.GetId() != "" {
+	var pageDir, guardedDir string
+	switch {
+	case req.Msg.ExpectedRepositoryId != "" || req.Msg.ExactModel:
+		guardedDir, dir = dir, ""
+	case pageDefault || req.Msg.GetId() != "":
 		pageDir, dir = dir, ""
-	} else {
+	default:
 		var err error
 		dir, err = c.startDir(ctx, host, dir)
 		if err != nil {
@@ -83,15 +86,18 @@ func (c controlServer) Start(
 	var id string
 	err := c.forward(ctx, func(ctx context.Context, engine enginev1connect.EngineClient) error {
 		resp, err := engine.Start(ctx, connect.NewRequest(&enginev1.StartRequest{
-			Dir:         dir,
-			Prompt:      req.Msg.GetPrompt(),
-			Harness:     req.Msg.GetHarness(),
-			Model:       req.Msg.GetModel(),
-			Id:          req.Msg.GetId(),
-			Client:      req.Header().Get(HeaderClient),
-			Host:        host,
-			PageDefault: pageDefault,
-			PageDir:     pageDir,
+			Dir:                  dir,
+			Prompt:               req.Msg.GetPrompt(),
+			Harness:              req.Msg.GetHarness(),
+			Model:                req.Msg.GetModel(),
+			Id:                   req.Msg.GetId(),
+			Client:               req.Header().Get(HeaderClient),
+			Host:                 host,
+			PageDefault:          pageDefault,
+			PageDir:              pageDir,
+			GuardedDir:           guardedDir,
+			ExpectedRepositoryId: req.Msg.ExpectedRepositoryId,
+			ExactModel:           req.Msg.ExactModel,
 		}))
 		if err != nil {
 			return wrapEngine("start", err)
@@ -113,30 +119,43 @@ func (c controlServer) Start(
 // A host that no
 // hosts.toml host names answers invalid_argument, and a nil fleet answers unavailable for a host that one names.
 func (c controlServer) startDir(ctx context.Context, host, dir string) (string, error) {
+	result, err := c.checkFolder(ctx, host, &fleetv1.CheckFolder{Dir: dir})
+	return result.GetFolder(), err
+}
+
+func (c controlServer) checkFolder(
+	ctx context.Context,
+	host string,
+	check *fleetv1.CheckFolder,
+) (*fleetv1.Result, error) {
 	if host == "" || host == c.controller {
-		return resolveSessionDir(c.home, dir)
+		resolved, err := resolveSessionDir(c.home, check.Dir)
+		if err != nil {
+			return nil, err
+		}
+		return &fleetv1.Result{Folder: resolved, Ok: true}, nil
 	}
 	if _, ok := c.hosts[host]; !ok {
-		return "", listError(connect.CodeInvalidArgument, "unknown host "+host)
+		return nil, listError(connect.CodeInvalidArgument, "unknown host "+host)
 	}
 	if c.fleet == nil {
-		return "", noFleetError(host)
+		return nil, noFleetError(host)
 	}
 	resp, err := c.fleet.Call(ctx, connect.NewRequest(&fleetv1.HostsCallRequest{
 		Host: host,
-		Work: &fleetv1.Work{Kind: &fleetv1.Work_CheckFolder{CheckFolder: &fleetv1.CheckFolder{Dir: dir}}},
+		Work: &fleetv1.Work{Kind: &fleetv1.Work_CheckFolder{CheckFolder: check}},
 	}))
 	if err != nil {
 		if connect.CodeOf(err) == connect.CodeDeadlineExceeded || errors.Is(ctx.Err(), context.DeadlineExceeded) {
-			return "", listError(connect.CodeDeadlineExceeded, controlTimedOut)
+			return nil, listError(connect.CodeDeadlineExceeded, controlTimedOut)
 		}
-		return "", callRefused(host, err)
+		return nil, callRefused(host, err)
 	}
 	result := resp.Msg.GetResult()
 	if !result.GetOk() {
-		return "", listError(connect.CodeInvalidArgument, controlStartRefusedOnHost)
+		return nil, listError(connect.CodeInvalidArgument, controlStartRefusedOnHost)
 	}
-	return result.GetFolder(), nil
+	return result, nil
 }
 
 // callRefused returns the unavailable error that a refused Hosts.Call of host answers with. A refusal that is

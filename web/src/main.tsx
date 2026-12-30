@@ -5,7 +5,7 @@ import { type AlertBook, emptyBook, endHere, listAlerts, markSeen, takeItem } fr
 import type { DesktopSession } from "./desktop/context";
 import { connectLabels } from "./desktop/labels";
 import { desktopRowReads, restoreConversation } from "./desktop/restore";
-import { renderWorkspace } from "./desktop/workspace";
+import { renderClient } from "./fieldworkspace";
 import { createClients, createTransport } from "./client";
 import { pageDevice, register } from "./device";
 import { Tabs } from "./gen/vada/v1/tabs_pb";
@@ -198,7 +198,7 @@ export function start(
       }, 1000 - ms % 1000);
     }
     render(
-      renderWorkspace({
+      renderClient({
         rows: loaded.rows,
         ...(desktop && { rowsComplete }),
         answered: rowsAnswered,

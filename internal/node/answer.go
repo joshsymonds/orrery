@@ -59,6 +59,13 @@ func (a *Agent) carryOut(ctx context.Context, work *fleetv1.Work, result *fleetv
 // other kind is unimplemented here.
 func (a *Agent) carryOutHost(ctx context.Context, work *fleetv1.Work, result *fleetv1.Result) error {
 	switch kind := work.GetKind().(type) {
+	case *fleetv1.Work_ConversationModels:
+		models, err := a.conversationModels(ctx)
+		if err != nil {
+			return err
+		}
+		result.Answer = &fleetv1.Result_ConversationModels{ConversationModels: models}
+		return nil
 	case *fleetv1.Work_RunCommand:
 		return a.command(ctx, kind.RunCommand, result)
 	case *fleetv1.Work_Git:
@@ -180,6 +187,23 @@ func connectResultCodePairs() []connectResultCodePair {
 		{connect.CodeInternal, fleetv1.ResultCode_RESULT_CODE_INTERNAL},
 		{connect.CodeDataLoss, fleetv1.ResultCode_RESULT_CODE_DATA_LOSS},
 		{connect.CodeUnauthenticated, fleetv1.ResultCode_RESULT_CODE_UNAUTHENTICATED},
+	}
+}
+
+// GuardedPane returns the action's pane field only when a session match is required.
+// The controller moves it out of the legacy request for Take and the node restores it.
+func GuardedPane(work *fleetv1.Work) *string {
+	switch {
+	case work.GetSendText().GetExpectedSession() != "":
+		return &work.GetSendText().Pane
+	case work.GetSendKeys().GetExpectedSession() != "":
+		return &work.GetSendKeys().Pane
+	case work.GetMarkSeen().GetExpectedSession() != "":
+		return &work.GetMarkSeen().Pane
+	case work.GetPullQueued().GetExpectedSession() != "":
+		return &work.GetPullQueued().Pane
+	default:
+		return nil
 	}
 }
 

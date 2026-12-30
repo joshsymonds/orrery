@@ -13,7 +13,6 @@ import (
 
 	"connectrpc.com/connect"
 
-	"github.com/joshsymonds/vada/internal/cli"
 	"github.com/joshsymonds/vada/internal/conversation"
 	v1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
 	vadav1connect "github.com/joshsymonds/vada/internal/gen/vada/v1/vadav1connect"
@@ -35,7 +34,7 @@ type panesServer struct {
 	queues                *conversation.Queues
 	textLocks             *paneLocks
 	seenLocks             *paneLocks
-	report                cli.SeenReporter
+	report                SeenReporter
 	readReport            ReadReporter
 	sends                 sendsReader
 	now                   func() time.Time
@@ -66,7 +65,7 @@ func newPanesServer(
 	newest *conversation.Newest,
 	queues *conversation.Queues,
 	textLocks, seenLocks *paneLocks,
-	report cli.SeenReporter,
+	report SeenReporter,
 	readReport ReadReporter,
 	sends sendsReader,
 	now func() time.Time,
@@ -252,10 +251,17 @@ func (s panesServer) SendText(
 	ctx context.Context,
 	req *connect.Request[v1.SendTextRequest],
 ) (*connect.Response[v1.SendTextResponse], error) {
-	if _, err := checkPane(ctx, s.tmux, req.Msg.GetPane()); err != nil {
-		return nil, connectError(paneRouteError(err))
+	if err := checkPaneAction(ctx, s.tmux, req.Msg.GetPane(), req.Msg.GetExpectedSession()); err != nil {
+		return nil, connectError(err)
 	}
-	if err := sendText(ctx, s.tmux, s.textLocks, req.Msg.GetPane(), req.Msg.GetText()); err != nil {
+	if err := sendText(
+		ctx,
+		s.tmux,
+		s.textLocks,
+		req.Msg.GetPane(),
+		req.Msg.GetText(),
+		req.Msg.GetExpectedSession(),
+	); err != nil {
 		return nil, connectError(err)
 	}
 	return connect.NewResponse(&v1.SendTextResponse{}), nil
@@ -267,10 +273,17 @@ func (s panesServer) SendKeys(
 	ctx context.Context,
 	req *connect.Request[v1.SendKeysRequest],
 ) (*connect.Response[v1.SendKeysResponse], error) {
-	if _, err := checkPane(ctx, s.tmux, req.Msg.GetPane()); err != nil {
-		return nil, connectError(paneRouteError(err))
+	if err := checkPaneAction(ctx, s.tmux, req.Msg.GetPane(), req.Msg.GetExpectedSession()); err != nil {
+		return nil, connectError(err)
 	}
-	if err := sendKeys(ctx, s.tmux, req.Msg.GetPane(), req.Msg.GetKeys(), req.Msg.ExpectQuestion); err != nil {
+	if err := sendKeys(
+		ctx,
+		s.tmux,
+		req.Msg.GetPane(),
+		req.Msg.GetKeys(),
+		req.Msg.ExpectQuestion,
+		req.Msg.GetExpectedSession(),
+	); err != nil {
 		return nil, connectError(err)
 	}
 	return connect.NewResponse(&v1.SendKeysResponse{}), nil
@@ -282,10 +295,18 @@ func (s panesServer) MarkSeen(
 	ctx context.Context,
 	req *connect.Request[v1.MarkSeenRequest],
 ) (*connect.Response[v1.MarkSeenResponse], error) {
-	if _, err := checkPane(ctx, s.tmux, req.Msg.GetPane()); err != nil {
-		return nil, connectError(paneRouteError(err))
+	if err := checkPaneAction(ctx, s.tmux, req.Msg.GetPane(), req.Msg.GetExpectedSession()); err != nil {
+		return nil, connectError(err)
 	}
-	if err := markPaneSeen(ctx, s.tmux, s.seenLocks, s.report, req.Msg.GetPane(), req.Msg.ReadUpTo); err != nil {
+	if err := markPaneSeen(
+		ctx,
+		s.tmux,
+		s.seenLocks,
+		s.report,
+		req.Msg.GetPane(),
+		req.Msg.ReadUpTo,
+		req.Msg.GetExpectedSession(),
+	); err != nil {
 		return nil, connectError(err)
 	}
 	return connect.NewResponse(&v1.MarkSeenResponse{}), nil

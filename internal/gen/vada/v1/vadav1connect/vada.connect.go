@@ -110,6 +110,10 @@ const (
 	PanesRenameProcedure = "/vada.v1.Panes/Rename"
 	// HostStatusProcedure is the fully-qualified name of the Host's Status RPC.
 	HostStatusProcedure = "/vada.v1.Host/Status"
+	// HostConversationModelsProcedure is the fully-qualified name of the Host's ConversationModels RPC.
+	HostConversationModelsProcedure = "/vada.v1.Host/ConversationModels"
+	// HostResolveProjectProcedure is the fully-qualified name of the Host's ResolveProject RPC.
+	HostResolveProjectProcedure = "/vada.v1.Host/ResolveProject"
 	// PresenceReportProcedure is the fully-qualified name of the Presence's Report RPC.
 	PresenceReportProcedure = "/vada.v1.Presence/Report"
 	// PushRegisterProcedure is the fully-qualified name of the Push's Register RPC.
@@ -1168,6 +1172,10 @@ func (UnimplementedPanesHandler) Rename(context.Context, *connect.Request[v1.Pan
 type HostClient interface {
 	// Status returns the host's name and its stats.
 	Status(context.Context, *connect.Request[v1.HostStatusRequest]) (*connect.Response[v1.HostStatusResponse], error)
+	// Read the selected node's conversation model selectors without starting a turn.
+	ConversationModels(context.Context, *connect.Request[v1.ConversationModelsRequest]) (*connect.Response[v1.ConversationModelsResponse], error)
+	// Validate a start directory and return its opaque project identity.
+	ResolveProject(context.Context, *connect.Request[v1.ResolveProjectRequest]) (*connect.Response[v1.ResolveProjectResponse], error)
 }
 
 // NewHostClient constructs a client for the vada.v1.Host service. By default, it uses the Connect
@@ -1187,12 +1195,26 @@ func NewHostClient(httpClient connect.HTTPClient, baseURL string, opts ...connec
 			connect.WithSchema(hostMethods.ByName("Status")),
 			connect.WithClientOptions(opts...),
 		),
+		conversationModels: connect.NewClient[v1.ConversationModelsRequest, v1.ConversationModelsResponse](
+			httpClient,
+			baseURL+HostConversationModelsProcedure,
+			connect.WithSchema(hostMethods.ByName("ConversationModels")),
+			connect.WithClientOptions(opts...),
+		),
+		resolveProject: connect.NewClient[v1.ResolveProjectRequest, v1.ResolveProjectResponse](
+			httpClient,
+			baseURL+HostResolveProjectProcedure,
+			connect.WithSchema(hostMethods.ByName("ResolveProject")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
 // hostClient implements HostClient.
 type hostClient struct {
-	status *connect.Client[v1.HostStatusRequest, v1.HostStatusResponse]
+	status             *connect.Client[v1.HostStatusRequest, v1.HostStatusResponse]
+	conversationModels *connect.Client[v1.ConversationModelsRequest, v1.ConversationModelsResponse]
+	resolveProject     *connect.Client[v1.ResolveProjectRequest, v1.ResolveProjectResponse]
 }
 
 // Status calls vada.v1.Host.Status.
@@ -1200,10 +1222,24 @@ func (c *hostClient) Status(ctx context.Context, req *connect.Request[v1.HostSta
 	return c.status.CallUnary(ctx, req)
 }
 
+// ConversationModels calls vada.v1.Host.ConversationModels.
+func (c *hostClient) ConversationModels(ctx context.Context, req *connect.Request[v1.ConversationModelsRequest]) (*connect.Response[v1.ConversationModelsResponse], error) {
+	return c.conversationModels.CallUnary(ctx, req)
+}
+
+// ResolveProject calls vada.v1.Host.ResolveProject.
+func (c *hostClient) ResolveProject(ctx context.Context, req *connect.Request[v1.ResolveProjectRequest]) (*connect.Response[v1.ResolveProjectResponse], error) {
+	return c.resolveProject.CallUnary(ctx, req)
+}
+
 // HostHandler is an implementation of the vada.v1.Host service.
 type HostHandler interface {
 	// Status returns the host's name and its stats.
 	Status(context.Context, *connect.Request[v1.HostStatusRequest]) (*connect.Response[v1.HostStatusResponse], error)
+	// Read the selected node's conversation model selectors without starting a turn.
+	ConversationModels(context.Context, *connect.Request[v1.ConversationModelsRequest]) (*connect.Response[v1.ConversationModelsResponse], error)
+	// Validate a start directory and return its opaque project identity.
+	ResolveProject(context.Context, *connect.Request[v1.ResolveProjectRequest]) (*connect.Response[v1.ResolveProjectResponse], error)
 }
 
 // NewHostHandler builds an HTTP handler from the service implementation. It returns the path on
@@ -1219,10 +1255,26 @@ func NewHostHandler(svc HostHandler, opts ...connect.HandlerOption) (string, htt
 		connect.WithSchema(hostMethods.ByName("Status")),
 		connect.WithHandlerOptions(opts...),
 	)
+	hostConversationModelsHandler := connect.NewUnaryHandler(
+		HostConversationModelsProcedure,
+		svc.ConversationModels,
+		connect.WithSchema(hostMethods.ByName("ConversationModels")),
+		connect.WithHandlerOptions(opts...),
+	)
+	hostResolveProjectHandler := connect.NewUnaryHandler(
+		HostResolveProjectProcedure,
+		svc.ResolveProject,
+		connect.WithSchema(hostMethods.ByName("ResolveProject")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/vada.v1.Host/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case HostStatusProcedure:
 			hostStatusHandler.ServeHTTP(w, r)
+		case HostConversationModelsProcedure:
+			hostConversationModelsHandler.ServeHTTP(w, r)
+		case HostResolveProjectProcedure:
+			hostResolveProjectHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -1234,6 +1286,14 @@ type UnimplementedHostHandler struct{}
 
 func (UnimplementedHostHandler) Status(context.Context, *connect.Request[v1.HostStatusRequest]) (*connect.Response[v1.HostStatusResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("vada.v1.Host.Status is not implemented"))
+}
+
+func (UnimplementedHostHandler) ConversationModels(context.Context, *connect.Request[v1.ConversationModelsRequest]) (*connect.Response[v1.ConversationModelsResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("vada.v1.Host.ConversationModels is not implemented"))
+}
+
+func (UnimplementedHostHandler) ResolveProject(context.Context, *connect.Request[v1.ResolveProjectRequest]) (*connect.Response[v1.ResolveProjectResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("vada.v1.Host.ResolveProject is not implemented"))
 }
 
 // PresenceClient is a client for the vada.v1.Presence service.

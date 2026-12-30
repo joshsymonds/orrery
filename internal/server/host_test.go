@@ -5,6 +5,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"testing/fstest"
 	"time"
@@ -60,8 +61,9 @@ func TestHostStatusParity(t *testing.T) {
 		t.Fatalf("Host.Status: %v", err)
 	}
 	want := &vadav1.HostStatusResponse{
-		Host:  host,
-		Stats: hostFixtureStats(),
+		OwnerScope: "65b1be2dfb511121898d1b2f41aa75b1bc1bd57281f3408bb49464979c95a369",
+		Host:       host,
+		Stats:      hostFixtureStats(),
 		Hosts: []*vadav1.HostEntry{{
 			Name: host, LoadPercent: statusLocalLoad, MemoryPercent: statusLocalMemory, Heard: reportUnix,
 			Reachable: true, Stats: hostFixtureStats(),
@@ -122,5 +124,42 @@ func TestHostStatusNamesThePageBuild(t *testing.T) {
 				t.Errorf("page_build = %q, want %q", got.Msg.GetPageBuild(), tc.want)
 			}
 		})
+	}
+}
+
+func TestHostStatusOwnerScope(t *testing.T) {
+	t.Parallel()
+	handler := statusHandler(t, server.Config{
+		Logins:   []string{allowedLogin, otherLogin},
+		Sessions: store.NewReader(seedReports(t, controllerReport())), Now: reportNow,
+	})
+	srv := httptest.NewServer(handler)
+	t.Cleanup(srv.Close)
+	hosts := vadav1connect.NewHostClient(srv.Client(), srv.URL)
+	read := func(login string, msg *vadav1.HostStatusRequest) string {
+		t.Helper()
+		req := connect.NewRequest(msg)
+		req.Header().Set(server.HeaderLogin, login)
+		req.Header().Set(server.HeaderClient, client)
+		res, err := hosts.Status(t.Context(), req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if res.Msg.OwnerScope == "" || strings.Contains(res.Msg.String(), login) {
+			t.Errorf("missing scope or exposed login: %v", res.Msg)
+		}
+		return res.Msg.OwnerScope
+	}
+	a := read(allowedLogin, &vadav1.HostStatusRequest{})
+	b := read(otherLogin, &vadav1.HostStatusRequest{})
+	if a == b {
+		t.Error("ordinary polls shared a scope across logins")
+	}
+	for login, want := range map[string]string{allowedLogin: a, otherLogin: b} {
+		for _, msg := range []*vadav1.HostStatusRequest{{IncludeFolders: true}, {IncludeCheckouts: true}, {}} {
+			if got := read(login, msg); got != want {
+				t.Errorf("%s status %v scope = %q, want %q", login, msg, got, want)
+			}
+		}
 	}
 }

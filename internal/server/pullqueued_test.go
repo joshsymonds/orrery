@@ -97,26 +97,33 @@ func pqAwait(t *testing.T, ended <-chan struct{}, file string, ok func(string) b
 	return string(data)
 }
 
-// pqAssertQuiet requires that no key reached pane, whose input file records. The pane reads its input in order, so it
-// sends pqMarker and waits for it: once the marker has arrived, so has any key sent before it, and the file must hold
-// the marker alone.
 func pqAssertQuiet(t *testing.T, tmux *tmuxctl.Client, pane, file string) {
+	t.Helper()
+	pqAssertInput(t, tmux, pane, file, "")
+}
+
+// The pane reads its input in order. Once the marker arrives, so has
+// every key sent before it, including any unwanted Enter or Backspace.
+func pqAssertInput(t *testing.T, tmux *tmuxctl.Client, pane, file, want string) {
 	t.Helper()
 	if _, err := tmux.Run(t.Context(), "send-keys", "-t", pane, "-l", "--", pqMarker); err != nil {
 		t.Fatalf("send the marker key: %v", err)
 	}
-	marked := func(got string) bool { return strings.Contains(got, pqMarker) }
-	if data := pqAwait(t, paneExited(t, tmux, pane), file, marked); data != pqMarker {
-		t.Fatalf("pane received %q before the marker, want no key", strings.TrimSuffix(data, pqMarker))
+	marked := func(got string) bool { return strings.HasSuffix(got, pqMarker) }
+	if data := pqAwait(t, paneExited(t, tmux, pane), file, marked); data != want+pqMarker {
+		t.Fatalf("pane received %q before the marker, want %q", strings.TrimSuffix(data, pqMarker), want)
 	}
 }
 
 // pqCall runs Panes.PullQueued for pane in a goroutine, and returns the channel its result arrives on.
-func pqCall(t *testing.T, client vadav1connect.PanesClient, pane string) <-chan pqResult {
+func pqCall(t *testing.T, client vadav1connect.PanesClient, pane, expected string) <-chan pqResult {
 	t.Helper()
 	ch := make(chan pqResult, 1)
 	go func() {
-		resp, err := client.PullQueued(t.Context(), connect.NewRequest(&vadav1.PullQueuedRequest{Pane: pane}))
+		resp, err := client.PullQueued(
+			t.Context(),
+			connect.NewRequest(&vadav1.PullQueuedRequest{Pane: pane, ExpectedSession: expected}),
+		)
 		if err != nil {
 			ch <- pqResult{err: err}
 			return
@@ -150,7 +157,10 @@ func TestPanesPullQueuedTakesQueuedMessages(t *testing.T) {
 	pane, file := pqPane(t, tmux, "s1", pqDim, transcript)
 	client := hostPanesClient(t, tmux, "synthetic-host")
 
-	pullEnded, ch := waittest.Closed(pqCall(t, client, pane))
+	if err := tmux.SetPaneOption(t.Context(), pane, protocol.OptionID, "current"); err != nil {
+		t.Fatal(err)
+	}
+	pullEnded, ch := waittest.Closed(pqCall(t, client, pane, "current"))
 	// The pull answers only after the test appends its popAll, so a pull that ends first has failed.
 	pqAwait(
 		t,
@@ -178,7 +188,7 @@ func TestPanesPullQueuedHoldsTextLock(t *testing.T) {
 	pane, file := pqPane(t, tmux, "s1", pqDim, transcript)
 	client := hostPanesClient(t, tmux, "synthetic-host")
 
-	pullEnded, pulled := waittest.Closed(pqCall(t, client, pane))
+	pullEnded, pulled := waittest.Closed(pqCall(t, client, pane, ""))
 	// The pull answers only after the test appends its popAll, so a pull that ends first has failed.
 	pqAwait(
 		t,
@@ -221,7 +231,7 @@ func TestPanesPullQueuedFailedClearAnswersAborted(t *testing.T) {
 	pane, file := pqPane(t, tmux, "s1", pqDim, transcript)
 	client := hostPanesClient(t, tmux, "synthetic-host")
 
-	pullEnded, ch := waittest.Closed(pqCall(t, client, pane))
+	pullEnded, ch := waittest.Closed(pqCall(t, client, pane, ""))
 	// The pull answers only after the test appends its popAll, so a pull that ends first has failed.
 	pqAwait(
 		t,

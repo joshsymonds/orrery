@@ -8,6 +8,7 @@ export interface SayDraft {
   pane: string;
   text: string;
   digest?: string;
+  tabLocal?: boolean;
 }
 
 export interface PendingSay extends SayDraft {
@@ -32,11 +33,15 @@ export function pendingSays(storage: DeviceStorage | null) {
   } catch {
     // Without a durable device identity the draft stays on this page.
   }
+  // A browser Field tab owns its recovery records for exactly as long as
+  // its draft. The device sequence is still shared by all windows.
+  let tab: Storage | undefined;
+  try { tab = window.sessionStorage; } catch { /* No browser storage. */ }
   const prefix = "vada.say." + JSON.stringify(device) + ".";
   function read(id: string): PendingSay | undefined {
     if (!device || !storage) return;
     try {
-      const raw = storage.getItem(prefix + id);
+      const raw = tab?.getItem(prefix + id) ?? storage.getItem(prefix + id);
       if (!raw) return;
       const say = JSON.parse(raw);
       if (
@@ -63,16 +68,19 @@ export function pendingSays(storage: DeviceStorage | null) {
 
   function list(session: string, pane: string): PendingSay[] {
     const entries: PendingSay[] = [];
-    if (!device || !storage?.key) return entries;
-    try {
-      for (let i = 0; i < (storage.length ?? 0); i++) {
-        const key = storage.key(i);
-        if (!key?.startsWith(prefix)) continue;
-        const say = read(key.slice(prefix.length));
-        if (say?.session === session && say.pane === pane) entries.push(say);
+    if (!device) return entries;
+    for (const source of [storage,tab]) {
+      if (!source?.key) continue;
+      try {
+        for (let i = 0; i < (source.length ?? 0); i++) {
+          const key = source.key(i);
+          if (!key?.startsWith(prefix)) continue;
+          const say = read(key.slice(prefix.length));
+          if (say?.session === session && say.pane === pane) entries.push(say);
+        }
+      } catch {
+        // Storage can become unavailable while the page is open.
       }
-    } catch {
-      // Storage can become unavailable while the page is open.
     }
     return entries.sort((a, b) => Number(BigInt(a.seq) - BigInt(b.seq)));
   }
@@ -80,7 +88,7 @@ export function pendingSays(storage: DeviceStorage | null) {
   function save(say: PendingSay): void {
     if (!device) return;
     try {
-      storage?.setItem(prefix + say.id, JSON.stringify(say));
+      (say.tabLocal ? tab : storage)?.setItem(prefix + say.id, JSON.stringify(say));
     } catch {
       // As for the device counter, in-memory retry still works on this load.
     }
@@ -90,6 +98,7 @@ export function pendingSays(storage: DeviceStorage | null) {
     if (!device) return;
     try {
       storage?.removeItem?.(prefix + id);
+      tab?.removeItem?.(prefix + id);
     } catch {
       // A storage failure must not prevent receipt processing.
     }

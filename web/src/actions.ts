@@ -25,10 +25,18 @@ const stateWaiting = "waiting";
 // The digits that answer a question: 1 to 9, one key each.
 const lastKeyedOption = 9;
 
+function paneTarget(row: Row) {
+  const {expectedSession} = row;
+  if (expectedSession !== undefined && (!expectedSession || expectedSession !== row.archiveId)) {
+    throw new Error("Conversation unavailable. Refresh before trying again.");
+  }
+  return {pane:row.id, host:row.host, expectedSession};
+}
+
 // markSeen records that the user has seen the row: Panes.MarkSeen for a pane, Control.Seen for a session.
 export async function markSeen(clients: Clients, row: Row): Promise<void> {
   if (row.kind === "pane") {
-    await clients.panes.markSeen({ pane: row.id, host: row.host });
+    await clients.panes.markSeen(paneTarget(row));
   } else {
     await clients.control.seen({ id: row.id });
   }
@@ -61,8 +69,7 @@ export async function answer(
       {
         case: "sendKeys",
         value: create(SendKeysRequestSchema, {
-          pane: row.id,
-          host: row.host,
+          ...paneTarget(row),
           keys: [String(choice)],
           expectQuestion: row.questionHash,
         }),
@@ -204,7 +211,7 @@ export async function send(
 ): Promise<SendOutcome> {
   const body: OutboxBody =
     row.kind === "pane"
-      ? { case: "sendText", value: create(SendTextRequestSchema, { pane: row.id, host: row.host, text }) }
+      ? { case: "sendText", value: create(SendTextRequestSchema, { ...paneTarget(row), text }) }
       : { case: "say", value: create(SayRequestSchema, {
           id: row.id, text, promptId, observedPromptId: row.serviceRole === "shipper" ? observedPromptId : "",
         }) };
@@ -223,7 +230,7 @@ export async function pullQueued(clients: Clients, row: Row): Promise<string> {
   if (row.kind === "session") {
     return "";
   }
-  const reply = await clients.panes.pullQueued({ pane: row.id, host: row.host });
+  const reply = await clients.panes.pullQueued(paneTarget(row));
   return reply.text;
 }
 
@@ -265,7 +272,7 @@ export async function interrupt(
     await clients.outbox.deliver(
       {
         case: "sendKeys",
-        value: create(SendKeysRequestSchema, { pane: row.id, host: row.host, keys: ["Escape"] }),
+        value: create(SendKeysRequestSchema, { ...paneTarget(row), keys: ["Escape"] }),
       },
       { later },
     );
@@ -308,7 +315,7 @@ export async function propose(clients: Clients, text: string): Promise<StartProp
 // An empty host requests the fleet default. Empty overrides leave the harness and model to the server.
 export async function start(
   clients: Clients, dir: string, message: string, id: string, host: string,
-  overrides: { harness?: string; model?: string } = {},
+  overrides: { harness?: string; model?: string; expectedRepositoryId?: string; exactModel?: boolean } = {},
 ): Promise<string> {
   const reply = await clients.control.start({ dir, prompt: message, id, host, ...overrides });
   return reply.id;

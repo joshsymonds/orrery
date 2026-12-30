@@ -3,6 +3,7 @@ package alertinbox
 import (
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/hex"
 	"log/slog"
 	"strings"
@@ -31,6 +32,46 @@ func MintID() string {
 	// crypto/rand.Read never returns an error: it crashes the program rather than fail.
 	_, _ = rand.Read(b[:])
 	return "n-" + hex.EncodeToString(b[:])
+}
+
+// SeenTarget restricts a pane report to the Vada session that made the notice.
+// An unguarded report matches every alert of Key, including legacy alerts.
+type SeenTarget struct {
+	Key     notice.Key
+	paneTag string
+}
+
+// PaneTarget keeps the session out of the public alert ID. The tag stays with
+// both the pending row and the open alert after the router drops that row.
+func PaneTarget(key notice.Key, session string) SeenTarget {
+	target := SeenTarget{Key: key}
+	if session != "" {
+		sum := sha256.Sum256([]byte(session))
+		target.paneTag = "pane-" + hex.EncodeToString(sum[:])
+	}
+	return target
+}
+
+// MintID binds a new alert to this target.
+func (t SeenTarget) MintID() string {
+	if t.paneTag == "" {
+		return MintID()
+	}
+	return t.paneTag + "." + MintID()
+}
+
+// AlertTarget recovers the guard of a stored pane alert. Other IDs have no guard.
+func AlertTarget(key notice.Key, id string) SeenTarget {
+	target := SeenTarget{Key: key}
+	if tag, _, ok := strings.Cut(id, "."); ok && key.Pane != "" && strings.HasPrefix(tag, "pane-") {
+		target.paneTag = tag
+	}
+	return target
+}
+
+// Matches checks the alert ID after the caller has matched the notice key.
+func (t SeenTarget) Matches(id string) bool {
+	return t.paneTag == "" || t == AlertTarget(t.Key, id)
 }
 
 const eventPrefix = "event-"

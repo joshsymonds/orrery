@@ -102,6 +102,16 @@ message StartRequest {
   // Folder awaiting admission by the daemon after replay lookup. Control
   // leaves dir empty so a daemon without admission support cannot launch it.
   string page_dir = 17;
+
+  // When set, refuse a new start if the admitted directory no longer belongs to this repository.
+  string expected_repository_id = 18;
+
+  // When true, preserve the explicit harness and native model without registry substitution.
+  bool exact_model = 19;
+
+  // Instead of page_dir for guarded starts. Older daemons see no directory
+  // and cannot accept a new opener while ignoring its preconditions.
+  string guarded_dir = 20;
 }
 
 // StartResponse names the started session.

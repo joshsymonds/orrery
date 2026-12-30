@@ -350,20 +350,29 @@ func (r *reporter) buildHeartbeat(ctx context.Context, scan checkoutScan) (*flee
 // Look only along the path to the nearest checkout. Never scan a node's tree
 // or probe a parent above the root admitting a controller-supplied directory.
 func (r *reporter) indexCheckout(checkouts map[string]string, dir, boundary string) string {
-	for filepath.IsAbs(dir) {
-		if root := checkouts[dir]; root != "" {
+	path, root := nearestCheckout(dir, boundary, func(at string) string {
+		if root := checkouts[at]; root != "" {
 			return root
 		}
-		if root := r.projectRoot(dir); root != "" {
-			checkouts[dir] = root
-			return root
+		return r.projectRoot(at)
+	})
+	if root != "" {
+		checkouts[path] = root
+	}
+	return root
+}
+
+func nearestCheckout(dir, boundary string, lookup func(string) string) (string, string) {
+	for filepath.IsAbs(dir) {
+		if root := lookup(dir); root != "" {
+			return dir, root
 		}
 		if dir == boundary || filepath.Dir(dir) == dir {
 			break
 		}
 		dir = filepath.Dir(dir)
 	}
-	return ""
+	return "", ""
 }
 
 // listPanes returns the panes that the host's Panes.List answers.

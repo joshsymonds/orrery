@@ -248,7 +248,7 @@ func TestRaiseSessionEventsWithoutScanningOpenAlerts(t *testing.T) {
 			t.Errorf("event %s missing from the device queue or already settled", id)
 		}
 	}
-	h.inbox.SeenKey(h.ctx, key, h.now())
+	h.inbox.SeenKey(h.ctx, alertinbox.SeenTarget{Key: key}, h.now())
 	for _, id := range ids {
 		if got := h.alertRow(id).ClearedReason; got != "seen" {
 			t.Errorf("event %s cleared for %q, want seen", id, got)
@@ -270,7 +270,7 @@ func TestRaiseQueuesOnce(t *testing.T) {
 		t.Errorf("open alerts = %d, %v; want one row for the resent alert", len(open), err)
 	}
 
-	h.inbox.SeenKey(h.ctx, a.Key, h.clock.Unix())
+	h.inbox.SeenKey(h.ctx, alertinbox.SeenTarget{Key: a.Key}, h.clock.Unix())
 	before := len(h.queue.Items())
 	settled := 0
 	if err := h.inbox.Raise(h.ctx, a, func() { settled++ }); err != nil {

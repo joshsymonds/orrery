@@ -501,3 +501,27 @@ test("Start: start given the empty host sends no host, which Control.Start reads
     id: "0123456789abcdef0123456789abcdef",
   });
 });
+
+test("Field pane actions carry the durable recipient and refuse changed or missing bindings", async () => {
+  const {clients,calls} = fakeClients();
+  const inbox = new FakeInbox({panes:{sendText:() => ({}),sendKeys:() => ({})}});
+  clients.outbox = outboxThrough(inbox);
+  const row = {...paneRow,archiveId:"original",expectedSession:"original"};
+  await send(clients,row,"draft","prompt");
+  await answer(clients,row,null,2);
+  await interrupt(clients,row);
+  await pullQueued(clients,row);
+  await markSeen(clients,row);
+  const target = {pane:"%3",host:"box",expectedSession:"original"};
+  assert.deepEqual(carried(inbox.messages,"sendText"),[{...target,text:"draft"}]);
+  assert.deepEqual(carried(inbox.messages,"sendKeys"),[
+    {...target,keys:["2"],expectQuestion:"qh-1"},{...target,keys:["Escape"]},
+  ]);
+  assert.deepEqual(calls.map(call => call.body),[target,target]);
+  const reused = {...row,archiveId:"other"};
+  await assert.rejects(interrupt(clients,reused));
+  await assert.rejects(markSeen(clients,{...row,archiveId:""}));
+  await assert.rejects(send(clients,{...reused,expectedSession:"other"},"draft","prompt"));
+  assert.equal(inbox.messages.length,3);
+  assert.equal(calls.length,2);
+});

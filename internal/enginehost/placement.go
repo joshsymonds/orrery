@@ -8,7 +8,11 @@ import (
 	"slices"
 	"time"
 
+	"connectrpc.com/connect"
+
 	"github.com/joshsymonds/vada/internal/fleethost"
+	v1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
+	"github.com/joshsymonds/vada/internal/gen/vada/engine/v1/enginev1connect"
 )
 
 var errStartPlacement = errors.New("cannot start session")
@@ -70,8 +74,8 @@ func (m *Manager) placeStart(ctx context.Context, req *StartRequest) (placedHost
 	}
 	// Before accepting a new remote default, admit the folder on that node.
 	// Explicit CLI starts retain their existing durable queue behavior.
-	if req.PageFolder || req.PageDefault || named == "" && name != m.hostName {
-		dir, failure := m.folders.Admit(ctx, name, req.Dir)
+	if req.PageFolder || req.PageDefault || req.project.expected != "" || named == "" && name != m.hostName {
+		dir, failure := m.folders.admit(ctx, name, req.Dir, req.project)
 		if failure != nil {
 			return placedHost{}, fmt.Errorf(
 				"%w on %s (%s): %w. Restore the host and directory or choose another host",
@@ -81,9 +85,38 @@ func (m *Manager) placeStart(ctx context.Context, req *StartRequest) (placedHost
 				failure,
 			)
 		}
+		if req.project.expected != "" && req.Dir != dir {
+			return placedHost{}, fmt.Errorf(
+				"%w: selected directory changed. Check the project again",
+				errStartPlacement,
+			)
+		}
 		req.Dir = dir
 	}
 	return place, nil
+}
+
+type projectGuard struct {
+	expected string
+	threads  enginev1connect.ServiceThreadsHandler
+}
+
+// Project the freshly admitted path with the same identity rules as
+// ResolveProject. Only a new start reaches this check, never an ID replay.
+func (g projectGuard) verify(ctx context.Context, host, dir, checkout, root string) (string, error) {
+	if g.expected == "" {
+		return dir, nil
+	}
+	if g.threads == nil {
+		return "", errors.New("project identity unavailable")
+	}
+	res, err := g.threads.Project(ctx, connect.NewRequest(&v1.ProjectRequest{
+		Directories: []*v1.ProjectDirectory{{Host: host, Dir: dir, Checkout: checkout, Root: root, Checked: true}},
+	}))
+	if err != nil || len(res.Msg.DirectoryKeys) != 1 || res.Msg.DirectoryKeys[0] != g.expected {
+		return "", errors.New("could not confirm the selected project. Check the directory again")
+	}
+	return dir, nil
 }
 
 // Reacher is a remote host that work is placed on. Reach reports whether the host reads reachable now, and returns a

@@ -301,4 +301,30 @@ public interface HostEntryOrBuilder extends
    */
   com.google.protobuf.ByteString
       getFoldersBytes(int index);
+
+  /**
+   * <pre>
+   * Reported checkouts among these suggestions, including those without sessions.
+   * </pre>
+   *
+   * <code>repeated .vada.v1.ResolveProjectResponse checkouts = 17 [json_name = "checkouts"];</code>
+   */
+  java.util.List<io.github.joshsymonds.vada.gen.vada.v1.ResolveProjectResponse>
+      getCheckoutsList();
+  /**
+   * <pre>
+   * Reported checkouts among these suggestions, including those without sessions.
+   * </pre>
+   *
+   * <code>repeated .vada.v1.ResolveProjectResponse checkouts = 17 [json_name = "checkouts"];</code>
+   */
+  io.github.joshsymonds.vada.gen.vada.v1.ResolveProjectResponse getCheckouts(int index);
+  /**
+   * <pre>
+   * Reported checkouts among these suggestions, including those without sessions.
+   * </pre>
+   *
+   * <code>repeated .vada.v1.ResolveProjectResponse checkouts = 17 [json_name = "checkouts"];</code>
+   */
+  int getCheckoutsCount();
 }

@@ -207,6 +207,8 @@ func (discardRouter) Changed(notice.Key) {}
 // Seen does nothing.
 func (discardRouter) Seen(context.Context, notice.Key, int64) {}
 
+func (discardRouter) SeenPane(context.Context, notice.Key, int64, string) {}
+
 // openSessionStore opens a new store in fresh XDG directories. It returns the store and the environment that names it.
 // The state directory is a short one, since a session's holder socket lies under it and a socket path has a length limit.
 func openSessionStore(t *testing.T) (*store.Store, func(string) string) {

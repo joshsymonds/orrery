@@ -9,7 +9,6 @@ import (
 
 	"github.com/joshsymonds/vada/internal/clientinbox"
 	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
-	"github.com/joshsymonds/vada/internal/notice"
 	"github.com/joshsymonds/vada/internal/store"
 )
 
@@ -78,16 +77,15 @@ func (in *Inbox) recordAck(ctx context.Context, ack *vadav1.AlertAck, id, device
 	return nil
 }
 
-// SeenKey records that the owner saw the notice keyed by key. Every open alert of key is cleared as seen, on every
-// device. A failed clear is logged, since a notice has no caller to return it to.
-func (in *Inbox) SeenKey(ctx context.Context, key notice.Key, _ int64) {
+// SeenKey clears matching open alerts on every device, logging any failed clear.
+func (in *Inbox) SeenKey(ctx context.Context, target SeenTarget, _ int64) {
 	open, err := in.cfg.Store.OpenAlerts(ctx)
 	if err != nil {
 		in.cfg.Logger.ErrorContext(ctx, "list open alerts of a seen key", "error", err)
 		return
 	}
 	for _, row := range open {
-		if row.Key != store.NoticeHistoryKey(key) {
+		if row.Key != store.NoticeHistoryKey(target.Key) || !target.Matches(row.ID) {
 			continue
 		}
 		if err = in.clear(ctx, row.ID, seenReason, ""); err != nil {

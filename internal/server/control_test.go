@@ -318,11 +318,12 @@ func controlCalls(dir string) []controlCall {
 			call: func(ctx context.Context, c vadav1connect.ControlClient) (proto.Message, error) {
 				return replyOf(c.Start(ctx, connect.NewRequest(&vadav1.StartRequest{
 					Dir: dir, Prompt: "synthetic prompt", Harness: "codex", Model: "gpt-5", Id: synthSessionID,
+					ExactModel: true, ExpectedRepositoryId: "chosen",
 				})))
 			},
 			engine: &enginev1.StartRequest{
-				PageDefault: true, PageDir: dir, Prompt: "synthetic prompt", Harness: "codex", Model: "gpt-5",
-				Id: synthSessionID, Client: client,
+				PageDefault: true, GuardedDir: dir, Prompt: "synthetic prompt", Harness: "codex", Model: "gpt-5",
+				Id: synthSessionID, Client: client, ExactModel: true, ExpectedRepositoryId: "chosen",
 			},
 			reply: &vadav1.StartResponse{Id: fakeStartedID},
 		},

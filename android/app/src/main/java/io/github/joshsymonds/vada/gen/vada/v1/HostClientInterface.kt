@@ -15,4 +15,14 @@ public interface HostClientInterface {
    *  Status returns the host's name and its stats.
    */
   public suspend fun status(request: HostStatusRequest, headers: Headers = emptyMap()): ResponseMessage<HostStatusResponse>
+
+  /**
+   *  Read the selected node's conversation model selectors without starting a turn.
+   */
+  public suspend fun conversationModels(request: ConversationModelsRequest, headers: Headers = emptyMap()): ResponseMessage<ConversationModelsResponse>
+
+  /**
+   *  Validate a start directory and return its opaque project identity.
+   */
+  public suspend fun resolveProject(request: ResolveProjectRequest, headers: Headers = emptyMap()): ResponseMessage<ResolveProjectResponse>
 }

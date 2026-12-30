@@ -146,11 +146,13 @@ func heartbeatBytes(t *testing.T, report storedReport) []byte {
 	return data
 }
 
-// statusHandler returns the guarded handler of a Host.Status test over cfg. It admits allowedLogin, and runs over the
+// statusHandler returns the guarded handler of a Host.Status test over cfg. It defaults to allowedLogin, and runs over the
 // test's own tmux client and push store.
 func statusHandler(t *testing.T, cfg server.Config) http.Handler {
 	t.Helper()
-	cfg.Logins = []string{allowedLogin}
+	if cfg.Logins == nil {
+		cfg.Logins = []string{allowedLogin}
+	}
 	cfg.Tmux = newTmuxClient(t)
 	cfg.Push = newPushStore(t)
 	handler, err := server.New(cfg)

@@ -41,10 +41,10 @@ func (i *fakeInbox) Raise(_ context.Context, a alertinbox.Alert, settled func())
 }
 
 // SeenKey records that key was seen at seen.
-func (i *fakeInbox) SeenKey(_ context.Context, key notice.Key, seen int64) {
+func (i *fakeInbox) SeenKey(_ context.Context, target alertinbox.SeenTarget, seen int64) {
 	i.mu.Lock()
 	defer i.mu.Unlock()
-	i.seens = append(i.seens, seenCall{key: key, seen: seen})
+	i.seens = append(i.seens, seenCall{key: target.Key, seen: seen})
 }
 
 // settle runs the settled callbacks held so far, outside the lock, as the Inbox does once it has recorded each alert.

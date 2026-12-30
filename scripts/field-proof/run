@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+tests='^TestFieldProof$'
+if [[ $# == 1 && $1 == --all && -z ${FIELD_PROOF_DRIVER:-} ]]; then
+    tests='^TestFieldProof(Client|UI)?$'
+elif (( $# )); then
+    echo "usage: [FIELD_PROOF_DRIVER=/absolute/path] $0  or  $0 --all" >&2
+    exit 2
+fi
+# Keep fixture Unix socket paths below the kernel limit on scheduled hosts.
+work=$(mktemp -d /tmp/fp.XXXXXXXX)
+export TMPDIR="$work"
+export NO_PROXY="*" no_proxy="*"
+trap 'rm -rf "$work"' EXIT
+python3 - "$work/overlay.json" <<'PY'
+import json, os, sys
+with open(sys.argv[1], "w") as out:
+    json.dump({"Replace": {os.path.abspath("internal/integration/field_proof_test.go"):
+                           os.path.abspath("scripts/field-proof/testdata/proof_test.go")}}, out)
+PY
+git rev-parse HEAD
+env -u TMUX -u TMUX_PANE -u VADA_TEST_PG_TMPDIR go test -overlay="$work/overlay.json" -count=1 -timeout=5m -v -run "$tests" ./internal/integration

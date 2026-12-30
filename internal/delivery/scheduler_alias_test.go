@@ -95,6 +95,22 @@ func TestSchedulerRetainedAliases(t *testing.T) {
 				}
 			}
 			y.Controller = y.restarted()
+			for checkout, root := range roots {
+				design := "first"
+				if checkout != y.repo {
+					design = "second"
+				}
+				replacement := projectLocation{"desk", "/work/replacement"}
+				keys, failure := y.directoryKeys(ctx, []*v1.ProjectDirectory{
+					{Host: "desk", Dir: checkout, Checkout: checkout, Root: root},
+					{Host: "desk", Dir: checkout, Checkout: checkout, Root: replacement.dir},
+					{Host: "desk", Dir: checkout},
+				})
+				want := localProject(y.state(design).agreement().Repository).key()
+				if failure != nil || !slices.Equal(keys.Msg.DirectoryKeys, []string{want, replacement.key(), want}) {
+					t.Fatalf("retained checkout %s, want %s: %v, %v", checkout, want, keys, failure)
+				}
+			}
 			names := y.schedulerProjects(ctx)
 			if len(names) != 1 || !slices.Equal(names.choices(), aliases) {
 				t.Errorf("want only the original aliases %v for one project, got %v", aliases, names)

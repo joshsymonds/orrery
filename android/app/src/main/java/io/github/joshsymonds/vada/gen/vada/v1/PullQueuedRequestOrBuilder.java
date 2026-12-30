@@ -53,4 +53,24 @@ public interface PullQueuedRequestOrBuilder extends
    */
   com.google.protobuf.ByteString
       getHostBytes();
+
+  /**
+   * <pre>
+   * When set, act only if the pane still belongs to this Vada session.
+   * </pre>
+   *
+   * <code>string expected_session = 3 [json_name = "expectedSession"];</code>
+   * @return The expectedSession.
+   */
+  java.lang.String getExpectedSession();
+  /**
+   * <pre>
+   * When set, act only if the pane still belongs to this Vada session.
+   * </pre>
+   *
+   * <code>string expected_session = 3 [json_name = "expectedSession"];</code>
+   * @return The bytes for expectedSession.
+   */
+  com.google.protobuf.ByteString
+      getExpectedSessionBytes();
 }

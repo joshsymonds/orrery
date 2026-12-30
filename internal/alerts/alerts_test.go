@@ -70,7 +70,7 @@ func (f *fake) Raise(ctx context.Context, a alertinbox.Alert, _ func()) error {
 	return nil
 }
 
-func (f *fake) SeenKey(context.Context, notice.Key, int64) {}
+func (f *fake) SeenKey(context.Context, alertinbox.SeenTarget, int64) {}
 
 // check waits for the Router to finish routing, then asserts the desk posts and the alerts raised that the fake
 // received. Routing runs each notice on its own goroutine, so both are compared sorted by name.

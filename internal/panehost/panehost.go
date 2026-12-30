@@ -17,7 +17,6 @@ import (
 	"time"
 
 	"github.com/joshsymonds/vada/internal/autoseen"
-	"github.com/joshsymonds/vada/internal/cli"
 	"github.com/joshsymonds/vada/internal/conversation"
 	"github.com/joshsymonds/vada/internal/daemon"
 	fleetv1 "github.com/joshsymonds/vada/internal/gen/vada/fleet/v1"
@@ -68,7 +67,7 @@ type Config struct {
 	Sends func(ctx context.Context, pane string, from, to int64) ([]conversation.Send, error)
 	// ReportSeen receives the pane and the seen time of each MarkSeen, as serverapi.HostPanesConfig.Seen does. Nil reports
 	// nothing.
-	ReportSeen cli.SeenReporter
+	ReportSeen serverapi.SeenReporter
 	// ReportRead receives the pane and the read time of each read, as serverapi.HostPanesConfig.Read does. Nil reports
 	// nothing.
 	ReportRead serverapi.ReadReporter

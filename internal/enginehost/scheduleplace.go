@@ -110,6 +110,10 @@ type PageFolders struct {
 // Admit returns dir on host with its symlinks resolved. It refuses a directory outside the page's folders with ErrBadDir, and
 // a host that does not answer before ctx ends, or is away now, with ErrHostUnreachable.
 func (f PageFolders) Admit(ctx context.Context, host, dir string) (string, error) {
+	return f.admit(ctx, host, dir, projectGuard{})
+}
+
+func (f PageFolders) admit(ctx context.Context, host, dir string, guard projectGuard) (string, error) {
 	outside := func(cause string) error {
 		return fmt.Errorf(
 			"%w: %s on host %s is not in a folder where the page may start a conversation: %s",
@@ -128,7 +132,7 @@ func (f PageFolders) Admit(ctx context.Context, host, dir string) (string, error
 		if err != nil {
 			return "", outside(err.Error())
 		}
-		return folder, nil
+		return guard.verify(ctx, host, folder, "", "")
 	}
 	away := fmt.Errorf("host %s is not answering: %w", host, ErrHostUnreachable)
 	place, known := f.Hosts[host]
@@ -141,7 +145,9 @@ func (f PageFolders) Admit(ctx context.Context, host, dir string) (string, error
 		return "", away
 	}
 	result, err := f.Work.Call(ctx, host, &fleetv1.Work{
-		Kind: &fleetv1.Work_CheckFolder{CheckFolder: &fleetv1.CheckFolder{Dir: dir}},
+		Kind: &fleetv1.Work_CheckFolder{
+			CheckFolder: &fleetv1.CheckFolder{Dir: dir, IncludeCheckout: guard.expected != ""},
+		},
 	})
 	switch {
 	case err != nil && (ctx.Err() != nil || connect.CodeOf(err) == connect.CodeUnavailable):
@@ -151,7 +157,7 @@ func (f PageFolders) Admit(ctx context.Context, host, dir string) (string, error
 	case !result.GetOk():
 		return "", outside(cmp.Or(result.GetDetail(), "the host refused it"))
 	}
-	return result.GetFolder(), nil
+	return guard.verify(ctx, host, result.Folder, result.CheckoutDir, result.CheckoutRoot)
 }
 
 // A checkout may have ordinary directories named *-worktrees anywhere

@@ -317,10 +317,10 @@ func pushOf(seq uint64, delta *vadav1.WatchConversationResponse) *fleetv1.Report
 func TestPaneWorkHostAnswersEachCallKind(t *testing.T) {
 	t.Parallel()
 	conversation := &vadav1.ConversationRequest{Pane: "%3", Limit: 20}
-	sendKeys := &vadav1.SendKeysRequest{Pane: "%3", Keys: []string{"Enter"}}
-	markSeen := &vadav1.MarkSeenRequest{Pane: "%3"}
+	sendKeys := &vadav1.SendKeysRequest{Pane: "%3", ExpectedSession: "target", Keys: []string{"Enter"}}
+	markSeen := &vadav1.MarkSeenRequest{Pane: "%3", ExpectedSession: "target"}
 	rename := &vadav1.PanesRenameRequest{Pane: "%3", Title: "api work"}
-	pullQueued := &vadav1.PullQueuedRequest{Pane: "%3"}
+	pullQueued := &vadav1.PullQueuedRequest{Pane: "%3", ExpectedSession: "target"}
 	older := &vadav1.OlderRequest{Pane: "%3", Transcript: "/t.jsonl", Before: 7, Limit: 5}
 	cases := []struct {
 		name   string
@@ -349,10 +349,12 @@ func TestPaneWorkHostAnswersEachCallKind(t *testing.T) {
 			},
 		},
 		{
-			name:   "send_text",
-			work:   sendTextWork("1"),
+			name: "send_text",
+			work: &fleetv1.Work{Id: "1", GuardedPane: "%3", Kind: &fleetv1.Work_SendText{
+				SendText: &vadav1.SendTextRequest{ExpectedSession: "target", Text: "hello"},
+			}},
 			method: "SendText",
-			req:    &vadav1.SendTextRequest{Pane: "%3", Text: "hello"},
+			req:    &vadav1.SendTextRequest{Pane: "%3", ExpectedSession: "target", Text: "hello"},
 			want: &fleetv1.Result{
 				Id: "1", Ok: true, Build: testBuild, Answer: &fleetv1.Result_SendText{SendText: sendTextAnswer()},
 			},

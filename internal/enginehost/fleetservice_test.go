@@ -24,14 +24,14 @@ import (
 	"github.com/joshsymonds/vada/internal/storetest"
 )
 
-// fleetRouter is a Router that keeps the seen reports it receives. The Fleet handler calls Seen on the server's
+// fleetRouter is a Router that keeps the seen reports it receives. The Fleet handler calls SeenPane on the server's
 // goroutine, so the reports are kept under a lock.
 type fleetRouter struct {
 	fakeRouter
 	mu sync.Mutex
 }
 
-func (r *fleetRouter) Seen(ctx context.Context, key notice.Key, seen int64) {
+func (r *fleetRouter) SeenPane(ctx context.Context, key notice.Key, seen int64, _ string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.fakeRouter.Seen(ctx, key, seen)

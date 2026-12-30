@@ -1,0 +1,199 @@
+/* The containing workspace ends above the tab strip, including while the
+   keyboard is open. Keep location and submit pinned while space permits. */
+.field-starter {
+  container-type: size;
+  --wash: color-mix(in srgb, var(--v-accent) 9%, var(--v-raised));
+  position: absolute;
+  inset: 0;
+  display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  place-items: center;
+  padding: 18px;
+  background: light-dark(#25201a42, #04060a99);
+  color: var(--v-fg);
+  font: 15px/1.4 var(--v-sans);
+}
+.field-starter > section {
+  width: min(510px, 100%);
+  max-height: 100%;
+  display: flex;
+  flex-direction: column;
+  background: var(--v-raised);
+  border: 1px solid var(--v-line);
+  border-radius: 16px;
+  box-shadow: 0 12px 48px #0002;
+  overflow: auto;
+}
+.field-starter button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 38px;
+  cursor: pointer;
+  font: inherit;
+  font-weight: 700;
+  color: inherit;
+  background: transparent;
+  padding: 7px 11px;
+  border: 0;
+  border-radius: 6px;
+}
+.field-starter button:focus-visible { outline: 2px solid var(--v-accent); }
+.field-starter button:hover { background: var(--wash); }
+.field-starter :is(.start-head, .start-location, .foot) {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.field-starter .start-head { padding: 14px 18px 10px 22px; }
+.field-starter .start-head h2 { font: 900 21px/1.4 var(--v-sans); letter-spacing: -.035em; }
+.field-starter:not(.phone) .start-head button { padding: 8px; min-width: 38px; color: var(--v-muted); }
+.field-starter .start-location {
+  margin: 0 22px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--wash);
+  color: var(--v-accent);
+  font-size: 13px;
+  justify-content: flex-start;
+}
+.field-starter .start-location b {
+  display: block;
+  font-size: 14px;
+  color: var(--v-fg);
+  overflow-wrap: anywhere;
+}
+.field-starter .start-location button { margin-left: auto; background: var(--v-raised); white-space: nowrap; }
+.field-starter .start-square {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  border: 2px solid var(--v-three);
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--v-accent) 40%, var(--v-line));
+}
+.field-starter .start-body { padding: 18px 22px; min-height: 0; display: flex; flex-direction: column; }
+.field-starter :is(.starter-place, .starter-engine) { gap: 14px; }
+/* Leave room for the prompt even when wrapped notices push the footer down. */
+.field-starter .starter-place { overflow: auto; min-height: 96px; padding: 4px; margin: -4px; }
+.field-starter .starter-engine { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); }
+.field-starter .starter-engine :is(.native-id, .inote) { grid-column: 1/-1; }
+.field-starter .starter-place .form-row { gap: 5px; }
+.field-starter .form-row .t-label {
+  font: 700 14px/1.4 var(--v-sans);
+  text-transform: none;
+  letter-spacing: normal;
+  color: inherit;
+}
+.field-starter .starter-place .field {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  background: var(--v-page);
+  box-shadow: none;
+  color: var(--v-fg);
+  border: 1px solid var(--v-line);
+  border-radius: 8px;
+  width: 100%;
+  min-width: 0;
+  height: auto;
+  min-height: 43px;
+  padding: 0 11px;
+}
+.field-starter .starter-place .field:focus-within {
+  border-color: var(--v-accent);
+  box-shadow: none;
+  outline: 3px solid var(--wash);
+  outline-offset: 2px;
+}
+.field-starter .field :is(input, select), .field-starter .starter-place textarea.area {
+  font: 16px/1.4 var(--v-sans);
+  color: inherit;
+  min-width: 0;
+}
+.field-starter .field :is(input, select) {
+  flex: 1;
+  width: 0;
+  background: transparent;
+  border: 0;
+  padding: 0;
+  height: 41px;
+  outline: 0;
+  text-overflow: ellipsis;
+}
+.field-starter .field :is(option, optgroup) { background: var(--v-raised); }
+.field-starter .starter-place textarea.field.area { min-height: 80px; padding: 10px 12px; resize: vertical; }
+.field-starter .starter-place .area::placeholder { color: #757575; }
+.field-starter :is(.icon, .return) { width: 18px; height: 18px; stroke-width: 1.65; }
+.field-starter textarea::-webkit-resizer { background: revert; }
+.field-starter .field svg { color: var(--v-muted); }
+.field-starter .field .starter-clear { padding: 0 6px; margin-right: -6px; }
+.field-starter .starter-list {
+  max-height: 145px;
+  overflow: auto;
+  border-radius: 8px;
+  border: 1px solid var(--v-line);
+  padding: 3px;
+  background: var(--v-raised);
+}
+.field-starter .starter-list .pick-row { width: 100%; text-align: left; color: inherit; }
+.field-starter .starter-list .pick-row.cur { background: var(--wash); color: var(--v-accent); }
+.field-starter .starter-list strong { color: inherit; font: 700 14px/1.4 var(--v-sans); }
+.field-starter .inote, .field-starter .starter-list .folder-copy > span { font: 13px/1.4 var(--v-sans); color: var(--v-muted); }
+.field-starter .start-body > :is([role="status"], [role="alert"]) {
+  font-size: 14px;
+  margin-top: 8px;
+  overflow-wrap: anywhere;
+  max-height: 25vh;
+  overflow: auto;
+  flex: none;
+}
+.field-starter [role="alert"] { color: var(--v-one); white-space: normal; }
+.field-starter [role="status"] button, .field-starter [role="alert"] button { background: var(--wash); color: var(--v-accent); }
+.field-starter .foot { border-top: 1px solid var(--v-line); margin-top: 16px; padding-top: 16px; }
+.field-starter .foot button.act.primary {
+  font: 700 15px/1.4 var(--v-sans);
+  border-radius: 6px;
+  min-height: 42px;
+  padding-inline: 18px;
+  white-space: nowrap;
+  color: var(--v-on-action);
+  background: var(--v-action);
+}
+.field-starter button:disabled { opacity: .45; cursor: default; }
+
+.field-starter.phone { padding: 0; align-items: end; }
+.field-starter.phone > section { width: 100%; border-radius: 16px 16px 0 0; border-bottom: 0; }
+.field-starter.phone button { min-height: 44px; }
+.field-starter.phone .start-head { padding: 4px 8px 4px 16px; }
+.field-starter.phone .start-head h2 { font-size: 18px; }
+.field-starter.phone .start-location { margin: 0 12px; padding: 5px 8px; }
+.field-starter.phone .start-body { padding: 12px; }
+.field-starter.phone .foot .inote { font-size: 12px; }
+.field-starter.phone .foot button.act.primary { padding-inline: 12px; }
+@media (max-width: 485px) {
+  .field-starter .starter-engine { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-height: 760px) {
+  .field-starter :is(.starter-place, .starter-engine) { gap: 8px; }
+  .field-starter .starter-place textarea.field.area { height: 64px; min-height: 58px; }
+  .field-starter .foot { margin-top: 10px; padding-top: 10px; }
+}
+@media (max-height: 615px) {
+  .field-starter.phone .start-body { padding-block: 8px; }
+  .field-starter.phone .start-location { padding-block: 1px; }
+  .field-starter.phone .start-head { padding-block: 0; }
+  .field-starter .starter-place textarea.field.area { min-height: 50px; height: 50px; }
+  .field-starter :is(.starter-place, .starter-engine) { gap: 6px; }
+  .field-starter .starter-place .form-row { gap: 2px; }
+  .field-starter .foot { margin-top: 6px; padding-top: 6px; }
+}
+@media (max-height: 450px) {
+  .field-starter { padding: 0; }
+}
+/* A keyboard can shorten the workspace without resizing the layout viewport. */
+@container (max-height: 450px) {
+  .field-starter .start-body { display: block; min-height: auto; }
+  .field-starter .starter-place { overflow: visible; }
+}

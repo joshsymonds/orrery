@@ -1,3 +1,4 @@
+import { directorDesigns } from "./fieldservices";
 import type { ConversationContext, HeadlessSession, Pane, Session } from "./gen/vada/v1/vada_pb";
 
 // Control.Archive takes "session" for a listed session or a pane linked to one, and "headless" for a headless
@@ -17,6 +18,8 @@ export interface Row {
   // The session ID passed to Control.Archive and Control.Unarchive. For panes this comes from Pane.vadaId
   // and is empty when the pane has no linked session.
   archiveId: string;
+  // A durable Field reader cannot act on a new session reusing the same pane.
+  expectedSession?: string;
   kind: "pane" | "session";
   // The conversation's name, which its title draws after its directory: a pane's Pane.label, its stored title, which is
   // empty until one is written; a headless session's HeadlessSession.label, its stored title or serve's fallback; or a
@@ -30,6 +33,7 @@ export interface Row {
   // A headless session's execution details, until its conversation stream updates them.
   serviceRole?: string;
   repositoryId?: string;
+  directorDesigns?: readonly string[];
   roleStatus?: string;
   schedulerHosts?: readonly Pick<HeadlessSession["schedulerHosts"][number], "name" | "status">[];
   placementReason?: string;
@@ -174,6 +178,7 @@ export function rowsFrom(panes: Pane[], sessions: Session[], headless: HeadlessS
   for (const session of headless) {
     const changed = Number(session.changed);
     const name = serviceName(session.serviceRole);
+    const designs = directorDesigns(session);
     const seen = Number(session.seen);
     rows.push({
       key: `session:${session.id}`,
@@ -181,6 +186,7 @@ export function rowsFrom(panes: Pane[], sessions: Session[], headless: HeadlessS
       archiveId: session.id,
       kind: "session",
       label: name ?? session.label,
+      ...(designs.length && { directorDesigns: designs }),
       ...(name && { serviceRole: session.serviceRole, roleStatus: session.roleStatus, schedulerHosts: session.schedulerHosts }),
       ...(session.repositoryId && { repositoryId: session.repositoryId }),
       ...(session.placementReason && { placementReason: session.placementReason }),
