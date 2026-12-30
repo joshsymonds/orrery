@@ -1,3 +1,4 @@
+import type { ComponentChildren } from "preact";
 import type { ViewContext } from "./desktop/context";
 import type { Pane } from "./desktop/contracts";
 
@@ -11,6 +12,7 @@ interface Saved {
 
 export interface FieldReading extends Pick<ViewContext, "onReading" | "onDelivery"> {
   active: boolean;
+  header?: (goal: ComponentChildren) => ComponentChildren;
   director?: boolean;
   tabLocal: boolean;
   inputTime?: () => number | undefined;

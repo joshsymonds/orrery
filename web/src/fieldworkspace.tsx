@@ -442,16 +442,18 @@ function Workspace({app,desktop,source,leave,scope,status,refresh,returnToInbox}
             reading.inputTime = () => activity.current?.inputTime();
             reading.director = subject.director;
             const by = subject.director ? "Director · "+subject.title : name;
-            return <article class="fw-thread" hidden={!active}
-                data-session={session} style={{"--v-accent":badge === undefined ? "var(--v-four)" : colors[badge % colors.length]}}>
+            reading.header = goal =>
               <header>
                 <button class="fw-home" onClick={() => menu(!projectMenu)}>{logo()}<span>{name}</span>{icon("down")}</button>
                 <h1>{subject.title}</h1>
+                {goal}
                 <button class="fw-place" onClick={() => {
                   if (hasMarker) { show(subject.id); tabs.select(null); }
                   else setPick({tab:item.id,project:home.id,session});
                 }}>{icon(hasMarker ? "focus" : "pin")}{hasMarker ? "Show on Field" : "Place on Field"}</button>
-              </header>
+              </header>;
+            return <article class="fw-thread" hidden={!active}
+                data-session={session} style={{"--v-accent":badge === undefined ? "var(--v-four)" : colors[badge % colors.length]}}>
               <replyAuthor.Provider value={<span class="fw-author">{seal(32,badge)}{by}</span>}>
                 <DesktopContext.Provider value={null}>
                 <App rows={[row]} restoredRow={row} clients={clients} now={now} host={app.host}

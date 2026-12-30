@@ -158,6 +158,14 @@ export interface ReaderColumnProps {
   sight?: HostSight;
 }
 
+// A retained reader can still have a snapshot from the previous session.
+export function sessionGoal(clients: Clients, row: Row | null, conversation: Conversation | null) {
+  const goal = conversation?.state?.session;
+  if (row?.kind !== "session" || !goal?.goalSummary || goal.id !== row.id) return undefined;
+  return <Goal key={row.key} session={goal}
+    send={action => actions.send(clients, row, "/goal " + action, actions.newPromptId())} />;
+}
+
 // ReaderColumn draws one reader column: the cursor's, or the pinned row's beside the list. It draws the row's head, the
 // find bar while one is open, the reader of the row, and the send box, with a dock for each kept row and only the
 // shown row's dock visible. The column keeps only how its reader is scrolled: whether it is at the newest line, and
@@ -214,7 +222,6 @@ export function ReaderColumn({
     return () => fieldThread.select(box);
   }, [fieldThread?.active, row?.key]);
   const rowKey = row?.key ?? "";
-  const goal = conversation?.state?.session;
   // section is the column's root, and reading is where the page sat when the find bar it draws last opened.
   const section = useRef<HTMLElement>(null);
   const reading = useRef<Reading | null>(null);
@@ -258,9 +265,7 @@ export function ReaderColumn({
       {!fieldThread && row !== null && (
         <Head
           {...head(row, conversation)}
-          goal={row.kind === "session" && goal?.goalSummary && goal.id === row.id
-            ? <Goal key={row.key} session={goal} send={action => actions.send(clients, row, "/goal " + action, actions.newPromptId())} />
-            : undefined}
+          goal={sessionGoal(clients, row, conversation)}
           row={row}
           conversation={conversation}
           title={row.label}

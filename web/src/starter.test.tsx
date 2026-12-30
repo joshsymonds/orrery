@@ -63,7 +63,7 @@ interface Opening {
 
 type CheckStarter = (container: HTMLElement, services: FakeServices) => Promise<void>;
 
-async function withServices(signal: AbortSignal, check: CheckStarter): Promise<void> {
+async function withServices(signal: AbortSignal, check: CheckStarter, folders?: string[]): Promise<void> {
   const window = installTestDom();
   const container = document.createElement("div");
   document.body.append(container);
@@ -74,7 +74,7 @@ async function withServices(signal: AbortSignal, check: CheckStarter): Promise<v
     container.remove();
     await removeTestDom(window);
   });
-  const services = new FakeServices(opening.folders);
+  const services = new FakeServices(folders);
   try {
     await check(container, services);
   } finally {
@@ -100,7 +100,7 @@ async function withStarter(signal: AbortSignal, opening: Opening, check: CheckSt
       );
     });
     await check(container, services);
-  });
+  }, opening.folders);
 }
 
 // untilTurn waits for check one setImmediate turn at a time inside act, so the renders each turn lets through are applied.

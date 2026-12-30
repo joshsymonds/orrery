@@ -56,8 +56,9 @@ func TestControllerRunsNodeServeStatusFromHealth(t *testing.T) {
 		t.Fatalf("Host.Status: %v", err)
 	}
 	want := &vadav1.HostStatusResponse{
-		Host:  routingController,
-		Stats: controllerStats(),
+		OwnerScope: "65b1be2dfb511121898d1b2f41aa75b1bc1bd57281f3408bb49464979c95a369",
+		Host:       routingController,
+		Stats:      controllerStats(),
 		Hosts: []*vadav1.HostEntry{{
 			Name: routingController, LoadPercent: statusLocalLoad, MemoryPercent: statusLocalMemory, Heard: reportUnix,
 			Reachable: true, Stats: controllerStats(),

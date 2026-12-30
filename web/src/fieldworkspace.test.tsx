@@ -7,7 +7,8 @@ import { fixture } from "./desktop/fixture";
 import { newTab } from "./desktop/tabs";
 import { renderClient } from "./fieldworkspace";
 import { subjects } from "./fieldsubjects";
-import { HostStatusResponseSchema, SeenResponseSchema, ResolveProjectResponseSchema, StartResponseSchema, WatchConversationResponseSchema } from "./gen/vada/v1/vada_pb";
+import { HostStatusResponseSchema, SeenResponseSchema, ResolveProjectResponseSchema, StartResponseSchema, SessionsWatchConversationResponseSchema, WatchConversationResponseSchema } from "./gen/vada/v1/vada_pb";
+import { MessageReceiptSchema } from "./gen/vada/v1/inbox_pb";
 import { startedSession } from "./started";
 import { mockTimers } from "./testclock";
 import { installTestDom, removeTestDom } from "./testdom";
@@ -406,4 +407,51 @@ test("an owner change on a normal poll hides the old draft before Field status r
   assert.ok(!root.querySelector(".ft-open"));
   await click(".ft-new");
   assert.equal(root.querySelector<HTMLTextAreaElement>('[aria-label="Prompt"]')?.value,"");
+});
+
+test("Field keeps Goal actions with the active session and drops stale controls", async t => {
+  const {app,draw,click,root} = browser(t);
+  app.rows = [{...startedSession("reader",app.now),host:"one",project:"/repo",repositoryId:"r",directorDesigns:["Design"]}];
+  let change!: (id:string, summary:string) => void;
+  app.clients.sessions.watchConversation = async function* ({id}, options) {
+    const signal = options!.signal!;
+    let seq = 1n;
+    let session = {id,goalSummary:"Goal · active\nCheck the parser",goalActions:["pause"]};
+    while (!signal.aborted) {
+      const next = new Promise<void>(resolve => {
+        change = (id,goalSummary) => { session = {id,goalSummary,goalActions:["pause"]}; resolve(); };
+        signal.addEventListener("abort",() => resolve(),{once:true});
+      });
+      yield create(SessionsWatchConversationResponseSchema,{reset:seq === 1n,seq:seq++,state:{session}});
+      await next;
+    }
+  };
+  const sent: string[][] = [];
+  app.clients.outbox.send = async (body,id = "") => {
+    if (body.case === "say") sent.push([body.value.id,body.value.text]);
+    return {id,receipt:create(MessageReceiptSchema)};
+  };
+  await draw();
+  await click(".field-entry");
+  await click(".fp-node");
+  const button = ".fw-thread > header .goal";
+  await click(button);
+  const action = document.querySelector<HTMLButtonElement>("dialog.goal-details .goal-actions button");
+  assert.ok(action);
+  await act(async () => { action.click(); await turn(); });
+  assert.deepEqual(sent,[["reader","/goal pause"]]);
+  await click(button);
+  await click(".ft-field");
+  assert.ok(!document.querySelector("dialog.goal-details"));
+  assert.ok(!root.querySelector(button));
+  await click(".fp-node");
+  await click(button);
+  await act(async () => { change("reader",""); await turn(); });
+  assert.ok(!document.querySelector("dialog.goal-details"));
+  assert.ok(!root.querySelector(button));
+  await act(async () => { change("reader","Goal · resumed"); await turn(); });
+  await click(button);
+  await act(async () => { change("other","Goal · active"); await turn(); });
+  assert.ok(!document.querySelector("dialog.goal-details"));
+  assert.ok(!root.querySelector(button));
 });

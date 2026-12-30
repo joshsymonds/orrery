@@ -61,6 +61,7 @@ import {
   type FindState,
   headState,
   ReaderColumn,
+  sessionGoal,
 } from "./readercolumn";
 import { RenameField } from "./renamefield";
 import { Sheet } from "./sheet";
@@ -2240,6 +2241,7 @@ function LiveApp({
 
   useEffect(() => { if (!activeView) setUsageOpen(false); }, [activeView]);
   if (fieldThread) return <>
+    {fieldThread.header?.(fieldThread.active ? sessionGoal(clients, readerRow, cursorConversation) : undefined)}
     {seenError && watchedRow?.unseen && <p role="alert">{seenError}{" "}
       <button onClick={() => void writeSeen(watchedRow)}>Retry</button>
     </p>}
