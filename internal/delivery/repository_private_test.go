@@ -74,12 +74,18 @@ func TestRepositoryPrivateOnboarding(t *testing.T) {
 	steps := f.steps
 	f.Controller = f.restarted()
 	f.steps = steps
+	// Recover the same decision without either interpreter.
+	replayed, _, err := f.shipperTurn(ctx, f.repo, "both", words, "[]")
+	if err != nil || !strings.Contains(replayed, "west") || !strings.Contains(replayed, "workstation") {
+		t.Fatal("lost mixed reply", replayed, err)
+	}
 	direct("restricted", "builder", false)
 	direct("permitted", "workstation", true)
 	project := projectOf(s.Environment)
 	checkPrivatePlacement(t, f.Controller, project, sourceKey(s.Environment))
 	defaults, err := f.readRepository(ctx, project)
-	if err != nil || !defaults.Policy.Mandate || !slices.Equal(defaults.Policy.Destinations, []string{"west"}) ||
+	if err != nil || defaults.Version != 1 || !defaults.Policy.Mandate ||
+		!slices.Equal(defaults.Policy.Destinations, []string{"west"}) ||
 		!strings.Contains(reply, "west") || !strings.Contains(reply, "workstation") {
 		t.Fatal(reply, defaults, err)
 	}
