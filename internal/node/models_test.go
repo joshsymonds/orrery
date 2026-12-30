@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/joshsymonds/vada/internal/exectest"
 	fleet "github.com/joshsymonds/vada/internal/gen/vada/fleet/v1"
 )
 
@@ -20,9 +21,7 @@ func TestConversationModels(t *testing.T) {
 		if err := os.Mkdir(filepath.Join(state, cli+"-home"), 0700); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(filepath.Join(state, cli), []byte("#!/bin/sh\n"+body+"\n"), 0700); err != nil {
-			t.Fatal(err)
-		}
+		exectest.WriteFile(t, filepath.Join(state, cli), []byte("#!/bin/sh\n"+body+"\n"), 0700)
 	}
 	got := rig.answer(
 		t,

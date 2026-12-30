@@ -2,6 +2,8 @@ package integration_test
 
 import (
 	"net/http"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -69,4 +71,49 @@ func TestFieldDirectorRecipient(t *testing.T) {
 	if got := second.run(t, fields{"notice": true}, true); !strings.Contains(got, question) {
 		t.Fatal(got)
 	}
+}
+
+// Only the destination has a subscription. Use the running nodes and the
+// same host and path choices as the starts checked by TestSessionDefaultPlacement.
+func checkFieldDiscovery(t *testing.T, p *deliveryProject, host api.HostClient, dir string) map[string]string {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Join(dir, "vada", "agy-home"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(
+		t,
+		filepath.Join(dir, "bin", "agy"),
+		"#!"+p.shell+"\n[ \"$*\" = models ] && echo gemini-4-neon-high\n",
+		0700,
+	)
+	keys := map[string]string{}
+	for name, path := range map[string]string{testHost: p.repo, "destination": dir} {
+		models, err := host.ConversationModels(t.Context(), guardedRequest(&v1.ConversationModelsRequest{Host: name}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		groups := models.Msg.Groups
+		if len(groups) != 3 || groups[1].Harness != "antigravity" || !groups[2].Unavailable {
+			t.Fatal(groups)
+		}
+		if name == testHost {
+			if !groups[1].Unavailable {
+				t.Fatal("destination inventory on controller", groups)
+			}
+		} else if len(groups[1].Models) != 1 || groups[1].Models[0].Id != "gemini-4-neon-high" || groups[1].Models[0].Preset {
+			t.Fatal(groups)
+		}
+		target, err := host.ResolveProject(
+			t.Context(),
+			guardedRequest(&v1.ResolveProjectRequest{Host: name, Dir: path}),
+		)
+		if err != nil || target.Msg.Dir != path || target.Msg.RepositoryId == "" {
+			t.Fatalf("%s: %v, %v", name, target, err)
+		}
+		keys[name] = target.Msg.RepositoryId
+	}
+	if keys[testHost] == keys["destination"] {
+		t.Fatal(keys)
+	}
+	return keys
 }
