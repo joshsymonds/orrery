@@ -315,7 +315,7 @@ export async function propose(clients: Clients, text: string): Promise<StartProp
 // An empty host requests the fleet default. Empty overrides leave the harness and model to the server.
 export async function start(
   clients: Clients, dir: string, message: string, id: string, host: string,
-  overrides: { harness?: string; model?: string } = {},
+  overrides: { harness?: string; model?: string; expectedRepositoryId?: string; exactModel?: boolean } = {},
 ): Promise<string> {
   const reply = await clients.control.start({ dir, prompt: message, id, host, ...overrides });
   return reply.id;

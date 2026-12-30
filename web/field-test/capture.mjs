@@ -209,6 +209,8 @@ try {
       assert.equal(starts.length,2);
       assert.deepEqual([starts[0].start.host,starts[0].start.dir,starts[0].start.harness,starts[0].start.model],
         [host,dir,"codex","gpt-6-sol+daybreak"]);
+      assert.equal(starts[0].start.expectedRepositoryId,repositoryId);
+      assert.equal(starts[0].start.exactModel,true);
       const steps = await interactions({page,go,width,height,log,rows,question,transcripts});
       steps.push("reload after acceptance before IndexedDB open, original square and exact start count");
       assert.deepEqual(log.filter(e => e.start).map(e => e.start.prompt),[question,placed,"No send on close"]);

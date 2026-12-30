@@ -7,7 +7,7 @@ import { fixture } from "./desktop/fixture";
 import { newTab } from "./desktop/tabs";
 import { renderClient } from "./fieldworkspace";
 import { subjects } from "./fieldsubjects";
-import { HostStatusResponseSchema, SeenResponseSchema } from "./gen/vada/v1/vada_pb";
+import { HostStatusResponseSchema, SeenResponseSchema, ResolveProjectResponseSchema, StartResponseSchema } from "./gen/vada/v1/vada_pb";
 import { startedSession } from "./started";
 import { installTestDom, removeTestDom } from "./testdom";
 import { turn } from "./testwait";
@@ -275,4 +275,33 @@ test("a transferred native copy requires its own Design in the receiving window"
   assert.equal(to.resolve("moved",entries.slice(0,1)),undefined);
   assert.equal(to.resolve("original",entries)?.title,"A");
   assert.equal(subjects("different",true).resolve("moved",entries),undefined);
+});
+
+test("a provisional start uses fresh admission and bounds its label before list handoff", async t => {
+  const {app,draw,root,click} = browser(t);
+  const checked: string[] = [];
+  app.clients.host.resolveProject = async (request,options) => {
+    assert.ok(options?.signal);
+    checked.push(request.dir!);
+    return create(ResolveProjectResponseSchema,{dir:"/repo",repositoryId:"r"});
+  };
+  const submissions: unknown[] = [];
+  app.clients.control.start = async request => {
+    submissions.push(request);
+    return create(StartResponseSchema,{id:request.id});
+  };
+  await draw();
+  await click(".field-entry");
+  await click(".ft-new");
+  const prompt = root.querySelector<HTMLTextAreaElement>('[aria-label="Prompt"]')!;
+  await act(() => {
+    prompt.value = "x".repeat(4096);
+    prompt.dispatchEvent(new window.Event("input",{bubbles:true}));
+  });
+  await click(".field-starter button.primary");
+  assert.deepEqual(checked,["/repo","/repo"]);
+  assert.equal(submissions.length,1);
+  assert.equal((submissions[0] as {expectedRepositoryId:string}).expectedRepositoryId,"r");
+  assert.equal(root.querySelector(".fw-thread h1")?.textContent?.length,512);
+  assert.ok(!Object.keys(window.localStorage).some(key => key.startsWith("vada.field.starts.")));
 });

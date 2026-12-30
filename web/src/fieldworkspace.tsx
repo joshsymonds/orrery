@@ -392,7 +392,7 @@ function Workspace({app,desktop,source,leave,scope,status,refresh,returnToInbox}
           catalogs.get(host) ?? {host,groups:[],loading:!!host,failed:false}}
         resolve={async (host,dir,signal) => {
           const destination = checkout({host,...await resolveProject(clients,host,dir,signal)});
-          return {project:destination.id,name:projects.get(destination.id)?.name ?? destination.name};
+          return {dir:destination.dir,repositoryId:destination.repositoryId,project:destination.id,name:projects.get(destination.id)?.name ?? destination.name};
         }} onClose={() => tabs.select(null)} onPick={() => setPick({tab:selected.id,project:draft.project})} />}
       {tabs.items.map(item => {
         const session = item.session;
