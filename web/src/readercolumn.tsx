@@ -325,8 +325,10 @@ export function ReaderColumn({
           trouble={trouble}
         />
       )}
+      {fieldThread && !atNewest && shown && sheet === undefined &&
+        <div class="fw-jump"><JumpToLatest reader={reader} /></div>}
       <div class="send" hidden={sheet !== undefined}>
-        {!atNewest && shown && sheet === undefined && <JumpToLatest reader={reader} />}
+        {!fieldThread && !atNewest && shown && sheet === undefined && <JumpToLatest reader={reader} />}
         {activity}
         {row && goal?.goalSummary && goal.id === row.id && (
           <div class="goal-panel">

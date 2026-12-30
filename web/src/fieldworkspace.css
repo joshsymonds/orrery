@@ -88,6 +88,10 @@
 .fw-thread .reader .body > .reply .fw-author {
   display: block; color: var(--v-accent); font: 700 14px/1.55 var(--v-sans); margin: 2px 0 6px;
 }
+.fw-thread .fw-jump { position: relative; height: 0; }
+.field-workspace .fw-thread .read .fw-jump .jump-latest {
+  position: absolute; bottom: 0; background: var(--v-raised); color: var(--v-fg);
+}
 .fw-thread .send { max-height: 62%; overflow: auto; flex: none; }
 .fw-thread .dock-box {
   margin: 0; border: 1px solid var(--v-line); padding: 12px; border-radius: 15px;

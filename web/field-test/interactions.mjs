@@ -134,6 +134,13 @@ export async function interactions({page, go, width, height, log, rows, question
     await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
     const y = await reader.evaluate(el => el.scrollTop);
     assert.ok(Math.abs(y-241) <= 1,"restored scrollTop "+y);
+    const jump = selected.locator(".jump-latest");
+    await jump.waitFor();
+    assert.ok(await jump.evaluate(button => {
+      const rect = button.getBoundingClientRect();
+      return rect.bottom <= button.closest(".read").querySelector(".send").getBoundingClientRect().top &&
+        button.contains(document.elementFromPoint(rect.x+rect.width/2, rect.y+rect.height/2));
+    }),"Jump is reachable above the composer and clear of tabs");
   };
   await back();
   await forward();
