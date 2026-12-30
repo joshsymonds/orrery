@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+# Run from the root of the revision being evaluated, in the project shell.
+set -euo pipefail
+previous=$(git rev-parse --verify --end-of-options "${1:?supply the installed source revision}^{commit}")
+echo "Rehearsing $previous -> $(git rev-parse HEAD)"
+export TMPDIR=/tmp
+root=$(mktemp -d /tmp/vada-upgrade.XXXXXXXX)
+trap 'rm -rf -- "$root"' EXIT
+mkdir "$root/src" "$root/bin"
+git archive "$previous" | tar -x -C "$root/src"
+(cd "$root/src" && go build -o "$root/bin/" ./cmd/vada ./cmd/vadad)
+go test -count=1 -v -run '^TestConversationAfterUpgrade$' ./internal/integration -args -upgrade-from "$root"

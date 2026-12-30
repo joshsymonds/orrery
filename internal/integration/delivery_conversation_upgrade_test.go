@@ -54,9 +54,14 @@ func (f *probeFleet) upgradeController(t *testing.T) {
 	delete(a, "artifact")
 	delete(a, "destinations")
 	f.agreed(t, a)
-	if code, body := f.request(t, "Control", fields{
-		"designId": id, "generation": "1", "operationId": "upgrade",
-		"shipping": fields{"mandate": true, "text": "Install this accepted controller and node in the test installation."},
+	if code, body := f.deliveryProject.request(t, "Control", fields{
+		"designId":    id,
+		"generation":  "1",
+		"operationId": "upgrade",
+		"shipping": fields{
+			"mandate": true,
+			"text":    "Install this accepted controller and node in the test installation.",
+		},
 	}); code != 200 {
 		t.Fatal(code, body)
 	}
@@ -73,18 +78,31 @@ func (f *probeFleet) upgradeController(t *testing.T) {
 	install := upgradeCapture(t, ship, "install", false,
 		`mkdir -p "$1"; cp "$2/vada" "$2/vadad" "$1"; manifest=$PWD/manifest; cd "$1"; sha256sum -c "$manifest"`,
 		next, bin)
-	if !slices.Equal(install.Attempt.DeliveryMandates, []string{id + "/upgrade"}) || install.Observation.Revision != rev {
+	if !slices.Equal(install.Attempt.DeliveryMandates, []string{id + "/upgrade"}) ||
+		install.Observation.Revision != rev {
 		t.Fatal("installation was not bound to the accepted manifest and bootstrap authority", install)
 	}
 	f.stopController(t)
 	f.startController(t, shippedBuild)
-	upgradeCapture(t, ship, "running", true,
+	upgradeCapture(
+		t,
+		ship,
+		"running",
+		true,
 		`manifest=$PWD/manifest; cd "$1"; sha256sum -c "$manifest"; test vadad -ef "/proc/$2/exe"; test vada -ef "/proc/$3/exe"`,
-		next, fmt.Sprint(f.controller.cmd.Process.Pid), fmt.Sprint(f.local.cmd.Process.Pid))
+		next,
+		fmt.Sprint(f.controller.cmd.Process.Pid),
+		fmt.Sprint(f.local.cmd.Process.Pid),
+	)
 	confirmUpgrade(t, ship, "service:controller", "running")
 	ship.finish(t, "released", "Running controller and node match the accepted manifest")
 	d = f.role(t, id, "Director", "released")
-	d.act(t, "done", "fulfill", fields{"releases": []string{id + "-candidate"}, "explanation": "Verified installed binaries"})
+	d.act(
+		t,
+		"done",
+		"fulfill",
+		fields{"releases": []string{id + "-candidate"}, "explanation": "Verified installed binaries"},
+	)
 	d.finish(t, "done", "Delivered")
 	f.await(t, id, func(s *v1.Design) bool { return s.Delivered != nil })
 	t.Log("bootstrap verified", rev)
@@ -92,15 +110,32 @@ func (f *probeFleet) upgradeController(t *testing.T) {
 
 func (f *probeFleet) admitUpgrade(t *testing.T, ship *deliveryPeer, target string) {
 	t.Helper()
-	ship.act(t, "resolve", "audience", fields{"members": []fields{{"target": target, "state": "AUDIENCE_STATE_REQUIRED"}},
-		"source": "disposable installation"})
+	ship.act(
+		t,
+		"resolve",
+		"audience",
+		fields{"members": []fields{{"target": target, "state": "AUDIENCE_STATE_REQUIRED"}},
+			"source": "disposable installation"},
+	)
 	ship.notice(t, "Release admitted")
 	f.await(t, ship.design, func(d *v1.Design) bool { return len(d.Releases) > 0 && d.Releases[0].Batch != "" })
 }
 
-func upgradeCapture(t *testing.T, ship *deliveryPeer, id string, read bool, script string, args ...string) *v1.ActResponse {
+func upgradeCapture(
+	t *testing.T,
+	ship *deliveryPeer,
+	id string,
+	read bool,
+	script string,
+	args ...string,
+) *v1.ActResponse {
 	t.Helper()
-	r := ship.act(t, id, "capture", fields{"argv": append([]string{"sh", "-ec", script, "upgrade"}, args...), "readback": read})
+	r := ship.act(
+		t,
+		id,
+		"capture",
+		fields{"argv": append([]string{"sh", "-ec", script, "upgrade"}, args...), "readback": read},
+	)
 	if o := r.Observation; o == nil || o.ExitCode == nil || *o.ExitCode != 0 {
 		t.Fatal(id, r)
 	}
@@ -191,8 +226,15 @@ func (f *probeFleet) rolloutList(t *testing.T, ship *deliveryPeer, rev string) {
 		t.Fatal("repeated or incorrect push")
 	}
 	upgradeCapture(t, ship, "activate", false, `git clone -q "$1" "$2"`, remote, f.target)
-	upgradeCapture(t, ship, "verify", true,
-		`cd "$1"; test "$(git rev-parse HEAD)" = "$2"; test "$(./list)" = "[]"; test "$(./list 3)" = "[3]"`, f.target, rev)
+	upgradeCapture(
+		t,
+		ship,
+		"verify",
+		true,
+		`cd "$1"; test "$(git rev-parse HEAD)" = "$2"; test "$(./list)" = "[]"; test "$(./list 3)" = "[3]"`,
+		f.target,
+		rev,
+	)
 	confirmUpgrade(t, ship, "service:list", "verify")
 	t.Log("one push, resumed and verified", rev)
 }
