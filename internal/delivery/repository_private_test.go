@@ -76,8 +76,20 @@ func TestRepositoryPrivateOnboarding(t *testing.T) {
 	f.steps = steps
 	// Recover the same decision without either interpreter.
 	replayed, _, err := f.shipperTurn(ctx, f.repo, "both", words, "[]")
-	if err != nil || !strings.Contains(replayed, "west") || !strings.Contains(replayed, "workstation") {
+	if err != nil || !strings.Contains(replayed, "west") {
 		t.Fatal("lost mixed reply", replayed, err)
+	}
+	status, err := f.schedulerReadback(ctx, f.schedulerProjects(ctx), schedulerDecision{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, view := range []string{reply, replayed, status} {
+		lower := strings.ToLower(view)
+		if !strings.Contains(lower, "private") || !strings.Contains(lower, "workstation") ||
+			!strings.Contains(lower, "direct") || !strings.Contains(lower, "schedul") ||
+			strings.Contains(lower, "direct commands and sessions are unaffected") {
+			t.Errorf("missing or contradictory private input scope: %s", view)
+		}
 	}
 	direct("restricted", "builder", false)
 	direct("permitted", "workstation", true)
@@ -86,7 +98,7 @@ func TestRepositoryPrivateOnboarding(t *testing.T) {
 	defaults, err := f.readRepository(ctx, project)
 	if err != nil || defaults.Version != 1 || !defaults.Policy.Mandate ||
 		!slices.Equal(defaults.Policy.Destinations, []string{"west"}) ||
-		!strings.Contains(reply, "west") || !strings.Contains(reply, "workstation") {
+		!strings.Contains(reply, "west") {
 		t.Fatal(reply, defaults, err)
 	}
 }
