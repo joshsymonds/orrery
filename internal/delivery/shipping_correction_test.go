@@ -48,8 +48,8 @@ func (y *yard) magnum(configured bool, configure func(*v1.Design)) string {
 			y.t.Fatal(err)
 		}
 		y.deliveryStep(id, "members", `{"audience":{"source":"observed","members":[
-			{"target":"service:app","state":"AUDIENCE_STATE_REQUIRED"},
-			{"target":"artifact:source","state":"AUDIENCE_STATE_REQUIRED"}]}}`)
+			{"target":"artifact:source","state":"AUDIENCE_STATE_REQUIRED"},
+			{"target":"service:app","state":"AUDIENCE_STATE_REQUIRED"}]}}`)
 	}
 	y.settle()
 	y.wantStates("active list notes")
@@ -137,6 +137,17 @@ func TestMagnumShipperFailure(t *testing.T) {
 		t.Fatal("unexpected effect", err)
 	}
 	check := y.shipperDefect(id)
+	// A lost receipt or a live command must still keep this Release open.
+	s := y.state(id)
+	a := s.attempt("withheld")
+	a.Cancel, a.Status.Phase = "", uncertain
+	if s.beforePublication(s.Releases[0]) {
+		t.Fatal("lost receipt allowed replacement")
+	}
+	a.Ended, a.Status.Phase = 0, running
+	if s.beforePublication(s.Releases[0]) {
+		t.Fatal("live command allowed replacement")
+	}
 	y.routeAdapter(id)
 	fixed := y.fixAssembly(id)
 	y.settle()
@@ -307,6 +318,10 @@ func (y *yard) publishAdapter(id, fixed, check string) {
 func TestMagnumMovesDuringCorrection(t *testing.T) {
 	y := newYard(t)
 	id := y.magnum(true, nil)
+	for _, member := range []string{"list", "notes"} {
+		y.amend(member, "app-only", "artifact:source", v1.AudienceState_AUDIENCE_STATE_EXCLUDED)
+	}
+	y.wantStates("active list notes")
 	y.main(map[string]string{"moved": "another change"})
 	y.restart(nil)
 	y.settle()
@@ -317,7 +332,8 @@ func TestMagnumMovesDuringCorrection(t *testing.T) {
 	y.settle()
 	y.wantStates("dissolved list notes; active list notes")
 	current := y.state(y.lane().Batches[1].Id)
-	if len(current.Releases) != 1 || len(current.Reviews) != 0 || len(current.Candidates[0].Checks) != 1 {
+	if len(current.Releases) != 1 || len(current.Reviews) != 0 || len(current.Candidates[0].Checks) != 1 ||
+		!slices.Equal(current.Releases[0].Destinations, []string{"service:app"}) {
 		t.Fatal("missing new checks or lost correction", current.Releases, current.Findings)
 	}
 	y.git("merge-base", "--is-ancestor", fixed, current.Releases[0].Revision)
