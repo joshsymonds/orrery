@@ -119,12 +119,29 @@ type lock struct {
 	noticeID  string
 	stopTimer func() bool
 	sync.Mutex
+	watchMu        sync.Mutex
 	changed        chan struct{}
 	wakeDigest     []byte               // last committed input to optional Director waits
 	commandWaiters map[*job]chan string // session links awaiting a terminal Design attempt
 
 	// Protected by Controller.mu so a slow reconciliation cannot hold up dispatch.
 	scanning, pending bool
+}
+
+// Subscribe before reading the committed snapshot. A concurrent commit is
+// either visible in the read or closes this channel, so a waiter cannot miss it.
+// Never hold watchMu during a database read or while waiting for a decision.
+func (l *lock) watch() <-chan struct{} {
+	l.watchMu.Lock()
+	defer l.watchMu.Unlock()
+	return l.changed
+}
+
+func (l *lock) signal() {
+	l.watchMu.Lock()
+	defer l.watchMu.Unlock()
+	close(l.changed)
+	l.changed = make(chan struct{})
 }
 
 func (c *Controller) gate(id string) *lock {
@@ -346,8 +363,7 @@ func (c *Controller) commitSnapshot(
 		s.gate.wakeDigest = digest
 		c.DesignChanged()
 	}
-	close(s.gate.changed)
-	s.gate.changed = make(chan struct{})
+	s.gate.signal()
 	if s.Delivered == nil || s.publishProfile == nil {
 		c.wakeDesign(s.id)
 		c.wakeLane(s)
@@ -748,10 +764,9 @@ func (c *Controller) inspect(
 	}
 	l := c.gate(req.DesignId)
 	for {
-		l.Lock()
+		// History is bounded by the version of the committed snapshot.
+		changed := l.watch()
 		s, err := c.load(ctx, req.DesignId)
-		changed := l.changed
-		l.Unlock()
 		if err != nil {
 			return nil, err
 		}

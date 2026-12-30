@@ -131,8 +131,7 @@ func (c *Controller) saveLane(ctx context.Context, l *lane) error {
 	l.version, l.saved = row.Version, data
 	c.notifyShipper(l.Repository)
 	gate := c.gate(l.id)
-	close(gate.changed)
-	gate.changed = make(chan struct{})
+	gate.signal()
 	return nil
 }
 
@@ -800,7 +799,7 @@ func (c *Controller) queueVersion(ctx context.Context, s *state, after int64) (i
 		// The gate is held while the lane works, so only a reader that waits
 		// for its result takes it.
 		gate.Lock()
-		changed := gate.changed
+		changed := gate.watch()
 		l, err = c.loadLane(ctx, id)
 		gate.Unlock()
 		if err != nil || l.version+1 > after {

@@ -325,7 +325,7 @@ func TestDirectorCommandAwaitAndReplay(t *testing.T) {
 	}
 	q.Await = true
 	g := f.gate(q.DesignId)
-	changed := g.changed
+	changed := g.watch()
 	done := make(chan error, 1)
 	go func() {
 		out, err := f.RunCommand(ctx, commissionedRequest(actor, q))

@@ -148,7 +148,10 @@ func (c *Controller) reconcile(ctx context.Context, id string) error {
 	if failure := c.reviews(ctx, s); failure != nil {
 		return failure
 	}
-	if failure := c.recoverAll(ctx, s); failure != nil {
+	if failure := c.recoverAll(ctx, s); errors.Is(failure, errTransferSuperseded) {
+		c.wakeDesign(id)
+		return nil
+	} else if failure != nil {
 		return failure
 	}
 	if !s.rowClosed && c.finished(s) {
@@ -162,6 +165,29 @@ func (c *Controller) reconcile(ctx context.Context, id string) error {
 		return c.save(ctx, s)
 	}
 	return c.commands(ctx, s)
+}
+
+var errTransferSuperseded = errors.New("design changed during workspace transfer")
+
+// Each Design has one recovery worker. Its snapshot is private to this pass,
+// so readers and decisions can run while the worker copies Git objects.
+// Every commit replaces changed under the gate. Discard even a transfer
+// failure if the snapshot went stale: a fresh pass decides whether to reuse
+// the staged workspace, deliver a notice or record a returned revision.
+func (s *state) transfer(remote bool, work func() error) (err error) {
+	if !remote {
+		return work()
+	}
+	gate := s.gate
+	changed := gate.watch()
+	gate.Unlock()
+	defer func() {
+		gate.Lock()
+		if changed != gate.watch() {
+			err = errTransferSuperseded
+		}
+	}()
+	return work()
 }
 
 func (c *Controller) recoverAll(ctx context.Context, s *state) error {
@@ -224,15 +250,26 @@ func (c *Controller) launch(ctx context.Context, s *state, i *v1.Invocation) err
 		PlacementReason: cmp.Or(s.Placement.GetReason(), "Design placement"),
 	}
 	shared := staticReviewer(i) && s.latestPreparation(i, i.EnvironmentVersion) == nil
-	if shared {
-		defer c.lockSnapshot(c.roleDir(s, i))()
-	}
-	if start.Host != c.host {
-		if err := c.placeRole(ctx, s, i, &start); err != nil {
-			return c.placementFailure(ctx, s, err)
+	// A different Design can still be preparing the same snapshot. Wait
+	// outside the remote Design gate, then keep the snapshot through launch.
+	var unlock func()
+	remote := start.Host != c.host
+	err := s.transfer(remote, func() error {
+		if shared {
+			unlock = c.lockSnapshot(c.roleDir(s, i))
 		}
+		if remote {
+			return c.placeRole(ctx, s, i, &start)
+		}
+		return nil
+	})
+	if unlock != nil {
+		defer unlock()
 	}
-	err := c.launchPrepared(ctx, s, i, &start)
+	if err != nil {
+		return c.placementFailure(ctx, s, err)
+	}
+	err = c.launchPrepared(ctx, s, i, &start)
 	if ctx.Err() != nil {
 		return fmt.Errorf("launch interrupted: %w", ctx.Err())
 	}
@@ -708,7 +745,9 @@ func (c *Controller) recoverInvocation(ctx context.Context, s *state, i *v1.Invo
 		return nil
 	}
 
-	if failure := s.recordReturn(ctx, i, row); failure != nil {
+	if failure := s.transfer(s.remote(i) && !row.ReadOnly, func() error {
+		return s.recordReturn(ctx, i, row)
+	}); failure != nil {
 		return c.placementFailure(ctx, s, failure)
 	}
 	if s.remote(i) || i.State == queued {
@@ -720,8 +759,10 @@ func (c *Controller) recoverInvocation(ctx context.Context, s *state, i *v1.Invo
 	if failure := c.save(ctx, s); failure != nil {
 		return failure
 	}
-	c.releaseWorkspace(ctx, s, i)
-	return nil
+	return s.transfer(s.remote(i), func() error {
+		c.releaseWorkspace(ctx, s, i)
+		return nil
+	})
 }
 
 func (c *Controller) started(ctx context.Context, s *state, i *v1.Invocation, start enginehost.StepStart) error {

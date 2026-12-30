@@ -86,7 +86,9 @@ func TestPlacementFleetRoles(t *testing.T) { //nolint:tparallel // The subtests 
 				enginehost.StepsConfig{Sessions: p, Store: f.db, Hosts: fleet.Hosts, Host: "controller"},
 			)
 			p.stop = func() { cancel(); f.steps.EndStarts() }
+			s.gate.Lock()
 			err := f.launch(ctx, s, i)
+			s.gate.Unlock()
 			if !errors.Is(err, context.Canceled) || p.step.Host != "build" || p.step.Dir != f.roleDir(s, i) ||
 				p.step.Files != fleet.Hosts["build"] ||
 				p.step.ReadOnly != (i != e && i != a) {

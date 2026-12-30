@@ -381,9 +381,11 @@ func (c *Controller) noticeInputs(ctx context.Context, s *state, i *v1.Invocatio
 	if err != nil {
 		return err
 	}
-	ctx, cancel := c.steps.DeliveryContext(ctx, i.Host)
-	defer cancel()
-	return c.sendInputs(ctx, s, i, to)
+	return s.transfer(true, func() error {
+		remote, cancel := c.steps.DeliveryContext(ctx, i.Host)
+		defer cancel()
+		return c.sendInputs(remote, s, i, to)
+	})
 }
 
 func (s *state) sendAssignments(ctx context.Context, i *v1.Invocation, ch *v1.Change, to portable.Location) error {

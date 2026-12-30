@@ -85,6 +85,9 @@ func (c *Controller) authorizeRole(ctx context.Context, h http.Header, actor str
 }
 
 func (c *Controller) placementFailure(ctx context.Context, s *state, err error) error {
+	if errors.Is(err, errTransferSuperseded) {
+		return err
+	}
 	reason := "waiting for workspace transfer. Restore host access or checkout. " + capture.Summary(err.Error())
 	switch {
 	case errors.Is(err, enginehost.ErrHostUnreachable), errors.Is(err, context.Canceled):

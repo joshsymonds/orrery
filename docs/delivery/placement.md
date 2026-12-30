@@ -6,6 +6,11 @@ already uses that selection before the first agreement. Preparation, Director, E
 and Review keep it across restarts and configuration changes. Older Designs with no
 placement continue on the controller. Command packing remains a separate opt-in.
 
+During recovery, the controller releases the Design lock while it transfers remote workspaces,
+collects returned commits or copies inputs for a notice. You can inspect or pause the Design
+during a transfer. If a decision changes the Design, the controller checks the latest state
+before launching work, recording a return or delivering the notice.
+
 Inspect `placement.host`, `reason`, `status` and `observedHost` together. If the selected
 node is offline or refuses a workspace before the step starts, restore access to the
 node or checkout. This includes loss of contact or a missing checkout during the Step's directory and Git

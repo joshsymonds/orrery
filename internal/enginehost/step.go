@@ -701,9 +701,8 @@ func (s *Steps) DeliveryHost(name string) (hostexec.Host, error) {
 	return s.hostNamed(name)
 }
 
-// DeliveryContext ends synchronous checkout work on loss of contact. A
-// Design holds its decision lock during transfer and must remain controllable
-// while the fleet is offline. The next reconciliation reuses the same paths.
+// DeliveryContext ends synchronous checkout work on loss of contact.
+// The next reconciliation reuses the same paths when the host returns.
 func (s *Steps) DeliveryContext(parent context.Context, name string) (context.Context, context.CancelFunc) {
 	p, ok := s.placement.(*Placement)
 	if !ok || p == nil || p.cfg.Hosts[name] == nil {

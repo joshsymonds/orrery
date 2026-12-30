@@ -93,8 +93,7 @@ func (c *Controller) savePlacement(ctx context.Context, s *state) error {
 	if s.sessionPlan.Attempt.Ended == 0 {
 		c.wakeDesign(s.id)
 	}
-	close(s.gate.changed)
-	s.gate.changed = make(chan struct{})
+	s.gate.signal()
 	return nil
 }
 
@@ -235,7 +234,7 @@ func (c *Controller) awaitPlan(ctx context.Context, s *state) (*v1.RunCommandRes
 	g, p := s.gate, s.sessionPlan
 	var err error
 	for inProgress(p.Attempt.Status) {
-		changed := g.changed
+		changed := g.watch()
 		g.Unlock()
 		select {
 		case <-ctx.Done():
