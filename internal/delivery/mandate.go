@@ -295,7 +295,7 @@ func (s *state) checkDestinations(
 	r *v1.Release,
 	now time.Time,
 ) error {
-	if err := s.currentPublication(ctx); err != nil {
+	if err := s.currentPublication(ctx, m, r); err != nil {
 		return err
 	}
 	// Nothing can mechanically infer an arbitrary command's indirect effects.

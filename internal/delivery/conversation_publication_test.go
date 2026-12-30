@@ -359,3 +359,27 @@ func TestStaleDirectorMessage(t *testing.T) {
 		t.Fatal("stale private message overrode newer verified owner prompt")
 	}
 }
+
+func TestDraftPublicationStaysWithRepository(t *testing.T) {
+	y := newYard(t)
+	y.policy = nil
+	y.agree()
+	draft := y.publicationProposal()
+	draft.Decision = draftDecision
+	draft.OwnerInstruction = "Draft delivery to the online services."
+	y.ownerDecision(draft)
+	if _, err := y.recordDecision(draft); err != nil {
+		t.Fatal(err)
+	}
+	start := y.publicationProposal()
+	start.OperationId, start.ExpectedDraft = "other", "begin"
+	start.Publication, start.Audience = unstated, ""
+	start.OwnerInstruction = "Start work in the other project."
+	start.Repository = y.target("other")
+	y.git("clone", "-q", y.repo, start.Repository)
+	y.ownerDecision(start)
+	receipt, err := y.recordDecision(start)
+	if err != nil || receipt.GetPublication() != acceptanceOnly || receipt.GetMandate() != "" {
+		t.Fatalf("scope crossed repository boundary: %v %v", receipt, err)
+	}
+}

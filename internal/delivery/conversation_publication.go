@@ -136,12 +136,23 @@ func withinAudience(bounds *v1.DeliveryBounds, members []*v1.AudienceMember) err
 
 // Read on preparation, dispatch and confirmation for each source, even when
 // another Design hosts the Release. A read failure is never an empty policy.
-func (s *state) currentPublication(ctx context.Context) error {
+func (s *state) currentPublication(ctx context.Context, m *v1.ShippingMember, r *v1.Release) error {
 	p, err := s.controller.submissionDefaults(ctx, s.agreement().Repository, s.Checkout)
 	if err != nil {
 		return err
 	}
-	return s.checkPublicationPolicy(p)
+	if err := s.checkPublicationPolicy(p); err != nil {
+		return err
+	}
+	// Earlier private agreements can have concrete targets without a
+	// resolved audience. Check the actual destinations of this source too.
+	current := &v1.DeliveryBounds{Destinations: p.Destinations, Exclusions: p.Exclusions}
+	for _, d := range r.Destinations {
+		if servesDestination(m, d) && !slices.Contains(r.Dropped, d) && !permitsDestination(current, d) {
+			return denied("repository no longer authorizes delivery to " + d)
+		}
+	}
+	return nil
 }
 
 func (s *state) checkPublicationPolicy(p repositoryPolicy) error {
