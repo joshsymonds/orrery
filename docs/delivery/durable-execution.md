@@ -11,7 +11,9 @@ including their filesystem identities. Vada reuses an existing profile or the ag
 configuration. A plain source starts immediately with reduced host tools. The Director and
 Engineers can use the project's documented build and test commands. No Git setting or
 environment selection is required. On upgrade, Vada resumes authorized work waiting only
-for that first selection.
+for that first selection when the checkout still has the agreement pin and its Git
+directories predate the wait. If that evidence is unavailable or an existing profile
+needs repair, Vada keeps the work on hold for recovery.
 
 Inspect the active profile and suggested setup with the following command. Suggestions
 do not activate project files, import variables or grant access to private inputs.

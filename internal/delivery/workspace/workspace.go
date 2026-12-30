@@ -189,6 +189,13 @@ func checkScope(paths, owned []string) error {
 	return nil
 }
 
+// Pinned checks for the retention ref written at agreement, not merely a
+// commit that another clone of the repository could also contain.
+func Pinned(ctx context.Context, repo, revision string) bool {
+	found, err := Reference(ctx, repo, retainedRefs+revision)
+	return err == nil && found == revision
+}
+
 // Pin keeps an agreement's full Git commit reachable without moving a branch.
 func Pin(ctx context.Context, repo, revision string) error {
 	commit, err := exactCommit(ctx, repo, revision)

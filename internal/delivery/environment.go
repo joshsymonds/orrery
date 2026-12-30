@@ -15,12 +15,16 @@ import (
 	"slices"
 	"strings"
 	"syscall"
+	"time"
+
+	"golang.org/x/sys/unix"
 
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 
 	"github.com/joshsymonds/vada/internal/delivery/workspace"
 	v1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
+	wire "github.com/joshsymonds/vada/internal/gen/vada/fleet/v1"
 	"github.com/joshsymonds/vada/internal/holder"
 	"github.com/joshsymonds/vada/internal/portable"
 	"github.com/joshsymonds/vada/internal/store"
@@ -115,16 +119,34 @@ func (s *state) waitingForEnvironmentChoice() bool {
 			" with owner control (activate host or approve project inputs)"
 }
 
+// The old wait stored paths but no inode IDs. Require the original Git pin
+// and evidence that both administrative directories predate the hold.
+func (s *state) retainedCheckout(ctx context.Context, current *v1.ProjectEnvironment) bool {
+	prior := s.Environment
+	if prior.Host != current.Host || prior.Repository != current.Repository || prior.Worktree != current.Worktree {
+		return false
+	}
+	for _, dir := range []string{current.Repository, current.Worktree} {
+		var st unix.Statx_t
+		if unix.Statx(unix.AT_FDCWD, dir, 0, unix.STATX_BTIME, &st) != nil || st.Mask&unix.STATX_BTIME == 0 ||
+			time.Unix(st.Btime.Sec, int64(st.Btime.Nsec)).UnixMilli() > prior.Status.Condition.UnixMillis {
+			return false
+		}
+	}
+	a := s.agreement()
+	return workspace.Pinned(ctx, a.Repository, a.Base)
+}
+
 func (c *Controller) discover(ctx context.Context, s *state) {
 	env := c.source(ctx, s)
 	repo := s.agreement().Repository
-	previous := s.Environment
 	legacy := s.waitingForEnvironmentChoice()
-	s.Environment = env
-	if env.Repository == "" || legacy && sourceKey(previous) != sourceKey(env) {
+	if env.Repository == "" || legacy && !s.retainedCheckout(ctx, env) {
+		s.Environment = env
 		c.prerequisite(s, "restore the agreed project checkout")
 		return
 	}
+	s.Environment = env
 	c.sourceMu.Lock()
 	defer c.sourceMu.Unlock()
 	if err := c.recoverSource(ctx, sourceKey(env)); err != nil {
@@ -159,6 +181,12 @@ func (c *Controller) discover(ctx context.Context, s *state) {
 
 // An agreed base needs no additional setup or private bindings to start.
 func (c *Controller) defaultEnvironment(ctx context.Context, s *state) {
+	env := s.Environment
+	id := &wire.CheckoutIdentity{CommonId: sourceID(env.Repository), AdminId: sourceID(env.Worktree)}
+	if err := c.checkNewSource(sourceKey(env), id); err != nil {
+		c.prerequisite(s, "restore the saved project environment")
+		return
+	}
 	recipe := &v1.ProjectRecipe{Activate: hostTools, ApprovedRevision: s.agreement().Base}
 	if failure := c.configureProfile(ctx, s, recipe, hostTools); failure != nil {
 		c.prerequisite(s, failure.Error())
