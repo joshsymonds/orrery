@@ -6,6 +6,7 @@ import { act } from "preact/test-utils";
 import { fixture } from "./desktop/fixture";
 import { newTab } from "./desktop/tabs";
 import { renderClient } from "./fieldworkspace";
+import { subjects } from "./fieldsubjects";
 import { HostStatusResponseSchema, SeenResponseSchema } from "./gen/vada/v1/vada_pb";
 import { startedSession } from "./started";
 import { installTestDom, removeTestDom } from "./testdom";
@@ -214,4 +215,64 @@ test("an empty project appears after host reconnect without leaving Field", asyn
   await draw();
   await click(".fp-project");
   assert.match(root.querySelector(".fp-panel")!.textContent!,/empty/);
+});
+
+test("two Directors sharing a session keep distinct copied bindings through projection loss", async t => {
+  const {app,draw,click,root} = browser(t);
+  const session = {...startedSession("shared",app.now),host:"one",project:"/repo",repositoryId:"r"};
+  app.rows = [{...session,directorDesigns:["A","B"]}];
+  await draw();
+  await click(".field-entry");
+  await click(".fp-point:first-of-type .fp-node");
+  const tab = root.querySelector(".ft-tab")!;
+  await act(() => { tab.dispatchEvent(new window.MouseEvent("contextmenu",{bubbles:true})); });
+  await click('[role=menuitem]:nth-child(2)');
+  const titles = () => [...root.querySelectorAll(".fw-thread h1")].map(el => el.textContent);
+  assert.deepEqual(titles(),["A","A"]);
+  await click(".ft-field");
+  await click(".fp-point:last-child .fp-node");
+  assert.deepEqual(titles(),["A","B"]);
+  app.rows = [session];
+  await draw();
+  assert.deepEqual(titles(),[]);
+  await click(".ft-field");
+  await click(".fp-chats");
+  await click(".fp-row");
+  assert.deepEqual(titles(),["New session"]);
+  app.rows = [{...session,directorDesigns:["B"]}];
+  await draw();
+  await click(".ft-open");
+  assert.match(root.textContent!,/Conversation unavailable/);
+  assert.deepEqual(titles(),[]);
+});
+
+test("switching away and back keeps the per-host model request", async t => {
+  const {app,draw,click} = browser(t);
+  const hosts: string[] = [];
+  app.clients.host.conversationModels = request => {
+    hosts.push(request.host!);
+    return new Promise(() => {});
+  };
+  await draw();
+  await click(".field-entry");
+  await click(".ft-new");
+  await click(".ft-field");
+  await click(".ft-open");
+  assert.deepEqual(hosts,["one"]);
+});
+
+test("a transferred native copy requires its own Design in the receiving window", async t => {
+  browser(t);
+  const entries = ["A","B"].map(id => ({
+    id,sessionId:"s",director:true,title:id,preview:"",unread:false,activity:"",
+  }));
+  const from = subjects("owner",true);
+  from.bind("original","B");
+  from.onCopy("original","moved");
+  from.bind("original","A");
+  const to = subjects("owner",true);
+  assert.equal(to.resolve("moved",entries)?.title,"B");
+  assert.equal(to.resolve("moved",entries.slice(0,1)),undefined);
+  assert.equal(to.resolve("original",entries)?.title,"A");
+  assert.equal(subjects("different",true).resolve("moved",entries),undefined);
 });

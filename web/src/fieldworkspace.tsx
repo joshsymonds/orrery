@@ -6,6 +6,7 @@ import { selectedPane } from "./desktop/tabs";
 import { renderWorkspace } from "./desktop/workspace";
 import { Field, placeSession, useFieldPlaces, type FieldChat, type Square } from "./field";
 import { checkout, fieldInventory, rowCheckout, type Home } from "./fieldprojects";
+import { subjects } from "./fieldsubjects";
 import { fieldReading } from "./fieldreading";
 import { resolveProject, useConversationModels } from "./fieldservices";
 import { FieldStarter, useFieldStarts, type FieldStart } from "./fieldstarter";
@@ -145,6 +146,22 @@ function overlay() {
   )).some(visible);
 }
 
+type Catalog = ReturnType<typeof useConversationModels>;
+
+// Keep one discovery request per machine while its drafts remain open.
+// Tab changes must not restart a slow provider or mix two hosts' choices.
+function HostCatalog({clients,host,publish}: {
+  clients: AppInputs["clients"];
+  host: string;
+  publish(catalog: Catalog): void;
+}) {
+  const catalog = useConversationModels(clients,host);
+  useLayoutEffect(() => {
+    if (!catalog.loading) publish(catalog);
+  }, [catalog]);
+  return null;
+}
+
 type PickMode = { tab: string; project: string; session?: string };
 function Workspace({app,desktop,source,leave,scope,status,refresh,returnToInbox}: Inputs & {returnToInbox():void; scope: string; status: HostStatusResponse; refresh():void}) {
   const [windowId] = useState(() => {
@@ -182,7 +199,8 @@ function Workspace({app,desktop,source,leave,scope,status,refresh,returnToInbox}
     status.hosts.flatMap(host => host.checkouts.map(c => ({host:host.name,dir:c.dir,repositoryId:c.repositoryId}))),
     local.rows,loadHomes(scope,local.rows),offline), [local.rows,status,scope,offline]);
   const {projects,sessions} = inventory;
-  const tabs = useFieldTabs(localScope,local.rows,desktop,{onInbox:leave,blocked:overlay});
+  const bindings = useMemo(() => subjects(scope,!!desktop),[scope,!!desktop]);
+  const tabs = useFieldTabs(localScope,local.rows,desktop,{onInbox:leave,blocked:overlay,onCopy:bindings.onCopy});
   const [notice,notify] = useState("");
   const [pick,setPick] = useState<PickMode>();
   const [highlight,show] = useState<string>();
@@ -214,14 +232,16 @@ function Workspace({app,desktop,source,leave,scope,status,refresh,returnToInbox}
     saveHome(id,checkout({host,dir,repositoryId}));
     local.add(row);
     if (square) void place(id,project,square);
-    if (!edited) tabs.started(start.key,row);
-    else notify("Started the original question. Your edits are still in the draft.");
+    tabs.started(start.key,row,edited);
+    if (edited) notify("Started the original question. Your edits are still in the draft.");
     app.onRetry?.();
   }
-  const starts = useFieldStarts(clients,localScope,confirmed);
+  const starts = useFieldStarts(clients,localScope,confirmed,desktop ? window.localStorage : window.sessionStorage);
   useLayoutEffect(() => {
     starts.reconcile(app.rows.filter(r => r.kind === "session" && r.archiveKind === "headless").map(r => r.id));
   }, [app.rows,starts]);
+  const [catalogs,setCatalogs] = useState(new Map<string,Catalog>());
+  const requestedHosts = new Set([...starts.entries()].map(([,d]) => d.host).filter(host => hosts.includes(host)));
   const selected = tabs.items.find(item => item.id === tabs.selected);
   const draft = selected?.kind === "draft" ? starts.get(selected.id) : undefined;
   const thread = selected?.session ? sessions.get(selected.session) : undefined;
@@ -241,25 +261,30 @@ function Workspace({app,desktop,source,leave,scope,status,refresh,returnToInbox}
     remember(homeKeyForWindow,JSON.stringify(target));
   }, [target]);
   const places = useFieldPlaces(scope,project?.id ?? "");
-  const subjectKey = (session: string) => "vada.field.design."+JSON.stringify([localScope,session]);
-  const chatFor = (session: string) => {
-    if (invalid?.id === session && invalid.rows === app.rows) return;
-    const home = sessions.get(session)?.home;
-    if (!home) return;
-    const design = recall(subjectKey(session));
-    return projects.get(home.id)?.chats.find(c => c.sessionId === session && (!design || (c.director && c.title === design)));
-  };
-  const badgeFor = (subject: FieldChat, project: string) => subject.director ?
-    projects.get(project)?.chats.filter(c => c.director).findIndex(c => c === subject) : undefined;
-  const chat = selected?.session ? chatFor(selected.session) : undefined;
+  const badges = useMemo(() => {
+    const indexes = new Map<FieldChat,number>();
+    for (const p of projects.values()) {
+      let index = 0;
+      for (const c of p.chats) if (c.director) indexes.set(c,index++);
+    }
+    return indexes;
+  }, [projects]);
+  const byTab = new Map<string,FieldChat>();
+  for (const item of tabs.items) {
+    if (!item.session || (invalid?.id === item.session && invalid.rows === app.rows)) continue;
+    const entry = sessions.get(item.session);
+    const subject = entry && bindings.resolve(item.id,entry.choices);
+    if (subject) byTab.set(item.id,subject);
+  }
+  const chat = selected && byTab.get(selected.id);
   const hasMarker = !!chat?.director || (!!chat?.sessionId && places.has(chat.sessionId));
   const open = (chat: FieldChat) => {
     const id = chat.sessionId;
     const found = id && sessions.get(id);
     if (!found || !id || chat.unavailable) return;
-    remember(subjectKey(id),chat.director ? chat.title : "");
     saveHome(id,found.home);
-    tabs.open(found.row);
+    const copy = tabs.open(found.row);
+    if (copy) bindings.bind(copy,chat.id);
   };
   const switchTo = (id: string) => {
     choose(projects.get(id)?.targets[0]);
@@ -283,8 +308,8 @@ function Workspace({app,desktop,source,leave,scope,status,refresh,returnToInbox}
     menu(false);
   }, [tabs.selected]);
   useLayoutEffect(() => {
-    if (!thread || browsing) app.onViewing?.(viewingOf(null));
-  }, [thread?.row.key,browsing]);
+    if (!chat || browsing) app.onViewing?.(viewingOf(null));
+  }, [thread?.row.key,chat?.id,browsing]);
   useLayoutEffect(() => {
     const key = (event: KeyboardEvent) => {
       if (!plainEscape(event) || desktop?.active === false) return;
@@ -297,8 +322,9 @@ function Workspace({app,desktop,source,leave,scope,status,refresh,returnToInbox}
     return () => window.removeEventListener("keydown",key);
   });
   const visited = useRef(new Set<string>());
+  const openIds = new Set(tabs.items.map(item => item.id));
   for (const id of visited.current) {
-    if (!tabs.items.some(item => item.id === id)) visited.current.delete(id);
+    if (!openIds.has(id)) visited.current.delete(id);
   }
   if (selected?.kind === "reader") visited.current.add(selected.id);
   const picker = pick && project && pick.project === project.id ? {
@@ -309,11 +335,22 @@ function Workspace({app,desktop,source,leave,scope,status,refresh,returnToInbox}
       setPick(undefined);
     },
   } : undefined;
+  const copyKey = (id: string, subject: FieldChat) => subject.director ? JSON.stringify([id,subject.id]) : id;
+  const withDraft = new Set<string>();
+  if (!selected) {
+    for (const [id,subject] of byTab) {
+      if (subject.sessionId && fieldReading(scope,subject.sessionId,copyKey(id,subject),false,!!desktop).pane.draft) {
+        withDraft.add(subject.id);
+      }
+    }
+  }
   return <>
+    {[...requestedHosts].map(host => <HostCatalog key={host} clients={clients} host={host}
+      publish={catalog => setCatalogs(previous => new Map(previous).set(host,catalog))} />)}
     <div class="fw-stage" style={{"--v-accent":draft ? "var(--v-three)" : "var(--v-one)"}}>
       {project && (!selected || draft || picker) && <Field inert={!!draft && !picker}
-        scope={scope} project={project} projects={[...projects.values()]} chats={project.chats.map(c => ({...c, draft:!!c.sessionId &&
-          tabs.items.some(item => item.session === c.sessionId && !!fieldReading(scope,c.sessionId!,item.id,false).pane.draft)}))}
+        scope={scope} project={project} projects={[...projects.values()]} chats={withDraft.size ?
+          project.chats.map(c => withDraft.has(c.id) ? {...c,draft:true} : c) : project.chats}
         highlight={highlight} onProject={switchTo} onNew={start} onOpen={open} pick={picker}
         drafts={[...starts.entries()].flatMap(([id,d]) => d.project === project.id ?
           [{id,title:d.prompt || "New conversation",square:d.off ? undefined : d.square}] : [])}
@@ -326,27 +363,28 @@ function Workspace({app,desktop,source,leave,scope,status,refresh,returnToInbox}
         </select>}
       </div>}
       {!picker && draft && selected && <FieldStarter key={selected.id} starts={starts} draftKey={selected.id}
-        clients={clients} hosts={hosts} sheet={sheet} useCatalog={useConversationModels}
-        resolve={async (host,dir) => {
-          const destination = checkout({host,...await resolveProject(clients,host,dir)});
+        clients={clients} hosts={hosts} sheet={sheet} useCatalog={(_,host) =>
+          catalogs.get(host) ?? {host,groups:[],loading:!!host,failed:false}}
+        resolve={async (host,dir,signal) => {
+          const destination = checkout({host,...await resolveProject(clients,host,dir,signal)});
           return {project:destination.id,name:projects.get(destination.id)?.name ?? destination.name};
         }} onClose={() => tabs.select(null)} onPick={() => setPick({tab:selected.id,project:draft.project})} />}
       {tabs.items.map(item => {
         const session = item.session;
         if (!session || !visited.current.has(item.id)) return;
         const entry = sessions.get(session);
-        const subject = chatFor(session);
+        const subject = byTab.get(item.id);
         if (!entry || !subject) return;
         const {home} = entry;
         const row = entry.row.kind === "pane" ? {...entry.row,expectedSession:session} : entry.row;
         const active = selected?.id === item.id && !picker;
         const name = projects.get(home.id)!.name;
-        const badge = badgeFor(subject,home.id);
-        const reading = fieldReading(scope,session,item.id,active && desktop?.active !== false);
+        const badge = badges.get(subject);
+        const reading = fieldReading(scope,session,copyKey(item.id,subject),active && desktop?.active !== false,!!desktop);
         reading.inputTime = () => activity.current?.inputTime();
         reading.director = subject.director;
         const by = subject.director ? "Director · "+subject.title : name;
-        return <article class="fw-thread" hidden={!active} key={JSON.stringify([item.id,session,row.key])}
+        return <article class="fw-thread" hidden={!active} key={JSON.stringify([item.id,subject.id,row.key])}
             data-session={session} style={{"--v-accent":badge === undefined ? "var(--v-four)" : colors[badge % colors.length]}}>
           <header>
             <button class="fw-home" onClick={() => menu(!projectMenu)}>{logo()}<span>{name}</span>{icon("down")}</button>
@@ -386,8 +424,8 @@ function Workspace({app,desktop,source,leave,scope,status,refresh,returnToInbox}
     <FieldStrip tabs={tabs} project={project?.name ?? "Field"} onNew={() => start()} display={item => {
       const entry = item.session && sessions.get(item.session);
       if (!entry || !item.session) return {};
-      const subject = chatFor(item.session);
-      const badge = subject && badgeFor(subject,entry.home.id);
+      const subject = byTab.get(item.id);
+      const badge = subject && badges.get(subject);
       return {project:entry.home.name,label:subject?.director ? subject.title : undefined,
         seal:seal(27,badge),tint:badge === undefined ? undefined : colors[badge % colors.length]};
     }} />

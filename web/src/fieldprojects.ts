@@ -38,7 +38,7 @@ interface Project {
 
 export function fieldInventory(targets: Target[], rows: Row[], homes: ReadonlyMap<string, Home>, offline?: Home) {
   const projects = new Map<string,Project>();
-  const sessions = new Map<string,{row: Row; home: Home}>();
+  const sessions = new Map<string,{row: Row; home: Home; choices: Entry[]}>();
   // A remembered Field home survives a move. It is never authority to run
   // in a checkout that the current machine now maps to another repository.
   const location = (t: Target) => JSON.stringify([t.host,t.dir]);
@@ -70,16 +70,19 @@ export function fieldInventory(targets: Target[], rows: Row[], homes: ReadonlyMa
     if (row.archived) continue;
     const unavailable = !session ? "Live pane only. No durable session to reopen."
       : duplicates.has("session:"+session) ? "Multiple rows for this session. Refresh to retry." : undefined;
-    if (!unavailable) sessions.set(session, {row,home});
+    const choices: Entry[] = [];
+    if (!unavailable) sessions.set(session, {row,home,choices});
     const designs = row.directorDesigns?.length ? row.directorDesigns : [""];
     for (const design of designs) {
       const reason = unavailable || (design && duplicates.has("design:"+design) ? "Ambiguous Director binding" : undefined);
-      project.chats.push({
+      const entry = {
         id: JSON.stringify([design || null,session || row.key]), title:design || row.label || "Conversation",
         preview:(row.question || row.summary || row.conversationSummary || "").slice(0,512),
         director:!!design, sessionId:reason ? undefined : session, unavailable:reason,
         activity:row.state === "done" ? "Completed" : row.state, unread:row.unseen,
-      });
+      };
+      project.chats.push(entry);
+      if (!reason) choices.push(entry);
     }
   }
   const names = new Set<string>();
