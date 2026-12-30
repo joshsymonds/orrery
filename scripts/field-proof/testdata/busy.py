@@ -13,7 +13,8 @@ def record(event):
         print(json.dumps(dict(session=os.environ["VADA_SESSION"], cwd=os.getcwd(), event=event)), file=log)
 
 
-record(dict(type="launch"))
+args = sys.argv[2:]
+record(dict(type="launch", model=args[args.index("--model") + 1] if "--model" in args else ""))
 active = None
 queued = []
 for line in sys.stdin:

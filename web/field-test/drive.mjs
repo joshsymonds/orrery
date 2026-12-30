@@ -107,8 +107,14 @@ async function start(step) {
   const setup = page.locator(".field-starter");
   assert.equal(await setup.locator('[aria-label="Host"]').inputValue(),step.host);
   assert.equal(await setup.locator('[aria-label="Folder"]').inputValue(),step.dir);
-  await setup.locator('[aria-label="Harness"]').selectOption(step.harness);
   await prompt.fill(step.prompt);
+  if (step.model) {
+    await setup.locator('[aria-label="Model"]').selectOption("other");
+    await setup.locator('[aria-label="Native model ID"]').fill(step.model);
+    await setup.getByText("Choose a harness to use a native model ID.").waitFor();
+    assert.ok(await setup.locator("button.primary").isDisabled());
+  }
+  await setup.locator('[aria-label="Harness"]').selectOption(step.harness);
   await go(setup.locator("button.primary"));
   // Leave A only once the server accepted it, with its receipt still held.
   const timeout = setTimeout(() => acceptance.reject(new Error("Start acceptance timed out")),15000);
@@ -133,6 +139,9 @@ async function start(step) {
   const [req] = started;
   assert.equal(started.length,1);
   assert.deepEqual([req.id,req.host,req.dir,req.harness,req.prompt],[accepted,step.host,step.dir,step.harness,step.prompt]);
+  assert.ok(req.expectedRepositoryId);
+  assert.equal(req.model ?? "",step.model ?? "");
+  assert.equal(req.exactModel ?? false,!!step.model);
   await go(page.locator(".ft-open").filter({hasText:step.prompt}));
   await composer.waitFor();
   const recovered = await current.getAttribute("data-session");

@@ -3,7 +3,7 @@
 export type Stage =
   | { stage: "open"; base: string; login: string; host: string; dir: string; bindings: Record<"list" | "lists", string> }
   | { stage: "reply"; session: string; text: string; moved: boolean }
-  | { stage: "start"; host: string; dir: string; prompt: string; harness: "claude" }
+  | { stage: "start"; host: string; dir: string; prompt: string; harness: "claude"; model?: string }
   | { stage: "queue"; session: string; text: string }
   | { stage: "interrupt"; session: string }
   | { stage: "close" };

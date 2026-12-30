@@ -25,17 +25,17 @@ import (
 )
 
 func TestFieldProof(t *testing.T) {
-	fieldProof(t, os.Getenv("FIELD_PROOF_DRIVER"))
+	fieldProof(t, os.Getenv("FIELD_PROOF_DRIVER"), "")
 }
 
 func TestFieldProofClient(t *testing.T) {
-	fieldProof(t, proofPath(t, "../../scripts/field-proof/web-client.mjs"))
+	fieldProof(t, proofPath(t, "../../scripts/field-proof/web-client.mjs"), "")
 }
 
 func TestFieldProofUI(t *testing.T) {
 	driver := proofPath(t, "../../web/field-test/drive.mjs")
-	t.Run("desktop", func(t *testing.T) { fieldProof(t, driver) })
-	t.Run("phone", func(t *testing.T) { fieldProof(t, driver, "--phone") })
+	t.Run("desktop", func(t *testing.T) { fieldProof(t, driver, "") })
+	t.Run("phone", func(t *testing.T) { fieldProof(t, driver, "sonnet", "--phone") })
 }
 
 func proofPath(t *testing.T, path string) string {
@@ -47,7 +47,7 @@ func proofPath(t *testing.T, path string) string {
 	return name
 }
 
-func fieldProof(t *testing.T, driverPath string, args ...string) {
+func fieldProof(t *testing.T, driverPath, nativeModel string, args ...string) {
 	p := newDeliveryProject(t)
 	secret := p.destination(t)
 	start, addr := portableController(t, p, secret)
@@ -165,7 +165,7 @@ func fieldProof(t *testing.T, driverPath string, args ...string) {
 	}
 	t.Logf("destination launched %s", peers)
 	p.assertGoalTurns(t, 4)
-	proofOrdinary(t, p, base, driver)
+	proofOrdinary(t, p, base, driver, nativeModel)
 	if driver != nil {
 		driver.step(t, "close", fields{})
 		if err := driver.cmd.Wait(); err != nil {
@@ -199,14 +199,14 @@ func proofWatch(t *testing.T, base, id, decision, promptID string) {
 	t.Fatal(delta)
 }
 
-func proofOrdinary(t *testing.T, p *deliveryProject, base string, driver *proofDriver) {
+func proofOrdinary(t *testing.T, p *deliveryProject, base string, driver *proofDriver, nativeModel string) {
 	python, err := exec.LookPath("python3")
 	if err != nil {
 		t.Fatal(err)
 	}
 	script := proofPath(t, "../../scripts/field-proof/testdata/busy.py")
 	log := filepath.Join(p.root, "busy.jsonl")
-	writeFile(t, p.fakeClaude, fmt.Sprintf("#!%s\nexec %q %q %q\n", p.shell, python, script, log), 0700)
+	writeFile(t, p.fakeClaude, fmt.Sprintf("#!%s\nexec %q %q %q \"$@\"\n", p.shell, python, script, log), 0700)
 	req := &v1.StartRequest{
 		Id:      "1234567890abcdef1234567890abcdef",
 		Prompt:  "List the choices.",
@@ -217,11 +217,14 @@ func proofOrdinary(t *testing.T, p *deliveryProject, base string, driver *proofD
 	var texts []string
 	const followText = "Compare the choices."
 	if driver != nil {
-		r := driver.step(
-			t,
-			"start",
-			fields{"dir": p.repo, "host": testHost, "prompt": req.Prompt, "harness": req.Harness},
-		)
+		setup := fields{"dir": p.repo, "host": testHost, "prompt": req.Prompt, "harness": req.Harness}
+		if nativeModel != "" {
+			// Make the native ID collide with a controller alias for another harness.
+			path := filepath.Join(p.root, "config", "vada", "routing.toml")
+			writeFile(t, path, fmt.Sprintf("[models]\n%q = \"gpt-6-sol\"\n", nativeModel), 0600)
+			setup["model"] = nativeModel
+		}
+		r := driver.step(t, "start", setup)
 		if r.Accepted == "" || r.Accepted != r.Replayed {
 			t.Fatal("wrong replay", r)
 		}
@@ -252,6 +255,9 @@ func proofOrdinary(t *testing.T, p *deliveryProject, base string, driver *proofD
 		}
 		packets[i] = e.Event
 	}
+	if nativeModel != "" && packets[0].Model != nativeModel {
+		t.Fatalf("Claude launched with model %q, want %q", packets[0].Model, nativeModel)
+	}
 	if packets[0].Type != "launch" || !packets[1].matches(req.Prompt) || !packets[2].matches(followText) ||
 		packets[1].UUID == packets[2].UUID ||
 		packets[3].Type != "control_request" ||
@@ -262,9 +268,9 @@ func proofOrdinary(t *testing.T, p *deliveryProject, base string, driver *proofD
 }
 
 type proofPacket struct {
-	Type, UUID string
-	Message    struct{ Content []struct{ Type, Text string } }
-	Request    struct {
+	Type, UUID, Model string
+	Message           struct{ Content []struct{ Type, Text string } }
+	Request           struct {
 		Subtype      string
 		CancelQueued bool `json:"cancel_queued"`
 	}
