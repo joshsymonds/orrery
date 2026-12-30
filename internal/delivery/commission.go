@@ -466,6 +466,7 @@ func (c *Controller) applyAgreement(ctx context.Context, s *state, a *v1.AgreeRe
 	}
 	maskAgreement(a)
 	s.Draft = nil
+	s.record.DraftCheckoutId = ""
 	cause := agreementCause
 	if s.Generation > 0 {
 		if a.SingleReviewer && !s.agreement().SingleReviewer {

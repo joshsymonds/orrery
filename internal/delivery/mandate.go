@@ -263,6 +263,9 @@ func (c *Controller) deliveryTerms(
 		d := find(a.designs, m.Design)
 		if d.finishedDelivery(m, r.Batch) {
 			// Its confirmed effects stand. A closed Design grants no further work.
+			if err := d.combinedBounds(r); err != nil {
+				return err
+			}
 			continue
 		}
 		grant, failure := d.deliveryGrant(m, now)
@@ -298,7 +301,7 @@ func (s *state) checkDestinations(
 	r *v1.Release,
 	now time.Time,
 ) error {
-	if err := s.currentPublication(ctx, m, r); err != nil {
+	if err := s.dispatchPublication(ctx, a.lane, m, r); err != nil {
 		return err
 	}
 	// Nothing can mechanically infer an arbitrary command's indirect effects.

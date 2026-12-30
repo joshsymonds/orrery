@@ -9,6 +9,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"github.com/joshsymonds/vada/internal/delivery/obligation"
+	"github.com/joshsymonds/vada/internal/delivery/ownerintent"
 	v1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
 )
 
@@ -27,15 +28,42 @@ func (s *state) keepSettings(a *v1.AgreeRequest) {
 	}
 }
 
+// A route change is an owner amendment, never a side effect of changing
+// repository defaults. Keep the existing exclusions in force.
+func amendRoutes(m *v1.DesignSubmission, a *v1.AgreeRequest) error {
+	if len(m.Destinations) == 0 {
+		return nil
+	}
+	if m.Decision == draftDecision || a.Publication == acceptanceOnly {
+		return invalid("name replacement destinations when agreeing publication")
+	}
+	for _, dest := range m.Destinations {
+		if strings.TrimSpace(dest) == "" || !ownerintent.Names(m.OwnerInstruction, dest) {
+			return denied("name each replacement destination in the current owner instruction")
+		}
+	}
+	a.Publication = publicationRequired
+	a.Destinations = slices.Clone(m.Destinations)
+	return nil
+}
+
 func (c *Controller) publicationAgreement(ctx context.Context, s *state, a *v1.AgreeRequest) error {
 	if a.Publication == acceptanceOnly || !filepath.IsAbs(a.Repository) {
 		return nil // validateAgreement checks the path and any contradictory audience.
 	}
-	policy, err := c.submissionDefaults(ctx, a.Repository, s.Checkout)
+	snapshot, err := c.submissionSnapshot(ctx, a.Repository, s.Checkout)
 	if err != nil {
 		return err
 	}
-	return reconcilePublication(a, policy, s.Generation == 0)
+	if a.Publication == unstated && a.AuthorizeWork && s.Generation > 0 &&
+		obligation.Decision(s.Design) == publicationRequired {
+		a.Publication = publicationRequired
+	}
+	if snapshot.Project != "" {
+		s.ownerPrompt.Repository = "repository/" + snapshot.Project
+		s.ownerPrompt.RepositoryVersion = snapshot.Version
+	}
+	return reconcilePublication(a, snapshot.Policy, s.Generation == 0)
 }
 
 func reconcilePublication(a *v1.AgreeRequest, p repositoryPolicy, first bool) error {
@@ -70,15 +98,14 @@ func reconcilePublication(a *v1.AgreeRequest, p repositoryPolicy, first bool) er
 }
 
 func publicationAudience(a *v1.AgreeRequest, p repositoryPolicy) error {
-	if a.Audience == "" && p.Mandate {
-		a.Audience = p.Audience
-	}
-	if a.Audience == "" && len(a.Destinations) > 0 {
+	if a.Audience == "" {
 		a.Audience = strings.Join(a.Destinations, ", ")
 	}
-	// The owner may have named only concrete destinations in Shipper chat.
 	if a.Audience == "" && p.Mandate {
-		a.Audience = strings.Join(p.Destinations, ", ")
+		a.Audience = p.Audience
+		if a.Audience == "" {
+			a.Audience = strings.Join(p.Destinations, ", ")
+		}
 	}
 	if a.AuthorizeWork && strings.TrimSpace(a.Audience) == "" {
 		return invalid("who should receive the accepted work? supply the agreed audience or end at acceptance")
@@ -87,13 +114,9 @@ func publicationAudience(a *v1.AgreeRequest, p repositoryPolicy) error {
 }
 
 func limitAgreement(a *v1.AgreeRequest, p repositoryPolicy) error {
-	bounds := a.DeliveryBounds
+	bounds := proto.CloneOf(a.DeliveryBounds)
 	if bounds == nil {
-		bounds = &v1.DeliveryBounds{Destinations: slices.Clone(a.Destinations)}
-	}
-	a.Destinations = nil
-	if p.Provenance != "" {
-		bounds.Provenance = p.Provenance
+		bounds = new(v1.DeliveryBounds)
 	}
 	for _, excluded := range p.Exclusions {
 		if !slices.Contains(bounds.Exclusions, excluded) {
@@ -103,7 +126,9 @@ func limitAgreement(a *v1.AgreeRequest, p repositoryPolicy) error {
 	if slices.Contains(bounds.Exclusions, a.Audience) {
 		return denied("the agreed audience is excluded; resolve the exception with the owner")
 	}
-	if len(bounds.Destinations) == 0 {
+	if len(a.Destinations) > 0 {
+		bounds.Destinations = slices.Clone(a.Destinations)
+	} else if len(bounds.Destinations) == 0 {
 		bounds.Destinations = slices.Clone(p.Destinations)
 	}
 	if len(bounds.Destinations) > 0 {
@@ -111,13 +136,20 @@ func limitAgreement(a *v1.AgreeRequest, p repositoryPolicy) error {
 			return slices.Contains(bounds.Exclusions, dest) ||
 				len(p.Destinations) > 0 && !slices.Contains(p.Destinations, dest)
 		})
+		if len(bounds.Destinations) < len(a.Destinations) {
+			return denied("resolve the excluded destination with the owner before agreeing publication")
+		}
 		if len(bounds.Destinations) == 0 {
 			return denied(
 				"no agreed destination remains within repository limits; resolve the exception with the owner",
 			)
 		}
 	}
+	if p.Provenance != "" && !proto.Equal(a.DeliveryBounds, bounds) {
+		bounds.Provenance = p.Provenance
+	}
 	a.DeliveryBounds = bounds
+	a.Destinations = nil
 	return nil
 }
 
@@ -152,8 +184,15 @@ func (s *state) currentPublication(ctx context.Context, m *v1.ShippingMember, r 
 	if err != nil {
 		return err
 	}
+	return s.releasePolicy(p, m, r)
+}
+
+func (s *state) releasePolicy(p repositoryPolicy, m *v1.ShippingMember, r *v1.Release) error {
 	if failure := s.checkPublicationPolicy(p); failure != nil {
 		return failure
+	}
+	if err := s.combinedBounds(r); err != nil {
+		return err
 	}
 	// Earlier private agreements can have concrete targets without a
 	// resolved audience. Check the actual destinations of this source too.
@@ -161,6 +200,17 @@ func (s *state) currentPublication(ctx context.Context, m *v1.ShippingMember, r 
 	for _, d := range r.Destinations {
 		if servesDestination(m, d) && !slices.Contains(r.Dropped, d) && !permitsDestination(current, d) {
 			return denied("repository no longer authorizes delivery to " + d)
+		}
+	}
+	return nil
+}
+
+// A combined revision contains every source, even at a destination only
+// one member owes. Membership cannot override another source's limits.
+func (s *state) combinedBounds(r *v1.Release) error {
+	for _, d := range r.Destinations {
+		if !slices.Contains(r.Dropped, d) && !permitsDestination(s.agreement().DeliveryBounds, d) {
+			return denied(s.id + " excludes publication of this revision to " + d)
 		}
 	}
 	return nil

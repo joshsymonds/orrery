@@ -27,11 +27,26 @@ func (c *Controller) resolveSubmission(
 		if err := c.selectCheckout(ctx, s, actor, a); err != nil {
 			return err
 		}
+		if s.Generation > 0 && a.Repository != s.agreement().Repository {
+			return invalid("a different checkout needs a new Design")
+		}
 	}
 	// Draft terms belong to the original checkout, even when another
 	// checkout has the same path and HEAD. Compare only resolved identities.
 	if prior := s.Draft.GetRepository(); prior != "" && prior != a.Repository {
 		a.Publication, a.Audience = m.Publication, m.Audience
+	}
+	if filepath.IsAbs(a.Repository) && a.Repository != s.GetCheckout().GetRepository() {
+		id := workspace.CheckoutID(a.Repository)
+		if s.Draft.GetRepository() == a.Repository && (id == "" || id != s.record.DraftCheckoutId) {
+			if m.Repository == "" {
+				return stale("draft checkout changed or unverified; submit complete content and publication terms")
+			}
+			a.Publication, a.Audience = m.Publication, m.Audience
+		}
+		if m.Decision == draftDecision {
+			s.record.DraftCheckoutId = id
+		}
 	}
 	if m.Decision != draftDecision && s.GetCheckout().GetBranch() != "" && a.Repository == s.Checkout.Repository &&
 		(m.Repository == "." || s.Draft != nil) {

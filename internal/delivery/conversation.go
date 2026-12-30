@@ -101,6 +101,9 @@ func (c *Controller) submit(
 	if invalidReviewRequest(m) {
 		return invalid("use review or synthesis only on a draft")
 	}
+	if m.Decision != draftDecision && !directInstruction(m.OwnerInstruction, m.OwnerInstruction, s.id) {
+		return denied("use a direct owner instruction for agreement or START, excluding quotations and examples")
+	}
 	source, err := c.instruction(ctx, s, actor, m.OwnerInstruction, m.Synthesis != nil)
 	if err != nil {
 		return err
@@ -110,6 +113,9 @@ func (c *Controller) submit(
 		return err
 	}
 	if failure := c.resolveSubmission(ctx, s, actor, m, a); failure != nil {
+		return failure
+	}
+	if failure := amendRoutes(m, a); failure != nil {
 		return failure
 	}
 	switch m.Decision {
@@ -306,6 +312,7 @@ func (c *Controller) sessionInstruction(
 	// conversation has no later owner instruction.
 	if allowPrivate && actor == s.DirectorSession && actor != "" && seq == s.record.InstructionSeq {
 		if source, failure := s.directorInstruction(actor, words); failure == nil {
+			s.ownerPrompt = &store.DeliveryInstruction{Session: actor, Seq: seq, AllowAbsent: seq == 0}
 			return source, nil
 		}
 	}
