@@ -161,12 +161,8 @@ func (c *Controller) answerService(
 		c.notifyScheduler()
 	case id != project.location.threadID():
 		reply = "No change. This checkout was identified after you opened it. Reopen the project Shipper to ask about its current queue."
-	case project.conflicting:
-		reply = "No change. Multiple shipping queues share this checkout. Use owner controls for the exact repository."
-	case project.location.host != "":
-		reply = "This checkout has no verified mapping to a delivery repository. Open the Shipper for the agreed repository to inspect or change its queue."
 	default:
-		reply, refs, err = c.shipperTurn(ctx, project.repository, key, say.Text, string(history))
+		reply, refs, err = c.repositoryTurn(ctx, project, key, say.Text, string(history))
 	}
 	if ctx.Err() != nil {
 		return errors.Join(ctx.Err())

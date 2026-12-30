@@ -56,14 +56,16 @@ the node checks admitted paths for deeper checkouts, so grouping can take
 two heartbeats after a start. These reports only group checkouts on that
 host. A recorded Delivery workspace can identify a
 controller queue even after its Design closes if that queue still exists.
-When separate live queues share a physical checkout, use owner controls
-to name the exact queue.
+When separate queues share a physical checkout, the Shipper lists each
+agreement path with a queue ID. Include one exact queue ID in each request
+while those paths share the conversation. History alone cannot select one.
 
 The controller maps a local repository, its subdirectories and linked Git
 worktrees to one project. Independent clones have distinct queues, even with
 the same name. Delivery workspaces use their recorded host and repository.
-A remote checkout without a verified mapping shows an unconfigured Shipper
-and cannot change a queue. Clients group by the opaque repository ID and
+A remote checkout without a verified mapping cannot change a queue.
+A fresh inspection by its node can establish the project for defaults before
+the first Design. Clients group by the opaque repository ID and
 address the thread by its session ID. The displayed name, host and directory
 are context only. Start and Schedule retain the selected checkout’s host
 and directory even when the Shipper represents several checkouts.
@@ -80,6 +82,31 @@ address cannot change the queue. Reopen the listed Shipper before asking
 for a change. Conflicting workspace records leave the remote checkout
 unconfigured.
 
+### Before the first Design
+
+Ask the project Shipper “How should we schedule and deliver here?” It checks
+the committed scheduling configuration, shipping policy and delivery guide
+when present and asks the Scheduler for current capabilities and preferences.
+It can suggest terms. Opening a checkout, a suggestion or a project file
+grants nothing. No extra configuration file is required for this conversation.
+
+One answer can address both services. For example, “Prefer builder for this
+project. Deliver future Designs to west, exclude east, verify the smoke test
+and restore on failure.” Name actual destinations. The reply separates
+the shipping decision from the Scheduler result. If either result is
+uncertain, ask about current settings before trying again.
+
+Project defaults follow the original Git project across linked worktrees
+and retained submissions. Another clone has separate terms. The owner can
+ask for the current terms, set a project hold, change batching or release
+windows, add or remove destinations and exclusions, change the verification
+or recovery requirements, or revoke project delivery. Revocation prevents a
+new automatic grant. Removing a preference leaves unrelated limits in place.
+A standing default is separate from authority for the current Design.
+The Shipper receives the current constraints on starting a Release.
+
+### Operating the queue
+
 Ask “Why is publication held?” to see current instructions and next actions.
 After a single eligible hold, “lift that one” refers to the hold in that
 reply, even after reconnecting. If several holds were shown, name the exact
@@ -92,7 +119,21 @@ If another reply has intervened or the sender saw none, the owner needs
 to identify the target explicitly. A duplicate send returns its original
 receipt. The model sees the preceding exchange and fresh queue facts.
 Clients can still read earlier turns from the transcript.
-Use owner controls for an instruction that also changes authority or timing.
+For a compound instruction, name its exact ID. “Lift just the hold on
+list/demo” keeps the batching, windows and approvals of that instruction.
+If replacing the timing would override a later decision, specify the new
+terms explicitly. Withdrawing it in full removes all its terms. A simple
+implicit lift never withdraws a compound instruction.
+
+Name the Design when granting a mandate, holding a Change, changing batch
+size or wait, setting windows, approving an effect or command binding, or
+dissolving an unfinished batch. Specify the exact command and its effects
+for a binding. A binding alone grants no writes. For a publication grant,
+revocation or stopped rollout, name the Design/Candidate pair and the exact
+destinations involved. For example, “Revoke list/list-candidate at /srv/app.”
+A changed audience records what is owed. Existing checks and grants still
+apply. The Shipper records the operation and generation or explains the
+conflict. A changed Design may require a fresh request.
 The conversation can also answer an outstanding owner question or retry a
 blocked delegated Shipper under its existing mandate. Questions for a
 Director stay with that Director.

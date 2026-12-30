@@ -72,6 +72,7 @@ type projectView struct {
 	location    projectLocation
 	repository  string
 	conflicting bool
+	queues      []string
 	lane        *v1.ShippingLane
 	designs     []*state
 	members     []string // original receipt targets of materialized Shippers
@@ -362,7 +363,7 @@ func (p *projectView) status(c *Controller) string {
 		return "Unconfigured · no repository mapping on this host"
 	}
 	if p.conflicting {
-		return "Multiple shipping queues for this checkout. Review the exact repository in owner controls."
+		return p.queueChoices()
 	}
 	l := &lane{ShippingLane: &v1.ShippingLane{Repository: p.repository}, id: laneID(p.repository)}
 	if p.lane != nil {
@@ -373,7 +374,11 @@ func (p *projectView) status(c *Controller) string {
 	for _, s := range p.designs {
 		s.project = l.projectMandate()
 	}
-	return c.shipperStatus(l, p.designs)
+	status := c.shipperStatus(l, p.designs)
+	if len(p.designs) == 0 && p.lane == nil {
+		status += " · Ask here about delivery defaults and Scheduler preferences"
+	}
+	return status
 }
 
 func (c *Controller) roleRow(id string, r store.ConversationProject) *public.HeadlessSession {
@@ -508,6 +513,9 @@ func (d *threadDirectory) queue(repository string) *projectView {
 	p := d.add(localProject(repository))
 	if (p.lane != nil || len(p.designs) > 0) && p.repository != repository {
 		p.conflicting = true
+	}
+	if !slices.Contains(p.queues, repository) {
+		p.queues = append(p.queues, repository)
 	}
 	p.repository = repository
 	return p

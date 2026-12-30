@@ -40,6 +40,7 @@ const (
 // Its own row serializes decisions that span Designs. Nothing holds a
 // Design's gate while it waits for a lane's, or the reverse.
 type lane struct {
+	defaults repositoryPolicy
 	*v1.ShippingLane
 	id      string
 	version int64
@@ -155,7 +156,11 @@ func (c *Controller) readDesigns(ctx context.Context, l *lane) ([]*state, error)
 	if err != nil {
 		return nil, fmt.Errorf("list Designs that ship together: %w", err)
 	}
-	return c.readLaneDesigns(ctx, l, ids)
+	designs, err := c.readLaneDesigns(ctx, l, ids)
+	if err != nil {
+		return nil, err
+	}
+	return designs, c.readRepositoryTiming(ctx, l, designs)
 }
 
 func (c *Controller) readLaneDesigns(ctx context.Context, l *lane, ids []string) ([]*state, error) {
@@ -487,7 +492,12 @@ func (l *lane) terms(p *shippingPolicy, designs []*state, target string, now tim
 			}
 		}
 	}
-	in.Instructions = l.instructions(instructions)
+	// Specific owner instructions keep precedence over project defaults, even
+	// when an unrelated default was edited more recently.
+	if terms := l.defaults.timing(l.Repository); terms != nil {
+		in.Instructions = append(in.Instructions, *terms)
+	}
+	in.Instructions = append(in.Instructions, l.instructions(instructions)...)
 	return in
 }
 
