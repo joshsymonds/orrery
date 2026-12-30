@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 
+	"connectrpc.com/connect"
+
 	v1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
 	api "github.com/joshsymonds/vada/internal/gen/vada/v1/vadav1connect"
 )
@@ -78,6 +80,50 @@ func TestFieldDirectorRecipient(t *testing.T) {
 	firstDelta, secondDelta := promptCount(first)-beforeFirst, promptCount(second)-beforeSecond
 	if firstDelta != 0 || secondDelta != 1 {
 		t.Fatalf("new prompts for list and lists = (%d, %d), want (0, 1)", firstDelta, secondDelta)
+	}
+}
+
+// After discovery, even the approved absolute path can become a link.
+// Refuse before recording the opener, then allow the same ID once corrected.
+func checkFieldStart(t *testing.T, host api.HostClient, control api.ControlClient, id, dir, key string) {
+	t.Helper()
+	path := filepath.Join(dir, "approved")
+	if err := os.Mkdir(path, 0700); err != nil {
+		t.Fatal(err)
+	}
+	resolved, err := host.ResolveProject(t.Context(), guardedRequest(&v1.ResolveProjectRequest{
+		Host: "destination", Dir: path,
+	}))
+	if err != nil || resolved.Msg.Dir != path || resolved.Msg.RepositoryId == "" || resolved.Msg.RepositoryId == key {
+		t.Fatalf("expected distinct project: %v, %v", resolved, err)
+	}
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(dir, path); err != nil {
+		t.Fatal(err)
+	}
+	start := func(folder, expected string) error {
+		t.Helper()
+		res, err := control.Start(t.Context(), guardedRequest(&v1.StartRequest{
+			Id: id, Host: "destination", Dir: folder, Prompt: "hello", ExpectedRepositoryId: expected,
+		}))
+		if err == nil && res.Msg.Id != id {
+			t.Fatalf("got %q, want %q", res.Msg.Id, id)
+		}
+		return err
+	}
+	if err := start(path, resolved.Msg.RepositoryId); connect.CodeOf(err) != connect.CodeFailedPrecondition {
+		t.Fatalf("retargeted directory: %v", err)
+	}
+	if err := start(dir, resolved.Msg.RepositoryId); connect.CodeOf(err) != connect.CodeFailedPrecondition {
+		t.Fatalf("wrong project at unchanged path: %v", err)
+	}
+	if err := start(dir, key); err != nil {
+		t.Fatal(err)
+	}
+	if err := start(path, resolved.Msg.RepositoryId); err != nil {
+		t.Fatalf("accepted ID must replay before fresh admission: %v", err)
 	}
 }
 
