@@ -329,7 +329,14 @@ type proofDriver struct {
 	receive *json.Decoder
 }
 
-func openProofDriver(t *testing.T, p *deliveryProject, base string, ids map[string]string, name string, args ...string) *proofDriver {
+func openProofDriver(
+	t *testing.T,
+	p *deliveryProject,
+	base string,
+	ids map[string]string,
+	name string,
+	args ...string,
+) *proofDriver {
 	if name == "" {
 		return nil
 	}
