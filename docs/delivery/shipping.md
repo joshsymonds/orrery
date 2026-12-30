@@ -33,7 +33,8 @@ automatic configuration. An explicit Delivery environment takes precedence and r
 owner control. When the policy names a branch under `refs/heads/` or `refs/remotes/`, Vada
 stages the branch tip on submission and advances the shared ref only upon agreement. A divergent branch requires reconciliation. The optional
 `.vada/shipping.json` still controls queue policy. Neither configuration file grants publication
-authority. Starting a Design and delegating publication retain their existing owner controls.
+authority. A verified [instruction to start](operator.md#from-a-conversation) delegates delivery
+for that generation when the agreement requires publication.
 
 ## Talking to the Shipper
 
@@ -101,7 +102,7 @@ and retained submissions. Another clone has separate terms. The owner can
 ask for the current terms, set a project hold, change batching or release
 windows, add or remove destinations and exclusions, change the verification
 or recovery requirements, or revoke project delivery. Revocation prevents a
-new automatic grant. Removing a preference leaves unrelated limits in place.
+new automatic grant and stops pending delegated commands. Removing a preference leaves unrelated limits in place.
 A standing default is separate from authority for the current Design.
 The Shipper receives the current constraints on starting a Release.
 
@@ -156,6 +157,10 @@ An agreement can state `publication` and, in the owner's words, the `audience` t
 | Not stated | As in older agreements. Each Change's target decides, and without a target its artifact or destinations do. |
 
 An amendment that does not mention them keeps both. The view gives the decision in force under `scope`.
+For a new conversational agreement, omission selects the approved project default or ends at acceptance.
+If the owner approved concrete destinations alone, those names supply the default audience.
+Check the agreement's bounds and the current project limits. A later expansion of project permissions
+does not expand an existing agreement.
 
 The Director or the Shipper resolves the audience once with the action `audience`: its members, what established them
 and when they were observed. The owner can use the same control. **That freezes the membership.** A host that joins later
