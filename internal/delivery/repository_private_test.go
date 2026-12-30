@@ -1,0 +1,126 @@
+package delivery
+
+import (
+	"context"
+	"slices"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/joshsymonds/vada/internal/delivery/scheduling/fleet"
+	"github.com/joshsymonds/vada/internal/fleettest"
+	v1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
+	wire "github.com/joshsymonds/vada/internal/gen/vada/fleet/v1"
+)
+
+// A preference alone leaves both grants in force. One mixed answer must
+// narrow private work on both command paths without excluding public work.
+func TestRepositoryPrivateOnboarding(t *testing.T) {
+	f := newCaptureFixture(t)
+	ctx := t.Context()
+	var transfers atomic.Int32
+	run := func(ctx context.Context, root, scope string, q *wire.CommandWork) (*wire.CommandAnswer, error) {
+		if q.GetRequest().GetProfile().GetValues()["EXAMPLE_VALUE"] != "" {
+			transfers.Add(1)
+		}
+		return idleNode(ctx, root, scope, q)
+	}
+	f.scheduledHost(t, fleettest.Options{RunCommand: run},
+		&v1.FleetHost{Name: "builder", Cpus: 4, MemoryMib: 8192},
+		&v1.FleetHost{Name: "workstation", Cpus: 4, MemoryMib: 8192})
+	s := f.state(t)
+	recipe := s.Environment.Recipe
+	recipe.CommandHosts = []string{"builder", "workstation"}
+	recipe.BindingHosts = slices.Clone(recipe.CommandHosts)
+	for _, h := range recipe.Scheduling.Hosts {
+		h.Bindings = true
+	}
+	recipe.Export = []string{"EXAMPLE_VALUE"}
+	recipe.Bindings = map[string]string{"EXAMPLE_VALUE": "fixture"}
+	if err := f.configure(ctx, s, recipe, ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.save(ctx, s); err != nil {
+		t.Fatal(err)
+	}
+	direct := func(id, host string, allow bool) {
+		t.Helper()
+		before := transfers.Load()
+		o, err := f.capture(ctx, f.Controller, engineer, id, &v1.Capture{
+			Host: host, Argv: []string{"sh", "-ec", `test -n "$EXAMPLE_VALUE"`},
+		})
+		if allow {
+			if err != nil || o == nil || o.ExitCode == nil || o.GetExitCode() != 0 || transfers.Load() == before {
+				t.Fatalf("expected private command on %s: %v %v", host, o, err)
+			}
+		} else if err == nil || transfers.Load() != before {
+			t.Errorf("private command reached %s: %v %v", host, o, err)
+		}
+	}
+	direct("prior", "builder", true)
+	const words = "Prefer workstation for this project. Keep private inputs there. Deliver to west by default."
+	f.Scheduler = scriptedScheduling(`{"action":"prefer","host":"workstation","privateOnly":true,"intent":` + stringQuoted(words) + `}`)
+	f.ShipperChat = chatScript(func(string) string {
+		edit := shipEdit("defaults", "", words, `{"destinations":["west"],"mandate":true}`)
+		return strings.TrimSuffix(edit, "}") + `,"scheduling":true}`
+	})
+	reply, _, err := f.shipperTurn(ctx, f.repo, "both", words, "[]")
+	if err != nil {
+		t.Fatal(err)
+	}
+	steps := f.steps
+	f.Controller = f.restarted()
+	f.steps = steps
+	direct("restricted", "builder", false)
+	direct("permitted", "workstation", true)
+	project := projectOf(s.Environment)
+	checkPrivatePlacement(t, f.Controller, project, sourceKey(s.Environment))
+	defaults, err := f.readRepository(ctx, project)
+	if err != nil || !defaults.Policy.Mandate || !slices.Equal(defaults.Policy.Destinations, []string{"west"}) ||
+		!strings.Contains(reply, "west") || !strings.Contains(reply, "workstation") {
+		t.Fatal(reply, defaults, err)
+	}
+}
+
+func checkPrivatePlacement(t *testing.T, c *Controller, project, source string) {
+	t.Helper()
+	ctx := t.Context()
+	if err := c.syncGrants(ctx, schedulerSnapshot(t, c)); err != nil {
+		t.Fatal(err)
+	}
+	for _, host := range []string{"builder", "workstation"} {
+		if err := c.observeHost(ctx, host); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, h := range schedulerSnapshot(t, c).Hosts {
+		if h.Host.ID == "workstation" && !slices.Contains(h.Owner.Preferred, project) {
+			t.Error("missing workstation preference")
+		}
+	}
+	for _, id := range []string{"workstation", "builder", "public"} {
+		q := fleet.Request{ID: id, Project: project, Platform: schedulerBuilder().Platform,
+			Need: fleet.Resources{MilliCPU: 1000, Memory: 512 << 20}, Limit: time.Minute,
+			Hosts: []string{id}, Trust: []string{bindingTrust(source)}}
+		if id == "public" {
+			q.Hosts, q.Trust = []string{"builder"}, nil
+		}
+		if err := c.ledger.Enqueue(ctx, q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	round, err := c.ledger.Schedule(ctx)
+	if err != nil || len(round.Decisions) != 3 {
+		t.Fatal(round, err)
+	}
+	for _, d := range round.Decisions {
+		want := fleet.ActionStart
+		if d.Request == "builder" {
+			want = fleet.ActionBlocked
+		}
+		if d.Action != want {
+			t.Errorf("placement %s, want %s: %+v", d.Request, want, d)
+		}
+	}
+}
