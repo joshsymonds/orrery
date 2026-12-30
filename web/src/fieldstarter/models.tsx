@@ -33,6 +33,7 @@ export function modelChoices(
     g.harness === harness && g.models.some(m => m.id === model));
   const unavailable = groups.filter(g => g.unavailable).map(g => label(g.harness));
   const selection = native ? "other" : model;
+  const needsHarness = native && !harness;
   const picker = <>
     <label class="form-row">
       <span class="t-label">Model</span>
@@ -58,6 +59,7 @@ export function modelChoices(
         <Icon name="chevronDown" />
       </span>
     </label>
+    {needsHarness && <span class="inote" role="status">Choose a harness to use a native model ID.</span>}
     {native && <label class="form-row native-id">
       <span class="t-label">Native model ID</span>
       <span class="field">
@@ -72,5 +74,5 @@ export function modelChoices(
       {current && catalog.loading ? "Checking models…" : `Choose a model on ${host} or enter a native ID.`}
     </span>}
   </>;
-  return { picker, blocked: missing || (native && !model.trim()) };
+  return { picker, blocked: missing || needsHarness || (native && !model.trim()) };
 }

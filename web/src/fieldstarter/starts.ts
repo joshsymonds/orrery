@@ -15,8 +15,9 @@ export type FieldStart = Project & Setup & {
   expectedRepositoryId?: string; exactModel?: boolean;
 };
 export function canRetry(start: FieldStart) {
+  // Older starts could route a typed ID through registry aliases on Default.
   return !!start.expectedRepositoryId && start.dir.startsWith("/") &&
-    start.exactModel === !!(start.model && start.harness);
+    (start.model ? !!start.harness && start.exactModel === true : start.exactModel === false);
 }
 export type Confirmed = (original: FieldStart, edited: boolean) => void;
 export type FieldDraft = Project & Setup & {
@@ -148,13 +149,15 @@ export class FieldStarts {
     if (!this.active || draft.pending || draft !== this.get(key)) return;
     const { host, prompt, harness, project, off, square } = draft;
     const model = draft.model.trim();
+    if (draft.native && !model) return;
     if (destination.project !== project && destination.project !== draft.acceptedProject) return;
     const pending: FieldStart = {
       key, id: newStartId(), project: destination.project, name: destination.name,
       host, dir: destination.dir, expectedRepositoryId: destination.repositoryId,
-      prompt, harness, model, exactModel: !!(model && harness),
+      prompt, harness, model, exactModel: !!model,
       square: project === destination.project && !off && square ? { ...square } : undefined,
     };
+    if (!canRetry(pending)) return;
     this.drafts.set(key, { ...draft, pending, edited: false, error: undefined });
     // The only way to recover a lost reply after reload is this exact snapshot.
     if (!this.save(key)) {
