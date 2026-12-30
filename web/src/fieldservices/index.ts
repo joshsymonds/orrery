@@ -41,8 +41,11 @@ export function directorDesigns(session: HeadlessSession): string[] {
   return session.id && !session.serviceRole ? session.directorDesignIds : [];
 }
 
-export async function resolveProject(clients: Clients, host: string, dir: string): Promise<{dir: string; repositoryId: string}> {
-  const resolved = await clients.host.resolveProject({host, dir});
+export async function resolveProject(
+  clients: Clients, host: string, dir: string, signal?: AbortSignal,
+): Promise<{dir: string; repositoryId: string}> {
+  const resolved = await clients.host.resolveProject({host, dir}, {signal});
+  signal?.throwIfAborted();
   if (!resolved.dir || !resolved.repositoryId) throw new Error("Project identity unavailable");
   return {dir: resolved.dir, repositoryId: resolved.repositoryId};
 }
