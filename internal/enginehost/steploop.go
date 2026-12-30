@@ -11,6 +11,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/joshsymonds/vada/internal/engine/codex"
 	"github.com/joshsymonds/vada/internal/engine/session"
 	"github.com/joshsymonds/vada/internal/hostexec"
 	"github.com/joshsymonds/vada/internal/promptsize"
@@ -504,6 +505,11 @@ func (r *stepRun) resumeReturn(ctx context.Context, row store.StepRow) bool {
 // whether the run goes on.
 func (r *stepRun) turnEnded(ctx context.Context, ended session.TurnEnded) bool {
 	r.clearReadRetry()
+	// A rejected submission has no model return to correct, even after a previous round.
+	if ended.IsError && ended.TerminalReason == codex.SubmissionRefused {
+		r.finish(ctx, stepLoopEndFailed, "", "Codex refused this submission. "+turnErrorText(ended))
+		return false
+	}
 	if limited, goOn := r.limitTurn(ctx); limited {
 		return goOn
 	}

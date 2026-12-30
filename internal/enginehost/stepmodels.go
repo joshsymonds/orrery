@@ -3,6 +3,7 @@ package enginehost
 import (
 	"context"
 	"errors"
+	"fmt"
 
 	"connectrpc.com/connect"
 
@@ -49,17 +50,24 @@ func stepAgents(file roles.File, routing roles.Routing) []*v1.StepAgent {
 	return agents
 }
 
+// A role that can no longer launch must not prevent readoption of an existing holder.
+var errImplicitDaybreak = fmt.Errorf(
+	"%w for Daybreak, specify harness codex and model %s explicitly",
+	roles.ErrNoRole,
+	codex.SolDaybreak,
+)
+
 // Only an explicit inline selection may enable Daybreak. Preserve it across routing changes on respawn.
 func routeStep(routing roles.Routing, harness, model string, inline bool) (string, string, error) {
 	if solDaybreak(harness, model) {
 		if inline {
 			return harness, model, nil
 		}
-		return "", "", ErrBadModel
+		return "", "", errImplicitDaybreak
 	}
 	h, m, err := routing.Route(harness, model)
 	if solDaybreak(h, m) {
-		return "", "", ErrBadModel
+		return "", "", errImplicitDaybreak
 	}
 	return h, m, errors.Join(err)
 }

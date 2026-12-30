@@ -544,3 +544,22 @@ func TestSolDaybreakRerouteIsTurnLocal(t *testing.T) {
 		t.Errorf("next usage model = %q", got)
 	}
 }
+
+func TestDaybreakStepRefusalIsFinal(t *testing.T) {
+	cfg := config()
+	cfg.Step, cfg.Model = true, codex.SolDaybreak
+	p := held(t, strings.ReplaceAll(boot, "astra", "gpt-6-sol"))
+	d, err := codex.New(t.Context(), p, cfg)
+	must(t, err)
+	defer d.Stop()
+	next(t, d)
+	next(t, d)
+	must(t, d.Prompt("p1", "review"))
+	ended := event[session.TurnEnded](
+		t,
+		feed(t, p, d, `{"id":"start:p1","error":{"code":-32602,"message":"program unavailable"}}`),
+	)
+	if !ended.IsError || ended.TerminalReason != "submission_refused" || ended.Result != "program unavailable" {
+		t.Fatalf("refusal must survive step recovery: %+v", ended)
+	}
+}

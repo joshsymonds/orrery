@@ -508,6 +508,15 @@ func TestStepRoleReadoptSpecCarriesTheRoleRendering(t *testing.T) {
 	if spec.agent != "reviewer" || spec.effort != "low" || spec.agents != argValue(t, first, "--agents") {
 		t.Fatalf("readopt spec agent %q agents %q, want the start's reviewer definition", spec.agent, spec.agents)
 	}
+	r.writeRoles(t, roles.Role{Name: "reviewer", Harness: "codex", Model: "gpt-6-sol+daybreak"})
+	saved := store.EngineRow{ID: stepA, Kind: store.KindStep, Harness: "claude", Model: "claude-haiku-5-5"}
+	if restored, restoreErr := r.m.readoptSpec(
+		t.Context(),
+		saved,
+	); restoreErr != nil || restored.harness != saved.Harness ||
+		restored.model != saved.Model {
+		t.Fatalf("changed role prevented readoption: %q/%q %v", restored.harness, restored.model, restoreErr)
+	}
 }
 
 func TestInlineRoleRequiresTextEffort(t *testing.T) {

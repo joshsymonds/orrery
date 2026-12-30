@@ -130,3 +130,17 @@ func TestErrorTurnEndNamesItsError(t *testing.T) {
 		t.Logf("schema check detail: %q", row.Checks[0].Detail)
 	})
 }
+
+func TestStepSubmissionRefusalIsFinal(t *testing.T) {
+	t.Parallel()
+	f := newStepLoopFixture(t, nil)
+	f.run.worked.Store(true)
+	const message = "no Daybreak access"
+	ended := session.TurnEnded{IsError: true, TerminalReason: "submission_refused", Result: message}
+	if f.run.turnEnded(t.Context(), ended) || len(f.sessions.continuedTexts()) != 0 {
+		t.Fatalf("retried rejected submission: %v", f.sessions.continuedTexts())
+	}
+	if row := f.row(t); row.End != "failed" || !strings.Contains(row.Reason, message) || len(row.Checks) > 0 {
+		t.Fatalf("end %q, reason %q, checks %v", row.End, row.Reason, row.Checks)
+	}
+}

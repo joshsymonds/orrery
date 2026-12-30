@@ -281,6 +281,9 @@ func (d *Driver) accept(target, key string) []session.Event {
 	return append(events, session.Lifecycle{CommandUUID: key, State: session.LifecycleStarted})
 }
 
+// SubmissionRefused ends a step without inviting the provider to retry the rejected submission.
+const SubmissionRefused = "submission_refused"
+
 func (d *Driver) refused(key, message string) []session.Event {
 	events := []session.Event{session.Lifecycle{CommandUUID: key, State: session.LifecycleDiscarded}}
 	if d.cfg.Model == SolDaybreak {
@@ -299,17 +302,15 @@ func (d *Driver) refused(key, message string) []session.Event {
 		return append(events, session.Notice{Kind: session.NoticeInformational, Text: message})
 	}
 	d.interruptPending = false
-	return append(
-		events,
-		session.TurnEnded{
-			IsError:        true,
-			Subtype:        "failed",
-			TerminalReason: statusRejected,
-			Error:          message,
-			Answered:       []string{key},
-			Unanswered:     remaining,
-		},
-	)
+	ended := session.TurnEnded{
+		IsError: true, Subtype: "failed", TerminalReason: statusRejected,
+		Error: message, Answered: []string{key}, Unanswered: remaining,
+	}
+	if d.cfg.Step && d.cfg.Model == SolDaybreak {
+		// A restored step reads Result and TerminalReason from the durable turn end.
+		ended.TerminalReason, ended.Result = SubmissionRefused, message
+	}
+	return append(events, ended)
 }
 
 func (d *Driver) answerLocked(ids []string) int {
