@@ -73,10 +73,15 @@ func (s *Store) SaveDeliveryVersion(
 	return s.SaveDeliveryDecision(ctx, record, history, outputs, nil)
 }
 
-// DeliveryInstruction identifies the verified prompt used by a pending decision.
+// DeliveryInstruction pins the owner prompt and any repository defaults read for a decision.
 type DeliveryInstruction struct {
 	Session string
 	Seq     int64
+	// Only an authenticated private Director message can proceed without a prompt.
+	AllowAbsent bool
+	// Repository is the full delivery row key. Version zero pins its absence.
+	Repository        string
+	RepositoryVersion int64
 }
 
 func (instruction *DeliveryInstruction) check(ctx context.Context, queries *sqlcgen.Queries) error {
