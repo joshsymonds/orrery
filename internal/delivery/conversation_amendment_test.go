@@ -8,6 +8,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	v1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
+	"github.com/joshsymonds/vada/internal/store"
 )
 
 func TestPrivateStartSupersededBeforeCommit(t *testing.T) {
@@ -61,8 +62,54 @@ func TestDraftPublicationStaysWithCheckout(t *testing.T) {
 		Decision: startDecision, OwnerInstruction: "Start the draft.",
 	}
 	y.ownerDecision(start)
-	if receipt, err := y.recordDecision(start); err == nil && receipt.Mandate != "" {
-		t.Fatalf("replacement checkout inherited draft publication: %v", receipt)
+	if _, err := y.recordDecision(start); err == nil {
+		t.Fatal("started an unverified draft on a replacement checkout")
+	}
+	fresh := y.publicationProposal()
+	fresh.OperationId, fresh.ExpectedDraft = "replacement", draft.OperationId
+	fresh.Publication, fresh.Audience = unstated, ""
+	fresh.OwnerInstruction = "Start work on the replacement."
+	y.ownerDecision(fresh)
+	if r, err := y.recordDecision(fresh); err != nil || r.Mandate != "" || r.Publication != acceptanceOnly {
+		t.Fatalf("replacement checkout inherited draft publication: %v %v", r, err)
+	}
+}
+
+func TestPrivateStartBeforeFirstPrompt(t *testing.T) {
+	y := newYard(t)
+	y.agree()
+	y.design("list", y.base, func(d *v1.Design) {
+		d.Agreements[0].Intent = "Print lists"
+	})
+	ctx := t.Context()
+	add := store.EngineAdd{ID: publicationActor, Kind: store.KindEngine, Host: y.host, Dir: y.repo}
+	if err := y.db.ApplyEngine(ctx, []store.EngineOp{add}, y.now()); err != nil {
+		t.Fatal(err)
+	}
+	m := &v1.DesignSubmission{
+		DesignId: "list", OperationId: "start", ExpectedGeneration: 1,
+		Decision: startDecision, OwnerInstruction: "Start publishing.",
+	}
+	y.edit("list", func(s *state) {
+		y.history(s, owner, "private", "message", m.OwnerInstruction, subject(designKind, s.id))
+	})
+	s := y.state("list")
+	if err := y.submit(ctx, s, publicationActor, m, new(v1.DesignReceipt)); err != nil {
+		t.Fatal(err)
+	}
+	y.ownerDecision(&v1.DesignSubmission{OperationId: "cancel", OwnerInstruction: "Do not publish."})
+	if err := y.save(ctx, s); err == nil {
+		t.Fatal("first owner prompt did not supersede private START")
+	}
+	if err := y.db.ApplyEngine(
+		ctx,
+		[]store.EngineOp{store.EngineInterrupt{ID: publicationActor}},
+		y.now(),
+	); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := y.recordDecision(m); err == nil || y.state("list").Generation != 1 {
+		t.Fatal("interrupt treated as an empty conversation")
 	}
 }
 
@@ -99,7 +146,11 @@ func TestLegacyPublicationStart(t *testing.T) {
 }
 
 func TestLegacyPublicationConflict(t *testing.T) {
-	a := &v1.AgreeRequest{AuthorizeWork: true, Publication: publicationRequired, Destinations: []string{"service:west", "service:east"}}
+	a := &v1.AgreeRequest{
+		AuthorizeWork: true,
+		Publication:   publicationRequired,
+		Destinations:  []string{"service:west", "service:east"},
+	}
 	p := repositoryPolicy{Exclusions: []string{"service:east"}}
 	if err := reconcilePublication(a, p, false); err == nil {
 		t.Fatal("an excluded legacy destination supplied the audience", a)
@@ -127,7 +178,10 @@ func TestReaffirmAfterTimingEdit(t *testing.T) {
 		t.Fatal(err)
 	}
 	y.tell("list", "stop", &v1.ShippingInstruction{Withdraw: "list/begin"})
-	y.saveTerms(1, repositoryPolicy{Provenance: "timing edit", Schedule: repositorySchedule{WaitSeconds: proto.Int64(60)}})
+	y.saveTerms(
+		1,
+		repositoryPolicy{Provenance: "timing edit", Schedule: repositorySchedule{WaitSeconds: proto.Int64(60)}},
+	)
 	again := &v1.DesignSubmission{
 		DesignId: "list", ExpectedGeneration: 1, OperationId: "again",
 		Decision: startDecision, OwnerInstruction: "Continue on the same terms.",

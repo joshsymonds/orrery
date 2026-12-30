@@ -42,9 +42,16 @@ the `mandate` ID on the receipt. Report what will reach whom and what is exclude
 records the original decision. Read current shipping instructions for holds and withdrawals.
 
 A conversational amendment keeps role settings and the artifact. An unchanged audience retains its
-limits. Changing the audience requires a fresh resolution. Ending at acceptance drops destinations.
-When earlier file settings supply the audience, they bound delivery. A draft, a restart, a replay or
-a later expansion of repository permissions cannot extend the agreement.
+limits unless the owner names replacement routes. For example, “Keep the online stores and switch
+delivery to service:new.” The Director records `destinations: ["service:new"]` on the amendment.
+The new route must fit the current project limits and agreement exclusions. Changing the audience
+requires a fresh resolution. Ending at acceptance drops destinations. Earlier file settings can
+supply the audience and bound delivery. Resolve conflicting destinations before starting.
+
+Changing project timing alone leaves the agreement and any withdrawal intact. A draft, a restart,
+a replay or a later expansion of repository permissions cannot extend the agreement. If a different
+checkout replaces an absolute-path draft's repository, supply complete content and confirm the
+publication terms for that checkout. Use a new Design to switch projects after agreement.
 
 Ask the Director to [pause or resume the Design](durable-execution.md#control-from-the-conversation),
 explain an outstanding wait or change placement.
