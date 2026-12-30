@@ -13,9 +13,10 @@ const script = execFileSync("esbuild", ["--bundle", "--sourcefile=field-browser.
     import { render, h } from "preact";
     import { Field, placeSession } from "./src/field";
     const project = { id: "project", name: "Field project" };
-    window.claim = (sessionId, square) => placeSession("owner", project.id, { projectId: project.id, sessionId }, square);
+    window.claim = (sessionId, square, scope = "owner", projectId = project.id) =>
+      placeSession(scope, projectId, { projectId, sessionId }, square);
     window.events = [];
-    const chats = ["a","b"].map(id => ({ id, sessionId:id, title:"Same", preview:id }));
+    const chats = ["a", "b", "account", "project"].map(id => ({ id, sessionId:id, title:"Same", preview:id }));
     chats.push({ id:"d", director:true, sessionId:"director", title:"Director", preview:"Question" });
     window.show = (changes = {}) => render(h(Field, {
       scope:"owner", project, projects:[project], chats,
@@ -77,12 +78,18 @@ try {
   assert.equal(await two.evaluate(([id, p]) => window.claim(id, p), [winner, square]), "placed");
   assert.equal(await two.evaluate(id => window.claim(id, { x: 0, y: 0 }), winner), "mismatch");
   assert.equal(await two.evaluate(id => window.claim(id, { x: -60, y: -90 }), loser), "placed");
-  await two.evaluate(() => window.show({ scope: "other" }));
-  assert.equal(await two.locator(".fp-node").count(), 1);
-  await two.evaluate(() => window.show({ project: { id: "other", name: "Field project" } }));
-  assert.equal(await two.locator(".fp-node").count(), 1);
-  await two.evaluate(() => window.show());
-  await two.locator('[data-entry="' + loser + '"]').waitFor();
+  assert.equal(await two.evaluate(() => window.claim("account", { x: 0, y: 90 }, "other")), "placed");
+  assert.equal(await two.evaluate(() => window.claim("project", { x: 0, y: -90 }, "owner", "other")), "placed");
+  async function checkBoard(changes, expected, ...others) {
+    await two.evaluate(changes => window.show(changes), changes);
+    // The Director alone renders before IndexedDB returns the board's placements.
+    await two.locator('[data-entry="' + expected + '"]').waitFor();
+    const entries = await two.locator(".fp-node").evaluateAll(nodes => nodes.map(node => node.dataset.entry));
+    assert.deepEqual(entries.sort(), ["d", expected, ...others].sort());
+  }
+  await checkBoard({ scope: "other" }, "account");
+  await checkBoard({ project: { id: "other", name: "Field project" } }, "project");
+  await checkBoard({}, loser, winner);
   await one.reload();
   await one.locator('[data-entry="' + winner + '"]').waitFor();
   await one.mouse.click(680, 550);
