@@ -53,7 +53,7 @@ func (c *Controller) designs(ctx context.Context, l *lane) ([]*state, error) {
 		return c.readDesigns(ctx, l)
 	}
 	if all, found := held.designs[l.Repository]; found {
-		return all, nil
+		return all, c.readRepositoryTiming(ctx, l, all)
 	}
 	all, err := c.readDesigns(ctx, l)
 	if err == nil {

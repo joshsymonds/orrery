@@ -93,9 +93,10 @@ func lastShipTarget(history, action string) (shipTarget, bool) {
 }
 
 type shipDecision struct {
-	Repository string     `json:"repository"`
-	Words      string     `json:"words"`
-	Target     shipTarget `json:"target"`
+	Plan       *repositoryDecision `json:"plan,omitempty"`
+	Repository string              `json:"repository"`
+	Words      string              `json:"words"`
+	Target     shipTarget          `json:"target"`
 }
 
 // The operation ledger is per Design. Pin its address before the first write
@@ -106,15 +107,7 @@ func (c *Controller) commitShipDecision(
 	key, repository, messageID, words string,
 	t shipTarget,
 ) (string, string, error) {
-	data, err := json.Marshal(shipDecision{repository, words, t})
-	if err != nil {
-		return "", "", fmt.Errorf("encode Shipper decision: %w", err)
-	}
-	row := store.DeliveryRecord{ID: key, Version: 1, Closed: true, Data: data}
-	if err = c.db.SaveDeliveryVersion(ctx, row, nil, nil); err != nil {
-		return "", "", fmt.Errorf("save Shipper decision: %w", err)
-	}
-	return c.applyShipDecision(ctx, row, repository, messageID, words)
+	return c.pinShipDecision(ctx, key, messageID, shipDecision{Repository: repository, Words: words, Target: t})
 }
 
 func (c *Controller) applyShipDecision(
@@ -128,6 +121,9 @@ func (c *Controller) applyShipDecision(
 	}
 	if d.Repository != repository || d.Words != words {
 		return "", "", invalid("Shipper message identity was reused")
+	}
+	if d.Plan != nil {
+		return c.applyRepository(ctx, d, messageID)
 	}
 	t := d.Target
 	m := &v1.ControlRequest{DesignId: t.Design, Generation: t.Generation, OperationId: "shipchat-" + messageID}
