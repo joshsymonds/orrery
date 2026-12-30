@@ -39,8 +39,16 @@ test("Director identity comes from the authorized row, ambiguous designs have no
   const other = {...row, id:"session-2", archiveId:"session-2", directorDesigns:["B"]};
   const all = fieldInventory([], [director,other], new Map());
   const entries = all.projects.get(checkout(first).id)!.chats;
-  assert.equal(entries.find(c => c.title === "A")?.sessionId, row.id);
-  assert.ok(entries.find(c => c.title === "B")?.unavailable);
+  const a = entries.find(c => c.title === "A");
+  assert.equal(a?.sessionId, row.id);
+  assert.equal(a?.unavailable, undefined);
+  assert.equal(all.sessions.get(row.id)?.row, director);
+  const claimants = entries.filter(c => c.title === "B");
+  assert.equal(claimants.length, 2);
+  for (const claimant of claimants) {
+    assert.equal(claimant.sessionId, undefined);
+    assert.ok(claimant.unavailable);
+  }
   assert.ok(entries.every(c => c.preview.length < 50000));
   assert.equal(fieldInventory([], [director], new Map()).projects.get(checkout(first).id)?.chats.length, 2);
 });
