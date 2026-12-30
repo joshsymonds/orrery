@@ -2,6 +2,7 @@ package delivery
 
 import (
 	"fmt"
+	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -21,7 +22,7 @@ const (
 	emptyReader  = "#!/bin/sh\ngrep -Fxq -e null -e '[]' && echo empty\n"
 )
 
-func (y *yard) magnum(configured bool) string {
+func (y *yard) magnum(configured bool, configure func(*v1.Design)) string {
 	y.t.Helper()
 	y.policy = map[string]any{"limit": 2, "base": "refs/heads/main"}
 	if configured {
@@ -37,7 +38,12 @@ func (y *yard) magnum(configured bool) string {
 		if id == "list" {
 			value = shippedList
 		}
-		y.design(id, y.commit(y.base, map[string]string{id: value}), intended(publicationRequired))
+		y.design(id, y.commit(y.base, map[string]string{id: value}), func(d *v1.Design) {
+			intended(publicationRequired)(d)
+			if configure != nil {
+				configure(d)
+			}
+		})
 		if err := y.allowDelivery(id); err != nil {
 			y.t.Fatal(err)
 		}
@@ -52,7 +58,7 @@ func (y *yard) magnum(configured bool) string {
 
 func TestMagnumConfiguredFailure(t *testing.T) {
 	y := newYard(t)
-	id := y.magnum(true)
+	id := y.magnum(true, nil)
 	y.restart(nil)
 	y.settle()
 	s := y.state(id)
@@ -66,6 +72,7 @@ func TestMagnumConfiguredFailure(t *testing.T) {
 		s.attempt(k.Checks[0]).Status.Phase != failed {
 		t.Fatal("missing failed check evidence", f)
 	}
+	y.rejectUnchanged(id)
 	y.fixAssembly(id)
 	y.settle()
 	if s = y.state(id); len(s.Reviews) != 0 || len(s.Releases) != 1 || len(s.Candidates[1].Checks) != 1 ||
@@ -115,7 +122,21 @@ func (y *yard) fixAssembly(id string) string {
 
 func TestMagnumShipperFailure(t *testing.T) {
 	y := newYard(t)
-	id, check := y.shipperDefect()
+	id := y.magnum(false, nil)
+	// Withhold the command after submission but before host acceptance.
+	file := y.target("forbidden")
+	y.deliveryStep(id, "withheld", fmt.Sprintf(`{"capture":{"argv":["touch",%q],"async":true}}`, file))
+	y.tell("list", "pause", &v1.ShippingInstruction{Text: "Wait", Hold: true})
+	y.pass(id)
+	y.tell("list", "resume", &v1.ShippingInstruction{Withdraw: "pause"})
+	y.restart(nil)
+	if a := y.state(id).attempt("withheld"); a.Ended == 0 || a.Status.Phase == passed {
+		t.Fatal("write was not withheld", a)
+	}
+	if _, err := os.Stat(file); !os.IsNotExist(err) {
+		t.Fatal("unexpected effect", err)
+	}
+	check := y.shipperDefect(id)
 	y.routeAdapter(id)
 	fixed := y.fixAssembly(id)
 	y.settle()
@@ -124,8 +145,12 @@ func TestMagnumShipperFailure(t *testing.T) {
 
 func TestMagnumMovedRetest(t *testing.T) {
 	y := newYard(t)
-	id, check := y.shipperDefect()
+	id := y.magnum(false, nil)
+	check := y.shipperDefect(id)
 	y.routeAdapter(id)
+	for _, member := range []string{"list", "notes"} {
+		y.amend(member, "source-only", "service:app", v1.AudienceState_AUDIENCE_STATE_EXCLUDED)
+	}
 	fixed := y.fixAssembly(id)
 	y.settle()
 	y.main(map[string]string{"guide": "new"})
@@ -136,17 +161,19 @@ func TestMagnumMovedRetest(t *testing.T) {
 	y.settle()
 	y.wantStates("dissolved list notes; active list notes")
 	s := y.state(y.lane().Batches[1].Id)
-	if len(s.Releases) != 1 || len(s.Findings) != 1 || len(s.Findings[0].Evidence.Observations) != 1 {
+	if len(s.Releases) != 1 || !slices.Equal(s.Releases[0].Destinations, []string{"artifact:source"}) {
+		t.Fatal("did not narrow destinations", s.Releases)
+	}
+	if len(s.Findings) != 1 || len(s.Findings[0].Evidence.Observations) != 1 {
 		t.Fatal("lost correction before independent retest", s.Releases, s.Findings)
 	}
 	y.git("merge-base", "--is-ancestor", fixed, s.Releases[0].Revision)
 	y.publishAdapter(s.id, s.Releases[0].Revision, check)
 }
 
-func (y *yard) shipperDefect() (string, string) {
+func (y *yard) shipperDefect(id string) string {
 	y.t.Helper()
 	t := y.t
-	id := y.magnum(false)
 	check := fmt.Sprintf(`{"capture":{"argv":["sh","-ec",%q],"readback":true}}`, adapterCheck)
 	if got := y.deliveryStep(id, "probe", check); got.Observation.GetExitCode() == 0 {
 		t.Fatal("control unexpectedly passed", got)
@@ -171,6 +198,14 @@ func (y *yard) shipperDefect() (string, string) {
 	y.restart(nil)
 	y.deliveryStep(id, "route", ask)
 	y.settle()
+	y.edit(id, func(s *state) {
+		sh := s.invocation(s.Releases[0].Execution)
+		sh.State, sh.Status = ended, blocked
+		s.shipped(t.Context(), sh)
+	})
+	if y.state(id).DirectorSession == "" {
+		y.restoreCombinationDirector(id)
+	}
 	s := y.state(id)
 	var questions []string
 	for _, n := range s.Notices {
@@ -181,7 +216,7 @@ func (y *yard) shipperDefect() (string, string) {
 	if len(questions) != 1 || !strings.Contains(questions[0], `"change":"combination"`) {
 		t.Fatalf("combined Director needs one actionable question, got %v", questions)
 	}
-	return id, check
+	return check
 }
 
 func (y *yard) routeAdapter(id string) {
@@ -189,8 +224,6 @@ func (y *yard) routeAdapter(id string) {
 	y.edit(id, func(s *state) {
 		r := s.Releases[0]
 		sh := s.invocation(r.Execution)
-		sh.State, sh.Status = ended, blocked
-		s.shipped(y.t.Context(), sh)
 		d := s.invocation(s.DirectorSession)
 		req := &v1.ActRequest{OperationId: "route-defect", Action: &v1.ActRequest_Correct{
 			Correct: &v1.Correction{Change: combinationChange, Finding: "missing-adapter"},
@@ -265,7 +298,7 @@ func (y *yard) publishAdapter(id, fixed, check string) {
 	for _, member := range []string{"list", "notes"} {
 		source := y.state(member)
 		if len(source.Reviews) != 1 || len(source.Candidates) != 1 || !y.released(member).Released ||
-			y.released(member).Revision != fixed || len(y.released(member).Attempts) != 2 {
+			y.released(member).Revision != fixed || len(y.released(member).Attempts) != len(r.Destinations) {
 			y.t.Fatal("missing shared publication or repeated review", member, source.Releases)
 		}
 	}
@@ -273,7 +306,7 @@ func (y *yard) publishAdapter(id, fixed, check string) {
 
 func TestMagnumMovesDuringCorrection(t *testing.T) {
 	y := newYard(t)
-	id := y.magnum(true)
+	id := y.magnum(true, nil)
 	y.main(map[string]string{"moved": "another change"})
 	y.restart(nil)
 	y.settle()
@@ -315,6 +348,12 @@ func (y *yard) deliverAdapter(id, fixed, write, remote string) {
 	)
 	y.restart(nil)
 	y.settle()
+	if len(y.released("list").Destinations) == 1 {
+		if _, err := y.deliveryAction(id, "excluded", `{"confirm":{"destination":"service:app","observation":"read-source","explanation":"excluded"}}`); err == nil {
+			y.t.Fatal("confirmed excluded destination")
+		}
+		return
+	}
 	if y.released("list").Released || y.released("notes").Released {
 		y.t.Fatal("closed before app delivery")
 	}
@@ -336,9 +375,9 @@ func (y *yard) deliverAdapter(id, fixed, write, remote string) {
 	y.holds("pushes", fixed+"\n")
 }
 
-func TestMagnumNoChange(t *testing.T) {
-	y := newYard(t)
-	id := y.magnum(true)
+func (y *yard) rejectUnchanged(id string) {
+	y.t.Helper()
+	t := y.t
 	s := y.state(id)
 	e := s.invocation(s.change(combinationChange).Engineer)
 	e.State, e.Workspace = running, y.target("untouched")
@@ -355,7 +394,8 @@ func TestMagnumNoChange(t *testing.T) {
 
 func TestMagnumShipperDecision(t *testing.T) {
 	y := newYard(t)
-	id, _ := y.shipperDefect()
+	id := y.magnum(false, func(d *v1.Design) { d.DirectorSession = "" })
+	y.shipperDefect(id)
 	s := y.state(id)
 	d := s.invocation(s.DirectorSession)
 	req := &v1.ActRequest{OperationId: "route", Action: &v1.ActRequest_Correct{
@@ -414,5 +454,33 @@ func (y *yard) rejectStaleRetest(id string) {
 	}
 	if err = s.checkRetests(k); err == nil {
 		y.t.Fatal("superseded Shipper vouched for the new Release")
+	}
+}
+
+func (y *yard) restoreCombinationDirector(id string) {
+	y.t.Helper()
+	t := y.t
+	const words = "Attach Design list to this conversation"
+	if err := y.db.ApplyEngine(t.Context(), []store.EngineOp{
+		store.EngineAdd{ID: controlSession, Kind: store.KindEngine, Host: y.host, Dir: y.repo},
+		store.EnginePrompt{ID: controlSession, PromptID: "attach", Text: words, OwnerVerified: true, Sender: store.PromptSenderOwner},
+	}, y.now()); err != nil {
+		t.Fatal(err)
+	}
+	req := withControlSession(&v1.ControlRequest{
+		DesignId: "list", Generation: 1, ExpectedVersion: y.state("list").version, OperationId: "attach", OwnerInstruction: words,
+		Action: &v1.ControlRequest_DirectorSession{DirectorSession: controlSession},
+	})
+	if _, err := y.Control(commandPeer(t, y.Controller, controlSession), req); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if err := y.reconcile(t.Context(), id); err != nil {
+			t.Fatal(err)
+		}
+		y.restart(nil)
+	}
+	if s := y.state(id); s.DirectorSession != controlSession || !s.awaitingCorrection() {
+		t.Fatal("did not restore the Director with pending question", s.DirectorSession, s.Waits)
 	}
 }
