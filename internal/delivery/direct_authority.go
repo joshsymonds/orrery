@@ -21,16 +21,17 @@ func (c *Controller) dispatchAuthority(ctx context.Context, s *state, a *v1.Comm
 	default:
 		return nil
 	}
-	if a.Schedule != nil || a.Manifest.GetEnvironment() == "" {
+	version := a.Manifest.GetEnvironment()
+	if a.Schedule != nil || version == "" {
 		return nil
 	}
 	// An existing workspace can still name the inputs it started under.
 	// Keep those for public local commands. A superseded profile cannot
 	// send its old private inputs or grant access to a different host.
 	var p profile
-	if readPrivate(profilePath(c.root, a.Manifest.Environment), &p) != nil || p.Public.GetVersion() != a.Manifest.Environment {
+	if readPrivate(profilePath(c.root, version), &p) != nil || p.Public.GetVersion() != version {
 		r := lostReceipt("")
-		r.missingBinding(a.Manifest.Environment)
+		r.missingBinding(version)
 		r.Limit = r.Missing
 		return r
 	}
