@@ -6,10 +6,23 @@ import { outcomeOf } from "./refusal";
 import { harnesses } from "./harness";
 import { Icon } from "./glyphs";
 
+export type StarterSetup = { prompt: string; host: string; dir: string; harness: string; model: string };
+
+// Field renders this form inside its own dialog and owns the draft and
+// submission lifetime, including receipts that arrive after leaving that tab.
+interface FieldForm {
+  setup: StarterSetup;
+  edit: (patch: Partial<StarterSetup>) => void;
+  picker: JSX.Element;
+  status: JSX.Element;
+  blocked: boolean;
+  submit: () => void;
+}
+
 const solDaybreak = "gpt-6-sol+daybreak";
 
 export function Starter({
-  clients, hosts, defaultHost, folder, host, sheet, onStarted, onClose,
+  clients, hosts, defaultHost, folder, host, sheet, onStarted, onClose, field,
 }: {
   clients: Clients;
   hosts: string[];
@@ -17,18 +30,18 @@ export function Starter({
   folder?: string;
   host?: string;
   sheet: boolean;
-  onStarted: (session: string) => void;
-  onClose: () => void;
-}): JSX.Element {
-  const [prompt, setPrompt] = useState("");
-  const [machine, setMachine] = useState(host ?? "");
-  const [directory, setDirectory] = useState(folder ?? "");
+} & ({ field: FieldForm; onStarted?: never; onClose?: never } |
+  { field?: undefined; onStarted: (session: string) => void; onClose: () => void })): JSX.Element {
+  const [local, setLocal] = useState<StarterSetup>({
+    prompt: "", host: host ?? "", dir: folder ?? "", harness: "", model: "",
+  });
+  const { prompt, host: machine, dir: directory, harness, model } = field?.setup ?? local;
+  const edit = field?.edit ?? ((patch: Partial<StarterSetup>) => setLocal(prev => ({ ...prev, ...patch })));
+  const setDirectory = (dir: string) => edit({ dir });
   const [inventory, setInventory] = useState<HostEntry[]>([]);
   const [readFailed, setReadFailed] = useState(false);
   const [editing, setEditing] = useState(false);
   const [active, setActive] = useState(-1);
-  const [harness, setHarness] = useState("");
-  const [model, setModel] = useState("");
   const [startId] = useState(newStartId);
   const [starting, setStarting] = useState(false);
   const [startError, setStartError] = useState("");
@@ -37,7 +50,7 @@ export function Starter({
   const list = useId();
 
   useEffect(() => {
-    (folder ? message : input).current?.focus();
+    (field || folder ? message : input).current?.focus();
     const cancel = new AbortController();
     setReadFailed(false);
     void clients.host.status({ includeFolders: true }, { signal: cancel.signal }).then(status => {
@@ -61,10 +74,11 @@ export function Starter({
     setEditing(false);
     message.current?.focus();
   };
-  const canStart = available && prompt.trim() !== "" && directory.startsWith("/") && !starting;
+  const canStart = available && prompt.trim() !== "" && directory.startsWith("/") && !starting && !field?.blocked;
   const submitting = useRef(false);
   const start = () => {
     if (!canStart || submitting.current) return;
+    if (field) return field.submit();
     submitting.current = true;
     setStarting(true);
     setStartError("");
@@ -81,7 +95,7 @@ export function Starter({
     );
   };
   const onKey = (event: KeyboardEvent) => {
-    if (event.key === "Escape" && !starting) onClose();
+    if (event.key === "Escape" && !starting) onClose?.();
   };
   const body = (
     <>
@@ -94,12 +108,12 @@ export function Starter({
               onChange={event => {
                 const name = event.currentTarget.value;
                 const next = name || defaultHost;
-                if (next !== chosen && directory.startsWith("/") && !folders(next).includes(directory)) setDirectory("");
-                setMachine(name);
+                const clear = next !== chosen && directory.startsWith("/") && !folders(next).includes(directory);
+                edit({ host: name, dir: clear ? "" : directory });
                 setActive(-1);
                 input.current?.focus();
               }}>
-              <option value="">Default · {defaultHost || "Unknown"}{defaultHost && !hosts.includes(defaultHost) && " (offline)"}</option>
+              {!field && <option value="">Default · {defaultHost || "Unknown"}{defaultHost && !hosts.includes(defaultHost) && " (offline)"}</option>}
               {machine && !available && <option disabled value={machine}>{machine} (offline)</option>}
               {hosts.map(name => <option key={name} value={name}>{name}</option>)}
             </select>
@@ -168,7 +182,7 @@ export function Starter({
         <label class="form-row">
           <span class="t-label">First prompt</span>
           <textarea class="field area" aria-label="Prompt" placeholder="What would you like to work on?" rows={3} ref={message} value={prompt}
-            disabled={starting} onInput={event => setPrompt(event.currentTarget.value)}
+            disabled={starting} onInput={event => edit({ prompt: event.currentTarget.value })}
             onKeyDown={event => {
               if (event.key === "Enter" && !event.isComposing && !event.shiftKey) {
                 event.preventDefault();
@@ -186,8 +200,8 @@ export function Starter({
                 value={harness}
                 onChange={(event) => {
                   const next = event.currentTarget.value;
-                  if (next !== "codex" && model.trim() === solDaybreak) setModel("");
-                  setHarness(next);
+                  const clear = field || (next !== "codex" && model.trim() === solDaybreak);
+                  edit({ harness: next, model: clear ? "" : model });
                 }}
               >
                 <option value="">Default</option>
@@ -196,7 +210,7 @@ export function Starter({
               <Icon name="chevronDown" />
             </span>
           </label>
-          <label class="form-row">
+          {field?.picker ?? <label class="form-row">
             <span class="t-label">Model (optional)</span>
             <span class="field">
               <input
@@ -206,19 +220,20 @@ export function Starter({
                 spellcheck={false}
                 disabled={starting}
                 value={model}
-                onInput={(event) => setModel(event.currentTarget.value)}
+                onInput={(event) => edit({ model: event.currentTarget.value })}
               />
             </span>
-          </label>
+          </label>}
         </div>
-        {(!harness || harness === "codex") && (
+        {!field && (!harness || harness === "codex") && (
           <button type="button" class="act" disabled={starting} aria-label="GPT-6 Sol + Daybreak"
             aria-pressed={harness === "codex" && model.trim() === solDaybreak}
-            onClick={() => { setHarness("codex"); setModel(solDaybreak); }}>
+            onClick={() => edit({ harness: "codex", model: solDaybreak })}>
             GPT-6 Sol + Daybreak
           </button>
         )}
       </div>
+      {field?.status}
       <div class="foot">
         <span class="inote">Shift + Enter for a new line</span>
         <span class="end">
@@ -230,6 +245,7 @@ export function Starter({
     </>
   );
 
+  if (field) return body;
   return sheet ? (
     <div class="sheet-scrim">
       <section class="sheet" role="dialog" aria-label="Start a session" onKeyDown={onKey}>
