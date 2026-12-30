@@ -11,14 +11,19 @@ const script = execFileSync("esbuild", ["--bundle", "--sourcefile=field-browser.
   cwd: "web", encoding: "utf8",
   input: `
     import { render, h } from "preact";
-    import { Field, placeSession } from "./src/field";
+    import { Field, placeSession, useFieldPlaces } from "./src/field";
     const project = { id: "project", name: "Field project" };
     window.claim = (sessionId, square, scope = "owner", projectId = project.id) =>
       placeSession(scope, projectId, { projectId, sessionId }, square);
     window.events = [];
     const chats = ["a", "b", "account", "project"].map(id => ({ id, sessionId:id, title:"Same", preview:id }));
     chats.push({ id:"d", director:true, sessionId:"director", title:"Director", preview:"Question" });
-    window.show = (changes = {}) => render(h(Field, {
+    function Workspace(props) {
+      const places = useFieldPlaces(props.scope, props.project.id);
+      window.saved = Array.from(places.keys());
+      return h(Field, props);
+    }
+    window.show = (changes = {}) => render(h(Workspace, {
       scope:"owner", project, projects:[project], chats,
       onNew:square => events.push(square), onOpen:chat => events.push(chat.sessionId),
       ...changes,
@@ -119,6 +124,83 @@ try {
   assert.deepEqual(await events(), [winner, loser, { x: -180, y: -330 }]);
   await one.getByRole("button", { name: "Cancel" }).tap();
   assert.equal((await events()).at(-1), "cancel");
+
+  // Both the workspace and the board are subscribed. Count actual project
+  // reads through a local commit and the peer's receipt of the broadcast.
+  await two.waitForFunction(() => window.saved.length === 2);
+  await two.evaluate(() => {
+    window.reads = 0;
+    const read = IDBIndex.prototype.getAll;
+    IDBIndex.prototype.getAll = function(...args) {
+      window.reads++;
+      return read.apply(this, args);
+    };
+  });
+  assert.equal(await two.evaluate(() => window.claim("account", { x: 0, y: 0 })), "placed");
+  for (const page of pages) await page.waitForFunction(() => window.saved.includes("account"));
+  const reads = await two.evaluate(() => window.reads);
+  const origin = two.locator('[data-entry="account"]');
+  await origin.waitFor();
+  await two.getByRole("button", { name: "Recenter Field" }).click();
+  await two.mouse.click(710, 400); // Blank beyond the short label.
+  await two.evaluate(() => window.show({ pick: { onChoose: p => events.push(p) } }));
+  await two.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  await two.touchscreen.tap(500, 370); // Within the button, above the seal.
+  await two.touchscreen.tap(560, 400); // The square under the visible caption is free too.
+  await two.touchscreen.tap(500, 400);
+  await two.getByRole("status").waitFor();
+  await two.evaluate(() => window.show({ chats: [] })); // The chat was archived.
+  await two.mouse.click(500, 400);
+  await two.getByText("Square occupied. Pick another square.").waitFor();
+  const taps = await two.evaluate(() => window.events);
+
+  await two.evaluate(() => window.show({ highlight: "account" }));
+  const position = node => [node.parentElement.style.left, node.parentElement.style.top];
+  const director = two.locator('[data-entry="d"]');
+  const before = await director.evaluate(position);
+  await two.mouse.move(800, 650);
+  await two.mouse.down();
+  await two.mouse.move(500, 650);
+  await two.mouse.up();
+
+  const resize = async (width, height) => {
+    await two.setViewportSize({ width, height });
+    await two.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  };
+  await resize(1300, 800);
+  const sealX = await origin.locator("svg").evaluate(node => node.getBoundingClientRect().x + 23);
+  await two.getByRole("button", { name: "Recenter Field" }).click();
+  await resize(390, 600);
+  const after = await director.evaluate(position);
+  const populate = count => two.evaluate(n => window.show({ chats: Array.from({ length: n }, (_, i) =>
+    ({ id: "d"+i, director: true, sessionId: "s"+i, title: "Title", preview: "Preview" })) }), count);
+  await populate(6);
+  const nearby = await two.locator(".fp-node").count();
+  await populate(100);
+  await two.mouse.move(350, 500);
+  await two.mouse.down();
+  await two.mouse.move(320, 500);
+  await two.mouse.up();
+  const mounted = await two.locator(".fp-node").count();
+  assert.equal(reads, 1, "share one placement refresh in the writing window");
+  assert.deepEqual(taps, [{ x: 210, y: 0 }, { x: 0, y: -30 }, { x: 60, y: 0 }]);
+  assert.equal(sealX, 650 - 95 - 300, "resize preserves the pan after Show on Field");
+  assert.deepEqual(after, before, "resize keeps Director world coordinates");
+  assert.ok(nearby > 0);
+  assert.equal(mounted, nearby, "distant markers stay unmounted during a pan");
+
+  // A saved Director can be outside the initially mounted tiles. Show must
+  // wait for its real position instead of centering the temporary layout slot.
+  assert.equal(await two.evaluate(() => window.claim("far", { x: 9000, y: 3000 }, "far-owner")), "placed");
+  await two.evaluate(() => window.show({
+    scope: "far-owner", highlight: "far-design",
+    chats: [{ id: "far-design", sessionId: "far", director: true, title: "Far", preview: "Answer" }],
+  }));
+  await two.waitForFunction(() => window.saved.includes("far"));
+  const far = two.locator('[data-entry="far-design"][data-highlight=true]');
+  await far.waitFor();
+  assert.deepEqual(await far.evaluate(position), ["9000px", "3000px"]);
+  assert.equal(await far.evaluate(node => document.activeElement === node), true);
   assert.deepEqual(errors, []);
   console.log("Mouse, touch, resize, cancellation, reload, concurrent placement, retry and highlight passed");
 } finally {

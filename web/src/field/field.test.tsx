@@ -59,7 +59,25 @@ test("Chats follows current bindings, draft and activity without falling back to
     await click("Same");
     await act(() => { root.querySelectorAll<HTMLButtonElement>("aside section button")[1].click(); });
     assert.deepEqual(events, ["row/durable", "draft", "second/director", "two"]);
+    await click("Chats");
+    await show({ inert: true });
+    assertNone(root.querySelector("aside"));
+    await show({ inert: false });
+    assertNone(root.querySelector("aside"));
     await show({ pick: { onChoose: () => assert.fail(), onCancel: () => events.push("cancel") } });
+    const menu = document.createElement("div");
+    menu.setAttribute("role", "menu");
+    document.body.append(menu);
+    await act(() => { menu.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
+    menu.remove();
+    for (const init of [{ repeat: true }, { ctrlKey: true }, { isComposing: true }, { keyCode: 229 }]) {
+      await act(() => {
+        const event = new KeyboardEvent("keydown", { key: "Escape", ...init });
+        if ("keyCode" in init) Object.defineProperty(event, "keyCode", { value: 229 });
+        document.dispatchEvent(event);
+      });
+    }
+    assert.equal(events.at(-1), "two");
     await escape();
     assert.equal(events.at(-1), "cancel");
   } finally {

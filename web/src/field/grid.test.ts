@@ -16,14 +16,16 @@ test("durable placements stay put through layout changes and never follow a reus
   const chat = { id: "entry", title: "Same", preview: "Answer", sessionId: "saved" };
   const director = { ...chat, id: "design", director: true, sessionId: "active" };
   const chats = [director, chat, { ...chat, id: "other", sessionId: "other" }];
-  const before = markers(chats, places, 390, 730);
+  const before = [...markers(chats, places, 390, 730).entries.values()];
   assert.equal(before.length, 2);
   assert.notDeepEqual(before[0].square, before[1].square);
   for (const width of [390, 1400]) {
-    assert.deepEqual(markers(chats, places, width, 600).find(m => m.chat.id === "entry")?.square, places.get("saved"));
+    assert.deepEqual(markers(chats, places, width, 600).entries.get("entry")?.square, places.get("saved"));
   }
   for (const stale of [{ archived: true }, { sessionId: "" }, { sessionId: "new" }, { unavailable: "Gone" }]) {
-    assert.deepEqual(markers([{ ...chat, ...stale }], places, 390, 730), []);
+    const grid = markers([{ ...chat, ...stale }], places, 390, 730);
+    assert.equal(grid.entries.size, 0);
+    assert.ok(grid.occupied(places.get("saved")!));
   }
 });
 
@@ -33,6 +35,7 @@ test("camera is local to a principal and an opaque project", async () => {
     const p = { x: -60, y: 71.5 };
     saveCamera("a:b", "c", p);
     assert.deepEqual(readCamera("a:b", "c"), p);
+    assert.deepEqual(readCamera("a", "c"), { x: 0, y: 0 });
     assert.deepEqual(readCamera("a", "b:c"), { x: 0, y: 0 });
     assert.deepEqual(readCamera("a:b", "d"), { x: 0, y: 0 });
   } finally {
@@ -47,4 +50,14 @@ test("empty principal, unconfirmed session, changed project or invalid cell cann
   assert.equal(await placeSession("user", "a", { ...target, sessionId: "" }, square), "mismatch");
   assert.equal(await placeSession("user", "b", target, square), "mismatch");
   assert.equal(await placeSession("user", "a", target, { x: 15, y: 90 }), "mismatch");
+});
+
+test("a saved session keeps its square when it becomes a Director with multiple Designs", () => {
+  const first = { id: "design", sessionId: "s", title: "One", preview: "", director: true };
+  const other = { ...first, id: "second", title: "Two" };
+  const saved = { x: 0, y: 0 };
+  const points = [...markers([first, other], new Map([["s", saved]]), 1400, 800).entries.values()];
+  assert.deepEqual(points.map(p => p.chat.id), ["design", "second"]);
+  assert.deepEqual(points[0].square, saved);
+  assert.notDeepEqual(points[1].square, saved);
 });
