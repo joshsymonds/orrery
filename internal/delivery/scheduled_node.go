@@ -561,8 +561,9 @@ func (c *Controller) finishWithdrawal(
 	reason string,
 	reserved bool,
 ) (*receipt, error) {
-	// Race cancellation with any probe that was already in transit.
-	stopped, failure := target.send(ctx, f.control(cancelCommand))
+	// Older nodes reject this operation. Keep the outcome pending until
+	// the node can fence an unstarted job or report its launch.
+	stopped, failure := target.send(ctx, f.control(withdrawCommand))
 	if failure != nil {
 		return nil, fmt.Errorf("withdraw dispatch: %w", failure)
 	}
@@ -573,7 +574,7 @@ func (c *Controller) finishWithdrawal(
 			result.Replace = replaceNever
 		}
 	}
-	if result == nil && failure == nil {
+	if result == nil && failure == nil && stopped.Acknowledged == 0 {
 		return nil, errors.New("waiting for withdrawn dispatch")
 	}
 	return result, failure

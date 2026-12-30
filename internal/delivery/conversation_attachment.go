@@ -8,6 +8,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"github.com/joshsymonds/vada/internal/delivery/ownerintent"
+	"github.com/joshsymonds/vada/internal/delivery/workspace"
 	v1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
 )
 
@@ -21,7 +22,9 @@ func (c *Controller) handoffView(
 	actor string,
 ) (*connect.Response[v1.ReadDesignResponse], error) {
 	if !c.attachable(ctx, s, actor, "") {
-		return nil, denied("request handoff of one named unbound Design here from its original local checkout")
+		return nil, denied(
+			"request handoff of one named unbound Design here from its original local checkout. If the original identity is missing, reestablish it with the owner before private recovery.",
+		)
 	}
 	return connect.NewResponse(&v1.ReadDesignResponse{
 		Version: s.version, Design: &v1.Design{Generation: s.Generation, Execution: s.Execution},
@@ -40,6 +43,14 @@ func (c *Controller) attachable(ctx context.Context, s *state, actor, instructio
 		row.Dir != c.approvalDirectory(s.Checkout, s.agreement().Repository) {
 		return false
 	}
+	if s.Environment == nil && !s.agreement().AuthorizeWork {
+		id := s.record.AgreementCheckoutId
+		return id != "" && id == workspace.CheckoutID(row.Dir)
+	}
+	return c.handoffProfile(ctx, s)
+}
+
+func (c *Controller) handoffProfile(ctx context.Context, s *state) bool {
 	p, err := c.currentProfile(ctx, s)
 	if err != nil || p.Public.Host != c.host || p.Public.Repository == "" || p.Public.Worktree == "" {
 		return false
@@ -56,8 +67,9 @@ func (s *state) unbound() bool {
 func (c *Controller) handoffInstruction(ctx context.Context, s *state, actor, instruction string) bool {
 	seq, words, err := c.db.DesignInstruction(ctx, actor)
 	words = strings.TrimSpace(words)
-	if err != nil || seq <= s.record.InstructionSeq || !directInstruction(words, words, s.id) ||
-		!explicitHandoff(words, s.id, actor) {
+	clause := ownerintent.Directive(words)
+	if err != nil || seq <= s.record.InstructionSeq || !directInstruction(clause, clause, s.id) ||
+		!explicitHandoff(clause, s.id, actor) {
 		return false
 	}
 	return instruction == "" || strings.TrimSpace(instruction) == words
@@ -69,22 +81,44 @@ func explicitHandoff(words, id, actor string) bool {
 	if !ownerintent.Names(words, id) {
 		return false
 	}
-	text := strings.ToLower(strings.Join(strings.Fields(words), " "))
-	text = strings.TrimSuffix(strings.TrimSuffix(text, "."), "!")
-	text = strings.TrimPrefix(strings.TrimPrefix(text, "please, "), "please ")
-	for _, verb := range []string{"attach ", "hand off ", "transfer ", "take over ", "handoff "} {
-		rest, ok := strings.CutPrefix(text, verb)
-		if !ok {
-			continue
+	// Keep the literal target separate from the request and destination.
+	// A Design named "attach" or "here" cannot itself supply either.
+	tokens := strings.Fields(words)
+	for i, token := range tokens {
+		if ownerintent.Names(token, id) {
+			tokens[i] = "_"
+		} else {
+			tokens[i] = strings.Trim(strings.ToLower(token), "(),.:;!")
 		}
-		rest = strings.TrimPrefix(rest, "design ")
-		dest, ok := strings.CutPrefix(rest, strings.ToLower(id)+" ")
-		if !ok {
-			continue
-		}
-		dest = strings.TrimPrefix(strings.TrimPrefix(dest, "to "), "in ")
-		return dest == "here" || dest == "this conversation" || dest == "this chat" ||
-			dest == "this session" || dest == actor
 	}
-	return false
+	text := " " + strings.Join(tokens, " ") + " "
+	mentions := func(phrases ...string) bool {
+		for _, phrase := range phrases {
+			if strings.Contains(text, " "+phrase+" ") {
+				return true
+			}
+		}
+		return false
+	}
+	// If the owner gives a qualified name, a different word elsewhere
+	// in the same turn cannot select a second Design.
+	if mentions("design") && (!mentions("design _") || strings.Count(text, " design ") != 1) {
+		return false
+	}
+	if mentions(
+		"not",
+		"don't",
+		"don’t",
+		"never",
+		"instead",
+		"if",
+		"or",
+		"another",
+		"from here",
+		"from this conversation",
+	) {
+		return false
+	}
+	return mentions("here", "this conversation", "this chat", "this session", actor) &&
+		mentions("attach", "transfer", "hand off", "handoff", "take over")
 }

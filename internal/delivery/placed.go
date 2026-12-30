@@ -107,7 +107,6 @@ func savedReceipt(dir, id string) (*receipt, error) {
 }
 
 func (c *Controller) watchNode(ctx context.Context, dir string, j *job, target commandTarget) (*receipt, error) {
-	id := j.Attempt.Execution
 	// The capture caller and recovery scan may both observe acceptance.
 	// Wait for the transfer owner, or take over if it exits before staging.
 	for !exists(dir, "staged") && (j.Source == nil || !dispatched(dir)) {
@@ -133,12 +132,18 @@ func (c *Controller) watchNode(ctx context.Context, dir string, j *job, target c
 	if j.Source != nil {
 		return c.followScheduled(ctx, dir, j, target)
 	}
+	return c.followDirect(ctx, dir, j, target)
+}
+
+func (c *Controller) followDirect(ctx context.Context, dir string, j *job, target commandTarget) (*receipt, error) {
+	id := j.Attempt.Execution
 	if refusal, err := c.transferAuthority(ctx, j); err != nil {
 		return nil, err
 	} else if refusal != nil {
-		// Cancellation still collects a receipt after a lost launch reply.
-		if err = markOnce(dir, "cancel"); err != nil {
-			return nil, err
+		// A lost wait reply may hide a running command. Only the worker
+		// can decide whether withdrawal still applies.
+		if _, err = target.send(ctx, &fleet.CommandWork{Operation: withdrawCommand, Execution: id}); err != nil {
+			return nil, fmt.Errorf("withdraw direct dispatch: %w", err)
 		}
 	}
 	return target.follow(ctx, dir, id, j.Prepare)

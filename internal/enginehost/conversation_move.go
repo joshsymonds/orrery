@@ -32,13 +32,14 @@ func (m *Manager) moveInstruction(ctx context.Context, p *store.SessionPlacement
 		return err
 	}
 	seq, words, err := db.DesignInstruction(ctx, r.ID)
+	clause := ownerintent.Directive(words)
 	if err != nil || seq <= p.InstructionSeq || len(p.Queue) > 0 ||
 		strings.TrimSpace(words) != strings.TrimSpace(r.instruction) ||
 		ownerintent.Quoted(words) || ownerintent.Reported(strings.Join(strings.Fields(words), " ")) ||
-		strings.Contains(words, "?") {
+		strings.Contains(clause, "?") {
 		return errors.New("cite the latest unused direct owner message to move this conversation")
 	}
-	if failure := r.namedDestination(words); failure != nil {
+	if failure := r.namedDestination(clause); failure != nil {
 		return failure
 	}
 	p.InstructionSeq, p.RequestDigest = seq, digest[:]

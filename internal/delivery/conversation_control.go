@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"connectrpc.com/connect"
+	"google.golang.org/protobuf/proto"
 
 	"github.com/joshsymonds/vada/internal/delivery/knowledge"
 	"github.com/joshsymonds/vada/internal/delivery/ownerintent"
@@ -31,7 +32,8 @@ func (c *Controller) conversationControl(
 	if words == "" {
 		return c.recoverWorker(ctx, s, actor, m)
 	}
-	if !directInstruction(words, words, s.id) {
+	clause := ownerintent.Directive(words)
+	if !directInstruction(clause, clause, s.id) {
 		return denied("use a direct owner instruction, excluding questions, examples and quotations")
 	}
 	if _, err := c.sessionInstruction(ctx, s, actor, words, false, false); err != nil {
@@ -41,6 +43,10 @@ func (c *Controller) conversationControl(
 	// text into the Design. Environment detail remains a check version.
 	c.history(s, actor, m.OperationId, "owner instruction",
 		fmt.Sprintf("message %d", s.record.InstructionSeq), subject(designKind, s.id))
+	if clause != words {
+		m = proto.CloneOf(m)
+		m.OwnerInstruction = clause
+	}
 	return c.ownerDirectedControl(ctx, s, actor, m, out)
 }
 

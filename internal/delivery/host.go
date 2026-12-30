@@ -214,8 +214,8 @@ func (j *job) carryOut(ctx context.Context, clk clock.Clock, dir string) error {
 			return persist(filepath.Join(dir, "receipt"), j.failure(clk, err.Error()))
 		}
 		ack = clk.Now().UnixMilli()
-		if err := persist(filepath.Join(dir, "launch"), ack); err != nil {
-			return err
+		if err := recordLaunch(ctx, dir, ack); err != nil {
+			return persist(filepath.Join(dir, "receipt"), j.failure(clk, err.Error()))
 		}
 	}
 	result := j.execute(ctx, clk)

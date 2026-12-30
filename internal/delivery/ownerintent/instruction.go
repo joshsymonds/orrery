@@ -46,3 +46,29 @@ func Names(words, name string) bool {
 		return strings.Trim(token, "(),:;!") == name || strings.TrimSuffix(token, ".") == name
 	})
 }
+
+// Directive keeps the non-question part of a verified turn. Callers still
+// authenticate and consume the entire message. Names occurring only in a
+// question never identify a destination.
+func Directive(words string) string {
+	words = strings.TrimSpace(words)
+	if !strings.Contains(words, "?") {
+		return words
+	}
+	if Quoted(words) || Reported(strings.Join(strings.Fields(words), " ")) {
+		return ""
+	}
+	var kept []string
+	var sentence []string
+	for _, word := range strings.Fields(words) {
+		sentence = append(sentence, word)
+		switch word[len(word)-1] {
+		case '?':
+			sentence = nil
+		case '.', '!':
+			kept = append(kept, sentence...)
+			sentence = nil
+		}
+	}
+	return strings.Join(append(kept, sentence...), " ")
+}

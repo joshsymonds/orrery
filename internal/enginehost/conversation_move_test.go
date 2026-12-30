@@ -51,7 +51,11 @@ func TestConversationMoveAuthority(t *testing.T) {
 	refuse()
 	ask("other", "Move to some-other-host using sonnet", true)
 	refuse()
-	ask("move", words, true)
+	ask("question", "Is it possible to "+words+"?", true)
+	refuse()
+	ask("wrong host", "Move to another using sonnet. Why not "+testHostName+" instead?", true)
+	refuse()
+	ask("move", words+". How long will it take?", true)
 	p, err := m.Move(ctx, req)
 	if err != nil || p.Generation != 1 || p.Desired.Model != "sonnet" {
 		t.Fatal(p, err)

@@ -951,6 +951,8 @@ message Design {
 
 // Controller-only persistence envelope. Never served as an Inspect response.
 message DeliveryRecord {
+  // Original Git registration for an unbound agreement without an execution profile.
+  string agreement_checkout_id = 45;
   // Substantive state covered by the latest mandatory Director notice.
   bytes director_notice_digest = 43;
   // Retired historical Candidate command obligations without changing the agreement.
