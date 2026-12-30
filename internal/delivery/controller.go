@@ -346,6 +346,11 @@ func (c *Controller) commitSnapshot(
 		if s.publishProfile != nil {
 			err = errors.Join(err, c.recoverSource(context.WithoutCancel(ctx), s.publishProfile.Source))
 		}
+		// A lost acknowledgement may hide a committed pause. Invalidate
+		// any transfer in flight and let waiters reread the durable state.
+		if errors.Is(err, store.ErrCommitUnknown) || errors.Is(err, store.ErrDeliveryConflict) {
+			s.gate.signal()
+		}
 		return fmt.Errorf("commit Design: %w", err)
 	}
 	s.savedEntries, s.operation, s.bodies = len(s.History), "", nil

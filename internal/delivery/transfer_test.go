@@ -162,3 +162,27 @@ func TestInspectDuringDecision(t *testing.T) {
 		t.Fatal("inspection waited on an uncommitted decision")
 	}
 }
+
+// A lost commit acknowledgement cannot authorize a launch from the old
+// snapshot, even when a subsequent read shows that the write rolled back.
+func TestUncertainDecisionDuringTransfer(t *testing.T) {
+	f := newCheckFixture(t, "true")
+	s := f.state(t)
+	gate := s.gate
+	gate.Lock()
+	defer gate.Unlock()
+	err := s.transfer(true, func() error {
+		gate.Lock()
+		defer gate.Unlock()
+		decision := f.state(t)
+		decision.Execution = paused
+		f.writes.Fail(func(store.Call) bool { return true }, store.ErrCommitUnknown)
+		if failure := f.save(t.Context(), decision); !errors.Is(failure, store.ErrCommitUnknown) {
+			t.Fatalf("expected uncertain commit, got %v", failure)
+		}
+		return nil
+	})
+	if !errors.Is(err, errTransferSuperseded) {
+		t.Fatalf("continued from a snapshot after an uncertain pause: %v", err)
+	}
+}
