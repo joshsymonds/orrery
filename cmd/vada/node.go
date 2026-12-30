@@ -485,15 +485,15 @@ func nodePanes(
 		return nil, err
 	}
 	var seen func(pane string, at int64)
-	var reportSeen func(pane string, at int64) error
+	var reportSeen func(pane string, at int64, expected string) error
 	var reportRead func(pane string, at int64)
 	if local.fleet != nil {
 		seen = func(pane string, at int64) {
 			// The host calls seen while it holds its lock, so the report goes out on a goroutine of its own.
-			go local.reportSeen(ctx, daemon.SeenReport{PaneID: pane, Seen: at})
+			go local.reportSeen(ctx, pane, at, "")
 		}
-		reportSeen = func(pane string, at int64) error {
-			go local.reportSeen(ctx, daemon.SeenReport{PaneID: pane, Seen: at})
+		reportSeen = func(pane string, at int64, expected string) error {
+			go local.reportSeen(ctx, pane, at, expected)
 			return nil
 		}
 		reportRead = func(pane string, at int64) {
@@ -670,7 +670,7 @@ func (l localSockets) serveDaemon(ctx context.Context) error {
 	}
 	err := daemon.Serve(ctx, l.daemon, daemon.Config{
 		Sessions: true,
-		Seen:     func(report daemon.SeenReport) { l.reportSeen(ctx, report) },
+		Seen:     func(report daemon.SeenReport) { l.reportSeen(ctx, report.PaneID, report.Seen, "") },
 		Read:     func(report daemon.ReadReport) { l.reportRead(ctx, report) },
 		Viewing:  func(report daemon.ViewReport) { l.reportInput(ctx, report) },
 		Logger:   l.logger,
@@ -683,15 +683,14 @@ func (l localSockets) serveDaemon(ctx context.Context) error {
 
 // reportSeen sends a seen report to the controller's Fleet.ReportSeen through sessions.sock. The hook that wrote the
 // report has gone by then, so a call that fails is logged, not returned.
-func (l localSockets) reportSeen(ctx context.Context, report daemon.SeenReport) {
+func (l localSockets) reportSeen(ctx context.Context, pane string, seen int64, expected string) {
 	callCtx, cancel := context.WithTimeout(ctx, reportTimeout)
 	defer cancel()
 	_, err := l.fleet.ReportSeen(callCtx, connect.NewRequest(&fleetv1.ReportSeenRequest{
-		Pane: report.PaneID,
-		Seen: report.Seen,
+		Pane: pane, Seen: seen, ExpectedSession: expected,
 	}))
 	if err != nil {
-		l.logger.WarnContext(ctx, "report seen", "pane", report.PaneID, "error", err)
+		l.logger.WarnContext(ctx, "report seen", "pane", pane, "error", err)
 	}
 }
 

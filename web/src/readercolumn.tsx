@@ -1,7 +1,8 @@
 import type { ComponentChildren, JSX } from "preact";
+import type { FieldReading } from "./fieldreading";
 import { DesktopContext } from "./desktop/context";
 import { ownsRow } from "./desktop/restore";
-import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 
 import { currentIntent } from "./activity";
 import * as actions from "./actions";
@@ -85,6 +86,7 @@ export interface AskCalls {
 
 // ReaderColumnProps are the state and callbacks a reader column draws from. App keeps all of it; the column only draws.
 export interface ReaderColumnProps {
+  fieldThread?: FieldReading;
   column: "cursor" | "pinned";
   clients: Clients;
   now: number;
@@ -161,6 +163,7 @@ export interface ReaderColumnProps {
 // shown row's dock visible. The column keeps only how its reader is scrolled: whether it is at the newest line, and
 // whether the owner tapped the folded head open since.
 export function ReaderColumn({
+  fieldThread,
   column,
   clients,
   now,
@@ -200,8 +203,16 @@ export function ReaderColumn({
   sight = noHosts,
 }: ReaderColumnProps): JSX.Element {
   const desktop = useContext(DesktopContext);
-  const view = column === "cursor" && row && ownsRow(desktop, row) ? desktop : undefined;
+  const view = fieldThread ?? (column === "cursor" && row && ownsRow(desktop, row) ? desktop : undefined);
   const names = columnNames[column];
+  useLayoutEffect(() => {
+    if (!fieldThread?.active || !row) return;
+    const box = inputs.current.get(row.key);
+    if (!box) return;
+    box.focus({ preventScroll: true });
+    fieldThread.restore(box);
+    return () => fieldThread.select(box);
+  }, [fieldThread?.active, row?.key]);
   const rowKey = row?.key ?? "";
   const goal = conversation?.state?.session;
   // section is the column's root, and reading is where the page sat when the find bar it draws last opened.
@@ -244,7 +255,7 @@ export function ReaderColumn({
       aria-label={names.label}
       hidden={row === null}
     >
-      {row !== null && (
+      {!fieldThread && row !== null && (
         <Head
           {...head(row, conversation)}
           goal={row.kind === "session" && goal?.goalSummary && goal.id === row.id
@@ -318,8 +329,10 @@ export function ReaderColumn({
           trouble={trouble}
         />
       )}
+      {fieldThread && !atNewest && shown && sheet === undefined &&
+        <div class="fw-jump"><JumpToLatest reader={reader} /></div>}
       <div class="send" hidden={sheet !== undefined}>
-        {!atNewest && shown && sheet === undefined && <JumpToLatest reader={reader} />}
+        {!fieldThread && !atNewest && shown && sheet === undefined && <JumpToLatest reader={reader} />}
         {activity}
         {dockRows(rows, row).map((entry) => (
           <div key={entry.key} class={names.reply} hidden={entry.key !== rowKey}>
@@ -354,8 +367,8 @@ export function ReaderColumn({
                 entry.kind === "session" ? (promptId) => actions.withdrawQueued(clients, entry, promptId) : undefined
               }
               items={entry.key === rowKey ? shown?.items : undefined}
-              onSending={(sent) => {
-                if (view && entry.key === rowKey) reader.current?.followLatest();
+              onSending={(sent, restored) => {
+                if (view && !restored && entry.key === rowKey) reader.current?.followLatest();
                 addSending(entry.key, sent);
               }}
               settled={(promptId) => clients.outbox.settled(promptId)}

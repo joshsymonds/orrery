@@ -10,6 +10,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	fleetv1 "github.com/joshsymonds/vada/internal/gen/vada/fleet/v1"
+	"github.com/joshsymonds/vada/internal/node"
 	"github.com/joshsymonds/vada/internal/store"
 )
 
@@ -320,6 +321,9 @@ func sendItem(host string, item store.InboxItem, send func(*fleetv1.TakeResponse
 	work, err := workOf(item)
 	if err != nil {
 		return err
+	}
+	if pane := node.GuardedPane(work); pane != nil {
+		work.GuardedPane, *pane = *pane, ""
 	}
 	if sendErr := send(&fleetv1.TakeResponse{Work: work}); sendErr != nil {
 		return fmt.Errorf("send work %d to %s: %w", item.ID, host, sendErr)

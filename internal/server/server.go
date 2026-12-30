@@ -271,14 +271,7 @@ func New(cfg Config) (http.Handler, error) {
 		cfg.HandlerOptions...,
 	)
 	mux.Handle(panesPath, panesService)
-	hostPath, hostService := newHostHandler(
-		cfg.Web,
-		hostName,
-		cfg.DefaultHost,
-		cfg.Sessions,
-		now,
-		cfg.Hosts,
-		cfg.HandlerOptions...)
+	hostPath, hostService := newHostHandler(cfg, hostName, now)
 	mux.Handle(hostPath, hostService)
 	presencePath := registerPresence(mux, cfg, now)
 	devicesPath, inboxPath := registerClientInbox(mux, cfg)
@@ -744,20 +737,43 @@ func (p *paneLocks) lock(id string) *sync.Mutex {
 	return mu
 }
 
+// checkPaneAction validates the pane number and any durable owner supplied by the caller.
+func checkPaneAction(ctx context.Context, tmux *tmuxctl.Client, id, expected string) error {
+	pane, err := checkPane(ctx, tmux, id)
+	if err != nil {
+		return paneRouteError(err)
+	}
+	return checkSession(pane.VadaID, expected)
+}
+
+func checkSession(current, expected string) error {
+	if expected != "" && current != expected {
+		return paneActionError(tmuxctl.ErrSessionChanged)
+	}
+	return nil
+}
+
+func paneActionError(err error) routeError {
+	if errors.Is(err, tmuxctl.ErrSessionChanged) {
+		return routeError{status: http.StatusConflict, message: tmuxctl.ErrSessionChanged.Error()}
+	}
+	return internalError(err)
+}
+
 // sendText sends text to pane id as `vada send --text` does: typed into a Claude pane showing its input box, else
 // pasted, then Enter. The send holds the pane's lock, so two texts to one pane never interleave. A pane whose Claude no
 // longer runs is 409 and is sent nothing, and a tmux failure is internalError. The caller has checked that the pane
 // exists.
-func sendText(ctx context.Context, tmux *tmuxctl.Client, locks *paneLocks, id, text string) error {
+func sendText(ctx context.Context, tmux *tmuxctl.Client, locks *paneLocks, id, text, expected string) error {
 	mu := locks.lock(id)
 	mu.Lock()
-	err := cli.Send(ctx, tmux, []string{flagPane, id, "--text", text}, io.Discard)
-	mu.Unlock()
+	defer mu.Unlock()
+	err := cli.Send(ctx, tmux.ForSession(id, expected), []string{flagPane, id, "--text", text}, io.Discard)
 	switch {
 	case errors.Is(err, cli.ErrClaudeGone):
 		return claudeGoneError()
 	case err != nil:
-		return internalError(err)
+		return paneActionError(err)
 	}
 	return nil
 }
@@ -771,7 +787,14 @@ func claudeGoneError() routeError {
 // on the pane's question: when that question does not match, nothing is sent and the answer is 409. A pane whose Claude
 // no longer runs is 409 too, and is sent nothing. An empty key list is 400. A tmux failure is internalError. The caller
 // has checked that the pane exists.
-func sendKeys(ctx context.Context, tmux *tmuxctl.Client, id string, keys []string, expectQuestion *string) error {
+func sendKeys(
+	ctx context.Context,
+	tmux *tmuxctl.Client,
+	id string,
+	keys []string,
+	expectQuestion *string,
+	expected string,
+) error {
 	if len(keys) == 0 {
 		return routeError{status: http.StatusBadRequest, message: badRequestMessage}
 	}
@@ -782,42 +805,53 @@ func sendKeys(ctx context.Context, tmux *tmuxctl.Client, id string, keys []strin
 	// The -- ends flag parsing, so a key spelled like a flag is typed into the pane as a key.
 	args = append(args, "--keys", "--")
 	args = append(args, keys...)
-	switch err := cli.Send(ctx, tmux, args, io.Discard); {
+	switch err := cli.Send(ctx, tmux.ForSession(id, expected), args, io.Discard); {
 	case errors.Is(err, cli.ErrQuestionRefused):
 		return routeError{status: http.StatusConflict, message: "question refused"}
 	case errors.Is(err, cli.ErrClaudeGone):
 		return claudeGoneError()
 	case err != nil:
-		return internalError(err)
+		return paneActionError(err)
 	}
 	return nil
 }
 
-// markPaneSeen sets pane id's seen time: now when readUpTo is nil, else the time it
-// points to, which must be 0 or more. After the mark is written, report receives the pane and the stored time; a nil
-// report, or a pane that still holds no seen time, reports nothing. The pane's lock covers the write and the report,
-// so two seen posts to one pane never store an earlier time last, and their reports arrive in the order the times
-// were stored. A negative time is 400, and a failed write or report is internalError, with the mark kept. The caller
-// has checked that the pane exists.
+// markPaneSeen writes now or advances to readUpTo, then reports the pane, stored time and session guard.
+// The lock orders writes and calls to the reporter. Delivery to the controller can still be delayed.
+// A negative time is a bad request. A failed report leaves the mark in place.
 func markPaneSeen(
 	ctx context.Context,
 	tmux *tmuxctl.Client,
 	locks *paneLocks,
-	report cli.SeenReporter,
+	report SeenReporter,
 	id string,
 	readUpTo *int64,
+	expected string,
 ) error {
 	if readUpTo != nil && *readUpTo < 0 {
 		return routeError{status: http.StatusBadRequest, message: badRequestMessage}
 	}
 	mu := locks.lock(id)
 	mu.Lock()
-	seen, err := markSeen(ctx, tmux, id, readUpTo)
-	if err == nil && report != nil && seen > 0 {
-		err = report(id, seen)
-	}
-	mu.Unlock()
+	defer mu.Unlock()
+	seen, err := markSeen(ctx, tmux.ForSession(id, expected), id, readUpTo)
 	if err != nil {
+		return paneActionError(err)
+	}
+	if report == nil || seen == 0 {
+		return nil
+	}
+	// An older read can report the stored time without a guarded write.
+	if expected != "" {
+		current, _, readErr := tmux.PaneOption(ctx, id, protocol.OptionID)
+		if readErr != nil {
+			return internalError(readErr)
+		}
+		if mismatch := checkSession(current, expected); mismatch != nil {
+			return mismatch
+		}
+	}
+	if err = report(id, seen, expected); err != nil {
 		return internalError(err)
 	}
 	return nil
@@ -903,20 +937,20 @@ func unregisterSubscription(store *push.Store, endpoint string) error {
 
 // checkPane returns the pane tmux lists with id. It returns errMalformedPaneID unless id is % followed by
 // digits, and errPaneNotFound unless tmux lists a pane with id. Any other failure is the wrapped tmux error.
-func checkPane(ctx context.Context, tmux *tmuxctl.Client, id string) (protocol.Pane, error) {
+func checkPane(ctx context.Context, tmux *tmuxctl.Client, id string) (tmuxctl.Listed, error) {
 	if !validPaneID(id) {
-		return protocol.Pane{}, errMalformedPaneID
+		return tmuxctl.Listed{}, errMalformedPaneID
 	}
-	panes, err := tmux.ListPanes(ctx)
+	panes, err := tmux.List(ctx)
 	if err != nil {
-		return protocol.Pane{}, fmt.Errorf("server: list panes: %w", err)
+		return tmuxctl.Listed{}, fmt.Errorf("server: list panes: %w", err)
 	}
 	for _, pane := range panes {
 		if pane.ID == id {
 			return pane, nil
 		}
 	}
-	return protocol.Pane{}, errPaneNotFound
+	return tmuxctl.Listed{}, errPaneNotFound
 }
 
 // validPaneID reports whether id is % followed by one or more decimal digits.

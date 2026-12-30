@@ -39,15 +39,13 @@ type localSeen struct {
 	seen int64
 }
 
-// localRouter is the controller's notice router. Seen sends each report on seen, which the test reads. The other Router
-// methods are not reached by these tests.
+// localRouter is the controller's notice router. SeenPane sends each report on seen, which the test reads.
 type localRouter struct {
-	enginehost.Router
 	seen chan localSeen
 }
 
-// Seen sends the report to the test. It gives up when ctx ends, so a test that has stopped reading holds no handler.
-func (r *localRouter) Seen(ctx context.Context, key notice.Key, seen int64) {
+// SeenPane sends the report to the test. It gives up when ctx ends, so a test that has stopped reading holds no handler.
+func (r *localRouter) SeenPane(ctx context.Context, key notice.Key, seen int64, _ string) {
 	select {
 	case r.seen <- localSeen{key: key, seen: seen}:
 	case <-ctx.Done():

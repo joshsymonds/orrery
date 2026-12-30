@@ -3,12 +3,18 @@ package main
 import (
 	"cmp"
 	"log/slog"
+	"net/http/httptest"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 
+	"connectrpc.com/connect"
+
 	"github.com/joshsymonds/vada/internal/deskstream"
+	"github.com/joshsymonds/vada/internal/enginehost"
+	fleetv1 "github.com/joshsymonds/vada/internal/gen/vada/fleet/v1"
+	"github.com/joshsymonds/vada/internal/gen/vada/fleet/v1/fleetv1connect"
 	"github.com/joshsymonds/vada/internal/node"
 	"github.com/joshsymonds/vada/internal/notice"
 	"github.com/joshsymonds/vada/internal/protocol"
@@ -297,4 +303,53 @@ func TestNoticeHostPaneOnlyReports(t *testing.T) {
 	if hub.reads.recent(hostA, now) {
 		t.Errorf("the read report of %s was kept for host %s's %s", noticeHostPane, noticeHostA, noticeHostPane)
 	}
+}
+
+// A queued report can reach the controller after the pane changes hands in the same second.
+func TestNoticeHostDelayedSeenAfterPaneReuse(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	f := subscribedInbox(t, openPaneStore(t, filepath.Join(t.TempDir(), "vada.db")))
+	hub := newInboxHostRelay(t, f)
+	srv := httptest.NewServer(enginehost.NewHandler(enginehost.ServeConfig{
+		Fleet: &enginehost.Fleet{Router: hub.router},
+	}))
+	t.Cleanup(srv.Close)
+	client := fleetv1connect.NewFleetClient(srv.Client(), srv.URL)
+	key := store.NoticeHistoryKey{Host: noticeHostController, Pane: noticeHostPane}
+	report := func(session string) {
+		t.Helper()
+		req := connect.NewRequest(&fleetv1.ReportSeenRequest{
+			Pane: key.Pane, ExpectedSession: session, Seen: paneClock,
+		})
+		req.Header().Set(protocol.HeaderHost, key.Host)
+		if _, err := client.ReportSeen(ctx, req); err != nil {
+			t.Fatal(err)
+		}
+	}
+	event := remoteEvent(key.Host, protocol.StateWorking, protocol.StateWaiting)
+	newer := *event.Pane
+	newer.ID = "subsequent-owner"
+	newer.Fields.Question = "unrelated question"
+	hub.panes = everyHostPanes{snapshot: newer}
+	hub.observeRemote(ctx, key.Host, event)
+	hub.router.Wait()
+	wantInboxPushes(t, f, waitingPush(key.Host))
+	open := f.openAlertIDs(key)
+	if len(open) != 1 {
+		t.Fatalf("replacement alerts = %v, want one", open)
+	}
+	raised := noticeHostLine(route.Inbox, "raised")
+	report("former-owner")
+	if got := f.openAlertIDs(key); !slices.Equal(got, open) {
+		t.Errorf("former owner's report changed replacement alerts from %v to %v", open, got)
+	}
+	wantLines(t, f.clock, raised)
+	wantInboxClears(t, f)
+	report(event.Pane.ID)
+	if got := f.openAlertIDs(key); len(got) != 0 {
+		t.Errorf("replacement alerts after matching report = %v, want none", got)
+	}
+	wantLines(t, f.clock, raised, noticeHostLine(route.None, "seen"))
+	wantInboxClears(t, f, push.Clear{Host: key.Host, Pane: key.Pane, Seen: paneClock})
 }

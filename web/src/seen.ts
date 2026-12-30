@@ -40,6 +40,7 @@ export function watchPresence(
   clock: SeenClock = realClock,
 ): {
   present(): boolean;
+  inputTime(): number | undefined;
   stop(): void;
 } {
   const doc = win.document;
@@ -86,6 +87,7 @@ export function watchPresence(
 
   return {
     present,
+    inputTime: () => lastInput,
     stop() {
       for (const type of INPUT_EVENTS) doc.removeEventListener(type, onInput);
       doc.removeEventListener("visibilitychange", onVisibility);
@@ -103,6 +105,7 @@ export function watchSeen(
   win: SeenWindow,
   write: (key: string) => void,
   clock: SeenClock = realClock,
+  lastInput?: number,
 ): {
   rest(key: string, unseen: boolean): void;
   stop(): void;
@@ -111,7 +114,6 @@ export function watchSeen(
   let key: string | undefined;
   let unseen = false;
   let written = false;
-  let lastInput: number | undefined;
   let timer: { handle: unknown } | undefined;
   let stopped = false;
 

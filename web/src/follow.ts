@@ -112,6 +112,8 @@ function reasonOf(failure: ConnectError): string {
 // one before it, up to retryCapMs, and any message received sets the wait back to retryMs. onTrouble is told the
 // followed conversation's Trouble each time it changes.
 export interface FollowOptions {
+  // Same reader resuming after its view was hidden, including any older pages.
+  resume?: Conversation;
   retryMs?: number;
   retryCapMs?: number;
   schedule?: Schedule;
@@ -136,10 +138,10 @@ export function follow(
   clients: ReturnType<typeof createClients>,
   row: Followed,
   onChange: (conversation: Conversation, fromDelta: boolean) => void,
-  { retryMs = 1000, retryCapMs = 30_000, schedule = timerSchedule, onTrouble = () => {} }: FollowOptions = {},
+  { resume, retryMs = 1000, retryCapMs = 30_000, schedule = timerSchedule, onTrouble = () => {} }: FollowOptions = {},
 ): Follow {
   const controller = new AbortController();
-  let held: Conversation | null = null;
+  let held: Conversation | null = resume ?? null;
   let stopped = false;
   let olderInFlight = false;
   let cancel: () => void = () => {};

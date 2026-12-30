@@ -88,7 +88,7 @@ func pullQueuedWithClock(
 
 	keysCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), pullKeysBound)
 	defer cancel()
-	if _, err = client.Run(keysCtx, sendKeysCmd, "-t", pane, pullUpKey); err != nil {
+	if err = client.PaneAction(keysCtx, sendKeysCmd, "-t", pane, pullUpKey); err != nil {
 		return "", fmt.Errorf("pull: %w", err)
 	}
 
@@ -102,7 +102,7 @@ func pullQueuedWithClock(
 
 	text := strings.Join(texts, "\n")
 	if n := utf8.RuneCountInString(text); n > 0 {
-		if _, err = client.Run(keysCtx, sendKeysCmd, "-t", pane, "-N", strconv.Itoa(n), pullBackKey); err != nil {
+		if err = client.PaneAction(keysCtx, sendKeysCmd, "-t", pane, "-N", strconv.Itoa(n), pullBackKey); err != nil {
 			return text, fmt.Errorf("pull: clear input box: %w", err)
 		}
 	}
@@ -117,7 +117,7 @@ func pullNothing(ctx context.Context, client *tmuxctl.Client, pane string) error
 		return fmt.Errorf("pull: %w", err)
 	}
 	if pullHistory.MatchString(screen) {
-		if _, err = client.Run(ctx, sendKeysCmd, "-t", pane, pullDownKey); err != nil {
+		if err = client.PaneAction(ctx, sendKeysCmd, "-t", pane, pullDownKey); err != nil {
 			return fmt.Errorf("pull: restore input box: %w", err)
 		}
 	}

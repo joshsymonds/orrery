@@ -16,6 +16,18 @@ message ProjectRequest {
   bool panes_only = 2;
   // Ordinary conversations still open in the inbox, after archive and closure rules.
   repeated string active_session_ids = 3;
+  // Resolve only these admitted or reported directories.
+  repeated ProjectDirectory directories = 4;
+}
+
+message ProjectDirectory {
+  string host = 1;
+  string dir = 2;
+  // Optional fresh node observation for a manual path outside the inventory.
+  string checkout = 3;
+  string root = 4;
+  // A live folder check, even when it found no checkout. Inventory lookups leave this false.
+  bool checked = 5;
 }
 
 message ProjectResponse {
@@ -27,4 +39,8 @@ message ProjectResponse {
   // Only for a targeted Shipper with joined history. Includes the requested
   // address and the canonical address. Never grants send or queue authority.
   repeated string history_ids = 4;
+  // Opaque keys in request order.
+  repeated string directory_keys = 5;
+  // Design ID to directing conversation, only for ordinary rows.
+  map<string, string> directors = 6;
 }

@@ -332,14 +332,14 @@ func sendTyped(ctx context.Context, clock rpcretry.Clock, client *tmuxctl.Client
 				return err
 			}
 		}
-		if _, err := client.Run(ctx, argv...); err != nil {
+		if err := client.PaneAction(ctx, argv...); err != nil {
 			return fmt.Errorf("send: %w", err)
 		}
 	}
 	if err := sendPause(ctx, clock, sendSettle); err != nil {
 		return err
 	}
-	if _, err := client.Run(ctx, sendKeysCmd, "-t", pane, "Enter"); err != nil {
+	if err := client.PaneAction(ctx, sendKeysCmd, "-t", pane, "Enter"); err != nil {
 		return fmt.Errorf("send: %w", err)
 	}
 	return nil
@@ -368,8 +368,7 @@ func typedSteps(pane, text string) [][]string {
 }
 
 // sendPieces cuts line into pieces of at most sendPieceBytes bytes that end on UTF-8 character
-// boundaries. A piece ending in ";" gets a backslash before it, because tmux drops a trailing ";" from
-// an argument and turns a trailing "\;" into ";".
+// boundaries.
 func sendPieces(line string) []string {
 	var pieces []string
 	for start := 0; start < len(line); {
@@ -381,7 +380,7 @@ func sendPieces(line string) []string {
 			}
 			end += size
 		}
-		pieces = append(pieces, tmuxctl.Literal(line[start:end]))
+		pieces = append(pieces, line[start:end])
 		start = end
 	}
 	return pieces
@@ -405,13 +404,15 @@ func sendPaste(ctx context.Context, client *tmuxctl.Client, pane, text string) e
 	}
 	buffer := fmt.Sprintf("vada-send-%x", suffix)
 
-	if _, err := client.Run(ctx, "set-buffer", "-b", buffer, "--", text); err != nil {
+	if _, err := client.Run(ctx, "set-buffer", "-b", buffer, "--", tmuxctl.Literal(text)); err != nil {
 		return fmt.Errorf("send: %w", err)
 	}
-	if _, err := client.Run(ctx, "paste-buffer", "-p", "-d", "-b", buffer, "-t", pane); err != nil {
-		return fmt.Errorf("send: %w", err)
+	if err := client.PaneAction(ctx, "paste-buffer", "-p", "-d", "-b", buffer, "-t", pane); err != nil {
+		// A refused paste never consumes the private buffer.
+		_, cleanup := client.Run(ctx, "delete-buffer", "-b", buffer)
+		return fmt.Errorf("send: %w", errors.Join(err, cleanup))
 	}
-	if _, err := client.Run(ctx, sendKeysCmd, "-t", pane, "Enter"); err != nil {
+	if err := client.PaneAction(ctx, sendKeysCmd, "-t", pane, "Enter"); err != nil {
 		return fmt.Errorf("send: %w", err)
 	}
 	return nil
@@ -420,7 +421,7 @@ func sendPaste(ctx context.Context, client *tmuxctl.Client, pane, text string) e
 // sendKeys sends each of keys to pane as its own key argument.
 func sendKeys(ctx context.Context, client *tmuxctl.Client, pane string, keys []string) error {
 	argv := append([]string{sendKeysCmd, "-t", pane, "--"}, keys...)
-	if _, err := client.Run(ctx, argv...); err != nil {
+	if err := client.PaneAction(ctx, argv...); err != nil {
 		return fmt.Errorf("send: %w", err)
 	}
 	return nil

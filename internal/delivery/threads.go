@@ -85,8 +85,10 @@ type threadDirectory struct {
 	projects     map[string]*projectView
 	aliases      map[string]projectLocation
 	roots        map[projectLocation]projectLocation
+	checkouts    map[string]map[string]string
 	rows         map[string]store.ConversationProject
 	repositories map[string]string
+	directors    map[string]string
 	panes        map[string]string
 	resolved     map[projectLocation]projectLocation
 }
@@ -125,9 +127,9 @@ func (c *Controller) threadSources(ctx context.Context) (map[string]threadRecord
 			return nil, fmt.Errorf("decode service source: %w", err)
 		}
 		if saved.Closed {
-			// A closed Design contributes only recorded workspace associations.
+			// A closed Design retains workspace and conversation associations.
 			// Never project its obligations or put it back into reconciliation.
-			record = workspaceRecord(record.GetDesign())
+			record = workspaceRecord(record)
 		}
 		next[row.ID] = threadRecord{saved.Version, record, saved.Closed}
 		// Only the first projection supplies a baseline. Later reads can
@@ -140,8 +142,9 @@ func (c *Controller) threadSources(ctx context.Context) (map[string]threadRecord
 	return next, nil
 }
 
-func workspaceRecord(design *v1.Design) *v1.DeliveryRecord {
-	d := &v1.Design{}
+func workspaceRecord(record *v1.DeliveryRecord) *v1.DeliveryRecord {
+	design := record.GetDesign()
+	d := &v1.Design{DirectorSession: design.GetDirectorSession()}
 	if agreements := design.GetAgreements(); len(agreements) > 0 {
 		d.Agreements = []*v1.AgreeRequest{{Repository: agreements[len(agreements)-1].Repository}}
 		d.Checkout = design.Checkout
@@ -151,7 +154,7 @@ func workspaceRecord(design *v1.Design) *v1.DeliveryRecord {
 			}
 		}
 	}
-	return &v1.DeliveryRecord{Design: d}
+	return &v1.DeliveryRecord{Design: d, Conversation: record.Conversation}
 }
 
 func (c *Controller) directory(ctx context.Context) (*threadDirectory, error) {
@@ -185,20 +188,9 @@ func (c *Controller) projectDirectory(ctx context.Context, id string, panesOnly 
 	if err != nil {
 		return nil, err
 	}
-	d := &threadDirectory{
-		retained:     map[projectLocation]map[string]string{},
-		originals:    map[string][]*v1.ProjectCheckout{},
-		projects:     map[string]*projectView{},
-		aliases:      map[string]projectLocation{},
-		roots:        map[projectLocation]projectLocation{},
-		rows:         map[string]store.ConversationProject{},
-		repositories: map[string]string{},
-		panes:        map[string]string{},
-		resolved:     map[projectLocation]projectLocation{},
-	}
-	d.indexSources(c, sources)
-	if failure := d.indexHosts(ctx, c, id == ""); failure != nil {
-		return nil, failure
+	d, err := c.hostDirectory(ctx, sources, id == "")
+	if err != nil {
+		return nil, err
 	}
 	if panesOnly {
 		return d, nil
@@ -213,7 +205,24 @@ func (c *Controller) projectDirectory(ctx context.Context, id string, panesOnly 
 		}
 	}
 	d.indexRows(c, rows)
+	d.indexDirectors(id, sources)
 	return c.discoverShippers(ctx, d, id, shipperID && !ordinary)
+}
+
+// Require the actual Director binding, an agreeing origin and an ordinary
+// session in this projection. Neither a title nor an origin alone suffices.
+func (d *threadDirectory) indexDirectors(target string, sources map[string]threadRecord) {
+	if target != "" {
+		return
+	}
+	d.directors = make(map[string]string)
+	for designID, source := range sources {
+		session := source.record.GetDesign().GetDirectorSession()
+		if session != "" && session == source.record.Conversation && !protocol.DeliverySession(session) &&
+			d.repositories[session] != "" {
+			d.directors[designID] = session
+		}
+	}
 }
 
 // Only virtual unconfigured Shippers need a reverse lookup. A restart
@@ -245,6 +254,30 @@ func (c *Controller) discoverShippers(
 	return d, nil
 }
 
+func (c *Controller) hostDirectory(
+	ctx context.Context,
+	sources map[string]threadRecord,
+	panes bool,
+) (*threadDirectory, error) {
+	d := &threadDirectory{
+		checkouts:    map[string]map[string]string{},
+		retained:     map[projectLocation]map[string]string{},
+		originals:    map[string][]*v1.ProjectCheckout{},
+		projects:     map[string]*projectView{},
+		aliases:      map[string]projectLocation{},
+		roots:        map[projectLocation]projectLocation{},
+		rows:         map[string]store.ConversationProject{},
+		repositories: map[string]string{},
+		panes:        map[string]string{},
+		resolved:     map[projectLocation]projectLocation{},
+	}
+	d.indexSources(c, sources)
+	if failure := d.indexHosts(ctx, c, panes); failure != nil {
+		return nil, failure
+	}
+	return d, nil
+}
+
 // A host report can group its own checkouts but cannot grant access to a
 // controller queue. Only a recorded invocation binds a remote workspace.
 func (d *threadDirectory) indexHosts(ctx context.Context, c *Controller, panes bool) error {
@@ -259,7 +292,7 @@ func (d *threadDirectory) indexHosts(ctx context.Context, c *Controller, panes b
 		}
 		if report.Host != c.host && report.Host != "" {
 			d.indexRetained(report.Host, &hb)
-			d.indexCheckouts(report.Host, hb.Checkouts)
+			d.checkouts[report.Host] = hb.Checkouts
 		}
 		if panes {
 			for _, entry := range hb.Panes {
@@ -306,6 +339,9 @@ func (d *threadDirectory) root(p projectLocation) projectLocation {
 	for at := p; ; at.dir = filepath.Dir(at.dir) {
 		if root, ok := d.roots[at]; ok {
 			return root
+		}
+		if root := d.checkouts[at.host][at.dir]; filepath.IsAbs(root) {
+			return d.remoteRoot(at, root)
 		}
 		if at.host == "" {
 			if view := d.projects[at.threadID()]; view != nil && (view.lane != nil || len(view.designs) > 0) {
@@ -370,6 +406,9 @@ func (c *Controller) Project(
 	ctx context.Context,
 	req *connect.Request[v1.ProjectRequest],
 ) (*connect.Response[v1.ProjectResponse], error) {
+	if len(req.Msg.Directories) != 0 {
+		return c.directoryKeys(ctx, req.Msg.Directories)
+	}
 	id := req.Msg.Id
 	d, err := c.projectDirectory(ctx, id, req.Msg.PanesOnly)
 	if err != nil && id == "" && !req.Msg.PanesOnly {
@@ -379,7 +418,7 @@ func (c *Controller) Project(
 	if err != nil {
 		return nil, refuse(connect.CodeUnavailable, "service status unavailable")
 	}
-	out := &v1.ProjectResponse{Repositories: d.repositories}
+	out := &v1.ProjectResponse{Repositories: d.repositories, Directors: d.directors}
 	if req.Msg.PanesOnly {
 		return connect.NewResponse(&v1.ProjectResponse{PaneRepositories: d.panes}), nil
 	}
@@ -404,6 +443,28 @@ func (c *Controller) Project(
 	} else if p := d.shipper(id); p != nil {
 		out.HistoryIds = p.historyIDs(id)
 		out.Threads = append(out.Threads, c.shipperRow(d, id, p))
+	}
+	return connect.NewResponse(out), nil
+}
+
+// Resolve folder suggestions and manual paths without listing conversations,
+// creating virtual threads or changing the controller's discovery index.
+func (c *Controller) directoryKeys(
+	ctx context.Context,
+	dirs []*v1.ProjectDirectory,
+) (*connect.Response[v1.ProjectResponse], error) {
+	sources, err := c.threadSources(ctx)
+	if err != nil {
+		return nil, refuse(connect.CodeUnavailable, "project identity unavailable")
+	}
+	d, err := c.hostDirectory(ctx, sources, false)
+	if err != nil {
+		return nil, refuse(connect.CodeUnavailable, "project identity unavailable")
+	}
+	out := new(v1.ProjectResponse)
+	for _, dir := range dirs {
+		at := c.location(dir.Host, dir.Dir)
+		out.DirectoryKeys = append(out.DirectoryKeys, d.directoryRoot(at, dir).key())
 	}
 	return connect.NewResponse(out), nil
 }
@@ -556,19 +617,36 @@ func (d *threadDirectory) indexRetained(host string, hb *fleetv1.Heartbeat) {
 	}
 }
 
-func (d *threadDirectory) indexCheckouts(host string, checkouts map[string]string) {
-	for path, root := range checkouts {
-		loc := projectLocation{host, path}
-		if _, mapped := d.roots[loc]; !mapped && filepath.IsAbs(root) {
-			target := projectLocation{host, root}
-			// The host cannot claim an address already bound to a controller
-			// repository by reporting it as another checkout's common root.
-			if bound, ok := d.roots[target]; ok && bound.host == "" {
-				target = loc
-			}
-			d.roots[loc] = target
+// CheckFolder describes just this selection. Do not change the inventory
+// used by subsequent suggestions, even for another path in the same checkout.
+func (d *threadDirectory) directoryRoot(at projectLocation, dir *v1.ProjectDirectory) projectLocation {
+	if at.host != "" && filepath.IsAbs(dir.Checkout) && filepath.IsAbs(dir.Root) {
+		if rel, err := filepath.Rel(dir.Checkout, at.dir); err == nil && filepath.IsLocal(rel) {
+			return d.remoteRoot(projectLocation{at.host, dir.Checkout}, dir.Root)
 		}
 	}
+	// No checkout at a freshly admitted remote path supersedes even an
+	// ancestor or retained checkout in the last heartbeat.
+	if at.host != "" && dir.Checked {
+		return at
+	}
+	return d.root(at)
+}
+
+func (d *threadDirectory) remoteRoot(loc projectLocation, root string) projectLocation {
+	// Preserve a recorded workspace or retained worktree when the fresh
+	// checkout agrees with the report that supplied its identity.
+	if bound, ok := d.roots[loc]; ok {
+		if reported := d.checkouts[loc.host][loc.dir]; reported == "" || reported == root {
+			return bound
+		}
+	}
+	target := projectLocation{loc.host, root}
+	// A host cannot claim a controller repository via a common root.
+	if bound, ok := d.roots[target]; ok && bound.host == "" {
+		return loc
+	}
+	return target
 }
 
 func (d *threadDirectory) indexWorkspaces(c *Controller, r threadRecord) {
@@ -693,10 +771,8 @@ func checkoutChange(host string, previous, roots map[string]string) (bool, threa
 	changed := !maps.Equal(previous, roots)
 	var before, after threadDirectory
 	if changed {
-		before.roots = make(map[projectLocation]projectLocation)
-		after.roots = make(map[projectLocation]projectLocation)
-		before.indexCheckouts(host, previous)
-		after.indexCheckouts(host, roots)
+		before.checkouts = map[string]map[string]string{host: previous}
+		after.checkouts = map[string]map[string]string{host: roots}
 	}
 	return changed, before, after
 }

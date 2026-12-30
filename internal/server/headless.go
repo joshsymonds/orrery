@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -104,7 +105,13 @@ func (s sessionsServer) withServiceThreads(
 	if err != nil {
 		return sessions
 	}
+	byID := make(map[string][]string)
+	for design, session := range projection.Msg.Directors {
+		byID[session] = append(byID[session], design)
+	}
 	for _, session := range sessions {
+		session.DirectorDesignIds = byID[session.Id]
+		slices.Sort(session.DirectorDesignIds)
 		session.RepositoryId = projection.Msg.Repositories[session.Id]
 	}
 	for _, thread := range projection.Msg.Threads {

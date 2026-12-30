@@ -149,4 +149,34 @@ public interface StartRequestOrBuilder extends
    */
   com.google.protobuf.ByteString
       getHarnessBytes();
+
+  /**
+   * <pre>
+   * When set, dir must remain canonical and belong to this repository at admission.
+   * </pre>
+   *
+   * <code>string expected_repository_id = 14 [json_name = "expectedRepositoryId"];</code>
+   * @return The expectedRepositoryId.
+   */
+  java.lang.String getExpectedRepositoryId();
+  /**
+   * <pre>
+   * When set, dir must remain canonical and belong to this repository at admission.
+   * </pre>
+   *
+   * <code>string expected_repository_id = 14 [json_name = "expectedRepositoryId"];</code>
+   * @return The bytes for expectedRepositoryId.
+   */
+  com.google.protobuf.ByteString
+      getExpectedRepositoryIdBytes();
+
+  /**
+   * <pre>
+   * When true, preserve the explicit harness and native model without registry substitution.
+   * </pre>
+   *
+   * <code>bool exact_model = 15 [json_name = "exactModel"];</code>
+   * @return The exactModel.
+   */
+  boolean getExactModel();
 }

@@ -16,6 +16,7 @@ import (
 	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
 	"github.com/joshsymonds/vada/internal/notice"
 	"github.com/joshsymonds/vada/internal/protocol"
+	"github.com/joshsymonds/vada/internal/roles"
 	"github.com/joshsymonds/vada/internal/store"
 )
 
@@ -31,13 +32,18 @@ import (
 type Fleet struct {
 	Checkouts    func(context.Context, string, map[string]string) ([]string, error)
 	Subscription func(context.Context, string, *fleetv1.ProviderQuota) error
-	Router       Router
+	Router       PaneSeenSink
 	Reports      ReportSink
 	Sends        PaneSendReader
 	Desk         *deskstream.Hub
 	Keeper       Keeper
 	Work         PaneWork
 	Logger       *slog.Logger
+}
+
+// PaneSeenSink receives seen reports with the optional session guard checked by the node.
+type PaneSeenSink interface {
+	SeenPane(ctx context.Context, key notice.Key, seen int64, expected string)
 }
 
 // PaneSendReader is the store reader that the PaneSends RPC reads each host's sends from, such as *store.Reader.
@@ -112,7 +118,8 @@ type fleetService struct {
 // hostsService implements the Hosts RPCs over fleet. A nil fleet or fleet.Keeper refuses List as unavailable,
 // and a nil fleet or fleet.Work refuses Call, Send and Watch as unavailable.
 type hostsService struct {
-	fleet *Fleet
+	manager *Manager
+	fleet   *Fleet
 }
 
 // ReportSeen records that the caller's host saw the pane at the request's seen time. The caller's host is the one in
@@ -129,7 +136,8 @@ func (s *fleetService) ReportSeen(
 	if host == "" {
 		return nil, refuse(connect.CodeInvalidArgument, "the "+protocol.HeaderHost+" header names no host")
 	}
-	s.fleet.Router.Seen(ctx, notice.Key{Pane: req.Msg.GetPane(), Host: host}, req.Msg.GetSeen())
+	key := notice.Key{Pane: req.Msg.GetPane(), Host: host}
+	s.fleet.Router.SeenPane(ctx, key, req.Msg.GetSeen(), req.Msg.GetExpectedSession())
 	return connect.NewResponse(&fleetv1.ReportSeenResponse{}), nil
 }
 
@@ -362,6 +370,16 @@ func (s *hostsService) Call(
 	result, err := s.fleet.Work.Call(ctx, host, req.Msg.GetWork())
 	if err != nil {
 		return nil, fmt.Errorf("call on %s: %w", host, err)
+	}
+	if models := result.GetConversationModels(); req.Msg.Work.GetConversationModels() != nil && models != nil &&
+		result.Ok {
+		var routing roles.Routing
+		if s.manager != nil {
+			routing, err = s.manager.routing()
+		}
+		result.Answer = &fleetv1.Result_ConversationModels{
+			ConversationModels: conversationCatalog(models, routing, err),
+		}
 	}
 	return connect.NewResponse(&fleetv1.HostsCallResponse{Result: result}), nil
 }

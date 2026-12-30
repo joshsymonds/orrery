@@ -14,6 +14,7 @@ import (
 	"google.golang.org/protobuf/types/descriptorpb"
 
 	fleetv1 "github.com/joshsymonds/vada/internal/gen/vada/fleet/v1"
+	public "github.com/joshsymonds/vada/internal/gen/vada/v1"
 	"github.com/joshsymonds/vada/internal/protocol"
 	"github.com/joshsymonds/vada/internal/store"
 )
@@ -31,7 +32,33 @@ func wireFingerprints() map[uint32]string {
 		6: "093b3dc6a6b432d50e279d43dfb2f2891701050be2c7434ea09f8a5274d0666b",
 		7: "29527c62eb2e1ca871f6f175cbf80de969b7d419ef89b09bf520da2d1f266c7f",
 		8: "3582c96d171ea460c75fcc11e925597a1511b30cecd3d2cd733bc4b5e2c84473",
-		9: "0d499534a710f8ac5f8f9e4ace7a7393b2aa91e58d271828a69a7d1b52e0eb5b",
+		9: "cfc6d2a81370deea160d687892f14732932ae010f96035d675f8b1b512cab181",
+	}
+}
+
+func TestGuardedPaneWire(t *testing.T) {
+	t.Parallel()
+	for _, work := range []*fleetv1.Work{
+		{Kind: &fleetv1.Work_SendText{SendText: &public.SendTextRequest{Pane: "%2", ExpectedSession: "a"}}},
+		{Kind: &fleetv1.Work_SendKeys{SendKeys: &public.SendKeysRequest{Pane: "%2", ExpectedSession: "a"}}},
+		{Kind: &fleetv1.Work_MarkSeen{MarkSeen: &public.MarkSeenRequest{Pane: "%2", ExpectedSession: "a"}}},
+		{Kind: &fleetv1.Work_PullQueued{PullQueued: &public.PullQueuedRequest{Pane: "%2", ExpectedSession: "a"}}},
+	} {
+		_, body, err := encodeWork(work)
+		if err != nil {
+			t.Fatal(err)
+		}
+		err = sendItem("node", store.InboxItem{ID: 1, Work: body}, func(response *fleetv1.TakeResponse) error {
+			got := response.Work
+			if got.GuardedPane != "%2" || got.GetSendText().GetPane() != "" || got.GetSendKeys().GetPane() != "" ||
+				got.GetMarkSeen().GetPane() != "" || got.GetPullQueued().GetPane() != "" {
+				t.Errorf("older host could act on guarded request: %v", got)
+			}
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
 	}
 }
 

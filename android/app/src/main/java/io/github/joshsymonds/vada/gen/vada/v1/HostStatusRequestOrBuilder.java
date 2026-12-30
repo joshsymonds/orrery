@@ -19,4 +19,14 @@ public interface HostStatusRequestOrBuilder extends
    * @return The includeFolders.
    */
   boolean getIncludeFolders();
+
+  /**
+   * <pre>
+   * Project identities for suggested checkouts. Also includes folders.
+   * </pre>
+   *
+   * <code>bool include_checkouts = 2 [json_name = "includeCheckouts"];</code>
+   * @return The includeCheckouts.
+   */
+  boolean getIncludeCheckouts();
 }

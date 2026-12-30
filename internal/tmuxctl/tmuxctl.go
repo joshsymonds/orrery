@@ -49,7 +49,8 @@ func ServerOfColumn(column string) (Server, error) {
 
 // Client runs tmux commands against one server.
 type Client struct {
-	serverArgs []string
+	serverArgs     []string
+	pane, expected string
 }
 
 // listFieldSeparator splits ListPanes fields. tmux prints it raw, and it cannot appear in a single-line option value.
@@ -120,6 +121,42 @@ func (c *Client) Run(ctx context.Context, args ...string) (string, error) {
 		return "", fmt.Errorf("tmux: %w: %s", err, strings.TrimSpace(stderr.String()))
 	}
 	return stdout.String(), nil
+}
+
+// ErrSessionChanged means tmux refused a pane action because its owner changed.
+var ErrSessionChanged = errors.New("pane session changed")
+
+// ForSession scopes the pane writes of a send, pull or seen operation to the
+// listed owner. Each request gets its own copy, including during detached sends.
+func (c *Client) ForSession(pane, expected string) *Client {
+	return &Client{serverArgs: c.serverArgs, pane: pane, expected: expected}
+}
+
+// PaneAction runs one output-free pane command with literal arguments. tmux
+// evaluates if-shell -F and executes its synchronous branch in the same command
+// queue, so another client cannot rebind the pane between comparison and write.
+func (c *Client) PaneAction(ctx context.Context, args ...string) error {
+	if c.expected == "" {
+		_, err := c.Batch(ctx, args)
+		return err
+	}
+	// Only the condition is a format. The branch is tmux command syntax,
+	// where single quotes are literal and adjacent quoted words concatenate.
+	owner := strings.NewReplacer("#", "##", ",", "#,", "}", "#}").Replace(c.expected)
+	condition := "#{==:#{" + protocol.OptionID + "}," + owner + "}"
+	words := make([]string, len(args))
+	for i, arg := range args {
+		words[i] = "'" + strings.ReplaceAll(arg, "'", `'"'"'`) + "'"
+	}
+	out, err := c.Run(ctx, "if-shell", "-F", "-t", c.pane, condition,
+		strings.Join(words, " "), "display-message -p changed")
+	if err != nil {
+		return err
+	}
+	if out != "" {
+		return ErrSessionChanged
+	}
+	return nil
 }
 
 // Literal returns value as a tmux argument that tmux reads back as value. tmux ends a command at an argument that ends
@@ -205,7 +242,7 @@ func (c *Client) WritePaneOptions(ctx context.Context, paneID string, writes []O
 
 // SetPaneOption sets the pane-scoped option name to value on paneID.
 func (c *Client) SetPaneOption(ctx context.Context, paneID, name, value string) error {
-	return c.WritePaneOptions(ctx, paneID, []OptionWrite{Set(name, value)})
+	return c.PaneAction(ctx, setOptionCmd, "-p", "-t", paneID, name, value)
 }
 
 // UnsetPaneOption removes the pane-scoped option name from paneID.

@@ -194,7 +194,7 @@ export function createOutbox(inbox: OutboxInbox, storage: DeviceStorage | null, 
       throw new ConnectError("The message changed since it was first sent", Code.InvalidArgument);
     }
     let record = sent.get(messageId);
-    if (record && body.case === "say" && record.body !== key) {
+    if (record && (body.case === "say" || body.case === "sendText") && record.body !== key) {
       throw new ConnectError("The message changed since it was first sent", Code.InvalidArgument);
     }
     if (record === undefined) {

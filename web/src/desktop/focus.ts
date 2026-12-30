@@ -41,8 +41,9 @@ export function writable(input: Element): boolean {
   return visible(input) && input.matches("textarea:not(:disabled):not([readonly])");
 }
 
-export function overlayOpen(): boolean {
-  return Array.from(document.querySelectorAll('[role="dialog"]:not(.pfly), [role="menu"], dialog[open]')).some(visible);
+export function overlayOpen(except?: string): boolean {
+  return Array.from(document.querySelectorAll('[role="dialog"]:not(.pfly), [role="menu"], dialog[open]'))
+    .some(element => (!except || !element.matches(except)) && visible(element));
 }
 
 export function plainEscape(event: KeyboardEvent): boolean {
@@ -53,6 +54,7 @@ export function plainEscape(event: KeyboardEvent): boolean {
 // Keep an intent until the selected reader supplies a writable ref. Once
 // consumed or cancelled, replacing the ref during refresh cannot rearm it.
 export class ReaderFocus {
+  private focused = new WeakMap<HTMLTextAreaElement, string>();
   private selection = "";
   private pending = false;
   private opening: BoxOpen | null = null;
@@ -76,6 +78,10 @@ export class ReaderFocus {
     if (!this.pending || !input || !writable(input)) return;
     this.cancel();
     input.focus({ preventScroll: true });
+    // A retained composer already has its own caret, selection direction and
+    // scroll offset. Only position a newly opened conversation at the end.
+    if (!explicit && reader !== null && this.focused.get(input) === reader) return;
+    if (reader !== null) this.focused.set(input, reader);
     input.setSelectionRange(input.value.length, input.value.length);
     input.scrollTop = input.scrollHeight;
   }

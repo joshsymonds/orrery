@@ -118,10 +118,10 @@ function fixture(t: TestContext, next?: Promise<void>, oldest = 0n) {
       onRename() {}, onDelivery() {},
     };
   }
-  const draw = async (selected: number) => {
+  const draw = async (selected: number, suspended = false) => {
     act(() => {
       render(<>{tabs.map((tab, index) =>
-        <DesktopContext.Provider key={tab.id} value={view(index, selected)}><App {...app} /></DesktopContext.Provider>
+        <DesktopContext.Provider key={tab.id} value={view(index, selected)}><App {...app} suspended={suspended} /></DesktopContext.Provider>
       )}</>, root);
     });
     await act(async () => { await Promise.resolve(); });
@@ -258,6 +258,16 @@ test("DesktopRestore single delivery", async t => {
   const sending = outbox.send(body, "p");
   await Promise.all([sending, outbox.send(body, "p"), draw(0)]);
   assert.deepEqual(messages, [["p", 1n]]);
+});
+
+test("Field suspends even already hidden readers and resumes their watches on exit", async t => {
+  const { draw, streams } = fixture(t);
+  await draw(1);
+  assert.equal(streams.length, 2);
+  await draw(1, true);
+  assert.ok(streams.every(signal => signal.aborted));
+  await draw(1);
+  assert.equal(streams.filter(signal => !signal.aborted).length, 2);
 });
 
 test("DesktopRestore paint before response", async t => {

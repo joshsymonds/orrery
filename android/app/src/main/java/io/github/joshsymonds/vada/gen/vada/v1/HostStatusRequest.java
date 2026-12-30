@@ -58,6 +58,44 @@ public  final class HostStatusRequest extends
     includeFolders_ = false;
   }
 
+  public static final int INCLUDE_CHECKOUTS_FIELD_NUMBER = 2;
+  private boolean includeCheckouts_;
+  /**
+   * <pre>
+   * Project identities for suggested checkouts. Also includes folders.
+   * </pre>
+   *
+   * <code>bool include_checkouts = 2 [json_name = "includeCheckouts"];</code>
+   * @return The includeCheckouts.
+   */
+  @java.lang.Override
+  public boolean getIncludeCheckouts() {
+    return includeCheckouts_;
+  }
+  /**
+   * <pre>
+   * Project identities for suggested checkouts. Also includes folders.
+   * </pre>
+   *
+   * <code>bool include_checkouts = 2 [json_name = "includeCheckouts"];</code>
+   * @param value The includeCheckouts to set.
+   */
+  private void setIncludeCheckouts(boolean value) {
+
+    includeCheckouts_ = value;
+  }
+  /**
+   * <pre>
+   * Project identities for suggested checkouts. Also includes folders.
+   * </pre>
+   *
+   * <code>bool include_checkouts = 2 [json_name = "includeCheckouts"];</code>
+   */
+  private void clearIncludeCheckouts() {
+
+    includeCheckouts_ = false;
+  }
+
   public static io.github.joshsymonds.vada.gen.vada.v1.HostStatusRequest parseFrom(
       java.nio.ByteBuffer data)
       throws com.google.protobuf.InvalidProtocolBufferException {
@@ -199,6 +237,46 @@ public  final class HostStatusRequest extends
       return this;
     }
 
+    /**
+     * <pre>
+     * Project identities for suggested checkouts. Also includes folders.
+     * </pre>
+     *
+     * <code>bool include_checkouts = 2 [json_name = "includeCheckouts"];</code>
+     * @return The includeCheckouts.
+     */
+    @java.lang.Override
+    public boolean getIncludeCheckouts() {
+      return instance.getIncludeCheckouts();
+    }
+    /**
+     * <pre>
+     * Project identities for suggested checkouts. Also includes folders.
+     * </pre>
+     *
+     * <code>bool include_checkouts = 2 [json_name = "includeCheckouts"];</code>
+     * @param value The includeCheckouts to set.
+     * @return This builder for chaining.
+     */
+    public Builder setIncludeCheckouts(boolean value) {
+      copyOnWrite();
+      instance.setIncludeCheckouts(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * Project identities for suggested checkouts. Also includes folders.
+     * </pre>
+     *
+     * <code>bool include_checkouts = 2 [json_name = "includeCheckouts"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearIncludeCheckouts() {
+      copyOnWrite();
+      instance.clearIncludeCheckouts();
+      return this;
+    }
+
     // @@protoc_insertion_point(builder_scope:vada.v1.HostStatusRequest)
   }
   @java.lang.Override
@@ -216,9 +294,11 @@ public  final class HostStatusRequest extends
       case BUILD_MESSAGE_INFO: {
           java.lang.Object[] objects = new java.lang.Object[] {
             "includeFolders_",
+            "includeCheckouts_",
           };
           java.lang.String info =
-              "\u0000\u0001\u0000\u0000\u0001\u0001\u0001\u0000\u0000\u0000\u0001\u0007";
+              "\u0000\u0002\u0000\u0000\u0001\u0002\u0002\u0000\u0000\u0000\u0001\u0007\u0002\u0007" +
+              "";
           return newMessageInfo(DEFAULT_INSTANCE, info, objects);
       }
       case GET_DEFAULT_INSTANCE: {

@@ -8,6 +8,7 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 
 import { App } from "./app";
+import { fieldReading } from "./fieldreading";
 import { createClients } from "./client";
 import { deviceStorageKey } from "./device";
 import { dockLines } from "./dockwords";
@@ -273,7 +274,7 @@ test("InboxSendWeb: a Send that answers its message failed shows the refusal lin
 const words = "  keep going\nexactly  ";
 
 // Each load creates a new App and outbox. Only the device's browser storage survives.
-function restartable(t: TestContext) {
+function restartable(t: TestContext, field = false) {
   const win = installTestDom();
   const root = document.createElement("div");
   document.body.append(root);
@@ -290,7 +291,8 @@ function restartable(t: TestContext) {
       if (answer) return answer(message);
       throw new ConnectError("response lost", Code.DeadlineExceeded);
     }, window.localStorage);
-    await act(() => render(<App rows={[row]} now={now} clients={clients} />, root));
+    await act(() => render(<App rows={[row]} now={now} clients={clients}
+      fieldThread={field ? fieldReading("profile", row.id, "copy", true) : undefined} />, root));
     return clients;
   }
   const box = () => composer(root);
@@ -407,4 +409,138 @@ test("Say delivery before Send answers clears only the unchanged draft", async (
   assert.equal(box().value, "");
   await load();
   assert.equal(box().value, "");
+});
+
+
+test("Field retains identical drafts independently across a late receipt, switches and remount", async t => {
+  const win = installTestDom();
+  const container = document.createElement("div");
+  document.body.append(container);
+  const sent: ClientMessage[] = [];
+  let finish!: () => void;
+  const waiting = new Promise<void>(resolve => { finish = resolve; });
+  const { clients } = serve(async message => {
+    sent.push(message);
+    await waiting;
+    return create(InboxSendResponseSchema, { receipt: { id:message.id, state:ReceiptState.DELIVERED } });
+  });
+  const other = {...sessionRow,key:"s2",id:"s2",archiveId:"s2"};
+  const draw = async (item: Row) => {
+    await act(() => {
+      render(<App key={item.id} clients={clients} now={now} rows={[item]} restoredRow={item}
+        fieldThread={fieldReading("profile", item.id, "copy", true)} />, container);
+    });
+  };
+  try {
+    await draw(sessionRow);
+    assert.ok(!container.querySelector(".inbox"));
+    await typeInto(composer(container), "same");
+    await pressIn(composer(container), "Enter");
+    await until(t.signal, () => sent.length === 1, "A sends");
+    assert.equal(fieldReading("profile",sessionRow.id,"copy",true).pane.draft,"same");
+    await draw(other);
+    await typeInto(composer(container), "same");
+    finish();
+    await act(turn);
+    await draw(sessionRow);
+    assert.equal(composer(container).value, "");
+    await draw(other);
+    assert.equal(composer(container).value, "same");
+    assert.equal(fieldReading("different", other.id, "copy", true).pane.draft, "");
+    assert.deepEqual(sent.map(m => sayOf(m).id), ["s1"]);
+  } finally {
+    finish();
+    await act(() => render(null, container));
+    container.remove();
+    await removeTestDom(win);
+  }
+});
+
+test("Field keeps a retyped identical draft after delivery and reload", async t => {
+  const { load, messages, send, box } = restartable(t, true);
+  const clients = await load("first", sessionRow, () => new Promise(() => {}));
+  await send(words);
+  await until(t.signal, () => messages.length === 1, "send");
+  await typeInto(box(), "edited");
+  await typeInto(box(), words);
+  const receipts = new FakeInbox();
+  receipts.attach(clients.outbox);
+  await act(async () => receipts.deliver(messages[0].id));
+  await act(turn);
+  assert.equal(box().value, words);
+  await load();
+  assert.equal(box().value, words);
+});
+
+test("Field reload retries the original request until an edit detaches it", async t => {
+  const { load, messages, send } = restartable(t, true);
+  await load();
+  await send(words);
+  await until(t.signal, () => messages.length === 1, "send");
+  const journal = window.sessionStorage;
+  const device = window.localStorage;
+  assert.ok(!Object.keys(device).some(key => key.startsWith("vada.say.")));
+  assert.ok(Object.keys(journal).some(key => key.startsWith("vada.say.")));
+  const next = restartable(t, true);
+  Object.defineProperty(window, "sessionStorage", { value: journal });
+  Object.defineProperty(window, "localStorage", { value: device });
+  await next.load();
+  assert.equal(next.box().value, words);
+  await next.send();
+  await until(t.signal, () => next.messages.length === 1, "retry");
+  assert.deepEqual(next.messages[0], messages[0]);
+  await next.load();
+  await typeInto(next.box(), "edited");
+  await typeInto(next.box(), words);
+  await next.send();
+  await until(t.signal, () => next.messages.length === 2, "edited send");
+  assert.notEqual(next.messages[1].id, messages[0].id);
+});
+
+test("Field saves the caret at input and the latest range on blur", async t => {
+  const { load, box } = restartable(t, true);
+  await load();
+  await typeInto(box(), words);
+  await load();
+  assert.equal(box().selectionStart, words.length);
+  box().setSelectionRange(1, 3, "backward");
+  box().blur();
+  await load();
+  assert.deepEqual([box().selectionStart, box().selectionEnd, box().selectionDirection], [1, 3, "backward"]);
+});
+
+test("Field warns while a draft cannot be saved and recovers on the next edit", async t => {
+  const { load, box, root } = restartable(t, true);
+  const storage = window.sessionStorage;
+  let full = true;
+  Object.defineProperty(window, "sessionStorage", { value: {
+    getItem: (key: string) => storage.getItem(key),
+    setItem(key: string, value: string) {
+      if (full) throw new Error("quota");
+      storage.setItem(key, value);
+    },
+  }});
+  await load();
+  await typeInto(box(), words);
+  assert.match(root.textContent ?? "", /Draft not saved/);
+  await load();
+  assert.equal(box().value, words);
+  full = false;
+  await typeInto(box(), "saved");
+  assert.match(root.textContent ?? "", /Saved in Chats/);
+});
+
+test("restoring a SENT Field message leaves the previous reading position intact", async t => {
+  const { load, send, messages, box } = restartable(t, true);
+  await load("first", sessionRow, ({ id }) =>
+    create(InboxSendResponseSchema, { receipt: { id, state: ReceiptState.SENT } }),
+  );
+  await send(words);
+  await until(t.signal, () => messages.length === 1 && box().value === "", "accepted");
+  const reading = () => fieldReading("profile", sessionRow.id, "copy", true);
+  const anchor = { entry: "earlier", offset: -14 };
+  reading().onReading(anchor);
+  await load();
+  assert.deepEqual(reading().pane.anchor, anchor);
+  assert.equal(messages.length, 1);
 });

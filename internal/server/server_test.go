@@ -726,7 +726,7 @@ type hostReports struct {
 }
 
 // reportSeen records a seen report of pane at seen, and returns seenErr. It is the Seen reporter of the handler.
-func (r *hostReports) reportSeen(pane string, seen int64) error {
+func (r *hostReports) reportSeen(pane string, seen int64, _ string) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.seen = append(r.seen, seenCall{pane: pane, seen: seen})

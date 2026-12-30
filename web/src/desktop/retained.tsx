@@ -15,11 +15,12 @@ type LivePage = ComponentType<AppInputs & { focus: ReaderFocus }>;
 const PanePage = memo(({ children }: {
   children: ComponentChildren;
   visible: boolean;
+  suspended?: boolean;
   clients: AppInputs["clients"];
   Page: LivePage;
   focus: ReaderFocus;
 }) => <>{children}</>, (before, after) =>
-  !before.visible && !after.visible && before.clients === after.clients &&
+  !before.visible && !after.visible && before.suspended === after.suspended && before.clients === after.clients &&
   before.Page === after.Page && before.focus === after.focus);
 
 export function renderRetained(view: ViewContext, app: AppInputs, Page: LivePage, focus: ReaderFocus) {
@@ -125,7 +126,7 @@ function Retained({ view, app, Page, focus }: {
   // tears down the old stream. Reapply all current inputs on selection.
   const identity = JSON.stringify([tab.copy, pane.id, durableSession(target), row?.key]);
   const page = (
-    <PanePage key={identity} visible={visible} clients={clients} Page={Page} focus={focus}>
+    <PanePage key={identity} visible={visible} suspended={app.suspended} clients={clients} Page={Page} focus={focus}>
       <DesktopContext.Provider value={live}>
         <Page
           {...app} clients={clients} focus={focus} onTargetChanged={() => {

@@ -116,7 +116,11 @@ func (r *Router) restoreLocked(ctx context.Context, rows Rows, floor int64) {
 	}
 	for _, row := range stored {
 		key := alertinbox.SupersessionKey(keyOf(row), row.AlertID)
-		if seen, ok := r.seenBeforeAttach[keyOf(row)]; ok && seen >= row.Time {
+		unscoped := alertinbox.SeenTarget{Key: keyOf(row)}
+		target := alertinbox.AlertTarget(keyOf(row), row.AlertID)
+		seen, reported := r.seenBeforeAttach[unscoped]
+		guarded, matched := r.seenBeforeAttach[target]
+		if (reported && seen >= row.Time) || (matched && guarded >= row.Time) {
 			r.endLocked(storedEntry(row), None, reasonSeen)
 			continue
 		}
@@ -187,6 +191,9 @@ func (r *Router) rebuildLocked(ctx context.Context, ent *entry) error {
 	built, err := rebuild(ctx, ent.n.Source.Data, ent.at)
 	if err != nil {
 		return err
+	}
+	if !alertinbox.AlertTarget(ent.n.Key, ent.alertID).Matches(built.AlertID) {
+		return ErrChanged
 	}
 	switch ent.phase {
 	case phaseDeciding, phaseHeld, phaseDelayed:
