@@ -111,7 +111,7 @@ func (g projectGuard) verify(ctx context.Context, host, dir, checkout, root stri
 		return "", errors.New("project identity unavailable")
 	}
 	res, err := g.threads.Project(ctx, connect.NewRequest(&v1.ProjectRequest{
-		Directories: []*v1.ProjectDirectory{{Host: host, Dir: dir, Checkout: checkout, Root: root}},
+		Directories: []*v1.ProjectDirectory{{Host: host, Dir: dir, Checkout: checkout, Root: root, Checked: true}},
 	}))
 	if err != nil || len(res.Msg.DirectoryKeys) != 1 || res.Msg.DirectoryKeys[0] != g.expected {
 		return "", errors.New("could not confirm the selected project. Check the directory again")

@@ -2,6 +2,7 @@ package server_test
 
 import (
 	"context"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -27,7 +28,9 @@ func (p *directoryProjection) Project(
 	out := new(engine.ProjectResponse)
 	for _, d := range req.Msg.Directories {
 		key := d.Host + "-" + filepath.Base(d.Dir)
-		if d.Checkout != "" && d.Root == d.Checkout {
+		if !d.Checked {
+			key = "inventory-" + key
+		} else if d.Checkout != "" && d.Root == d.Checkout {
 			key = d.Host + "-" + filepath.Base(d.Root)
 		}
 		out.DirectoryKeys = append(out.DirectoryKeys, key)
@@ -77,6 +80,16 @@ func TestHostDiscovery(t *testing.T) {
 	)
 	if err != nil || resolved.Msg.Dir != resolvedPath(t, dir) || resolved.Msg.RepositoryId != routingHost+"-app" {
 		t.Fatalf("manual path: %v %v", resolved, err)
+	}
+	if err := os.Remove(filepath.Join(repo, ".git")); err != nil {
+		t.Fatal(err)
+	}
+	ordinary, err := client.ResolveProject(
+		t.Context(),
+		connect.NewRequest(&v1.ResolveProjectRequest{Host: routingHost, Dir: dir}),
+	)
+	if err != nil || ordinary.Msg.RepositoryId != routingHost+"-cmd" {
+		t.Fatalf("removed checkout: %v %v", ordinary, err)
 	}
 	local, err := client.ResolveProject(
 		t.Context(),
@@ -143,7 +156,7 @@ func TestHostCheckoutInventory(t *testing.T) {
 		t.Errorf("checkout inventory: %v, calls %d", first, projection.calls.Load())
 	}
 	got := first.Hosts[1].Checkouts
-	if len(got) != 1 || got[0].Dir != "/work/empty" || got[0].RepositoryId != statusHostB+"-empty" {
+	if len(got) != 1 || got[0].Dir != "/work/empty" || got[0].RepositoryId != "inventory-"+statusHostB+"-empty" {
 		t.Fatal(first)
 	}
 }

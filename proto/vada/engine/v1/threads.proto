@@ -26,6 +26,8 @@ message ProjectDirectory {
   // Optional fresh node observation for a manual path outside the inventory.
   string checkout = 3;
   string root = 4;
+  // A live folder check, even when it found no checkout. Inventory lookups leave this false.
+  bool checked = 5;
 }
 
 message ProjectResponse {

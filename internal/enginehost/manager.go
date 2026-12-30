@@ -3432,6 +3432,11 @@ func (m *Manager) sessionSpawn(harness, model string) (spawnSpec, error) {
 // admission. Reuse the same validation and launch defaults with no aliases.
 func (m *Manager) startSelection(req StartRequest) (spawnSpec, error) {
 	if !req.ExactModel {
+		// Older Field drafts could submit a native ID with the default
+		// harness. Routing it as an Inbox alias can silently change it.
+		if req.project.expected != "" && req.Model != "" {
+			return spawnSpec{}, fmt.Errorf("%w: choose a harness and reselect the model", errStartPlacement)
+		}
 		return m.sessionSpawn(req.Harness, req.Model)
 	}
 	if req.Harness == "" || req.Model == "" {

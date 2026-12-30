@@ -97,17 +97,21 @@ func pqAwait(t *testing.T, ended <-chan struct{}, file string, ok func(string) b
 	return string(data)
 }
 
-// pqAssertQuiet requires that no key reached pane, whose input file records. The pane reads its input in order, so it
-// sends pqMarker and waits for it: once the marker has arrived, so has any key sent before it, and the file must hold
-// the marker alone.
 func pqAssertQuiet(t *testing.T, tmux *tmuxctl.Client, pane, file string) {
+	t.Helper()
+	pqAssertInput(t, tmux, pane, file, "")
+}
+
+// The pane reads its input in order. Once the marker arrives, so has
+// every key sent before it, including any unwanted Enter or Backspace.
+func pqAssertInput(t *testing.T, tmux *tmuxctl.Client, pane, file, want string) {
 	t.Helper()
 	if _, err := tmux.Run(t.Context(), "send-keys", "-t", pane, "-l", "--", pqMarker); err != nil {
 		t.Fatalf("send the marker key: %v", err)
 	}
-	marked := func(got string) bool { return strings.Contains(got, pqMarker) }
-	if data := pqAwait(t, paneExited(t, tmux, pane), file, marked); data != pqMarker {
-		t.Fatalf("pane received %q before the marker, want no key", strings.TrimSuffix(data, pqMarker))
+	marked := func(got string) bool { return strings.HasSuffix(got, pqMarker) }
+	if data := pqAwait(t, paneExited(t, tmux, pane), file, marked); data != want+pqMarker {
+		t.Fatalf("pane received %q before the marker, want %q", strings.TrimSuffix(data, pqMarker), want)
 	}
 }
 

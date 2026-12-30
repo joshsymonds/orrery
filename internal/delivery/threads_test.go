@@ -682,7 +682,9 @@ func TestDirectoryFreshCheckout(t *testing.T) {
 	const oldRoot, newRoot = "/work/A", "/work/B"
 	remoteRoots(t, y, map[string]string{remoteRepo: oldRoot})
 	dirs, err := y.Project(t.Context(), connect.NewRequest(&v1.ProjectRequest{Directories: []*v1.ProjectDirectory{
-		{Host: "worker", Dir: remoteChild, Checkout: remoteRepo, Root: newRoot},
+		{Host: "worker", Dir: remoteChild, Checkout: remoteRepo, Root: newRoot, Checked: true},
+		{Host: "worker", Dir: remoteChild, Checked: true},
+		{Host: "worker", Dir: remoteRepo, Checked: true},
 		{Host: "worker", Dir: remoteChild},
 		{Host: "worker", Dir: remoteChild, Checkout: remoteRepo, Root: "relative"},
 		{Host: "worker", Dir: remoteChild, Checkout: remoteRepo, Root: remoteRepo},
@@ -691,7 +693,7 @@ func TestDirectoryFreshCheckout(t *testing.T) {
 		t.Fatal(err)
 	}
 	key := func(root string) string { return (projectLocation{"worker", root}).key() }
-	want := []string{key(newRoot), key(oldRoot), key(oldRoot), key(remoteRepo)}
+	want := []string{key(newRoot), key(remoteChild), key(remoteRepo), key(oldRoot), key(oldRoot), key(remoteRepo)}
 	if !slices.Equal(dirs.Msg.DirectoryKeys, want) {
 		t.Fatalf("directory keys %v, want %v", dirs.Msg.DirectoryKeys, want)
 	}

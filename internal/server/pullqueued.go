@@ -11,6 +11,7 @@ import (
 	"github.com/joshsymonds/vada/internal/conversation"
 	v1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
 	"github.com/joshsymonds/vada/internal/protocol"
+	"github.com/joshsymonds/vada/internal/tmuxctl"
 )
 
 // PullQueued answers Panes.PullQueued. The pane is checked first, and its live session and transcript come from
@@ -54,11 +55,10 @@ func (s panesServer) pullQueued(ctx context.Context, pane *v1.Pane, path, expect
 	if !uncanceledWaiting(waiting) {
 		return "", routeError{status: http.StatusGone, message: "nothing queued"}
 	}
-	if sessionErr := recheckSession(ctx, s.tmux, id, expected); sessionErr != nil {
-		return "", sessionErr
-	}
-	text, err := cli.PullQueued(ctx, s.tmux, id, path)
+	text, err := cli.PullQueued(ctx, s.tmux.ForSession(id, expected), id, path)
 	switch {
+	case errors.Is(err, tmuxctl.ErrSessionChanged):
+		return "", paneActionError(err)
 	case errors.Is(err, cli.ErrClaudeGone):
 		return "", claudeGoneError()
 	case errors.Is(err, cli.ErrInputBusy):
