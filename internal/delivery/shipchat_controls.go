@@ -96,6 +96,12 @@ func (c *Controller) pinRepository(
 	d shipDecision,
 	message, history string,
 ) (string, string, error) {
+	if view.Original.Identity != digestID(d.Repository, view.Project, d.Words) {
+		return "No change. Please repeat the instruction for the current checkout.", "", nil
+	}
+	if d.Plan != nil && d.Plan.Defaults != nil && view.Original.Defaults != view.Version {
+		return "No change. The project defaults changed during this request.", "", nil
+	}
 	if d.Plan != nil && d.Plan.Schedule {
 		if view.Project == "" || view.Scheduling == nil {
 			return "No change. Verify the project and current Scheduler preferences first.", "", nil
@@ -114,6 +120,7 @@ func (c *Controller) pinRepository(
 		if err != nil {
 			return "", "", err
 		}
+		view.Original.checkSchedule(&schedule)
 		d.Plan.Scheduler = &schedule
 	}
 	return c.pinShipDecision(ctx, "shipchat/"+message, message, d)

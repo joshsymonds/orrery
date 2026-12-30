@@ -103,8 +103,12 @@ project. Keep private inputs there. Deliver future Designs to west, exclude
 east, verify the smoke test and restore on failure.” The private input
 restriction narrows existing grants to that enrolled machine. A preference
 alone leaves access unchanged. The reply separates the shipping decision
-from the Scheduler result. Vada records the two decisions before applying
-either. A retry uses the original decisions and cannot override newer limits.
+from the Scheduler result. Before asking either model, Vada saves which
+project defaults and scheduling policies the turn started with. If a restart
+interrupts the answer, a newer spending limit still wins. The shipping part
+can still succeed independently. Vada records both decisions before applying
+either and reuses them on retry. If an interrupted prompt predates this
+record and has no saved decision, Vada asks for a fresh instruction.
 If either result is uncertain, ask about current settings before trying again.
 
 Project defaults follow the original Git project across linked worktrees

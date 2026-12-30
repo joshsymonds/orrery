@@ -65,7 +65,7 @@ func (c *Controller) ServiceSay(ctx context.Context, msg store.ClientMessage, cl
 			return failure
 		}
 	}
-	return c.answerService(ctx, project, msg, say, turns)
+	return c.answerService(ctx, project, msg, say, turns, prior >= 0)
 }
 
 // Different receipt targets can now share a conversation. Acquire its gate
@@ -131,29 +131,42 @@ func (c *Controller) trustedSay(ctx context.Context, msg store.ClientMessage) (*
 	return say, nil
 }
 
+func observedServiceTurns(project *projectView, say *public.SayRequest, turns []store.ServiceTurn) []store.ServiceTurn {
+	// References from the old address never authorize a queue operation.
+	// A newer exchange at any joined address invalidates implicit context.
+	if project != nil && project.latest.ID != say.Id {
+		return nil
+	}
+	// The newest exchange is eligible only if this device saw its answer
+	// before composing the message. Never rebind a delayed first delivery.
+	if say.Id != schedulerID() && len(turns) > 0 && turns[len(turns)-1].ID != say.ObservedPromptId {
+		return nil
+	}
+	return turns
+}
+
 func (c *Controller) answerService(
 	ctx context.Context,
 	project *projectView,
 	msg store.ClientMessage,
 	say *public.SayRequest,
 	turns []store.ServiceTurn,
+	recovering bool,
 ) error {
 	id := say.Id
-	// References from the old address never authorize a queue operation.
-	// A newer exchange at any joined address invalidates implicit context.
-	if project != nil && project.latest.ID != id {
-		turns = nil
-	}
-	// The newest exchange is eligible only if this device saw its answer
-	// before composing the message. Never rebind a delayed first delivery.
-	if id != schedulerID() && len(turns) > 0 && turns[len(turns)-1].ID != say.ObservedPromptId {
-		turns = nil
-	}
-	history, err := json.Marshal(turns)
+	history, err := json.Marshal(observedServiceTurns(project, say, turns))
 	if err != nil {
 		return fmt.Errorf("encode service history: %w", err)
 	}
 	key := digestID(id, msg.Device, msg.ID)
+	if recovering && project != nil {
+		// A prompt interrupted before its first snapshot (including on
+		// older versions) can still read status or replay a saved decision.
+		// If no snapshot exists, prevent a new edit against today's policy.
+		if _, err = c.rememberBasis(ctx, key, repositoryBasis{}); err != nil {
+			return err
+		}
+	}
 	var reply, refs string
 	switch {
 	case id == schedulerID():

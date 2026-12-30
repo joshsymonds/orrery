@@ -27,6 +27,7 @@ type repositoryContext struct {
 	Status     string
 	Guide      string
 	Scheduling *fleet.Snapshot
+	Original   repositoryBasis
 }
 
 func (c *Controller) repositoryContext(
