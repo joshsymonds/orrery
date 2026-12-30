@@ -285,6 +285,7 @@ func TestRepositoryMixedOwnerTurn(t *testing.T) {
 		t.Fatal("missing mixed decision", pinned, err)
 	}
 	// Replay after a lost acknowledgement with neither interpreter installed.
+	before := schedulerSnapshot(t, y.Controller).Hosts
 	c := y.restarted()
 	if _, _, err = c.applyShipDecision(ctx, row, pinned.Repository, key, words); err != nil {
 		t.Fatal(err)
@@ -295,7 +296,7 @@ func TestRepositoryMixedOwnerTurn(t *testing.T) {
 	if err != nil || record.Version != 1 || !record.Policy.Mandate ||
 		!slices.Equal(record.Policy.Destinations, []string{"west"}) ||
 		len(hosts) != 1 || !slices.Equal(hosts[0].Owner.Preferred, []string{project}) ||
-		hosts[0].Owner.Revision != 1 {
+		len(before) != 1 || hosts[0].Owner.Revision != before[0].Owner.Revision {
 		t.Fatal("expected one decision in each service for the same project", record, hosts, err)
 	}
 }
