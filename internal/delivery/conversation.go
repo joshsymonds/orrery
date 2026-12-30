@@ -416,7 +416,7 @@ func (s *state) transferDirector(id string) error {
 func (s *state) transferBatchNotices(id string) {
 	for _, n := range s.Notices {
 		if n.Recipient == owner && !n.Acknowledged && n.SupersededBy == 0 &&
-			(n.Cause == "Review incomplete" || n.Cause == "combination not assembled") {
+			(n.Cause == "Review incomplete" || n.Cause == "combination not assembled" || s.pendingCorrectionNotice(n)) {
 			n.Recipient = id
 			n.DeliveredTo = ""
 		}

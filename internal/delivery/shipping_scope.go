@@ -200,6 +200,11 @@ func (l *lane) excused(designs []*state, target string, kept selection.State) []
 		return nil
 	}
 	wanted := wanting(designs, b.Members, target)
+	// Excusing every member would count the whole batch as published
+	// while the remaining destinations can still need a correction.
+	if len(wanted) == 0 && !completed(hosted(designs, b)) {
+		return nil
+	}
 	return covers(slices.DeleteFunc(slices.Clone(b.Members), func(m *v1.ShippingMember) bool {
 		return slices.Contains(wanted, m)
 	}))

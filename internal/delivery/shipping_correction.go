@@ -56,6 +56,16 @@ func (s *state) correctionQuestion(i *v1.Invocation, q *v1.Signal) bool {
 	return f != nil && f.Actor == i.Id && f.Evidence.GetSubject().GetId() == i.Subject.Id && f.Revision == i.Base
 }
 
+// Restore only the question of the responsible Shipper with its still
+// pending wait. A matching event name alone cannot transfer an owner notice.
+func (s *state) pendingCorrectionNotice(n *v1.Notice) bool {
+	return n.QuestionId != "" && slices.ContainsFunc(s.Waits, func(w *v1.Dependency) bool {
+		return w.Recipient == n.Source && w.Reason.QuestionId == n.QuestionId &&
+			n.Cause == "question "+w.Reason.Event &&
+			s.correctionQuestion(s.questionAsker(w), w.Reason)
+	})
+}
+
 func (s *state) returnCombination(d *v1.Invocation, ch *v1.Change, f *v1.Finding) error {
 	k := s.candidate(ch.Candidate)
 	if !s.current(k) || f.Generation != s.Generation || f.Revision != "" && f.Revision != k.Revision {
@@ -90,13 +100,16 @@ func (s *state) endCorrectionWait(d *v1.Invocation, r *v1.Release, f *v1.Finding
 	}
 }
 
+const dispatchWithheld = "withheld"
+
 func (s *state) beforePublication(r *v1.Release) bool {
 	if r.Released || r.SourceEvidence != nil || len(r.Attempts) > 0 || len(r.Transitions) > 0 ||
 		s.unknown(r.Candidate) {
 		return false
 	}
 	return !slices.ContainsFunc(s.Attempts, func(a *v1.CommandAttempt) bool {
-		return a.Subject.GetId() == r.Candidate && (a.Origin == deliveryCommand || deliveryAttempt(a) && a.Ended == 0)
+		return a.Subject.GetId() == r.Candidate && deliveryAttempt(a) &&
+			(a.Ended == 0 || a.Origin == deliveryCommand && a.Cancel != dispatchWithheld)
 	})
 }
 

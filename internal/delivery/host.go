@@ -311,15 +311,22 @@ func (c *Controller) beforeDispatch(ctx context.Context, s *state, a *v1.Command
 		}
 	}
 
-	if !exists(dir, "accepted") && a.Cancel == "" {
-		if failure := c.dispatchAuthority(ctx, s, a); failure != nil {
-			if err := markOnce(dir, "cancel"); err != nil {
-				return err
-			}
-			return c.record(ctx, s, a, failure)
-		}
+	if a.Cancel != "" || exists(dir, "accepted") {
+		return nil
 	}
-	return nil
+	failure := c.dispatchAuthority(ctx, s, a)
+	if failure == nil {
+		return nil
+	}
+	if err := markOnce(dir, "cancel"); err != nil {
+		return err
+	}
+	// Only a direct command fenced before any offer or acceptance
+	// is known not to have run. Recovery can race a launched worker.
+	if a.Origin == deliveryCommand && a.Schedule == nil && !exists(dir, "offered") && !exists(dir, "accepted") {
+		cancelAttempt(a, dispatchWithheld)
+	}
+	return c.record(ctx, s, a, failure)
 }
 
 func (c *Controller) follow(ctx context.Context, s *state, a *v1.CommandAttempt) error {

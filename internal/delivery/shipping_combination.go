@@ -419,8 +419,13 @@ func (c *Controller) conflicted(ctx context.Context, s *state, ch *v1.Change, ea
 	return c.save(ctx, s)
 }
 
+// The ordered inputs identify the software. Each batch freezes its own
+// destinations, which can shrink without invalidating a fix or its retest.
 func sameSources(a, b *state) bool {
-	return slices.EqualFunc(a.Sources, b.Sources, func(x, y *v1.ShippingMember) bool { return proto.Equal(x, y) })
+	return slices.EqualFunc(a.Sources, b.Sources, func(x, y *v1.ShippingMember) bool {
+		return x.Design == y.Design && x.Generation == y.Generation && x.Candidate == y.Candidate &&
+			x.Revision == y.Revision && slices.Equal(x.Changes, y.Changes)
+	})
 }
 
 // previousResolution preserves fixes across a fast-forward of the base.
