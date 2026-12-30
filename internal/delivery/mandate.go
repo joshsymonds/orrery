@@ -269,9 +269,7 @@ func (c *Controller) deliveryTerms(
 		}
 		covered = covered || servesDestination(m, confirming)
 		grants = append(grants, grant.Id)
-		if until := grant.Until; until != 0 && (cmd.Guard == nil || until < cmd.Guard.StartBy) {
-			cmd.Guard = &v1.CommandGuard{StartBy: until}
-		}
+		guardMandate(cmd, grant.Until)
 		if err := d.checkDestinations(ctx, a, m, r, now); err != nil {
 			return err
 		}
@@ -284,6 +282,26 @@ func (c *Controller) deliveryTerms(
 	}
 	cmd.DeliveryMandates = grants
 	return nil
+}
+
+func guardMandate(cmd *v1.CommandAttempt, until int64) {
+	if until != 0 && (cmd.Guard == nil || until < cmd.Guard.StartBy) {
+		cmd.Guard = &v1.CommandGuard{StartBy: until}
+	}
+}
+
+func (s *state) allowedDestinations(candidate string) map[string]bool {
+	if s.owesPublication() && s.closed() {
+		return nil
+	}
+	needed := obligation.RequiredDestinations(obligation.Members(s.Design))
+	allowed := make(map[string]bool)
+	for _, dest := range s.authority(s.candidate(candidate)) {
+		if needed == nil || needed[dest] {
+			allowed[dest] = true
+		}
+	}
+	return allowed
 }
 
 func (s *state) checkDestinations(
@@ -309,15 +327,7 @@ func (s *state) checkDestinations(
 	}
 	var allowed map[string]bool
 	if !r.Discovery {
-		allowed = make(map[string]bool)
-		if !s.owesPublication() || !s.closed() {
-			needed := obligation.RequiredDestinations(obligation.Members(s.Design))
-			for _, dest := range s.authority(s.candidate(m.Candidate)) {
-				if needed == nil || needed[dest] {
-					allowed[dest] = true
-				}
-			}
-		}
+		allowed = s.allowedDestinations(m.Candidate)
 	}
 	for _, dest := range targets {
 		if !servesDestination(m, dest) || slices.Contains(r.Dropped, dest) {

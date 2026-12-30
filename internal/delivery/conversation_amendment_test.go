@@ -197,12 +197,19 @@ func TestDefaultsChangedBeforeCommit(t *testing.T) {
 	y := newYard(t)
 	y.policy = nil
 	y.agree()
-	y.saveTerms(1, repositoryPolicy{Mandate: true, Audience: "online"})
 	m := y.publicationProposal()
 	m.Publication, m.Audience, m.OwnerInstruction = unstated, "", "Start with the defaults."
 	y.ownerDecision(m)
 	ctx := t.Context()
 	s := y.state("list")
+	if err := y.submit(ctx, s, publicationActor, m, new(v1.DesignReceipt)); err != nil || s.mandate() != nil {
+		t.Fatal("expected no project default", err)
+	}
+	y.saveTerms(1, repositoryPolicy{Mandate: true, Audience: "online"})
+	if err := y.save(ctx, s); err == nil || y.state("list").Generation != 0 {
+		t.Fatal("ignored a newly recorded default", err)
+	}
+	s = y.state("list")
 	if err := y.submit(ctx, s, publicationActor, m, new(v1.DesignReceipt)); err != nil || s.mandate() == nil {
 		t.Fatal("expected project default", err)
 	}

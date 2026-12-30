@@ -31,6 +31,20 @@ func (c *Controller) resolveSubmission(
 			return invalid("a different checkout needs a new Design")
 		}
 	}
+	if err := s.checkDraftCheckout(m, a); err != nil {
+		return err
+	}
+	if m.Decision != draftDecision && s.GetCheckout().GetBranch() != "" && a.Repository == s.Checkout.Repository &&
+		(m.Repository == "." || s.Draft != nil) {
+		s.publishBranch = s.Checkout
+	}
+	if s.Generation == 0 && a.Repository != s.GetCheckout().GetRepository() {
+		s.Checkout = nil
+	}
+	return nil
+}
+
+func (s *state) checkDraftCheckout(m *v1.DesignSubmission, a *v1.AgreeRequest) error {
 	// Draft terms belong to the original checkout, even when another
 	// checkout has the same path and HEAD. Compare only resolved identities.
 	if prior := s.Draft.GetRepository(); prior != "" && prior != a.Repository {
@@ -47,13 +61,6 @@ func (c *Controller) resolveSubmission(
 		if m.Decision == draftDecision {
 			s.record.DraftCheckoutId = id
 		}
-	}
-	if m.Decision != draftDecision && s.GetCheckout().GetBranch() != "" && a.Repository == s.Checkout.Repository &&
-		(m.Repository == "." || s.Draft != nil) {
-		s.publishBranch = s.Checkout
-	}
-	if s.Generation == 0 && a.Repository != s.GetCheckout().GetRepository() {
-		s.Checkout = nil
 	}
 	return nil
 }
