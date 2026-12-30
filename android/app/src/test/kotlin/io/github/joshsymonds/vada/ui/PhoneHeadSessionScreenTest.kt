@@ -4,6 +4,7 @@ import androidx.activity.ComponentActivity
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
@@ -15,9 +16,12 @@ import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.performSemanticsAction
 import com.google.protobuf.MessageLite
 import io.github.joshsymonds.vada.api.FakeVadaServer
 import io.github.joshsymonds.vada.api.VadaClient
@@ -116,6 +120,31 @@ class PhoneHeadSessionScreenTest {
     private fun restartScreen() {
         composeRule.runOnUiThread { screenInstance.intValue++ }
         composeRule.waitForIdle()
+    }
+
+    @Test
+    fun goalUsesOnlyATitleButtonUntilOpenedAndLeavesWhenCleared() {
+        FakeVadaServer().use { server ->
+            val delta = fullDelta().toBuilder()
+            val session = delta.state.session.toBuilder()
+                .setGoalSummary("Goal · active\nCheck the parser")
+                .addGoalHistory("Started").addGoalActions("pause").addGoalActions("cancel")
+            delta.setState(delta.state.toBuilder().setSession(session))
+            serveStreams(server, streamOf(delta.build()), streamOf(fullDelta()))
+            setScreen(server)
+            awaitNewestReply()
+            composeRule.onNodeWithText("Check the parser").assertDoesNotExist()
+            composeRule.onNodeWithTag("head-goal").assert(hasAnyAncestor(hasTestTag(TITLE_TAG))).performClick()
+            composeRule.onNodeWithText("Check the parser").assertIsDisplayed()
+            composeRule.onNodeWithText("Cancel goal").assertIsDisplayed()
+            composeRule.onNodeWithText("Started").assertDoesNotExist()
+            composeRule.onNodeWithText("Recent history").performSemanticsAction(SemanticsActions.OnClick)
+            composeRule.onNodeWithText("Started").performScrollTo().assertIsDisplayed()
+            restartScreen()
+            awaitNewestReply()
+            composeRule.onNodeWithTag("head-goal").assertDoesNotExist()
+            composeRule.onNodeWithTag("goal-title").assertDoesNotExist()
+        }
     }
 
     private fun stateIs(state: String) = SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, state)

@@ -2810,9 +2810,11 @@ vada goal resume SESSION
 vada goal cancel SESSION
 ```
 
-Use the private controller socket for these commands. Web, desktop and Android show the Goal beside the conversation.
-Send `/goal set OBJECTIVE`, `/goal pause`, `/goal resume`, `/goal extend 30m` or `/goal cancel`. Recent history
-is expandable. Inspect the full record with `goal_get`. Use `--operation-id` for retries and `--revision` for conditional
+Use the private controller socket for these commands. On web, desktop and Android, select the target icon in
+the conversation header to see the objective, progress, controls and recent history. Cancelling a Goal removes
+it from the header and inbox, including after a refresh. The saved record remains available through `vada goal get SESSION`.
+Send `/goal set OBJECTIVE`, `/goal pause`, `/goal resume`, `/goal extend 30m` or `/goal cancel`.
+Inspect the full record with `goal_get`. Use `--operation-id` for retries and `--revision` for conditional
 changes. Setting the objective again amends an open Goal. Setting it after closure creates a new identity and
 retains the previous history. Explicit resume clears an owner interruption across restarts.
 

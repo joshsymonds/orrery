@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Text
@@ -36,7 +37,8 @@ import io.github.joshsymonds.vada.ui.theme.VadaTokens
  * the crit colour.
  *
  * [usage] is the conversation's list cost in nano US dollars, which the readout draws as "usage $x.xx"; null draws no
- * readout. A tap on the readout calls [onUsage]. The row draws the readout open or folded alike.
+ * readout. A tap on the readout calls [onUsage]. When [onGoal] adds another touch target, stack the percentage and
+ * cost in a single bounded column so Back, Goal and More all keep their touch areas, even with large text.
  */
 @Composable
 internal fun HeadTitleRow(
@@ -55,6 +57,7 @@ internal fun HeadTitleRow(
     onFind: () -> Unit = {},
     usage: Long? = null,
     onUsage: () -> Unit = {},
+    onGoal: (() -> Unit)? = null,
 ) {
     Column(
         modifier = Modifier
@@ -98,15 +101,18 @@ internal fun HeadTitleRow(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            BareContextMeter(context, Modifier.testTag("head-context"))
-            usage?.let { list ->
-                Text(
-                    text = "usage ${dollars(list)}",
-                    modifier = Modifier.testTag("head-usage").clickable(onClick = onUsage),
-                    color = VadaTokens.Ink.two,
-                    style = VadaTokens.Type.small,
-                    maxLines = 1,
-                )
+            if (onGoal == null) {
+                HeadReadouts(context, usage, onUsage, compact = false)
+            } else {
+                if (context != null || usage != null) {
+                    Column(
+                        Modifier.widthIn(max = VadaTokens.Size.controlTouch * 1.75f),
+                        horizontalAlignment = Alignment.End,
+                    ) {
+                        HeadReadouts(context, usage, onUsage, compact = true)
+                    }
+                }
+                RaisedIconButton(Glyph.TARGET, "Goal", onGoal, Modifier.testTag("head-goal"))
             }
             MoreMenu(open = moreOpen, onMore = onMore, onDismiss = onDismissMore, onFind = onFind) {
                 items.forEach { item ->
@@ -131,6 +137,23 @@ internal fun HeadTitleRow(
                 style = VadaTokens.Type.small,
             )
         }
+    }
+}
+
+@Composable
+private fun HeadReadouts(context: ConversationContext?, usage: Long?, onUsage: () -> Unit, compact: Boolean) {
+    BareContextMeter(context, Modifier.testTag("head-context"), compact)
+    if (usage != null) {
+        val label = "usage ${dollars(usage)}"
+        Text(
+            text = if (compact) dollars(usage) else label,
+            modifier = Modifier.testTag("head-usage").clickable(onClick = onUsage)
+                .semantics { if (compact) contentDescription = label },
+            color = VadaTokens.Ink.two,
+            style = VadaTokens.Type.small,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 
@@ -173,8 +196,8 @@ fun MoreMenu(
  * no figure.
  */
 @Composable
-internal fun BareContextMeter(context: ConversationContext?, modifier: Modifier = Modifier) {
-    val meter = bareContext(context) ?: return
+internal fun BareContextMeter(context: ConversationContext?, modifier: Modifier = Modifier, compact: Boolean = false) {
+    val meter = bareContext(context, compact) ?: return
     Text(
         text = buildAnnotatedString { withStyle(SpanStyle(color = meter.color)) { append(meter.text) } },
         modifier = modifier.semantics { contentDescription = meter.words },
@@ -195,7 +218,7 @@ private class HeadContext(val text: String, val color: Color, val words: String)
  * first limit, warn below the second and crit from there. Null when there is no figure: no context, or no tokens or
  * window.
  */
-private fun bareContext(context: ConversationContext?): HeadContext? {
+private fun bareContext(context: ConversationContext?, compact: Boolean): HeadContext? {
     if (context == null || context.tokens <= 0 || context.window <= 0) return null
     val percent = (100 * context.tokens / context.window).coerceIn(0L, 100L).toInt()
     val count = VadaTokens.Rule.Context.blocks
@@ -210,7 +233,7 @@ private fun bareContext(context: ConversationContext?): HeadContext? {
     }
     val bar = "▰".repeat(filled) + "▱".repeat(count - filled)
     val words = "context: ${tokensText(context.tokens)} of a ${tokensText(context.window)} window"
-    return HeadContext("$bar $percent%", color, words)
+    return HeadContext(if (compact) "$percent%" else "$bar $percent%", color, words)
 }
 
 /**

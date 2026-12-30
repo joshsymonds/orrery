@@ -14,6 +14,7 @@ import { Dock, type DockHandle } from "./dock";
 import { rowFacts } from "./dockfacts";
 import { FindBar, type Match } from "./find";
 import { noTrouble, type Trouble } from "./follow";
+import { Goal } from "./goal";
 import { Head, type HeadProps } from "./head";
 import { foldOf } from "./headfold";
 import type { HeldMove } from "./held";
@@ -203,7 +204,6 @@ export function ReaderColumn({
   const names = columnNames[column];
   const rowKey = row?.key ?? "";
   const goal = conversation?.state?.session;
-  const [goalIssue, setGoalIssue] = useState("");
   // section is the column's root, and reading is where the page sat when the find bar it draws last opened.
   const section = useRef<HTMLElement>(null);
   const reading = useRef<Reading | null>(null);
@@ -247,6 +247,9 @@ export function ReaderColumn({
       {row !== null && (
         <Head
           {...head(row, conversation)}
+          goal={row.kind === "session" && goal?.goalSummary && goal.id === row.id
+            ? <Goal key={row.key} session={goal} send={action => actions.send(clients, row, "/goal " + action, actions.newPromptId())} />
+            : undefined}
           row={row}
           conversation={conversation}
           title={row.label}
@@ -318,21 +321,6 @@ export function ReaderColumn({
       <div class="send" hidden={sheet !== undefined}>
         {!atNewest && shown && sheet === undefined && <JumpToLatest reader={reader} />}
         {activity}
-        {row && goal?.goalSummary && goal.id === row.id && (
-          <div class="goal-panel">
-            <details><summary>{goal.goalSummary}</summary>
-              {goal.goalHistory.map((line, index) => <div key={index}>{line}</div>)}
-            </details>
-            {goal.goalActions.map((action) => (
-              <button key={action} type="button" onClick={() => {
-                setGoalIssue("");
-                void actions.send(clients, row, "/goal " + action, actions.newPromptId())
-                  .catch((error: unknown) => setGoalIssue(String(error)));
-              }}>{action} Goal</button>
-            ))}
-            {goalIssue && <span role="alert">{goalIssue}</span>}
-          </div>
-        )}
         {dockRows(rows, row).map((entry) => (
           <div key={entry.key} class={names.reply} hidden={entry.key !== rowKey}>
             <Dock

@@ -10,11 +10,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.TextButton
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -51,12 +46,14 @@ import io.github.joshsymonds.vada.ui.theme.Move
 import io.github.joshsymonds.vada.ui.theme.VadaTokens
 import io.github.joshsymonds.vada.ui.theme.spec
 import java.io.IOException
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 private const val TAG = "SessionScreen"
 private const val RECONNECT_DELAY_MILLIS = 1_000L
@@ -270,7 +267,30 @@ internal fun SessionScreen(
     val activity = activityOf(conversation?.background.orEmpty(), held?.blocking)
     val running = sheet?.takeIf { key -> activity.any { it.key == key } }
 
-    val keys = Modifier.conversationKeys(listState, held != null && running == null && !sheetDrawn && finding == null) {
+    val goal = pane?.takeIf { it.goalSummary.isNotEmpty() }
+    var goalOpen by remember(sessionId, goal != null) { mutableStateOf(false) }
+    val onGoal: (() -> Unit)? = if (goal == null) null else { { goalOpen = true } }
+    if (goal != null) {
+        var pending by remember(sessionId) { mutableStateOf(false) }
+        var issue by remember(sessionId) { mutableStateOf<String?>(null) }
+        if (goalOpen) GoalSheet(goal, pending, issue, onAction = { action ->
+            pending = true
+            issue = null
+            scope.launch {
+                try {
+                    withContext(Dispatchers.IO) { sender.send("/goal $action") }
+                    goalOpen = false
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    issue = e.message ?: "Goal action failed"
+                } finally {
+                    pending = false
+                }
+            }
+        }, onClose = { goalOpen = false })
+    }
+    val keys = Modifier.conversationKeys(listState, held != null && running == null && !sheetDrawn && !goalOpen && finding == null) {
         endRequests++
     }
     Column(modifier = keys.fillMaxSize()) {
@@ -284,7 +304,7 @@ internal fun SessionScreen(
                     val touch = VadaTokens.Size.controlTouch
                     val budget = minOf(maxHeight / 2, maxHeight - touch * 3)
                     if (budget >= touch * 2) {
-                        ServiceHead(shown, refreshFailure?.let(::refreshFailedText), onBack, onSwitch, budget) {
+                        ServiceHead(shown, refreshFailure?.let(::refreshFailedText), onBack, onSwitch, budget, onGoal) {
                             finding = FindSession(query = "")
                         }
                     }
@@ -318,6 +338,7 @@ internal fun SessionScreen(
                         onFind = { finding = FindSession(query = "") },
                         usage = usage.readout,
                         onUsage = { usage.open = true },
+                        onGoal = onGoal,
                         presence = presence,
                         nowSeconds = nowSeconds,
                         modifier = Modifier.fillMaxWidth().background(VadaTokens.Surface.page),
@@ -402,30 +423,6 @@ internal fun SessionScreen(
                             scope.launch { sentTexts = sentTexts.filterNot { it.promptId == promptId } }
                         },
                     )
-                }
-                if (pane != null && pane.goalSummary.isNotEmpty()) {
-                    var expanded by remember(sessionId) { mutableStateOf(false) }
-                    Column(Modifier.heightIn(max = VadaTokens.Space.twentyFour * 7).verticalScroll(rememberScrollState())) {
-                        Text(pane.goalSummary)
-                        Row {
-                            TextButton(onClick = { expanded = !expanded }) { Text("History") }
-                            pane.goalActions.forEach { action ->
-                                TextButton(onClick = {
-                                    scope.launch {
-                                        try {
-                                            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                                                sender.send("/goal $action", null) { }
-                                            }
-                                        } catch (e: Exception) {
-                                            if (e is kotlinx.coroutines.CancellationException) throw e
-                                            headNote = e.message ?: "Goal action failed"
-                                        }
-                                    }
-                                }) { Text(action) }
-                            }
-                        }
-                        if (expanded) pane.goalHistory.forEach { Text(it) }
-                    }
                 }
                 Dock(
                     facts = dockFactsOf(

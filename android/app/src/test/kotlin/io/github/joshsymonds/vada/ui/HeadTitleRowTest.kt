@@ -1,10 +1,12 @@
 package io.github.joshsymonds.vada.ui
 
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -21,6 +23,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
 import io.github.joshsymonds.vada.api.ConversationContext
 import io.github.joshsymonds.vada.api.HostEntry
 import io.github.joshsymonds.vada.mainThreadAndroidComposeRule
@@ -134,6 +137,34 @@ class HeadTitleRowTest {
             assertEquals(VadaTokens.Size.controlTouch, bounds.right - bounds.left)
             assertEquals(VadaTokens.Size.controlTouch, bounds.bottom - bounds.top)
         }
+    }
+
+    @Test
+    @Config(qualifiers = "w320dp-h640dp")
+    fun goalAndMoreStayFullSizeBesideLargeTextAndBothReadouts() {
+        var opened = false
+        composeRule.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale = 1.6f)) {
+                HeadTitleRow(
+                    dir = "tidepool", title = "Tide table cache warm-up", note = "",
+                    context = ConversationContext(tokens = 99, window = 100), usage = 123_450_000_000L,
+                    onBack = {}, onGoal = { opened = true }, onMore = { moreOpen = true },
+                    moreOpen = moreOpen, onDismissMore = { moreOpen = false }, items = emptyList(),
+                )
+            }
+        }
+        val row = composeRule.onNodeWithTag("head-title").getBoundsInRoot()
+        for (tag in listOf("head-goal", "head-more")) {
+            val bounds = composeRule.onNodeWithTag(tag).getBoundsInRoot()
+            assertEquals(tag, VadaTokens.Size.controlTouch, bounds.right - bounds.left)
+            assertTrue(tag, bounds.right <= row.right)
+        }
+        val title = composeRule.onNodeWithTag("head-text").getBoundsInRoot()
+        assertTrue(title.right - title.left >= VadaTokens.Size.controlTouch)
+        composeRule.onNodeWithTag("head-goal").performClick()
+        assertTrue(opened)
+        composeRule.onNodeWithTag("head-more").performClick()
+        composeRule.onNodeWithTag("head-menu").assertExists()
     }
 
     @Test

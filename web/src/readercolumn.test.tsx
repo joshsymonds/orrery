@@ -278,3 +278,34 @@ test("ReaderColumn: a step's end reads its return through Steps.Result, and a he
     assert.deepEqual(calls, [{ path: "/vada.v1.Steps/Result", body: { id: "s1" } }]);
   });
 });
+
+test("Goals open from the title, leave the composer clear and disappear with the goal", async () => {
+  const session = row({ key: "s", kind: "session" });
+  const state = create(ConversationStateSchema, { context: { tokens: 32000n, window: 64000n }, session: {
+    id: session.id, goalSummary: "Goal · active\nCheck the parser", goalActions: ["pause", "cancel"], goalHistory: ["Started"],
+  } });
+  const props = columnProps({
+    column: "cursor", row: session, rows: [session], conversation: conversation({ state }), narrow: true,
+    head: () => ({ ...bareHead, showStrip: true, usage: <button class="usage-readout">$123.50</button> }),
+  });
+  await withColumn(props, async section => {
+    const readouts = section.querySelector(".title-row .acts > .goal-readouts");
+    assert.equal(readouts?.querySelector(".ctx .pct")?.textContent, "50%");
+    assert.equal(readouts?.querySelector(".usage-readout")?.textContent, "$123.50");
+    assert.ok(section.querySelector(".title-row .acts > .btn.more"));
+    const button = section.querySelector<HTMLButtonElement>(".title-row .goal");
+    assert.ok(button);
+    assert.equal(section.querySelector(".send")?.textContent?.includes("Check the parser"), false);
+    assertNone(document.querySelector("dialog"));
+    await act(() => button.click());
+    const dialog = document.querySelector("dialog");
+    assert.ok(dialog?.open);
+    assert.match(dialog.textContent ?? "", /Check the parser/);
+    assert.match(dialog.textContent ?? "", /Cancel goal/);
+    assert.equal(dialog.querySelector("details")?.open, false);
+    const cleared = create(ConversationStateSchema, { session: { id: session.id } });
+    await act(() => render(<ReaderColumn {...props} conversation={conversation({ state: cleared })} />, section.parentElement!));
+    assertNone(section.querySelector(".goal"));
+    assertNone(document.querySelector("dialog"));
+  });
+});

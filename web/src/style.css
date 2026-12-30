@@ -1717,15 +1717,40 @@ button.link { min-height: 0; padding: 0; border: 0; border-radius: 0; background
   .glyph[data-state="working"] .arc, .glyph[data-state="interrupting"] { animation: none; }
 }
 
-.goal-panel {
-  max-height: 24vh;
-  overflow: auto;
-  overflow-wrap: anywhere;
-  padding: var(--vada-space-4) var(--vada-space-8);
-  font: var(--vada-type-small);
+/* A pinned reader can be as narrow as a phone inside a wide window. */
+.goal-readouts { display: contents; }
+@container head (width < 900px) {
+  .title-row .goal-readouts { display: flex; flex-direction: column; align-items: end; }
+  .title-row .goal-readouts .ctx .blocks, .title-row .goal-readouts .ctx .used, .title-row .goal-readouts .usage-readout-name { display: none; }
+  .title-row .goal-readouts .usage-readout { padding: 0; }
+  @media (min-width: 760px) {
+    .title-row .line1:has(.goal) .crumbs { flex-direction: column; align-items: start; gap: 0; }
+    .title-row .line1:has(.goal) .crumb { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+    .title-row .line1:has(.goal) .sep { display: none; }
+    .title-row .goal ~ .btn { width: var(--vada-size-control-desk); padding: 0; }
+    .title-row .goal ~ .btn > span { display: none; }
+  }
 }
-.goal-panel summary { cursor: pointer; }
-.goal-panel button { margin: var(--vada-space-4) var(--vada-space-8) 0 0; padding: var(--vada-space-4) var(--vada-space-8); }
+.title-row .btn.goal { color: var(--vada-role-primary); }
+.goal-details {
+  width: min(52ch, calc(100vw - var(--vada-space-32))); max-height: 80dvh;
+  margin: auto; padding: var(--vada-space-16); border: 0; border-radius: var(--vada-radius-3);
+  background: var(--vada-surface-overlay); color: var(--vada-ink-1); font: var(--vada-type-body);
+  box-shadow: inset 0 0 0 var(--vada-size-hairline) var(--vada-line-firm), var(--vada-elevation-overlay);
+  overflow-wrap: anywhere;
+}
+.goal-details[open] { display: flex; flex-direction: column; gap: var(--vada-space-12); }
+.goal-details::backdrop { background: var(--vada-scrim); }
+.goal-heading, .goal-actions { display: flex; align-items: center; gap: var(--vada-space-8); }
+.goal-heading > .icon { color: var(--vada-role-primary); }
+.goal-heading b { flex: 1; }
+.goal-body { overflow: auto; }
+.goal-body p { margin: 0; white-space: pre-wrap; }
+.goal-body details { margin-top: var(--vada-space-16); font: var(--vada-type-small); color: var(--vada-ink-2); }
+.goal-body summary { cursor: pointer; }
+.goal-body details div { padding-block: var(--vada-space-8); border-bottom: var(--vada-size-hairline) solid var(--vada-line-soft); }
+.goal-actions { flex-wrap: wrap; justify-content: flex-end; }
+.goal-actions .btn:last-child, .goal-details [role="alert"] { color: var(--vada-role-bad); }
 
 /* A scheduled job's line on the project page, and what it unfolds to: its facts, its saved prompt, the conversations it
    started and its controls. */

@@ -156,6 +156,7 @@ internal fun ServiceHead(
     back: () -> Unit,
     switch: (String) -> Unit,
     budget: Dp,
+    onGoal: (() -> Unit)?,
     find: () -> Unit,
 ) {
     val fleet = pane.serviceRole == "scheduler"
@@ -175,6 +176,7 @@ internal fun ServiceHead(
                 Text(if (fleet) "Scheduler" else "Shipper", style = T.Type.body, fontWeight = FontWeight.Bold,
                     color = if (fleet) T.Role.engine else T.Role.primary)
             }
+            if (onGoal != null) IconButton(Glyph.TARGET, "Goal", onGoal, Modifier.testTag("head-goal"))
             IconButton(Glyph.SEARCH, "Find in conversation", find)
         }
         Row(verticalAlignment = Alignment.CenterVertically) {

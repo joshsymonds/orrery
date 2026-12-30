@@ -18,22 +18,20 @@ func showGoal(row *v1.HeadlessSession, data []byte, now time.Time, detail bool) 
 		row.GoalSummary = "Goal unavailable"
 		return
 	}
+	// A cancellation stays in the saved record, but leaves both the inbox and the live reader.
+	if g.Status == "cancelled" {
+		return
+	}
 	g.Expire(now)
-	summary := fmt.Sprintf("Goal · %s · %.200s", g.Status, g.Objective)
-	if g.Open() && !g.Until.IsZero() {
-		summary += " · " + g.Until.Sub(now).Round(time.Second).String() + " left"
-	}
-	if g.TokenBudget > 0 {
-		summary += fmt.Sprintf(" · %d tokens left", max(0, g.TokenBudget-g.Allocated-g.Tokens))
-	}
-	if g.Incomplete {
-		summary += " · usage incomplete"
-	}
-	row.GoalSummary = summary
+	row.GoalSummary = goalSummary(&g, now, detail)
 	if !detail {
 		return
 	}
-	row.GoalSummary += fmt.Sprintf(" · %d continuations · %.180s · %.180s", g.Continuations, g.Reason, g.Progress)
+	for _, note := range []string{g.Reason, g.Progress} {
+		if note != "" {
+			row.GoalSummary += fmt.Sprintf("\n%.180s", note)
+		}
+	}
 	switch g.Status {
 	case "active", "waiting":
 		row.GoalActions = []string{"pause", "cancel"}
@@ -54,4 +52,26 @@ func showGoal(row *v1.HeadlessSession, data []byte, now time.Time, detail bool) 
 			),
 		)
 	}
+}
+
+func goalSummary(g *goal.State, now time.Time, detail bool) string {
+	title := "Goal · " + g.Status
+	summary := fmt.Sprintf("%s · %.200s", title, g.Objective)
+	if detail {
+		// The first line titles the detail view. The rest is scrollable text.
+		summary = fmt.Sprintf("%s\n%.200s\n\n%d continuation", title, g.Objective, g.Continuations)
+		if g.Continuations != 1 {
+			summary += "s"
+		}
+	}
+	if g.Open() && !g.Until.IsZero() {
+		summary += " · " + g.Until.Sub(now).Round(time.Second).String() + " left"
+	}
+	if g.TokenBudget > 0 {
+		summary += fmt.Sprintf(" · %d tokens left", max(0, g.TokenBudget-g.Allocated-g.Tokens))
+	}
+	if g.Incomplete {
+		summary += " · usage incomplete"
+	}
+	return summary
 }

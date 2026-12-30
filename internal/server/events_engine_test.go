@@ -419,6 +419,24 @@ func TestWatchGoalEstablishment(t *testing.T) {
 			if changed.GetGoalRevision() != "1" || changed.GetGoalLaunch() != strconv.FormatBool(tc.launch) {
 				t.Fatalf("goal event: %v", changed)
 			}
+
+			applyEngineOpsAt(t, s, time.Now().Unix(), store.GoalWrite{
+				ID: eventEngine, Version: 2,
+				Data: []byte(`{"status":"cancelled","objective":"finish the task","history":[{"status":"active"}]}`),
+			})
+			session := stream.nextDelta(t).GetState().GetSession()
+			if session.GetId() != eventEngine || session.GetGoalSummary() != "" ||
+				len(session.GetGoalActions()) != 0 || len(session.GetGoalHistory()) != 0 {
+				t.Fatalf("conversation after cancellation: %v", session)
+			}
+			list, err := client.ListHeadless(t.Context(), connect.NewRequest(&vadav1.ListHeadlessRequest{}))
+			if err != nil || len(list.Msg.GetSessions()) != 1 || list.Msg.GetSessions()[0].GetGoalSummary() != "" {
+				t.Fatalf("inbox after cancellation: %v, %v", list, err)
+			}
+			data, err := s.Goal(t.Context(), eventEngine)
+			if err != nil || !strings.Contains(string(data), "cancelled") {
+				t.Fatalf("saved cancellation: %s, %v", data, err)
+			}
 		})
 	}
 }

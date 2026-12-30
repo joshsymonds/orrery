@@ -42,6 +42,7 @@ export interface HeadProps {
   // usage is the conversation's usage readout, drawn in the title row after the context meter's place and before Find, open
   // or folded, whether or not the meters are shown. Absent, the title row draws none.
   usage?: JSX.Element;
+  goal?: JSX.Element;
   // entry is the band's host as the status lists it, and now the page's clock: the band's label says when that host was
   // last heard, offline once the page judges it so, and a band of an offline host draws no meters. Absent, the label names
   // the host alone.
@@ -96,6 +97,7 @@ export function Head({
   menu,
   sheetMove,
   usage,
+  goal,
   entry,
   now,
 }: HeadProps): JSX.Element {
@@ -170,6 +172,7 @@ export function Head({
   // layout draws it bare.
   const context = conversation?.state?.context;
   const figure = showStrip && context !== undefined ? contextFigure(context) : null;
+  const meter = context && figure ? <ContextMeter context={context} figure={figure} /> : null;
   const more = <>
     <button
       type="button"
@@ -209,8 +212,9 @@ export function Head({
         {band}
         {reason && <span class="dt-placement">{machine && `${machine} · `}{reason}</span>}
         {unreachable && <span class="dt-offline">Offline</span>}
-        {context && figure && <ContextMeter context={context} figure={figure} />}
+        {meter}
         {usage}
+        {goal}
         <div class="acts" ref={actions}>{more}</div>
       </header>
       {note && <p class="page-note" role="alert">{note}</p>}
@@ -230,8 +234,10 @@ export function Head({
         state={unreachable ? "offline" : undefined}
         glyph={unreachable ? "unreachable" : undefined}
       >
-        {context !== undefined && figure !== null && <ContextMeter context={context} figure={figure} />}
-        {usage}
+        {goal && (meter || usage)
+          ? <div class="goal-readouts">{meter}{usage}</div>
+          : <>{meter}{usage}</>}
+        {goal}
         <button type="button" class="btn find" aria-label="Find in this conversation" title="Find in this conversation" onClick={() => onFind()}>
           <Icon name="search" />
           <span>Find</span>
