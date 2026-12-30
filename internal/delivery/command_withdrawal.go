@@ -9,6 +9,8 @@ import (
 	"github.com/joshsymonds/vada/internal/holder"
 )
 
+const cancelledBeforeAcceptance = "Cancelled before acceptance"
+
 // The scheduled worker and the node decide under the same lock. A durable
 // launch wins over a later revocation, even if its reply was lost.
 func recordLaunch(ctx context.Context, dir string, at int64) error {

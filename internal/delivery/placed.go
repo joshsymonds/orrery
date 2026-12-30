@@ -136,17 +136,24 @@ func (c *Controller) watchNode(ctx context.Context, dir string, j *job, target c
 }
 
 func (c *Controller) followDirect(ctx context.Context, dir string, j *job, target commandTarget) (*receipt, error) {
+	if err := c.withdrawRevoked(ctx, j, target); err != nil {
+		return nil, err
+	}
+	return target.follow(ctx, dir, j.Attempt.Execution, j.Prepare)
+}
+
+func (c *Controller) withdrawRevoked(ctx context.Context, j *job, target commandTarget) error {
 	id := j.Attempt.Execution
 	if refusal, err := c.transferAuthority(ctx, j); err != nil {
-		return nil, err
+		return err
 	} else if refusal != nil {
 		// A lost wait reply may hide a running command. Only the worker
 		// can decide whether withdrawal still applies.
 		if _, err = target.send(ctx, &fleet.CommandWork{Operation: withdrawCommand, Execution: id}); err != nil {
-			return nil, fmt.Errorf("withdraw direct dispatch: %w", err)
+			return fmt.Errorf("withdraw direct dispatch: %w", err)
 		}
 	}
-	return target.follow(ctx, dir, id, j.Prepare)
+	return nil
 }
 
 func (j *job) savedNodeReceipt(dir string) (*receipt, error) {
@@ -296,16 +303,10 @@ func (c *Controller) stageInputs(
 	}
 	sent := false
 	err := c.withTransfer(ctx, j, func() error {
-		work := &fleet.CommandWork{
-			Operation:  stageCommand,
-			Execution:  j.Attempt.Execution,
-			Request:    encodeJob(j),
-			Directory:  j.Dir,
-			Repository: j.Repo,
-		}
-		sent = true
-		_, failure := target.send(ctx, work)
-		return errors.Join(failure)
+		return c.stageJob(ctx, j, target, func() error {
+			sent = true
+			return nil
+		})
 	})
 	if err != nil {
 		if !sent {
@@ -314,6 +315,25 @@ func (c *Controller) stageInputs(
 		return nil, fmt.Errorf("stage command: %w", err)
 	}
 	return nil, mark(dir, "staged")
+}
+
+// Record an offer only once the inputs may actually leave the controller.
+// Scheduled transfers already hold a pinned connection and a ledger ticket.
+func (c *Controller) stageJob(ctx context.Context, j *job, target commandTarget, offer func() error) error {
+	send := func(ctx context.Context) error {
+		if err := offer(); err != nil {
+			return err
+		}
+		_, err := target.send(ctx, &fleet.CommandWork{
+			Operation: stageCommand, Execution: j.Attempt.Execution, Request: encodeJob(j),
+			Directory: j.Dir, Repository: j.Repo,
+		})
+		return errors.Join(err)
+	}
+	if j.Source == nil && j.Profile.private() {
+		return c.withPrivateTarget(ctx, j, target, send)
+	}
+	return send(ctx)
 }
 
 func (c *Controller) transfer(ctx context.Context, j *job, target commandTarget, work string) error {

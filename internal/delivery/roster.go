@@ -368,9 +368,13 @@ func (c *Controller) prepareEnrollment(ctx context.Context, r roster, h *v1.Flee
 	return nil
 }
 
+func (m enrolled) membership() string {
+	return digestOf([]string{m.Target.Root, m.Rule, m.Instance})
+}
+
 func (p *fleetChange) host(h *v1.FleetHost) fleet.Host {
 	host := ledgerHost(h, p.Enroll.Target)
-	host.Membership = digestOf([]string{p.Enroll.Target.Root, p.Enroll.Rule, p.Enroll.Instance})
+	host.Membership = p.Enroll.membership()
 	if h.StorageMib == 0 {
 		// Use the enrollment limit for setup. Each observation bounds it by current disk space.
 		host.SetupOnly = true

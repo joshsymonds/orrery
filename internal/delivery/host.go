@@ -430,7 +430,7 @@ func (c *Controller) probe(ctx context.Context, dir, execution string) (*receipt
 		return lost, nil
 	}
 	if exists(dir, "cancel") {
-		return lostReceipt("Cancelled before acceptance"), nil
+		return lostReceipt(cancelledBeforeAcceptance), nil
 	}
 	// Each launcher can die before exec. Only the worker accepts the command.
 	// One reconnect is safe while the original lease and acceptance are both absent.

@@ -81,8 +81,10 @@ a machine that has left the fleet. Host-only edits preserve automatic discovery 
 scheduling from later agreed checkouts.
 
 An owner's project restriction on where private inputs may go also applies to direct commands.
-The chosen machine still needs the existing grants. Vada rechecks before sending inputs and
-before starting staged work, including after reconnect. A revocation prevents new launches.
+This includes guarded rollout actions and their readbacks. The chosen machine still needs the
+existing grants. Vada verifies the enrolled machine on the same connection that carries the
+bindings. It rechecks the restriction before sending inputs and before starting staged work,
+including after reconnect. A revocation prevents new launches.
 Use an explicit stop to end a running command. If an older node cannot distinguish withdrawal
 from a stop, the controller waits for reconciliation with an updated node.
 

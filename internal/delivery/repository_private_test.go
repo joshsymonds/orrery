@@ -22,15 +22,30 @@ func TestRepositoryPrivateOnboarding(t *testing.T) {
 	f := newCaptureFixture(t)
 	ctx := t.Context()
 	var transfers atomic.Int32
+	var replaced atomic.Bool
 	run := func(ctx context.Context, root, scope string, q *wire.CommandWork) (*wire.CommandAnswer, error) {
 		if q.GetRequest().GetProfile().GetValues()["EXAMPLE_VALUE"] != "" {
 			transfers.Add(1)
 		}
-		return idleNode(ctx, root, scope, q)
+		answer, err := idleNode(ctx, root, scope, q)
+		if answer.GetSample() != nil && replaced.Load() {
+			answer.Sample.Root = "replacement"
+		}
+		return answer, err
 	}
 	f.scheduledHost(t, fleettest.Options{RunCommand: run},
 		&v1.FleetHost{Name: "builder", Cpus: 4, MemoryMib: 8192},
 		&v1.FleetHost{Name: "workstation", Cpus: 4, MemoryMib: 8192})
+	// The predecessor retained the enrolled root in the roster but had
+	// no membership digest in the scheduling ledger.
+	for _, status := range schedulerSnapshot(t, f.Controller).Hosts {
+		if status.Host.ID == "workstation" {
+			status.Host.Membership = ""
+			if err := f.ledger.SetHost(ctx, status.Host); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
 	s := f.state(t)
 	recipe := s.Environment.Recipe
 	recipe.CommandHosts = []string{"builder", "workstation"}
@@ -46,21 +61,21 @@ func TestRepositoryPrivateOnboarding(t *testing.T) {
 	if err := f.save(ctx, s); err != nil {
 		t.Fatal(err)
 	}
-	direct := func(id, host string, allow bool) {
+	direct := func(id, host, refusal string) {
 		t.Helper()
 		before := transfers.Load()
 		o, err := f.capture(ctx, f.Controller, engineer, id, &v1.Capture{
 			Host: host, Argv: []string{"sh", "-ec", `test -n "$EXAMPLE_VALUE"`},
 		})
-		if allow {
+		if refusal == "" {
 			if err != nil || o == nil || o.ExitCode == nil || o.GetExitCode() != 0 || transfers.Load() == before {
 				t.Fatalf("expected private command on %s: %v %v", host, o, err)
 			}
-		} else if err == nil || !strings.Contains(strings.ToLower(err.Error()), "private") || transfers.Load() != before {
+		} else if err == nil || !strings.Contains(err.Error(), refusal) || transfers.Load() != before {
 			t.Errorf("expected private inputs withheld from %s: %v %v", host, o, err)
 		}
 	}
-	direct("prior", "builder", true)
+	direct("prior", "builder", "")
 	const words = "Prefer workstation for this project. Keep private inputs there. Deliver to west by default."
 	const preference = `{"action":"prefer","host":"workstation","privateOnly":true,"intent":`
 	f.Scheduler = scriptedScheduling(preference + stringQuoted(words) + `}`)
@@ -92,8 +107,11 @@ func TestRepositoryPrivateOnboarding(t *testing.T) {
 			t.Errorf("missing or contradictory private input scope: %s", view)
 		}
 	}
-	direct("restricted", "builder", false)
-	direct("permitted", "workstation", true)
+	direct("restricted", "builder", "restricted private inputs")
+	replaced.Store(true)
+	direct("replaced", "workstation", "not the enrolled target")
+	replaced.Store(false)
+	direct("permitted", "workstation", "")
 	project := projectOf(s.Environment)
 	checkPrivatePlacement(t, f.Controller, project, sourceKey(s.Environment))
 	defaults, err := f.readRepository(ctx, project)

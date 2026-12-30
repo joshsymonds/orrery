@@ -34,7 +34,7 @@ func (c *Controller) dispatchAuthority(ctx context.Context, s *state, a *v1.Comm
 		r.Limit = r.Missing
 		return r
 	}
-	if len(p.Files)+len(p.Values) != 0 {
+	if p.private() {
 		if !c.currentBindings(p.Public) {
 			return lostReceipt("Dispatch withheld. Private inputs changed. Start from the current environment.")
 		}
@@ -56,6 +56,9 @@ func (c *Controller) dispatchAuthority(ctx context.Context, s *state, a *v1.Comm
 // workspace, sending bindings and starting a staged job, even on reconnect.
 // Scheduled transfers have their own grant and reservation fences.
 func (c *Controller) transferAuthority(ctx context.Context, j *job) (*receipt, error) {
+	if j.Attempt.Origin == operationOrigin {
+		return c.operationRefusal(ctx, j), nil
+	}
 	if j.Source != nil || j.Design == "" {
 		return nil, nil //nolint:nilnil // No additional direct grant to check.
 	}
@@ -64,4 +67,12 @@ func (c *Controller) transferAuthority(ctx context.Context, j *job) (*receipt, e
 		return nil, err
 	}
 	return c.dispatchAuthority(ctx, s, j.Attempt), nil
+}
+
+// Guarded operations carry a frozen binding instead of a Design command grant.
+func (c *Controller) operationRefusal(ctx context.Context, j *job) *receipt {
+	if _, err := c.nodeProfile(ctx, j); err != nil {
+		return lostReceipt("Dispatch withheld. " + err.Error())
+	}
+	return nil
 }

@@ -68,7 +68,7 @@ func (c *Controller) pinTarget(
 	}
 	bound, cancel, err := remote.PinTake(ctx)
 	if err != nil {
-		return nil, nil, fmt.Errorf("pin scheduled host: %w", err)
+		return nil, nil, fmt.Errorf("pin command host: %w", err)
 	}
 	return bound, cancel, nil
 }
@@ -759,6 +759,14 @@ func (c *Controller) verifyTarget(
 	if want.Root == "" || want.Root != member.Target.Root || want.Platform != member.Target.Platform {
 		return transport.ErrTarget
 	}
+	boot, err := target.identity(ctx, want, root)
+	if err != nil {
+		return err
+	}
+	return c.verifyStart(ctx, member, want, boot, start)
+}
+
+func (target commandTarget) identity(ctx context.Context, want transport.Target, root string) (string, error) {
 	contact, cancel := context.WithTimeout(ctx, contactLimit)
 	defer cancel()
 	answer, err := target.send(
@@ -766,13 +774,14 @@ func (c *Controller) verifyTarget(
 		&wire.CommandWork{Operation: sampleCommand, Execution: rand.Text(), Directory: identityOnly},
 	)
 	if err != nil {
-		return fmt.Errorf("verify scheduled target: %w", err)
+		return "", fmt.Errorf("verify command target: %w", err)
 	}
 	s := answer.GetSample()
-	if s.GetRoot() != want.Root || s.Platform != want.Platform || s.Boot == "" || root != "" && answer.Root != root {
-		return transport.ErrTarget
+	if want.Root == "" || s.GetRoot() != want.Root || s.Platform != want.Platform ||
+		s.Boot == "" || root != "" && answer.Root != root {
+		return "", transport.ErrTarget
 	}
-	return c.verifyStart(ctx, member, want, s.Boot, start)
+	return s.Boot, nil
 }
 
 func (c *Controller) verifyStart(
