@@ -141,7 +141,7 @@ export function Starter({
               onClick={() => setEditing(true)} onBlur={() => setEditing(false)}
               onInput={event => { setEditing(true); setDirectory(event.currentTarget.value); setActive(-1); }}
               onKeyDown={event => {
-                if (event.isComposing) return;
+                if (event.isComposing || event.keyCode === 229 || event.defaultPrevented) return;
                 if (options.length && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
                   event.preventDefault();
                   const next = event.key === "ArrowDown" ? (highlight + 1) % options.length :
@@ -191,7 +191,8 @@ export function Starter({
             onBlur={event => field?.select(event.currentTarget)}
             disabled={starting} onInput={event => edit({ prompt: event.currentTarget.value })}
             onKeyDown={event => {
-              if (event.key === "Enter" && !event.isComposing && !event.shiftKey) {
+              if (event.key === "Enter" && !event.isComposing && event.keyCode !== 229 &&
+                  !event.defaultPrevented && !event.shiftKey) {
                 event.preventDefault();
                 start();
               }
@@ -207,8 +208,8 @@ export function Starter({
                 value={harness}
                 onChange={(event) => {
                   const next = event.currentTarget.value;
-                  const clear = field || (next !== "codex" && model.trim() === solDaybreak);
-                  edit({ harness: next, model: clear ? "" : model });
+                  if (field) edit({ harness: next });
+                  else edit({ harness: next, model: next !== "codex" && model.trim() === solDaybreak ? "" : model });
                 }}
               >
                 <option value="">Default</option>

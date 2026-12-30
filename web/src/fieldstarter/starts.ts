@@ -5,10 +5,19 @@ import type { StarterSetup as Setup } from "../starter";
 
 export type Square = { x: number; y: number };
 export type Project = { project: string; name: string };
+export type Destination = Project & { dir: string; repositoryId: string };
 export type Checkout = Project & { host: string; dir: string };
 export type DraftEdit = Partial<Setup & { native: boolean; square: Square; off: boolean; acceptedProject: string }>;
 
-export type FieldStart = Project & Setup & { id: string; key: string; square?: Square };
+export type FieldStart = Project & Setup & {
+  id: string; key: string; square?: Square;
+  // Older saved starts can still be confirmed by id, but lack admission details.
+  expectedRepositoryId?: string; exactModel?: boolean;
+};
+export function canRetry(start: FieldStart) {
+  return !!start.expectedRepositoryId && start.dir.startsWith("/") &&
+    start.exactModel === !!(start.model && start.harness);
+}
 export type Confirmed = (original: FieldStart, edited: boolean) => void;
 export type FieldDraft = Project & Setup & {
   origin: Checkout;
@@ -27,41 +36,65 @@ export type FieldDraft = Project & Setup & {
 export class FieldStarts {
   private drafts = new Map<string, FieldDraft>();
   private sending = new Set<string>();
-  private readonly storageKey: string;
+  private readonly prefix: string;
   private active = true;
-  private writable = true;
-  storageError = "";
+  private unsaved = new Set<string>();
+  private storage?: Storage;
 
   constructor(
     private clients: Clients, scope: string, private confirmed: Confirmed, private changed: () => void,
+    storage?: Storage,
   ) {
-    this.storageKey = "vada.field.starts.v1." + scope;
+    this.prefix = "vada.field.starts.v2." + JSON.stringify(scope) + ".";
     try {
-      const saved = window.localStorage.getItem(this.storageKey);
-      if (saved) {
-        const entries: [string, FieldDraft][] = JSON.parse(saved);
-        for (const [key, draft] of entries) {
+      const store = storage ?? window.localStorage;
+      const drafts = new Map<string, FieldDraft>();
+      const legacy = "vada.field.starts.v1." + scope;
+      const saved = store.getItem(legacy);
+      if (saved !== null) {
+        for (const [key, draft] of JSON.parse(saved)) {
           if (typeof key !== "string" || !validDraft(key, draft)) throw new Error("Invalid draft");
+          drafts.set(key, draft);
         }
-        this.drafts = new Map(entries);
       }
+      for (let i = 0; i < store.length; i++) {
+        const item = store.key(i);
+        if (!item?.startsWith(this.prefix)) continue;
+        const key = item.slice(this.prefix.length);
+        const draft = JSON.parse(store.getItem(item)!);
+        if (!validDraft(key, draft)) throw new Error("Invalid draft");
+        drafts.set(key, draft);
+      }
+      // Never remove an older pending receipt until its replacement is durable.
+      if (saved !== null) {
+        for (const [key, draft] of drafts) store.setItem(this.prefix + key, JSON.stringify(draft));
+        store.removeItem(legacy);
+      }
+      this.drafts = drafts;
+      this.storage = store;
     } catch {
-      this.writable = false;
-      this.storageError = "Could not load saved starts. Check browser storage and reload before starting.";
+      // Leave unreadable data intact, including any pending start identities.
     }
   }
 
-  private save(): boolean {
-    if (this.writable) {
+  storageError(key: string) {
+    if (!this.storage) return "Could not load saved starts. Check browser storage and reload before starting.";
+    return this.unsaved.has(key) ? "Could not save this draft. Check browser storage before starting." : "";
+  }
+
+  private save(key: string): boolean {
+    if (this.storage) {
       try {
-        window.localStorage.setItem(this.storageKey, JSON.stringify([...this.drafts]));
-        this.storageError = "";
+        const draft = this.get(key);
+        if (draft) this.storage.setItem(this.prefix + key, JSON.stringify(draft));
+        else this.storage.removeItem(this.prefix + key);
+        this.unsaved.delete(key);
       } catch {
-        this.storageError = "Could not save this draft. Check browser storage before starting.";
+        this.unsaved.add(key);
       }
     }
     this.changed();
-    return !this.storageError;
+    return !this.storageError(key);
   }
 
   get(key: string) {
@@ -80,7 +113,7 @@ export class FieldStarts {
       prompt: "", harness: "", model: "", native: false, square, off: !square,
     };
     this.drafts.set(key, draft);
-    this.save();
+    this.save(key);
     return draft;
   }
 
@@ -90,7 +123,7 @@ export class FieldStarts {
     const next = { ...draft, ...patch, edited: !!draft.pending, error: undefined };
     if (next.host !== draft.host || next.dir !== draft.dir) next.acceptedProject = undefined;
     this.drafts.set(key, next);
-    this.save();
+    this.save(key);
   }
 
   select(key: string, box: HTMLTextAreaElement) {
@@ -99,7 +132,7 @@ export class FieldStarts {
         (draft.selection?.[0] === box.selectionStart && draft.selection[1] === box.selectionEnd)) return;
     // Selecting text is not an edit to the submitted question.
     draft.selection = [box.selectionStart,box.selectionEnd];
-    this.save();
+    this.save(key);
   }
 
   place(key: string, square: Square) {
@@ -110,18 +143,20 @@ export class FieldStarts {
     return this.sending.has(id);
   }
 
-  submit(key: string, draft: FieldDraft, destination: Project) {
-    if (draft.pending || draft !== this.get(key)) return;
-    const { host, dir, prompt, harness, model, project, off, square } = draft;
+  submit(key: string, draft: FieldDraft, destination: Destination) {
+    if (!this.active || draft.pending || draft !== this.get(key)) return;
+    const { host, prompt, harness, project, off, square } = draft;
+    const model = draft.model.trim();
     if (destination.project !== project && destination.project !== draft.acceptedProject) return;
     const pending: FieldStart = {
       key, id: newStartId(), project: destination.project, name: destination.name,
-      host, dir, prompt, harness, model: model.trim(),
+      host, dir: destination.dir, expectedRepositoryId: destination.repositoryId,
+      prompt, harness, model, exactModel: !!(model && harness),
       square: project === destination.project && !off && square ? { ...square } : undefined,
     };
     this.drafts.set(key, { ...draft, pending, edited: false, error: undefined });
     // The only way to recover a lost reply after reload is this exact snapshot.
-    if (!this.save()) {
+    if (!this.save(key)) {
       this.drafts.set(key, draft);
       return;
     }
@@ -130,11 +165,12 @@ export class FieldStarts {
 
   retry(key: string) {
     const original = this.get(key)?.pending;
-    if (!original || this.busy(original.id)) return;
-    const { id, host, dir, prompt, harness, model } = original;
+    if (!this.active || !original || !canRetry(original) || this.busy(original.id)) return;
+    const { id, host, dir, prompt, harness, model, expectedRepositoryId, exactModel } = original;
+    const overrides = { harness, model, expectedRepositoryId, exactModel };
     this.sending.add(id);
     this.changed();
-    void start(this.clients, dir, prompt, id, host, { harness, model }).then(reply => {
+    void start(this.clients, dir, prompt, id, host, overrides).then(reply => {
       this.sending.delete(id);
       if (reply === id) this.finish(original);
       else this.failed(original, new Error("Unexpected start id"));
@@ -153,7 +189,7 @@ export class FieldStarts {
         ...draft, pending: undefined, edited: false,
         error: `Could not start on ${original.host}. ${result.message}`,
       });
-      this.save();
+      this.save(original.key);
     } else {
       // A network error or an unexpected id cannot release this id for edits.
       this.changed();
@@ -172,7 +208,7 @@ export class FieldStarts {
     if (!this.active || draft?.pending !== original) return;
     if (draft.edited) this.drafts.set(original.key, { ...draft, pending: undefined, edited: false });
     else this.drafts.delete(original.key);
-    this.save();
+    this.save(original.key);
     this.confirmed(original, !!draft.edited);
   }
 
@@ -194,12 +230,12 @@ function validDraft(key: string, draft: FieldDraft) {
 
 // Mount once above the tab switch. Scope must include the principal, server and
 // workspace window. A remount loads pending attempts without sending anything.
-export function useFieldStarts(clients: Clients, scope: string, onConfirmed: Confirmed): FieldStarts {
+export function useFieldStarts(clients: Clients, scope: string, onConfirmed: Confirmed, storage?: Storage): FieldStarts {
   const callback = useRef(onConfirmed);
   callback.current = onConfirmed;
   const [, redraw] = useState(0);
   const starts = useMemo(() => new FieldStarts(clients, scope,
-    (original, edited) => callback.current(original, edited), () => redraw(n => n + 1)), [clients, scope]);
+    (original, edited) => callback.current(original, edited), () => redraw(n => n + 1), storage), [clients, scope, storage]);
   useLayoutEffect(() => starts.attach(), [starts]);
   return starts;
 }

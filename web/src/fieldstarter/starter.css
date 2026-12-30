@@ -1,6 +1,7 @@
 /* The containing workspace ends above the tab strip, including while the
-   keyboard is open. Keep the location and submit row outside the form scroll. */
+   keyboard is open. Keep location and submit pinned while space permits. */
 .field-starter {
+  container-type: size;
   --wash: color-mix(in srgb, var(--v-accent) 9%, var(--v-raised));
   position: absolute;
   inset: 0;
@@ -74,7 +75,8 @@
 }
 .field-starter .start-body { padding: 18px 22px; min-height: 0; display: flex; flex-direction: column; }
 .field-starter :is(.starter-place, .starter-engine) { gap: 14px; }
-.field-starter .starter-place { overflow: auto; overscroll-behavior: contain; padding: 4px; margin: -4px; }
+/* Leave room for the prompt even when wrapped notices push the footer down. */
+.field-starter .starter-place { overflow: auto; min-height: 96px; padding: 4px; margin: -4px; }
 .field-starter .starter-engine { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); }
 .field-starter .starter-engine :is(.native-id, .inote) { grid-column: 1/-1; }
 .field-starter .starter-place .form-row { gap: 5px; }
@@ -189,6 +191,9 @@
 }
 @media (max-height: 450px) {
   .field-starter { padding: 0; }
+}
+/* A keyboard can shorten the workspace without resizing the layout viewport. */
+@container (max-height: 450px) {
   .field-starter .start-body { display: block; min-height: auto; }
   .field-starter .starter-place { overflow: visible; }
 }

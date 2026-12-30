@@ -13,7 +13,7 @@ function Question({placed = false, sheet = false}) {
   return <div class="field-workspace" style={{position:"relative",height:"80vh"}}>
     <View starts={starts} draftKey={key} clients={clients} hosts={["dock"]} sheet={sheet}
       useCatalog={(_, host) => ({host,loading:false,failed:false,groups:[]})}
-      resolve={async () => ({name:"Client",project:"client"})}
+      resolve={async (_, dir) => ({name:"Client",project:"client",dir,repositoryId:"client"})}
       onPick={() => starts.place(key,{x:30,y:30})} onClose={() => {}} />
   </div>;
 }
