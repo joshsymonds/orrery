@@ -8,6 +8,7 @@ import type { Square } from "./types";
 type Pointer = JSX.TargetedPointerEvent<HTMLDivElement>;
 interface Gesture {
   pointer: number;
+  button: HTMLButtonElement | null;
   rect: DOMRect;
   start: Square;
   camera: Square;
@@ -68,7 +69,7 @@ export function useCamera(scope: string, project: string, picking: boolean) {
       const button = (e.target as Element).closest("button");
       (button ?? e.currentTarget).setPointerCapture(e.pointerId);
       gesture.current = {
-        pointer: e.pointerId, rect: e.currentTarget.getBoundingClientRect(),
+        button, pointer: e.pointerId, rect: e.currentTarget.getBoundingClientRect(),
         start: { x: e.clientX, y: e.clientY }, camera, moved: false, released: false,
       };
     },
@@ -103,6 +104,7 @@ export function useCamera(scope: string, project: string, picking: boolean) {
     const drag = gesture.current;
     reset();
     if (!drag?.released || drag.moved) return;
+    if ((e.target as Element).closest("button") !== drag.button) return;
     const rect = e.currentTarget.getBoundingClientRect();
     if (rect.left !== drag.rect.left || rect.top !== drag.rect.top ||
         rect.width !== drag.rect.width || rect.height !== drag.rect.height) return;

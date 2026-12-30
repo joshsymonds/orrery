@@ -49,12 +49,11 @@
   background: var(--v-raised); box-shadow: var(--v-shadow); border: 1px solid var(--v-line); border-radius: 9px;
 }
 .fp-corner button { font-weight: 600; }
-.fp-corner button:hover { background: color-mix(in srgb, var(--fp-accent) 10%, var(--v-page)); }
 .fp-left { left: 16px; max-width: calc(100% - 200px); }
 .fp-right { right: 16px; }
 .fp-corner .fp-project { justify-content: flex-start; font-size: 16px; padding: 2px 9px 2px 4px; gap: 10px; font-weight: 900; letter-spacing: -.025em; }
 .fp-logo { width: 32px; height: 32px; }
-.fp-corner .fp-chats {
+.fp-corner .fp-chats, .fp-corner .fp-chats:hover {
   gap: 6px; color: var(--fp-accent); background: color-mix(in srgb, var(--fp-accent) 9%, var(--v-raised));
   border: 1px solid color-mix(in srgb, var(--fp-accent) 40%, var(--v-line)); font-weight: 700;
 }
@@ -105,7 +104,7 @@
     border-radius: 0; box-shadow: none; gap: 2px; padding: 5px 8px;
   }
   .fp-corner button { padding-inline: 7px; }
-  .fp-corner .fp-project { font-size: 15px; gap: 6px; }
+  .fp-corner .fp-project { font-size: 15px; gap: 6px; padding-inline: 7px; }
   .fp-project .fp-logo { width: 28px; height: 28px; }
   .fp-name { font-size: 16px; width: 132px; }
   .fp-name b { font-size: 11px; letter-spacing: 0; text-transform: none; }

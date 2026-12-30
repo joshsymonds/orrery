@@ -73,6 +73,15 @@ async function claim(position: Position): Promise<Outcome> {
 
 const topic = (scope: string, project: string) => JSON.stringify(["vada.field.positions", scope, project]);
 
+function subscribe(name: string) {
+  try {
+    return new window.BroadcastChannel(name);
+  } catch {
+    // Profiles without channels still refresh on focus and page restoration.
+    return undefined;
+  }
+}
+
 export async function placeSession(
   scope: string, originalProjectId: string, target: FieldTarget, square: Square,
 ): Promise<Outcome> {
@@ -89,11 +98,9 @@ export async function placeSession(
   }
   const name = topic(scope, projectId);
   window.dispatchEvent(new Event(name));
-  if (window.BroadcastChannel) {
-    const channel = new window.BroadcastChannel(name);
-    channel.postMessage(null);
-    channel.close();
-  }
+  const channel = subscribe(name);
+  channel?.postMessage(null);
+  channel?.close();
   return result;
 }
 
@@ -125,7 +132,7 @@ export function useFieldPlaces(scope: string, projectId: string): ReadonlyMap<st
         if (start === version) set({ name, places });
       }).catch(() => { /* Keep the last good snapshot. Writes report failure to the caller. */ });
     };
-    const channel = window.BroadcastChannel && new window.BroadcastChannel(name);
+    const channel = subscribe(name);
     if (channel) channel.onmessage = refresh;
     window.addEventListener(name, refresh);
     window.addEventListener("focus", refresh);

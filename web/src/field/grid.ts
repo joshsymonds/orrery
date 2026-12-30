@@ -13,7 +13,7 @@ export function cellAt(
   };
 }
 
-export function eligible(chat: FieldChat) {
+export function eligible(chat: FieldChat): chat is FieldChat & { sessionId: string } {
   return !!chat.sessionId && !chat.archived && !chat.unavailable;
 }
 
@@ -36,7 +36,7 @@ export function markers(
   for (const chat of chats) {
     if (!eligible(chat)) continue;
     if (!chat.director) {
-      const square = places.get(chat.sessionId!);
+      const square = places.get(chat.sessionId);
       if (square) result.push({ chat, square });
       continue;
     }

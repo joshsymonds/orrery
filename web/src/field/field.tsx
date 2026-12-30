@@ -68,10 +68,11 @@ function chatsPanel(props: FieldProps, places: ReadonlyMap<string, Square>, clos
   const contacts = active.filter(c => c.director);
   const recent = active.filter(c => !c.director);
   function row(chat: FieldChat, i: number) {
-    const status = chat.unavailable || (!chat.sessionId && "Live-only pane · No durable session");
+    const status = chat.unavailable || (!chat.sessionId &&
+      (chat.director ? "No Director session bound" : "Live-only pane · No durable session"));
     const hint = status || [
       chat.unread && "Unread", chat.activity, chat.draft && "Draft",
-      chat.director ? chat.preview : places.has(chat.sessionId!) ? "On the Field" : "Off the Field",
+      chat.director ? chat.preview : chat.sessionId && places.has(chat.sessionId) ? "On the Field" : "Off the Field",
     ].filter(Boolean).join(" · ");
     return <button type="button" class="fp-row" key={JSON.stringify([chat.id, chat.sessionId])}
       disabled={!eligible(chat)} onClick={() => { close(); props.onOpen(chat); }}>
@@ -114,6 +115,10 @@ function Board(props: FieldProps) {
   const trigger = useRef<HTMLButtonElement>(null);
   const wanted = points.find(m => m.chat.id === highlight)?.square;
 
+  useLayoutEffect(() => {
+    setNotice("");
+    setMenu(null);
+  }, [!!pick]);
   useLayoutEffect(() => { select(highlight); }, [highlight]);
   useLayoutEffect(() => {
     if (!wanted || !size.width || selected !== highlight) return;
@@ -129,7 +134,8 @@ function Board(props: FieldProps) {
     if (!menu && !pick) return;
     closeButton.current?.focus({ preventScroll: true });
     function escape(e: KeyboardEvent) {
-      if (e.key !== "Escape" || e.defaultPrevented || e.isComposing) return;
+      if (e.key !== "Escape" || e.defaultPrevented || e.isComposing ||
+          (e.target instanceof Element && e.target.closest('dialog,[role="dialog"]'))) return;
       e.preventDefault();
       e.stopImmediatePropagation();
       if (menu) close();

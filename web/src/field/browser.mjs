@@ -46,7 +46,14 @@ try {
   }
   const [one, two] = pages;
   const events = () => one.evaluate(() => window.events);
+  await one.mouse.move(170, 250);
+  await one.mouse.down();
+  await one.evaluate(() => window.show({ chats: [] }));
+  await one.mouse.up();
+  assert.deepEqual(await events(), [], "disappearing marker turned into a draft");
+  await one.evaluate(() => window.show());
   await one.mouse.move(500, 400);
+  await one.locator(".fp-hover").waitFor();
   await one.mouse.down();
   await one.mouse.move(620, 460);
   await one.mouse.up();
@@ -70,6 +77,12 @@ try {
   assert.equal(await two.evaluate(([id, p]) => window.claim(id, p), [winner, square]), "placed");
   assert.equal(await two.evaluate(id => window.claim(id, { x: 0, y: 0 }), winner), "mismatch");
   assert.equal(await two.evaluate(id => window.claim(id, { x: -60, y: -90 }), loser), "placed");
+  await two.evaluate(() => window.show({ scope: "other" }));
+  assert.equal(await two.locator(".fp-node").count(), 1);
+  await two.evaluate(() => window.show({ project: { id: "other", name: "Field project" } }));
+  assert.equal(await two.locator(".fp-node").count(), 1);
+  await two.evaluate(() => window.show());
+  await two.locator('[data-entry="' + loser + '"]').waitFor();
   await one.reload();
   await one.locator('[data-entry="' + winner + '"]').waitFor();
   await one.mouse.click(680, 550);
