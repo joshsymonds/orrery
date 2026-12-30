@@ -36,7 +36,11 @@ func projectScheduleSummary(snap fleet.Snapshot, id string) string {
 		"Scheduler — use available eligible hosts. Existing project spending limits and private access grants still apply.",
 	)
 	if rule, ok := snap.PrivateHosts[id]; ok {
-		fmt.Fprintf(&out, "\nPrivate inputs only on %s under existing grants.", rule.Host)
+		fmt.Fprintf(
+			&out,
+			"\nPrivate inputs only on %s for direct and scheduled commands. Existing grants still required.",
+			rule.Host,
+		)
 	}
 	if a, ok := snap.ProjectLimits[id]; ok {
 		out.WriteString(" " + describeLimit(a))
