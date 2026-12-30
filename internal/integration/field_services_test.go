@@ -23,14 +23,8 @@ func TestFieldDirectorRecipient(t *testing.T) {
 	first := p.conversation(t, words)
 	second := p.conversation(t, words)
 	for id, peer := range map[string]*deliveryPeer{"list": first, "lists": second} {
-		if got := submitDesigns(
-			t,
-			peer,
-			p.proposal(id, "AGREE", words),
-		); !strings.Contains(
-			got,
-			"DESIGN_DECISION_AGREE",
-		) {
+		got := submitDesigns(t, peer, p.proposal(id, "AGREE", words))
+		if !strings.Contains(got, "DESIGN_DECISION_AGREE") {
 			t.Fatal(got)
 		}
 	}

@@ -102,8 +102,8 @@ func (s hostServer) Status(
 		if login := req.Header().Get(HeaderLogin); login != "" {
 			scope = fmt.Sprintf("%x", sha256.Sum256([]byte("field/"+login)))
 		}
-		if err = s.addFolders(ctx, entries); err != nil {
-			return nil, err
+		if folderErr := s.addFolders(ctx, entries); folderErr != nil {
+			return nil, folderErr
 		}
 	}
 	return connect.NewResponse(&v1.HostStatusResponse{

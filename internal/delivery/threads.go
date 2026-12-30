@@ -215,15 +215,16 @@ func (c *Controller) projectDirectory(ctx context.Context, id string, panesOnly 
 		}
 	}
 	d.indexRows(c, rows)
-	if id == "" {
-		d.indexDirectors(sources)
-	}
+	d.indexDirectors(id, sources)
 	return c.discoverShippers(ctx, d, id, shipperID && !ordinary)
 }
 
 // Require the actual Director binding, an agreeing origin and an ordinary
 // session in this projection. Neither a title nor an origin alone suffices.
-func (d *threadDirectory) indexDirectors(sources map[string]threadRecord) {
+func (d *threadDirectory) indexDirectors(target string, sources map[string]threadRecord) {
+	if target != "" {
+		return
+	}
 	d.directors = make(map[string]string)
 	for designID, source := range sources {
 		session := source.record.GetDesign().GetDirectorSession()
