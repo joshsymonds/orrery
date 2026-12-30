@@ -5,6 +5,8 @@ import (
 	"strings"
 	"testing"
 
+	"google.golang.org/protobuf/encoding/protojson"
+
 	v1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
 	"github.com/joshsymonds/vada/internal/gen/vada/engine/v1/enginev1connect"
 	"github.com/joshsymonds/vada/internal/waittest"
@@ -84,5 +86,23 @@ func TestRemoteConversationControl(t *testing.T) {
 	control("repeat", pause, "execution", "EXECUTION_INTENT_ACTIVE", false)
 	if s := p.inspect(t, 0).Design; s.Execution != v1.ExecutionIntent_EXECUTION_INTENT_PAUSED {
 		t.Fatal("consumed message changed the pause", s)
+	}
+	placement := func() *v1.Placement {
+		t.Helper()
+		out := p.vada(t, "session", "inspect", d.Session)
+		wantExit(t, out, 0)
+		var state v1.Placement
+		if err := protojson.Unmarshal([]byte(out.stdout), &state); err != nil {
+			t.Fatal(err)
+		}
+		return &state
+	}
+	before := placement()
+	d.relayControl(t, enginev1connect.SessionPlacementMoveProcedure, fields{
+		"id": d.Session, "host": testHost, "operation": "stale-move",
+		"expectedGeneration": before.Generation, "ownerInstruction": startWords,
+	}, false)
+	if after := placement(); after.Generation != before.Generation || after.Actual.Host != "destination" {
+		t.Fatal("stale message moved the conversation", after)
 	}
 }

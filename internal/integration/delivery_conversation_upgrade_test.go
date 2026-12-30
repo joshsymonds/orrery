@@ -1,7 +1,6 @@
 package integration_test
 
 import (
-	"flag"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -14,11 +13,9 @@ import (
 
 // The ordinary suite rehearses replacement with its own build. For a release
 // rehearsal pass an independent predecessor package (see .vada/delivery.md).
-var upgradeFrom = flag.String("upgrade-from", "", "path to package containing predecessor bin/vada and bin/vadad")
-
 func TestConversationAfterUpgrade(t *testing.T) {
 	p := newDeliveryProject(t)
-	previous := *upgradeFrom
+	previous := os.Getenv("DELIVERY_PREVIOUS_PACKAGE")
 	if previous == "" {
 		previous = filepath.Join(p.root, "prior")
 		if err := os.Mkdir(previous, 0o700); err != nil {
@@ -27,6 +24,8 @@ func TestConversationAfterUpgrade(t *testing.T) {
 		if err := os.Symlink(os.Getenv(binDirEnv), filepath.Join(previous, "bin")); err != nil {
 			t.Fatal(err)
 		}
+	} else if !filepath.IsAbs(previous) {
+		t.Fatal("DELIVERY_PREVIOUS_PACKAGE must be an absolute path")
 	}
 	f := &probeFleet{
 		deliveryProject: p,
@@ -201,8 +200,8 @@ func (f *probeFleet) conversationRelease(t *testing.T, publish bool) {
 	ship.finish(t, "released", "Installed list")
 	f.await(t, id, func(s *v1.Design) bool { return len(s.Releases) == 1 && s.Releases[0].Released })
 	d.act(t, "done", "fulfill", fields{"releases": []string{"fixed"}, "explanation": "Verified list"})
-	if f.design(t, id).Delivered == nil {
-		t.Fatal("missing fulfillment")
+	if s := f.design(t, id); s.Delivered == nil || !s.Scope.GetReleased() || len(s.Scope.Outstanding) != 0 {
+		t.Fatal("missing fulfillment after confirmed rollout", s)
 	}
 }
 
@@ -220,7 +219,9 @@ func (f *probeFleet) rolloutList(t *testing.T, ship *deliveryPeer, rev string) {
 	killVadad(t, f.controller)
 	f.local.stop(t)
 	f.startController(t, shippedBuild)
-	if s := f.inspect(t, 0).Design; len(s.Releases) != 1 || s.Releases[0].Released || s.Delivered != nil {
+	if s := f.inspect(t, 0).Design; len(s.Releases) != 1 || s.Releases[0].Released || s.Delivered != nil ||
+		len(s.Scope.GetMembers()) != 1 || s.Scope.Members[0].Member.Target != "service:list" ||
+		!slices.Contains(s.Scope.Members[0].Awaits, "fixed") || len(s.Scope.Outstanding) == 0 {
 		t.Fatal("interruption dropped the outstanding destination", s)
 	}
 	upgradeCapture(t, ship, "push", false, push, remote, writes)
