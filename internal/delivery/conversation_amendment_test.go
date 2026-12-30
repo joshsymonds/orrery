@@ -1,6 +1,7 @@
 package delivery
 
 import (
+	"fmt"
 	"os"
 	"slices"
 	"testing"
@@ -159,6 +160,10 @@ func TestLegacyPublicationConflict(t *testing.T) {
 
 func (y *yard) saveTerms(version int64, p repositoryPolicy) {
 	y.t.Helper()
+	// Each edit has its own owner message and replay receipt.
+	if p.Provenance == "" {
+		p.Provenance = fmt.Sprintf("owner message %d", version)
+	}
 	id, err := y.localRepositoryID(y.t.Context(), y.repo)
 	if err != nil || id == "" {
 		y.t.Fatal("need local project", err)
