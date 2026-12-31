@@ -373,7 +373,12 @@ test("First launch under another account parks the reader matching a previous ow
   host.ownerScope = "owner";
   app.rows=[row("session")];
   await draw();
-  assert.deepEqual(win().tabs.filter(t=>t.owner===scope).map(t=>t.panes[0].draft).sort(),["legacy secret","native secret"]);
+  await until(t.signal,()=>!window.localStorage.getItem(key),"committed journal recovery",{step:()=>act(turn)});
+  const drafts = () => win().tabs.filter(t=>t.owner===scope).map(t=>t.panes[0].draft).sort();
+  assert.deepEqual(drafts(),["legacy secret","native secret"]);
+  await act(()=>render(null,root));
+  await draw();
+  assert.deepEqual(drafts(),["legacy secret","native secret"]);
 });
 
 test("A remapped checkout cannot reopen the old Shipper from the selected Field",async t => {
