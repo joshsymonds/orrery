@@ -48,7 +48,8 @@ function setup(t: TestContext, vadaId = "") {
     });
     if (!signal.aborted) await new Promise<void>(resolve => signal.addEventListener("abort", () => resolve()));
   };
-  const draw = async (selected = true) => {
+  const draw = async (selected = true, ownerScope = "owner") => {
+    const host = create(HostStatusResponseSchema, { host: "box", ownerScope });
     const view: ViewContext = {
       app, tab, pane, window: { id: "w", tabs: [tab], selected: selected ? tab.id : "other", recent: [], pins: [] },
       owner: selected ? { window: "w", tab: tab.id, pane: pane.id, selection: 1 } : null,
@@ -58,7 +59,7 @@ function setup(t: TestContext, vadaId = "") {
       onReading() {}, onDraft() {}, onRename() {}, onDelivery() {},
     };
     act(() => render(<DesktopContext.Provider value={view}>
-      <App {...app} onViewing={v => views.push(v.value)} onSeen={r => local.push(r.liveIdentity!)} />
+      <App {...app} host={host} onViewing={v => views.push(v.value)} onSeen={r => local.push(r.liveIdentity!)} />
     </DesktopContext.Provider>, root));
     await act(turn);
   };
@@ -113,25 +114,96 @@ test("a listed live pane cannot mark a replacement seen while the first snapshot
 
 const liveRequest = { host: "box", live: { pane: "%3", claudeSession: "first", changed: 10n } };
 
-for (const failure of ["refused", "queued"]) test("A " + failure + " live read stays unread", async t => {
-  const { app, draw, local, root } = setup(t);
+async function pendingRead(t: TestContext, failure = "refused", reader = setup(t)) {
+  const { app, draw } = reader;
   const calls: unknown[] = [];
+  let release!: () => void;
+  const held = new Promise<void>(resolve => { release = resolve; });
   app.clients.panes.markSeen = async request => {
     calls.push(request);
     if (calls.length > 1) return create(MarkSeenResponseSchema);
+    await held;
     if (failure === "refused") throw new Error("changed");
     return create(MarkSeenResponseSchema, { queued: true });
   };
   await draw();
   document.dispatchEvent(new Event("pointerdown"));
   await act(async () => { t.mock.timers.tick(1001); await turn(); });
-  assert.deepEqual(local, []);
-  assert.match(root.textContent!, /could not mark seen/);
-  await act(async () => { root.querySelector<HTMLButtonElement>('[role=alert] button')!.click(); await turn(); });
-  assert.deepEqual(calls, [liveRequest, liveRequest]);
-  assert.deepEqual(local, ["first"]);
+  assert.deepEqual(calls, [liveRequest]);
+  const fail = () => act(async () => { release(); await turn(); });
+  return { ...reader, calls, fail };
+}
+
+for (const failure of ["refused", "queued"]) {
+  for (const order of ["before", "after", "without"]) {
+    test(`A ${failure} live read ${order} a seen refresh offers Retry until confirmed`, async t => {
+      const { app, row, draw, local, root, calls, fail } = await pendingRead(t, failure);
+      const refresh = async () => {
+        app.rows = [{ ...row, seen: row.changed, unseen: false }];
+        await draw();
+      };
+      if (order === "after") await refresh();
+      await fail();
+      if (order === "before") await refresh();
+      assert.deepEqual(local, []);
+      assert.match(root.textContent!, /could not mark seen.*Retry/);
+      await act(async () => { root.querySelector<HTMLButtonElement>('[role=alert] button')!.click(); await turn(); });
+      assert.deepEqual(calls, [liveRequest, liveRequest]);
+      assert.deepEqual(local, ["first"]);
+      assert.doesNotMatch(root.textContent!, /could not mark seen/);
+    });
+  }
+}
+
+test("A late live failure cannot offer Retry on the next verified activity", async t => {
+  const reader = setup(t);
+  let advance!: () => void;
+  const next = new Promise<void>(resolve => { advance = resolve; });
+  reader.app.clients.panes.watchConversation = async function* (_, options) {
+    const pane = reader.source;
+    yield create(WatchConversationResponseSchema, { transcript: "same", seq: 1n, state: { pane } });
+    await next;
+    yield create(WatchConversationResponseSchema, {
+      transcript: "same", seq: 2n, state: { pane: { ...pane, changed: 11n } },
+      items: [{ kind: "reply", text: "next activity" }],
+    });
+    const signal = options!.signal!;
+    if (!signal.aborted) await new Promise<void>(resolve => signal.addEventListener("abort", () => resolve()));
+  };
+  const { app, row, draw, local, root, calls, fail } = await pendingRead(t, "refused", reader);
+  app.rows = [{ ...row, changed: 11 }];
+  await draw();
+  await act(async () => { advance(); await turn(); });
+  assert.match(root.textContent!, /next activity/);
+  await fail();
   assert.doesNotMatch(root.textContent!, /could not mark seen/);
+  assert.deepEqual(local, []);
+  await act(async () => { t.mock.timers.tick(1001); await turn(); });
+  assert.deepEqual(calls, [liveRequest, { host: "box", live: { ...liveRequest.live, changed: 11n } }]);
 });
+
+for (const change of ["replacement", "durable", "owner"]) {
+  test(`A late live failure cannot offer Retry after a ${change} change`, async t => {
+    const { app, row, draw, pane, source, root, calls, fail, local } = await pendingRead(t);
+    if (change === "replacement") {
+      source.claudeSession = "replacement";
+      app.rows = [{ ...row, liveIdentity: source.claudeSession }];
+      await draw();
+      assert.match(root.textContent!, /Conversation unavailable/);
+      assert.ok(bindLivePane(pane, app.rows[0], app));
+    } else if (change === "durable") {
+      source.vadaId = "durable";
+      app.rows = [{ ...row, archiveId: source.vadaId }];
+      pane.target = rowTarget(app.rows[0]);
+    }
+    await draw(true, change === "owner" ? "other" : "owner");
+    assert.match(root.textContent!, /original reply/);
+    await fail();
+    assert.doesNotMatch(root.textContent!, /could not mark seen/);
+    assert.deepEqual(local, []);
+    assert.deepEqual(calls, [liveRequest]);
+  });
+}
 
 for (const session of ["", "durable"]) test("Input and dwell mark a pane seen " +
   (session ? "with a durable guard" : "without an address-only write"), async t => {
