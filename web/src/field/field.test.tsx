@@ -132,3 +132,128 @@ test("desktop Find centers a distant live entry and becomes inactive with its pa
     await removeTestDom(win);
   }
 });
+
+test("desktop motion with Find open skips offscreen conversations", async () => {
+  const win = installTestDom();
+  const root = document.createElement("div");
+  document.body.append(root);
+  const project = { id: "one", name: "Project" };
+  let reads = 0;
+  const chats = Array.from({ length: 100 }, (_, i) => ({
+    id: String(i).padStart(3, "0"), preview: "",
+    get title() { if (i === 99) reads++; return "Live " + i; },
+  }));
+  try {
+    await act(() => {
+      render(<Field scope="user" desktop={{ active: true, cameraKey: "pane" }} project={project}
+        projects={[project]} chats={chats} onProject={() => assert.fail()} onNew={() => assert.fail()}
+        onOpen={() => assert.fail()} />, root);
+    });
+    await act(() => { root.querySelector<HTMLButtonElement>(".fp-chats")!.click(); });
+    reads = 0;
+    const viewport = root.querySelector<HTMLElement>(".fp-viewport")!;
+    viewport.setPointerCapture = () => {};
+    for (const [type, clientX] of [["pointermove", 30], ["pointerdown", 30], ["pointermove", 80]] as const) {
+      await act(() => {
+        viewport.dispatchEvent(new window.PointerEvent(type, {
+          bubbles: true, isPrimary: true, pointerId: 1, pointerType: "mouse", clientX,
+        }));
+      });
+    }
+    assert.ok(root.querySelector(".fp-row"));
+    assert.match(root.querySelector<HTMLElement>(".fp-world")!.style.transform, /50px/);
+    assert.equal(reads, 0);
+  } finally {
+    render(null, root);
+    await removeTestDom(win);
+  }
+});
+
+test("live replacement cancels a tap on the reused pane", async () => {
+  const win = installTestDom();
+  const root = document.createElement("div");
+  document.body.append(root);
+  const project = { id: "one", name: "Project" };
+  const opened: string[] = [];
+  const show = (liveIdentity: string) => act(() => {
+    const chats = [{ id: "pane", row: { liveIdentity }, title: "Live", preview: "" }];
+    render(<Field scope="user" desktop={{ active: true, cameraKey: "pane" }} project={project}
+      projects={[project]} chats={chats} onProject={() => assert.fail()} onNew={() => assert.fail()}
+      onOpen={chat => opened.push(chat.id)} />, root);
+  });
+  const pointer = (el: Element, type: string) => act(() => {
+    el.dispatchEvent(new window.PointerEvent(type, { bubbles: true, pointerId: 1, isPrimary: true, pointerType: "mouse" }));
+  });
+  try {
+    await show("first");
+    const marker = () => root.querySelector<HTMLButtonElement>('[data-entry="pane"]')!;
+    marker().setPointerCapture = () => {};
+    await pointer(marker(), "pointerdown");
+    await show("replacement");
+    await pointer(marker(), "pointerup");
+    await act(() => { marker().dispatchEvent(new window.MouseEvent("click", { bubbles: true, detail: 1 })); });
+    assert.deepEqual(opened, []);
+    await act(() => { marker().click(); });
+    assert.deepEqual(opened, ["pane"]);
+  } finally {
+    render(null, root);
+    await removeTestDom(win);
+  }
+});
+
+test("Find follows a late placement until the user pans away", async () => {
+  const win = installTestDom();
+  const root = document.createElement("div");
+  document.body.append(root);
+  const project = { id: "one", name: "Project" };
+  const chat = { id: "entry", sessionId: "session", title: "First", preview: "" };
+  let x = 6000;
+  // Hold the first snapshot until after the user finds the automatic marker.
+  const getAll = () => {
+    const read = { result: [{ sessionId: "session", x, y: 0 }], onsuccess: () => {} };
+    queueMicrotask(() => read.onsuccess());
+    return read;
+  };
+  const transaction = () => ({ objectStore: () => ({ index: () => ({ getAll }) }) });
+  const request = { result: { transaction, close() {} }, onsuccess: () => {} };
+  const pending: (typeof request)[] = [];
+  Object.defineProperty(window, "indexedDB", { value: { open: () => {
+    const next = { ...request };
+    pending.push(next);
+    return next;
+  } } });
+  const flush = () => act(async () => {
+    for (const read of pending.splice(0)) read.onsuccess();
+    await new Promise<void>(resolve => setImmediate(resolve));
+  });
+  try {
+    await act(() => {
+      render(<Field scope="user" desktop={{ active: true, cameraKey: "pane" }} project={project}
+        projects={[project]} chats={[chat]} onProject={() => assert.fail()} onNew={() => assert.fail()}
+        onOpen={() => assert.fail()} />, root);
+    });
+    await act(() => { root.querySelector<HTMLButtonElement>(".fp-chats")!.click(); });
+    await act(() => { root.querySelector<HTMLButtonElement>(".fp-row")!.click(); });
+    const focused = () => document.activeElement?.matches(".fp-node");
+    assert.ok(focused());
+    await flush();
+    assert.ok(focused());
+    const world = root.querySelector<HTMLElement>(".fp-world")!;
+    assert.match(world.style.transform, /-6000px/);
+    const viewport = root.querySelector<HTMLElement>(".fp-viewport")!;
+    viewport.setPointerCapture = () => {};
+    for (const [type, clientX] of [["pointerdown", 0], ["pointerup", 100]] as const) {
+      await act(() => {
+        viewport.dispatchEvent(new window.PointerEvent(type, { bubbles: true, isPrimary: true, pointerId: 1, clientX }));
+      });
+    }
+    assert.match(world.style.transform, /-5900px/);
+    x = 9000;
+    window.dispatchEvent(new Event("focus"));
+    await flush();
+    assert.match(world.style.transform, /-5900px/);
+  } finally {
+    render(null, root);
+    await removeTestDom(win);
+  }
+});

@@ -104,6 +104,10 @@ function status(chat: FieldChat) {
     .filter(Boolean).join(" · ") || (chat.sessionId ? "Conversation" : "Live");
 }
 
+function entryKey(chat: FieldChat & { row?: { liveIdentity?: string } }) {
+  return JSON.stringify([chat.id, chat.sessionId, !chat.sessionId && chat.row?.liveIdentity]);
+}
+
 function Find({ chats, locate }: { chats: readonly FieldChat[]; locate: (chat: FieldChat) => void }) {
   const [query, setQuery] = useState("");
   const needle = query.trim().toLowerCase();
@@ -121,7 +125,7 @@ function Find({ chats, locate }: { chats: readonly FieldChat[]; locate: (chat: F
         }
       }} />
     <section>
-      {matches.map(chat => <button type="button" key={chat.id} class="fp-row" disabled={!!chat.unavailable}
+      {matches.map(chat => <button type="button" key={entryKey(chat)} class="fp-row" disabled={!!chat.unavailable}
         onClick={() => locate(chat)}>
         {icon("focus")}
         <span class="fp-caption">{chat.title}<small>{chat.unavailable ||
@@ -145,7 +149,8 @@ function Board(props: FieldProps) {
   const { viewport, size, layout, camera, center, handlers, tap, origin, hover } = useCamera(
     desktop?.cameraKey ?? scope, project.id, !!pick, inert,
   );
-  const points = useMemo(() => desktop ? desktopMarkers(chats, places)
+  const index = useRef<ReturnType<typeof desktopMarkers>>();
+  const points = useMemo(() => desktop ? (index.current = desktopMarkers(chats, places, index.current))
     : markers(chats, places, layout.width, layout.height), [chats, places, layout, !!desktop]);
   const [menu, setMenu] = useState<"projects" | "chats" | null>(null);
   const [notice, setNotice] = useState("");
@@ -196,14 +201,33 @@ function Board(props: FieldProps) {
     return () => document.removeEventListener("keydown", escape, true);
   }, [menu, pick, inert]);
 
+  // A placement receipt can arrive after Find centered an automatic slot.
+  // Follow only that destination, until the user moves the camera.
+  const found = useRef<{ key: string; square: Square; camera: Square }>();
+  useLayoutEffect(() => {
+    const target = found.current;
+    if (!target) return;
+    const point = selected && points.entries.get(selected);
+    if (!point || inert || menu || pick || entryKey(point.chat) !== target.key || target.camera !== camera) {
+      found.current = undefined;
+    } else if (point.square.x !== target.square.x || point.square.y !== target.square.y) {
+      locate(point.chat);
+    }
+  });
+
   function locate(chat: FieldChat) {
     const point = points.entries.get(chat.id);
     if (!point || inert) return;
     setMenu(null);
     select(chat.id);
     focusPending.current = true;
-    center({ x: point.square.x + Math.min(95, size.width / 4), y: point.square.y });
+    const destination = { x: point.square.x + Math.min(95, size.width / 4), y: point.square.y };
+    found.current = { key: entryKey(chat), square: point.square, camera: destination };
+    center(destination);
   }
+
+  // Camera and hover updates must not reconcile every search result.
+  const find = useMemo(() => <Find chats={chats} locate={locate} />, [chats, points, size.width, inert]);
 
   function choose(square: Square) {
     if (state !== "ready") {
@@ -246,7 +270,7 @@ function Board(props: FieldProps) {
           const title = desktop ? status(chat) : chat.director ? "Director · " + chat.title : "Conversation";
           const preview = desktop ? chat.title : chat.preview || chat.title;
           const active = selected === chat.id;
-          return <div class="fp-point" key={JSON.stringify([chat.id, chat.sessionId])}
+          return <div class="fp-point" key={entryKey(chat)}
             style={{ left: square.x, top: square.y, "--fp-room": room + "px",
               "--fp-tint": badge === undefined ? "var(--v-four)" : colors[badge % colors.length] }}>
             <button type="button" class="fp-node" data-title={desktop && chat.title} data-entry={chat.id}
@@ -286,7 +310,7 @@ function Board(props: FieldProps) {
         <h2>{menu === "projects" ? "Projects" : desktop ? "Find conversation" : "Chats · " + project.name}</h2>
         <button type="button" aria-label="Close" ref={closeButton} onClick={close}>×</button>
       </header>
-      {desktop && menu === "chats" ? <Find chats={chats} locate={locate} /> : <section>
+      {desktop && menu === "chats" ? find : <section>
         {menu === "projects" ? props.projects.map(p => <button type="button" key={p.id} class="fp-row"
           aria-current={p.id === project.id} onClick={() => { close(); props.onProject(p.id); }}>
           {logo()}<span class="fp-caption">{p.name}</span>{p.id === project.id && icon("check", 20)}

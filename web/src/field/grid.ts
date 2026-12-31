@@ -119,7 +119,35 @@ function* slots(): Generator<Square, never> {
 
 // Automatic slots are derived, never claimed. Both windows can see a new
 // session before the user's square commits. Always give the receipt priority.
-export function desktopMarkers(chats: readonly FieldChat[], places: ReadonlyMap<string, Square>) {
+type DesktopIndex = ReturnType<typeof markerIndex> & {
+  places: ReadonlyMap<string, Square>;
+  bindings: Map<string, string>;
+};
+
+function samePlaces(a: ReadonlyMap<string, Square>, b: ReadonlyMap<string, Square>) {
+  if (a === b) return true;
+  if (a.size !== b.size) return false;
+  for (const [session, square] of a) {
+    const other = b.get(session);
+    if (other?.x !== square.x || other.y !== square.y) return false;
+  }
+  return true;
+}
+
+// Each mounted desktop board owns its index. Refresh the payloads in place
+// on a clock tick or status change, without sorting or rebuilding tiles.
+export function desktopMarkers(
+  chats: readonly FieldChat[], places: ReadonlyMap<string, Square>, previous?: DesktopIndex,
+): DesktopIndex {
+  const active = chats.filter(c => c.id && !c.archived && !c.unavailable);
+  if (previous && previous.entries.size === active.length && samePlaces(places, previous.places) &&
+      active.every(chat => {
+        const old = previous.entries.get(chat.id)?.chat;
+        return old && old.sessionId === chat.sessionId && old.director === chat.director;
+      })) {
+    for (const chat of active) previous.entries.get(chat.id)!.chat = chat;
+    return previous;
+  }
   const used = new Set<string>();
   const blocked = new Set<string>();
   for (const { x, y } of places.values()) {
@@ -133,23 +161,43 @@ export function desktopMarkers(chats: readonly FieldChat[], places: ReadonlyMap<
       }
     }
   }
-  const result: Marker[] = [];
-  const shown = new Set<string>();
-  const free = slots();
-  let contact = 0;
-  const active = chats.filter(c => c.id && !c.archived && !c.unavailable);
   active.sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+  const assigned = new Map<string, Square>();
+  // Several Designs can share one session. Keep the binding that was
+  // already using its saved square as long as that binding survives.
+  const bindings = new Map<string, string>();
+  for (const { id, sessionId } of active) {
+    if (!sessionId || !places.has(sessionId)) continue;
+    if (!bindings.has(sessionId) || previous?.bindings.get(sessionId) === id) bindings.set(sessionId, id);
+  }
+  // Claim surviving slots before filling holes, even when a new entry
+  // sorts first. Only a competing reservation can evict a survivor.
   for (const chat of active) {
     const session = chat.sessionId;
-    let square = session && !shown.has(session) ? places.get(session) : undefined;
-    if (session && square) shown.add(session);
+    if (session && bindings.get(session) === chat.id) {
+      assigned.set(chat.id, places.get(session)!);
+      continue;
+    }
+    const old = previous?.entries.get(chat.id);
+    if (!old || (old.chat.sessionId && previous?.bindings.get(old.chat.sessionId) === chat.id)) continue;
+    const key = old.square.x + "," + old.square.y;
+    if (blocked.has(key) || used.has(key)) continue;
+    assigned.set(chat.id, old.square);
+    used.add(key);
+  }
+  const free = slots();
+  let contact = 0;
+  const result = active.map(chat => {
+    let square = assigned.get(chat.id);
     if (!square) {
+      let key: string;
       do {
         square = free.next().value;
-      } while (blocked.has(square.x + "," + square.y));
-      used.add(square.x + "," + square.y);
+        key = square.x + "," + square.y;
+      } while (blocked.has(key) || used.has(key));
+      used.add(key);
     }
-    result.push({ chat, square, badge: chat.director ? contact++ : undefined });
-  }
-  return markerIndex(result, used);
+    return { chat, square, badge: chat.director ? contact++ : undefined };
+  });
+  return { ...markerIndex(result, used), places, bindings };
 }
