@@ -23,6 +23,15 @@ func query[T any](t *testing.T, fx *fixture, req connect.AnyRequest) *T {
 	return msg
 }
 
+func localEntry(status *v1.HostStatusResponse) *v1.HostEntry {
+	for _, host := range status.Hosts {
+		if host.GetName() == "local" {
+			return host
+		}
+	}
+	return nil
+}
+
 func TestDiscovery(t *testing.T) {
 	for range 2 {
 		fx := newFixture(nil)
@@ -35,12 +44,7 @@ func TestDiscovery(t *testing.T) {
 			if status.OwnerScope != strings.Repeat("a", 64) {
 				t.Fatalf("owner %q", status.OwnerScope)
 			}
-			var local *v1.HostEntry
-			for _, host := range status.Hosts {
-				if host.Name == "local" {
-					local = host
-				}
-			}
+			local := localEntry(status)
 			if !local.GetReachable() {
 				t.Fatal("local unreachable")
 			}
@@ -86,7 +90,14 @@ func TestRemap(t *testing.T) {
 	}
 	status := query[v1.HostStatusResponse](t, fx, connect.NewRequest(&v1.HostStatusRequest{IncludeCheckouts: true}))
 	sessions := query[v1.ListHeadlessResponse](t, fx, connect.NewRequest(&v1.ListHeadlessRequest{}))
-	if status.OwnerScope != "second" || status.Hosts[1].Checkouts[0].RepositoryId != "atlas" ||
+	var repository string
+	for _, checkout := range localEntry(status).GetCheckouts() {
+		if checkout.GetDir() == "/work/vada" {
+			repository = checkout.GetRepositoryId()
+			break
+		}
+	}
+	if status.OwnerScope != "second" || repository != "atlas" || len(sessions.Sessions) == 0 ||
 		sessions.Sessions[0].RepositoryId != "vada" {
 		t.Fatalf("remap %v %v", status, sessions)
 	}
