@@ -78,9 +78,11 @@ async function sample(c: Capture, win: InstalledWindow, move: Move, band: 0 | 1)
   const { bounds, png } = await observe(c, win);
   const box = await page.locator(visible).locator(background).boundingBox();
   if (!box) throw Error("Missing foreground control");
+  const reader = await page.locator(".reader:visible").boundingBox();
+  if (!reader) throw Error("Missing visible reader");
   // Decode only the compositor output. Sample an empty strip directly to the
-  // left of the control and the interior including its rendered text.
-  return page.evaluate(async ({ bounds, box, bytes }) => {
+  // inside the reader, below the opaque header, and the interior including its rendered text.
+  return page.evaluate(async ({ bounds, box, reader, bytes }) => {
     const bitmap = await createImageBitmap(new Blob([Uint8Array.from(atob(bytes), c => c.charCodeAt(0))]));
     const ctx = new OffscreenCanvas(bitmap.width, bitmap.height).getContext("2d")!;
     ctx.drawImage(bitmap, 0, 0);
@@ -88,9 +90,9 @@ async function sample(c: Capture, win: InstalledWindow, move: Move, band: 0 | 1)
     const y = Math.round(bounds.y + box.y);
     if (box.x < 20 || x + box.width > bitmap.width || y + box.height > bitmap.height) throw Error("Invalid sample");
     const foreground = Array.from(ctx.getImageData(x + 4, y + 4, Math.floor(box.width - 8), Math.floor(box.height - 8)).data);
-    const backdrop = Array.from(ctx.getImageData(bounds.x + 4, y + 8, 1, 1).data);
+    const backdrop = Array.from(ctx.getImageData(Math.round(bounds.x + reader.x) + 4, Math.round(bounds.y + reader.y + reader.height / 2), 1, 1).data);
     return { bounds, foreground, backdrop, output: [bitmap.width, bitmap.height] };
-  }, { box, bounds, bytes: Buffer.from(png).toString("base64") });
+  }, { box, bounds, reader, bytes: Buffer.from(png).toString("base64") });
 }
 
 async function checkMode(c: Capture, win: InstalledWindow, mode: "windowed" | "fullscreen", move: Move) {
