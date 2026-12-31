@@ -204,8 +204,22 @@ export const focus: Scenario = {
     const all = strip.getByRole("tab");
     const field = strip.getByRole("tab",{name:/Field/,selected:true});
     await field.waitFor();
-    await page.locator(".fp-board:visible").waitFor();
-    const home = await field.elementHandle();
+    const tabId = (index: number) => all.nth(index).locator("..").getAttribute("data-tab");
+    const surface = page.locator(".desktop-surface:visible");
+    const prepareField = async (index: number, project: string, dx: number) => {
+      await chooseProject(page, project);
+      const tab = await tabId(index);
+      const pane = await surface.getAttribute("data-surface");
+      if (!tab || !pane) throw Error("Missing Field identity");
+      const viewport = surface.locator(".fp-viewport");
+      await viewport.dragTo(viewport, {
+        sourcePosition: { x: 160, y: 160 }, targetPosition: { x: 160 + dx, y: 160 },
+      });
+      await page.getByRole("button", { name: "Recenter Field" }).waitFor();
+      return { tab, pane, project, dx };
+    };
+    await page.locator(".fp-board:visible .fp-node").first().waitFor();
+    const home = await prepareField(0, first, 60);
     await conversations(page);
     const entry = page.locator(row(first) + " .title");
     await entry.waitFor();
@@ -226,22 +240,39 @@ export const focus: Scenario = {
         Math.abs(word.left - box.getBoundingClientRect().left) <= 1 &&
         Math.abs(word.top + word.height / 2 - bar.top - bar.height / 2) <= 1;
     }));
-    if (await all.count() !== 2 || !await home.isVisible()) throw Error("Lost first Field");
+    if (await all.count() !== 2 || await tabId(0) !== home.tab) throw Error("Lost first Field");
     await page.getByRole("button", {name:"New tab",exact:true}).click();
     await all.nth(2).and(field).waitFor();
-    const prior = await field.elementHandle();
+    const prior = await prepareField(2, second, -60);
     await conversations(page);
     await page.locator(row(second) + " .title").click();
     await page.locator(focused).waitFor();
     const selected = strip.getByRole("tab", {selected:true});
-    capture.assert("Field retained", await all.count() === 4 && await home.isVisible() && await prior.isVisible() &&
-      await all.nth(2).evaluate((node,old) => node === old,prior) &&
+    capture.assert("Field retained", await all.count() === 4 && home.tab !== prior.tab && home.pane !== prior.pane &&
+      await tabId(0) === home.tab && await tabId(2) === prior.tab &&
       await all.nth(3).and(strip.getByRole("tab",{selected:true,name:/focus-two/})).isVisible());
 
-    for (const index of [0,2]) {
+    const checkField = async (index: 0 | 2) => {
+      const expected = index === 0 ? home : prior;
+      await all.nth(index).and(field).waitFor();
+      await surface.locator(".fp-board:visible").waitFor();
+      if (await tabId(index) !== expected.tab || await surface.getAttribute("data-surface") !== expected.pane ||
+          await surface.locator(".fp-project").innerText() !== expected.project) {
+        throw Error("Lost Field for " + expected.project);
+      }
+      await page.waitForFunction(dx => {
+        const world = document.querySelector(".dt-view:not([hidden]) .fp-world");
+        if (!world) return false;
+        const viewport = world.parentElement!;
+        const origin = new DOMMatrix(getComputedStyle(world).transform);
+        return origin.m41 === viewport.clientWidth / 2 + dx && origin.m42 === viewport.clientHeight / 2;
+      }, expected.dx);
+      if (await page.locator(composer).count()) throw Error("Field exposed a composer");
+    };
+    for (const index of [0,2] as const) {
       await all.nth(index).click();
       await page.getByRole("button",{name:"Open Field",exact:true}).click();
-      await page.locator(".fp-board:visible").waitFor();
+      await checkField(index);
     }
     await all.nth(3).click();
     await page.locator(focused).waitFor();
@@ -256,9 +287,7 @@ export const focus: Scenario = {
       input(...keys.map(k => "+" + k), ...[...keys].reverse().map(k => "-" + k));
       await all.nth(index).and(selected).waitFor();
       if (index === 0 || index === 2) {
-        await field.waitFor();
-        await page.locator(".fp-board:visible").waitFor();
-        if (await page.locator(composer).count()) throw Error("Field exposed a composer");
+        await checkField(index);
       } else {
         await page.locator(focused).waitFor();
         if (await page.locator(focused).inputValue() !== (index === 3 ? "second recipient" : "")) {
