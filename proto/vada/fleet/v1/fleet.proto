@@ -1199,10 +1199,16 @@ message ReportSeenRequest {
 
   // When set, only notices for this Vada session on the pane were seen.
   string expected_session = 3;
+
+  // A guarded live receipt replaces all three legacy fields.
+  vada.v1.LivePaneRead live = 4;
 }
 
-// ReportSeenResponse is the reply to a ReportSeen. It has no fields.
-message ReportSeenResponse {}
+// ReportSeenResponse is the reply to a ReportSeen.
+message ReportSeenResponse {
+  // Confirms that this controller understood and handled the live guard.
+  bool live_accepted = 1;
+}
 
 // ReportReadRequest names the tmux pane the caller's host read, and when.
 message ReportReadRequest {

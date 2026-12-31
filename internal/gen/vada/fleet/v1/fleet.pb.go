@@ -4793,8 +4793,10 @@ type ReportSeenRequest struct {
 	Seen int64 `protobuf:"varint,2,opt,name=seen,proto3" json:"seen,omitempty"`
 	// When set, only notices for this Vada session on the pane were seen.
 	ExpectedSession string `protobuf:"bytes,3,opt,name=expected_session,json=expectedSession,proto3" json:"expected_session,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	// A guarded live receipt replaces all three legacy fields.
+	Live          *v1.LivePaneRead `protobuf:"bytes,4,opt,name=live,proto3" json:"live,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *ReportSeenRequest) Reset() {
@@ -4848,9 +4850,18 @@ func (x *ReportSeenRequest) GetExpectedSession() string {
 	return ""
 }
 
-// ReportSeenResponse is the reply to a ReportSeen. It has no fields.
+func (x *ReportSeenRequest) GetLive() *v1.LivePaneRead {
+	if x != nil {
+		return x.Live
+	}
+	return nil
+}
+
+// ReportSeenResponse is the reply to a ReportSeen.
 type ReportSeenResponse struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Confirms that this controller understood and handled the live guard.
+	LiveAccepted  bool `protobuf:"varint,1,opt,name=live_accepted,json=liveAccepted,proto3" json:"live_accepted,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -4883,6 +4894,13 @@ func (x *ReportSeenResponse) ProtoReflect() protoreflect.Message {
 // Deprecated: Use ReportSeenResponse.ProtoReflect.Descriptor instead.
 func (*ReportSeenResponse) Descriptor() ([]byte, []int) {
 	return file_vada_fleet_v1_fleet_proto_rawDescGZIP(), []int{47}
+}
+
+func (x *ReportSeenResponse) GetLiveAccepted() bool {
+	if x != nil {
+		return x.LiveAccepted
+	}
+	return false
 }
 
 // ReportReadRequest names the tmux pane the caller's host read, and when.
@@ -7486,12 +7504,14 @@ const file_vada_fleet_v1_fleet_proto_rawDesc = "" +
 	"\x0eWakePaneAnswer\x12\x12\n" +
 	"\x04woke\x18\x01 \x01(\bR\x04woke\"+\n" +
 	"\vWriteAnswer\x12\x1c\n" +
-	"\tduplicate\x18\x01 \x01(\bR\tduplicate\"f\n" +
+	"\tduplicate\x18\x01 \x01(\bR\tduplicate\"\x91\x01\n" +
 	"\x11ReportSeenRequest\x12\x12\n" +
 	"\x04pane\x18\x01 \x01(\tR\x04pane\x12\x12\n" +
 	"\x04seen\x18\x02 \x01(\x03R\x04seen\x12)\n" +
-	"\x10expected_session\x18\x03 \x01(\tR\x0fexpectedSession\"\x14\n" +
-	"\x12ReportSeenResponse\";\n" +
+	"\x10expected_session\x18\x03 \x01(\tR\x0fexpectedSession\x12)\n" +
+	"\x04live\x18\x04 \x01(\v2\x15.vada.v1.LivePaneReadR\x04live\"9\n" +
+	"\x12ReportSeenResponse\x12#\n" +
+	"\rlive_accepted\x18\x01 \x01(\bR\fliveAccepted\";\n" +
 	"\x11ReportReadRequest\x12\x12\n" +
 	"\x04pane\x18\x01 \x01(\tR\x04pane\x12\x12\n" +
 	"\x04read\x18\x02 \x01(\x03R\x04read\"\x14\n" +
@@ -7962,10 +7982,11 @@ var file_vada_fleet_v1_fleet_proto_goTypes = []any{
 	(*v1.PullQueuedResponse)(nil),         // 115: vada.v1.PullQueuedResponse
 	(*v1.OlderResponse)(nil),              // 116: vada.v1.OlderResponse
 	(*v1.ConversationModelsResponse)(nil), // 117: vada.v1.ConversationModelsResponse
-	(*v11.Schedule)(nil),                  // 118: vada.engine.v1.Schedule
-	(*v11.CommandAttempt)(nil),            // 119: vada.engine.v1.CommandAttempt
-	(*v11.CommandProfile)(nil),            // 120: vada.engine.v1.CommandProfile
-	(*v11.InputManifest)(nil),             // 121: vada.engine.v1.InputManifest
+	(*v1.LivePaneRead)(nil),               // 118: vada.v1.LivePaneRead
+	(*v11.Schedule)(nil),                  // 119: vada.engine.v1.Schedule
+	(*v11.CommandAttempt)(nil),            // 120: vada.engine.v1.CommandAttempt
+	(*v11.CommandProfile)(nil),            // 121: vada.engine.v1.CommandProfile
+	(*v11.InputManifest)(nil),             // 122: vada.engine.v1.InputManifest
 }
 var file_vada_fleet_v1_fleet_proto_depIdxs = []int32{
 	12,  // 0: vada.fleet.v1.TakeResponse.work:type_name -> vada.fleet.v1.Work
@@ -8049,66 +8070,67 @@ var file_vada_fleet_v1_fleet_proto_depIdxs = []int32{
 	53,  // 78: vada.fleet.v1.FileAnswer.entries:type_name -> vada.fleet.v1.FileInfo
 	6,   // 79: vada.fleet.v1.FileAnswer.error:type_name -> vada.fleet.v1.FileErrno
 	105, // 80: vada.fleet.v1.FileInfo.mod_time:type_name -> google.protobuf.Timestamp
-	64,  // 81: vada.fleet.v1.PaneSendsResponse.sends:type_name -> vada.fleet.v1.PaneSend
-	7,   // 82: vada.fleet.v1.WatchDeskResponse.line_kind:type_name -> vada.fleet.v1.DeskLineKind
-	8,   // 83: vada.fleet.v1.WatchDeskResponse.notice_state:type_name -> vada.fleet.v1.NoticeState
-	69,  // 84: vada.fleet.v1.HostsListResponse.hosts:type_name -> vada.fleet.v1.HostRecord
-	12,  // 85: vada.fleet.v1.HostsCallRequest.work:type_name -> vada.fleet.v1.Work
-	47,  // 86: vada.fleet.v1.HostsCallResponse.result:type_name -> vada.fleet.v1.Result
-	12,  // 87: vada.fleet.v1.HostsSendRequest.work:type_name -> vada.fleet.v1.Work
-	47,  // 88: vada.fleet.v1.HostsSendResponse.result:type_name -> vada.fleet.v1.Result
-	104, // 89: vada.fleet.v1.HostsWatchRequest.request:type_name -> vada.v1.WatchConversationRequest
-	108, // 90: vada.fleet.v1.HostsWatchResponse.delta:type_name -> vada.v1.WatchConversationResponse
-	92,  // 91: vada.fleet.v1.ProviderQuota.windows:type_name -> vada.fleet.v1.ProviderQuota.Window
-	118, // 92: vada.fleet.v1.CommandWork.snapshot:type_name -> vada.engine.v1.Schedule
-	9,   // 93: vada.fleet.v1.CommandWork.operation:type_name -> vada.fleet.v1.CommandOperation
-	78,  // 94: vada.fleet.v1.CommandWork.request:type_name -> vada.fleet.v1.CommandJob
-	84,  // 95: vada.fleet.v1.CommandJob.source:type_name -> vada.fleet.v1.CommandSource
-	119, // 96: vada.fleet.v1.CommandJob.attempt:type_name -> vada.engine.v1.CommandAttempt
-	120, // 97: vada.fleet.v1.CommandJob.profile:type_name -> vada.engine.v1.CommandProfile
-	89,  // 98: vada.fleet.v1.CommandAnswer.project:type_name -> vada.fleet.v1.CommandProject
-	87,  // 99: vada.fleet.v1.CommandAnswer.sample:type_name -> vada.fleet.v1.CommandSample
-	84,  // 100: vada.fleet.v1.CommandAnswer.source:type_name -> vada.fleet.v1.CommandSource
-	80,  // 101: vada.fleet.v1.CommandAnswer.receipt:type_name -> vada.fleet.v1.CommandReceipt
-	83,  // 102: vada.fleet.v1.CommandReceipt.artifacts:type_name -> vada.fleet.v1.CommandArtifact
-	81,  // 103: vada.fleet.v1.CommandReceipt.result:type_name -> vada.fleet.v1.CommandOutput
-	121, // 104: vada.fleet.v1.CommandReceipt.manifest:type_name -> vada.engine.v1.InputManifest
-	82,  // 105: vada.fleet.v1.CommandReceipt.setup:type_name -> vada.fleet.v1.CommandSetup
-	81,  // 106: vada.fleet.v1.CommandSetup.result:type_name -> vada.fleet.v1.CommandOutput
-	85,  // 107: vada.fleet.v1.CommandSource.checkout:type_name -> vada.fleet.v1.CheckoutIdentity
-	86,  // 108: vada.fleet.v1.CommandSource.edits:type_name -> vada.fleet.v1.CommandEdit
-	93,  // 109: vada.fleet.v1.CommandSample.placed:type_name -> vada.fleet.v1.CommandSample.PlacedEntry
-	94,  // 110: vada.fleet.v1.CommandSample.work_storage_bytes:type_name -> vada.fleet.v1.CommandSample.WorkStorageBytesEntry
-	85,  // 111: vada.fleet.v1.CommandProject.checkout:type_name -> vada.fleet.v1.CheckoutIdentity
-	95,  // 112: vada.fleet.v1.CommandProject.inputs:type_name -> vada.fleet.v1.CommandProject.InputsEntry
-	88,  // 113: vada.fleet.v1.CommandSample.PlacedEntry.value:type_name -> vada.fleet.v1.CommandUse
-	10,  // 114: vada.fleet.v1.Fleet.Take:input_type -> vada.fleet.v1.TakeRequest
-	36,  // 115: vada.fleet.v1.Fleet.Report:input_type -> vada.fleet.v1.ReportRequest
-	56,  // 116: vada.fleet.v1.Fleet.ReportSeen:input_type -> vada.fleet.v1.ReportSeenRequest
-	58,  // 117: vada.fleet.v1.Fleet.ReportRead:input_type -> vada.fleet.v1.ReportReadRequest
-	60,  // 118: vada.fleet.v1.Fleet.ReportInput:input_type -> vada.fleet.v1.ReportInputRequest
-	62,  // 119: vada.fleet.v1.Fleet.PaneSends:input_type -> vada.fleet.v1.PaneSendsRequest
-	65,  // 120: vada.fleet.v1.Fleet.WatchDesk:input_type -> vada.fleet.v1.WatchDeskRequest
-	67,  // 121: vada.fleet.v1.Hosts.List:input_type -> vada.fleet.v1.HostsListRequest
-	70,  // 122: vada.fleet.v1.Hosts.Call:input_type -> vada.fleet.v1.HostsCallRequest
-	72,  // 123: vada.fleet.v1.Hosts.Send:input_type -> vada.fleet.v1.HostsSendRequest
-	74,  // 124: vada.fleet.v1.Hosts.Watch:input_type -> vada.fleet.v1.HostsWatchRequest
-	11,  // 125: vada.fleet.v1.Fleet.Take:output_type -> vada.fleet.v1.TakeResponse
-	39,  // 126: vada.fleet.v1.Fleet.Report:output_type -> vada.fleet.v1.ReportResponse
-	57,  // 127: vada.fleet.v1.Fleet.ReportSeen:output_type -> vada.fleet.v1.ReportSeenResponse
-	59,  // 128: vada.fleet.v1.Fleet.ReportRead:output_type -> vada.fleet.v1.ReportReadResponse
-	61,  // 129: vada.fleet.v1.Fleet.ReportInput:output_type -> vada.fleet.v1.ReportInputResponse
-	63,  // 130: vada.fleet.v1.Fleet.PaneSends:output_type -> vada.fleet.v1.PaneSendsResponse
-	66,  // 131: vada.fleet.v1.Fleet.WatchDesk:output_type -> vada.fleet.v1.WatchDeskResponse
-	68,  // 132: vada.fleet.v1.Hosts.List:output_type -> vada.fleet.v1.HostsListResponse
-	71,  // 133: vada.fleet.v1.Hosts.Call:output_type -> vada.fleet.v1.HostsCallResponse
-	73,  // 134: vada.fleet.v1.Hosts.Send:output_type -> vada.fleet.v1.HostsSendResponse
-	75,  // 135: vada.fleet.v1.Hosts.Watch:output_type -> vada.fleet.v1.HostsWatchResponse
-	125, // [125:136] is the sub-list for method output_type
-	114, // [114:125] is the sub-list for method input_type
-	114, // [114:114] is the sub-list for extension type_name
-	114, // [114:114] is the sub-list for extension extendee
-	0,   // [0:114] is the sub-list for field type_name
+	118, // 81: vada.fleet.v1.ReportSeenRequest.live:type_name -> vada.v1.LivePaneRead
+	64,  // 82: vada.fleet.v1.PaneSendsResponse.sends:type_name -> vada.fleet.v1.PaneSend
+	7,   // 83: vada.fleet.v1.WatchDeskResponse.line_kind:type_name -> vada.fleet.v1.DeskLineKind
+	8,   // 84: vada.fleet.v1.WatchDeskResponse.notice_state:type_name -> vada.fleet.v1.NoticeState
+	69,  // 85: vada.fleet.v1.HostsListResponse.hosts:type_name -> vada.fleet.v1.HostRecord
+	12,  // 86: vada.fleet.v1.HostsCallRequest.work:type_name -> vada.fleet.v1.Work
+	47,  // 87: vada.fleet.v1.HostsCallResponse.result:type_name -> vada.fleet.v1.Result
+	12,  // 88: vada.fleet.v1.HostsSendRequest.work:type_name -> vada.fleet.v1.Work
+	47,  // 89: vada.fleet.v1.HostsSendResponse.result:type_name -> vada.fleet.v1.Result
+	104, // 90: vada.fleet.v1.HostsWatchRequest.request:type_name -> vada.v1.WatchConversationRequest
+	108, // 91: vada.fleet.v1.HostsWatchResponse.delta:type_name -> vada.v1.WatchConversationResponse
+	92,  // 92: vada.fleet.v1.ProviderQuota.windows:type_name -> vada.fleet.v1.ProviderQuota.Window
+	119, // 93: vada.fleet.v1.CommandWork.snapshot:type_name -> vada.engine.v1.Schedule
+	9,   // 94: vada.fleet.v1.CommandWork.operation:type_name -> vada.fleet.v1.CommandOperation
+	78,  // 95: vada.fleet.v1.CommandWork.request:type_name -> vada.fleet.v1.CommandJob
+	84,  // 96: vada.fleet.v1.CommandJob.source:type_name -> vada.fleet.v1.CommandSource
+	120, // 97: vada.fleet.v1.CommandJob.attempt:type_name -> vada.engine.v1.CommandAttempt
+	121, // 98: vada.fleet.v1.CommandJob.profile:type_name -> vada.engine.v1.CommandProfile
+	89,  // 99: vada.fleet.v1.CommandAnswer.project:type_name -> vada.fleet.v1.CommandProject
+	87,  // 100: vada.fleet.v1.CommandAnswer.sample:type_name -> vada.fleet.v1.CommandSample
+	84,  // 101: vada.fleet.v1.CommandAnswer.source:type_name -> vada.fleet.v1.CommandSource
+	80,  // 102: vada.fleet.v1.CommandAnswer.receipt:type_name -> vada.fleet.v1.CommandReceipt
+	83,  // 103: vada.fleet.v1.CommandReceipt.artifacts:type_name -> vada.fleet.v1.CommandArtifact
+	81,  // 104: vada.fleet.v1.CommandReceipt.result:type_name -> vada.fleet.v1.CommandOutput
+	122, // 105: vada.fleet.v1.CommandReceipt.manifest:type_name -> vada.engine.v1.InputManifest
+	82,  // 106: vada.fleet.v1.CommandReceipt.setup:type_name -> vada.fleet.v1.CommandSetup
+	81,  // 107: vada.fleet.v1.CommandSetup.result:type_name -> vada.fleet.v1.CommandOutput
+	85,  // 108: vada.fleet.v1.CommandSource.checkout:type_name -> vada.fleet.v1.CheckoutIdentity
+	86,  // 109: vada.fleet.v1.CommandSource.edits:type_name -> vada.fleet.v1.CommandEdit
+	93,  // 110: vada.fleet.v1.CommandSample.placed:type_name -> vada.fleet.v1.CommandSample.PlacedEntry
+	94,  // 111: vada.fleet.v1.CommandSample.work_storage_bytes:type_name -> vada.fleet.v1.CommandSample.WorkStorageBytesEntry
+	85,  // 112: vada.fleet.v1.CommandProject.checkout:type_name -> vada.fleet.v1.CheckoutIdentity
+	95,  // 113: vada.fleet.v1.CommandProject.inputs:type_name -> vada.fleet.v1.CommandProject.InputsEntry
+	88,  // 114: vada.fleet.v1.CommandSample.PlacedEntry.value:type_name -> vada.fleet.v1.CommandUse
+	10,  // 115: vada.fleet.v1.Fleet.Take:input_type -> vada.fleet.v1.TakeRequest
+	36,  // 116: vada.fleet.v1.Fleet.Report:input_type -> vada.fleet.v1.ReportRequest
+	56,  // 117: vada.fleet.v1.Fleet.ReportSeen:input_type -> vada.fleet.v1.ReportSeenRequest
+	58,  // 118: vada.fleet.v1.Fleet.ReportRead:input_type -> vada.fleet.v1.ReportReadRequest
+	60,  // 119: vada.fleet.v1.Fleet.ReportInput:input_type -> vada.fleet.v1.ReportInputRequest
+	62,  // 120: vada.fleet.v1.Fleet.PaneSends:input_type -> vada.fleet.v1.PaneSendsRequest
+	65,  // 121: vada.fleet.v1.Fleet.WatchDesk:input_type -> vada.fleet.v1.WatchDeskRequest
+	67,  // 122: vada.fleet.v1.Hosts.List:input_type -> vada.fleet.v1.HostsListRequest
+	70,  // 123: vada.fleet.v1.Hosts.Call:input_type -> vada.fleet.v1.HostsCallRequest
+	72,  // 124: vada.fleet.v1.Hosts.Send:input_type -> vada.fleet.v1.HostsSendRequest
+	74,  // 125: vada.fleet.v1.Hosts.Watch:input_type -> vada.fleet.v1.HostsWatchRequest
+	11,  // 126: vada.fleet.v1.Fleet.Take:output_type -> vada.fleet.v1.TakeResponse
+	39,  // 127: vada.fleet.v1.Fleet.Report:output_type -> vada.fleet.v1.ReportResponse
+	57,  // 128: vada.fleet.v1.Fleet.ReportSeen:output_type -> vada.fleet.v1.ReportSeenResponse
+	59,  // 129: vada.fleet.v1.Fleet.ReportRead:output_type -> vada.fleet.v1.ReportReadResponse
+	61,  // 130: vada.fleet.v1.Fleet.ReportInput:output_type -> vada.fleet.v1.ReportInputResponse
+	63,  // 131: vada.fleet.v1.Fleet.PaneSends:output_type -> vada.fleet.v1.PaneSendsResponse
+	66,  // 132: vada.fleet.v1.Fleet.WatchDesk:output_type -> vada.fleet.v1.WatchDeskResponse
+	68,  // 133: vada.fleet.v1.Hosts.List:output_type -> vada.fleet.v1.HostsListResponse
+	71,  // 134: vada.fleet.v1.Hosts.Call:output_type -> vada.fleet.v1.HostsCallResponse
+	73,  // 135: vada.fleet.v1.Hosts.Send:output_type -> vada.fleet.v1.HostsSendResponse
+	75,  // 136: vada.fleet.v1.Hosts.Watch:output_type -> vada.fleet.v1.HostsWatchResponse
+	126, // [126:137] is the sub-list for method output_type
+	115, // [115:126] is the sub-list for method input_type
+	115, // [115:115] is the sub-list for extension type_name
+	115, // [115:115] is the sub-list for extension extendee
+	0,   // [0:115] is the sub-list for field type_name
 }
 
 func init() { file_vada_fleet_v1_fleet_proto_init() }

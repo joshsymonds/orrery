@@ -1626,6 +1626,17 @@ message SendKeysResponse {
   bool queued = 1;
 }
 
+// LivePaneRead identifies one observed activity on an unarchived pane.
+// Keep the address here alone so a peer ignoring this message has no pane to mark.
+message LivePaneRead {
+  // The tmux pane ID.
+  string pane = 1;
+  // The nonempty Claude session seen on the live conversation watch.
+  string claude_session = 2;
+  // The observed pane change time in unix seconds, also the read bound.
+  int64 changed = 3;
+}
+
 // MarkSeenRequest asks for one pane to be marked seen. read_up_to absent means now; present must be 0 or more, else
 // invalid_argument.
 message MarkSeenRequest {
@@ -1642,6 +1653,9 @@ message MarkSeenRequest {
 
   // When set, act only if the pane still belongs to this Vada session.
   string expected_session = 4;
+
+  // For a live-only read, supply only host and live. Never set the legacy pane.
+  LivePaneRead live = 5;
 }
 
 // MarkSeenResponse is the reply to a MarkSeen.

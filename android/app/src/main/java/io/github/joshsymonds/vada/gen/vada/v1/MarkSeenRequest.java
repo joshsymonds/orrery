@@ -286,6 +286,73 @@ public  final class MarkSeenRequest extends
 
   }
 
+  public static final int LIVE_FIELD_NUMBER = 5;
+  private io.github.joshsymonds.vada.gen.vada.v1.LivePaneRead live_;
+  /**
+   * <pre>
+   * For a live-only read, supply only host and live. Never set the legacy pane.
+   * </pre>
+   *
+   * <code>.vada.v1.LivePaneRead live = 5 [json_name = "live"];</code>
+   */
+  @java.lang.Override
+  public boolean hasLive() {
+    return ((bitField0_ & 0x00000002) != 0);
+  }
+  /**
+   * <pre>
+   * For a live-only read, supply only host and live. Never set the legacy pane.
+   * </pre>
+   *
+   * <code>.vada.v1.LivePaneRead live = 5 [json_name = "live"];</code>
+   */
+  @java.lang.Override
+  public io.github.joshsymonds.vada.gen.vada.v1.LivePaneRead getLive() {
+    return live_ == null ? io.github.joshsymonds.vada.gen.vada.v1.LivePaneRead.getDefaultInstance() : live_;
+  }
+  /**
+   * <pre>
+   * For a live-only read, supply only host and live. Never set the legacy pane.
+   * </pre>
+   *
+   * <code>.vada.v1.LivePaneRead live = 5 [json_name = "live"];</code>
+   */
+  private void setLive(io.github.joshsymonds.vada.gen.vada.v1.LivePaneRead value) {
+    java.util.Objects.requireNonNull(value);
+    live_ = value;
+    bitField0_ |= 0x00000002;
+  }
+  /**
+   * <pre>
+   * For a live-only read, supply only host and live. Never set the legacy pane.
+   * </pre>
+   *
+   * <code>.vada.v1.LivePaneRead live = 5 [json_name = "live"];</code>
+   */
+  @java.lang.SuppressWarnings("ReferenceEquality")
+  private void mergeLive(io.github.joshsymonds.vada.gen.vada.v1.LivePaneRead value) {
+    java.util.Objects.requireNonNull(value);
+    if (live_ != null &&
+        live_ != io.github.joshsymonds.vada.gen.vada.v1.LivePaneRead.getDefaultInstance()) {
+      live_ =
+        io.github.joshsymonds.vada.gen.vada.v1.LivePaneRead.newBuilder(live_).mergeFrom(value).buildPartial();
+    } else {
+      live_ = value;
+    }
+    bitField0_ |= 0x00000002;
+  }
+  /**
+   * <pre>
+   * For a live-only read, supply only host and live. Never set the legacy pane.
+   * </pre>
+   *
+   * <code>.vada.v1.LivePaneRead live = 5 [json_name = "live"];</code>
+   */
+  private void clearLive() {
+    live_ = null;
+    bitField0_ = (bitField0_ & ~0x00000002);
+  }
+
   public static io.github.joshsymonds.vada.gen.vada.v1.MarkSeenRequest parseFrom(
       java.nio.ByteBuffer data)
       throws com.google.protobuf.InvalidProtocolBufferException {
@@ -657,6 +724,77 @@ public  final class MarkSeenRequest extends
       return this;
     }
 
+    /**
+     * <pre>
+     * For a live-only read, supply only host and live. Never set the legacy pane.
+     * </pre>
+     *
+     * <code>.vada.v1.LivePaneRead live = 5 [json_name = "live"];</code>
+     */
+    @java.lang.Override
+    public boolean hasLive() {
+      return instance.hasLive();
+    }
+    /**
+     * <pre>
+     * For a live-only read, supply only host and live. Never set the legacy pane.
+     * </pre>
+     *
+     * <code>.vada.v1.LivePaneRead live = 5 [json_name = "live"];</code>
+     */
+    @java.lang.Override
+    public io.github.joshsymonds.vada.gen.vada.v1.LivePaneRead getLive() {
+      return instance.getLive();
+    }
+    /**
+     * <pre>
+     * For a live-only read, supply only host and live. Never set the legacy pane.
+     * </pre>
+     *
+     * <code>.vada.v1.LivePaneRead live = 5 [json_name = "live"];</code>
+     */
+    public Builder setLive(io.github.joshsymonds.vada.gen.vada.v1.LivePaneRead value) {
+      copyOnWrite();
+      instance.setLive(value);
+      return this;
+      }
+    /**
+     * <pre>
+     * For a live-only read, supply only host and live. Never set the legacy pane.
+     * </pre>
+     *
+     * <code>.vada.v1.LivePaneRead live = 5 [json_name = "live"];</code>
+     */
+    public Builder setLive(
+        io.github.joshsymonds.vada.gen.vada.v1.LivePaneRead.Builder builderForValue) {
+      copyOnWrite();
+      instance.setLive(builderForValue.build());
+      return this;
+    }
+    /**
+     * <pre>
+     * For a live-only read, supply only host and live. Never set the legacy pane.
+     * </pre>
+     *
+     * <code>.vada.v1.LivePaneRead live = 5 [json_name = "live"];</code>
+     */
+    public Builder mergeLive(io.github.joshsymonds.vada.gen.vada.v1.LivePaneRead value) {
+      copyOnWrite();
+      instance.mergeLive(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * For a live-only read, supply only host and live. Never set the legacy pane.
+     * </pre>
+     *
+     * <code>.vada.v1.LivePaneRead live = 5 [json_name = "live"];</code>
+     */
+    public Builder clearLive() {  copyOnWrite();
+      instance.clearLive();
+      return this;
+    }
+
     // @@protoc_insertion_point(builder_scope:vada.v1.MarkSeenRequest)
   }
   @java.lang.Override
@@ -678,10 +816,11 @@ public  final class MarkSeenRequest extends
             "readUpTo_",
             "host_",
             "expectedSession_",
+            "live_",
           };
           java.lang.String info =
-              "\u0000\u0004\u0000\u0001\u0001\u0004\u0004\u0000\u0000\u0000\u0001\u0208\u0002\u1002" +
-              "\u0000\u0003\u0208\u0004\u0208";
+              "\u0000\u0005\u0000\u0001\u0001\u0005\u0005\u0000\u0000\u0000\u0001\u0208\u0002\u1002" +
+              "\u0000\u0003\u0208\u0004\u0208\u0005\u1009\u0001";
           return newMessageInfo(DEFAULT_INSTANCE, info, objects);
       }
       case GET_DEFAULT_INSTANCE: {
