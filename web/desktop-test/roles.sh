@@ -34,4 +34,4 @@ unset DISPLAY WAYLAND_DISPLAY WAYLAND_SOCKET NIRI_SOCKET DBUS_SESSION_BUS_ADDRES
 unset ELECTRON_RUN_AS_NODE NODE_OPTIONS
 export HOME=$root XDG_RUNTIME_DIR=$root XDG_CONFIG_HOME=$root/config XDG_DATA_HOME=$root/data XDG_CACHE_HOME=$root/cache XDG_STATE_HOME=$root/state TMPDIR=$root
 export VADA_TEST_TAB_DIR=$root/tabs
-"${xvfb[0]}" -a -s '-screen 0 1280x900x24 -nolisten tcp' dbus-run-session -- node "$root/roles.cjs" "$@"
+"${xvfb[0]}" -a -s '-screen 0 1280x900x24 -nolisten tcp' dbus-run-session -- node "$root/roles.cjs" synthetic
