@@ -264,10 +264,11 @@ test("Two Fields share discovery and home reads, and only the opened distant cha
   });
   await draw();
   const once = reads();
+  assert.ok(once <= app.rows.length);
   await click('[aria-label="New tab"]');
   app.rows = [...app.rows].reverse();
   await draw();
-  app.rows[2] = {...app.rows[2],unseen:false};
+  app.rows = app.rows.map((r,i) => i === 2 ? {...r,unseen:false} : r);
   await draw();
   assert.equal(reads(),once);
   assert.equal(discovery,1);
@@ -291,7 +292,7 @@ test("Two Fields share discovery and home reads, and only the opened distant cha
   assert.deepEqual(seen,["Quiet 99"]);
   await click("[data-home] [role=tab]");
   assert.doesNotMatch(await find(),/Unread/);
-  app.rows[0] = {...app.rows[0],changed:12};
+  app.rows = [{...app.rows[0],changed:12},...app.rows.slice(1)];
   await draw();
   assert.match(visible(".fp-panel .fp-row")!.textContent!,/Unread/);
   await dwell();

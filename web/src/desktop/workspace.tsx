@@ -110,7 +110,19 @@ export function DesktopWorkspace({app,session}: {app: AppInputs; session: Sessio
 
 function WorkspaceWindow({source,session,scope}: {source:AppInputs; session:Session; scope:string}) {
   const started = useStartedSessions(source.rows);
-  const app = {...source, rows: started.rows, onSessionStarted: started.add};
+  // Share successful dwell writes with the Field and other retained panes.
+  // A newly listed service reply can have the same timestamp as its predecessor.
+  const [seen,setSeen] = useState(() => new Map<string,Row>());
+  const rows = useMemo(() => !seen.size ? started.rows : started.rows.map(row => {
+    const previous = seen.get(row.key);
+    return row.unseen && previous && previous.changed === row.changed && previous.archiveId === row.archiveId &&
+      previous.liveIdentity === row.liveIdentity && (!row.serviceRole || previous === row)
+      ? {...row,unseen:false} : row;
+  }),[started.rows,seen]);
+  const app = {...source, rows, onSessionStarted: started.add, onSeen(row:Row) {
+    source.onSeen?.(row);
+    setSeen(previous => new Map(previous).set(row.key,row));
+  }};
   // The mounted composer and reader already show their own edits. Keep every
   // saved draft and scroll position for restore, without rendering all retained
   // tabs again when the host echoes a keystroke or a scroll event.
