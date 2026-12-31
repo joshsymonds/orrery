@@ -11,7 +11,7 @@ import { assignmentOrder, drawing, Ribbon } from "./ribbons";
 import { defaultBackground, paneTint, saveTint, showBackground } from "./appearance";
 import { overlayOpen } from "./focus";
 import { legacyOwners } from "./adoption";
-import { bindLivePane, restoreConversation } from "./restore";
+import { bindLiveCopy, bindLiveTransfer, liveBindings, stageLivePane, restoreConversation } from "./restore";
 import { copySuffix, renderLabelControls, sourceTitle } from "./labels";
 
 export const tabActions = createContext<((row: Row, where: "background" | "window") => void) | null>(null);
@@ -116,7 +116,7 @@ type Payload<C = Command> = C extends Command ? Omit<C, "appId" | "version" | "r
 // Serialize gestures with draft/anchor updates. A transfer never splices the
 // source here. Only the host's atomic snapshot can move ownership.
 export function connectTabs(bridge: DesktopBridge, draw: (state: Workspace) => void,
-  report: (message: string) => void, focus: (active: boolean) => void, owner = "") {
+  report: (message: string) => void, focus: (active: boolean) => void, owner = "", currentApp?: () => AppInputs) {
   let state: Workspace;
   let full: Workspace;
   let welcomed = false;
@@ -217,9 +217,15 @@ export function connectTabs(bridge: DesktopBridge, draw: (state: Workspace) => v
       case "offer":
         void enqueue(async () => {
           const source = state?.windows.find(w => w.id === event.source);
-          const accept = source?.tabs.some(t => t.id === event.tab) && source.id !== bridge.scope.window;
-          const result = await send({ kind: "ack", transfer: event.transfer, decision: accept ? "accept" : "reject" });
-          if (result.kind === "committed" && state.revision < result.revision) await hello();
+          const tab = source?.tabs.find(t => t.id === event.tab);
+          const accept = tab && source?.id !== bridge.scope.window;
+          // The committed snapshot can arrive before the invoke reply.
+          const undo = accept && currentApp && "live" in event
+            ? bindLiveTransfer(tab,event.live,currentApp()) : undefined;
+          const result = await send({ kind: "ack", transfer: event.transfer, decision: accept ? "accept" : "reject" })
+            .catch(error => { undo?.(); throw error; });
+          if (result.kind !== "committed") undo?.();
+          else if (state.revision < result.revision) await hello();
         });
         break;
       case "activated": case "deactivated": focus(event.kind === "activated"); break;
@@ -259,7 +265,11 @@ export function connectTabs(bridge: DesktopBridge, draw: (state: Workspace) => v
     return destination;
   }
   async function transfer(tab: string, destination?: string) {
+    const current = own().tabs.find(t => t.id === tab);
+    if (!current) return;
+    const live = currentApp && liveBindings(current,currentApp());
     const result = await send({ kind: "transfer", tab, destination:destination ?? uid(), transfer: uid(),
+      ...(live?.length ? {live} : {}),
       revision:state.revision, ...(!destination ? {create:true as const} : {}) });
     if (result.kind === "conflict") report("Window changed. Try moving the tab again.");
   }
@@ -291,10 +301,17 @@ export function connectTabs(bridge: DesktopBridge, draw: (state: Workspace) => v
     open: (target: Target, where: "background" | "window" | "here" | "select",
       options: {original?: Tab; app?: AppInputs} = {}) => enqueue(async () => {
       let id = "";
+      let rollback: (() => void) | undefined;
       await update((w, snapshot) => {
+        // A conflict discards the proposed pane IDs. Never let a losing
+        // opening become authority for another pane or a future attempt.
+        rollback?.();
+        rollback = undefined;
+        id = "";
+        const app = currentApp?.() ?? options.app;
         const all = snapshot.windows.flatMap(win => [...win.tabs, ...win.recent]);
         if (where === "select") {
-          const existing = openConversationTab(w, target, options.app);
+          const existing = openConversationTab(w, target, app);
           if (existing) {
             w.selected = existing.tab.id;
             existing.tab.selectedPane = existing.pane.id;
@@ -302,9 +319,12 @@ export function connectTabs(bridge: DesktopBridge, draw: (state: Workspace) => v
           }
         }
         const tab = newTab(target, all, options.original, w.tabs);
-        if (target.kind === "pane" && !target.session && options.app) {
-          const row = resolveRow(target,options.app.rows);
-          if (!row || !bindLivePane(selectedPane(tab),row,options.app)) {
+        if (options.original && app) {
+          rollback = bindLiveCopy(options.original,tab,app);
+        } else if (target.kind === "pane" && !target.session && app) {
+          const row = resolveRow(target,(options.app ?? app).rows);
+          rollback = row && stageLivePane(selectedPane(tab),row,app);
+          if (!rollback) {
             report("Live pane unavailable. Refresh the conversation list.");
             return;
           }
@@ -312,7 +332,7 @@ export function connectTabs(bridge: DesktopBridge, draw: (state: Workspace) => v
         w.tabs.push(tab);
         id = tab.id;
         if (where === "here" || where === "select" || !w.selected) w.selected = id;
-      });
+      }).catch(error => { rollback?.(); throw error; });
       if (where === "window" && id) await transfer(id);
     }),
   };
@@ -595,7 +615,7 @@ export function DesktopTabs({ app, tabRows = app.rows, fieldTitles, window: w, c
           if (!win.tabs.some(t => t.id === menu.id)) return;
           win.pins = win.pins.includes(menu.id) ? win.pins.filter(id => id !== menu.id) : [...win.pins, menu.id];
         })}>{w.pins.includes(menu.id) ? "Unpin" : "Pin"} tab</button>
-        <button onClick={() => { show(""); void controls.open(selectedPane(menu).target, "here", {original:menu}); }}>Duplicate tab</button>
+        <button onClick={() => { show(""); void controls.open(selectedPane(menu).target, "here", {original:menu,app}); }}>Duplicate tab</button>
         {menu.panes.length === 1 && view?.pane.target.kind === "session" &&
           <button onClick={() => edit(win => {
             const current = win.tabs.find(t => t.id === menu.id);

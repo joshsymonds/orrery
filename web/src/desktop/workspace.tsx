@@ -162,7 +162,9 @@ function WorkspaceWindow({source,session,scope}: {source:AppInputs; session:Sess
   const [error, report] = useState("");
   const [active, focus] = useState(true);
   const bridge = session.bridge;
-  const controls = useMemo(() => connectTabs(bridge, draw, report, focus,scope), [bridge,scope]);
+  const currentApp = useRef(app);
+  currentApp.current = app;
+  const controls = useMemo(() => connectTabs(bridge, draw, report, focus,scope,()=>currentApp.current), [bridge,scope]);
   useLayoutEffect(() => {
     const stop = controls.start();
     window.addEventListener("pagehide", controls.flush);
@@ -199,8 +201,6 @@ function WorkspaceWindow({source,session,scope}: {source:AppInputs; session:Sess
     });
   },[empty,controls]);
   const fields = useFields(app,scope,controls,snapshot,w);
-  const currentApp = useRef(app);
-  currentApp.current = app;
   const openTab = useCallback((row: Row, where: "background" | "window") => {
     void controls.open(rowTarget(row),where,{app:currentApp.current});
   },[controls]);
