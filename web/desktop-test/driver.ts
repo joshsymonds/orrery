@@ -46,6 +46,7 @@ export function driver(origin:string,trace:(name:string,data:unknown)=>void){
         const endpoint=line.match(/DevTools listening on (ws:\/\/127\.0\.0\.1:\d+\/devtools\/browser\/[\w-]+)/);
         if(!endpoint) continue;
         browser=await chromium.connectOverCDP(endpoint[1]);
+        child.stderr.on("data", chunk => { for (const line of String(chunk).split("\n")) if (/^HOSTTRACE [a-z]+ [0-9]+ [-0-9]+ [-a-z]+ [0-9]+$/.test(line)) console.log(line); });
         child.stderr.resume();
         break;
       }

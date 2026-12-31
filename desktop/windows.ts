@@ -134,6 +134,7 @@ export class Windows {
       const refused = reply({ kind: "refused" });
       const ok = reply({ kind: "ok" });
       const own = this.state.windows.find(w => w.id === c.window);
+      console.error("HOSTTRACE",c.kind,this.state.revision,"revision" in c ? c.revision : "-",c.kind==="ack" ? c.decision : "-",this.pending.size);
       if (!current() || !own) return refused;
       if (c.kind === "hello") {
         const first = !this.clients.has(c.window);
