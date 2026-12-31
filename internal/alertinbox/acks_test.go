@@ -128,8 +128,10 @@ func TestLivePaneSeenAcrossDevices(t *testing.T) {
 		}
 	}
 	h.inbox.SeenKey(h.ctx, target, 10)
-	if len(h.list(webDevice).GetAlerts()) != 0 {
-		t.Fatal("matching open alert remains")
+	for _, device := range []string{webDevice, phoneDevice} {
+		if len(h.list(device).GetAlerts()) != 0 {
+			t.Fatalf("matching open alert remains on %s", device)
+		}
 	}
 	if _, ok := h.queuedItem(phoneDevice, clientinbox.ItemCleared, a.ID); !ok {
 		t.Fatal("phone did not receive clear")

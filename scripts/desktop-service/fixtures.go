@@ -276,6 +276,11 @@ func (f *fixture) WrapUnary(next connect.UnaryFunc) connect.UnaryFunc {
 			return nil, err
 		}
 		switch msg := req.Any().(type) {
+		case *v1.MarkSeenRequest:
+			if msg.Live != nil && msg.Pane == "" {
+				// Keep the listing stale to exercise cross-window sync and reload.
+				return connect.NewResponse(&v1.MarkSeenResponse{}), nil
+			}
 		case *v1.HostStatusRequest:
 			return connect.NewResponse(state.status(msg)), nil
 		case *v1.ResolveProjectRequest:
@@ -339,11 +344,6 @@ func (f *fixture) reply(rows []row, next connect.UnaryFunc) connect.UnaryFunc {
 			return f.send(ctx, msg.GetMessage())
 		case *v1.SayRequest:
 			return connect.NewResponse(&v1.SayResponse{}), nil
-		case *v1.MarkSeenRequest:
-			if msg.Live != nil && msg.Pane == "" {
-				// Keep the listing stale to exercise cross-window sync and reload.
-				return connect.NewResponse(&v1.MarkSeenResponse{}), nil
-			}
 		case *v1.SendTextRequest:
 			return connect.NewResponse(&v1.SendTextResponse{}), nil
 		}

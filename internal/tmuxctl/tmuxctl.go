@@ -157,7 +157,8 @@ func (c *Client) MarkLiveSeen(ctx context.Context, pane Listed) error {
 	if pane.Seen == 0 {
 		sameSeen = "#{||:" + sameSeen + "," + optionEquals(protocol.OptionSeen, "") + "}"
 	}
-	condition := "#{&&:" + optionEquals(protocol.OptionID, "") + "," + optionEquals(protocol.OptionClaudeSession, pane.ClaudeSession) + "}"
+	sameSession := optionEquals(protocol.OptionClaudeSession, pane.ClaudeSession)
+	condition := "#{&&:" + optionEquals(protocol.OptionID, "") + "," + sameSession + "}"
 	condition = "#{&&:" + condition + "," + optionEquals(protocol.OptionChanged, changed) + "}"
 	condition = "#{&&:" + condition + "," + sameSeen + "}"
 	return c.guardedAction(ctx, pane.ID, condition, setOptionCmd, "-p", "-t", pane.ID,

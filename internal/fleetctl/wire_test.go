@@ -274,9 +274,13 @@ func TestLivePaneSeenWire(t *testing.T) {
 			t.Fatal(err)
 		}
 		descriptor := protodesc.ToDescriptorProto(msg.ProtoReflect().Descriptor())
-		descriptor.Field = slices.DeleteFunc(descriptor.Field, func(f *descriptorpb.FieldDescriptorProto) bool { return f.GetName() == "live" })
+		descriptor.Field = slices.DeleteFunc(
+			descriptor.Field,
+			func(f *descriptorpb.FieldDescriptorProto) bool { return f.GetName() == "live" },
+		)
 		fd, err := protodesc.NewFile(&descriptorpb.FileDescriptorProto{
-			Name: proto.String("legacy.proto"), Syntax: proto.String("proto3"), MessageType: []*descriptorpb.DescriptorProto{descriptor},
+			Name: proto.String("legacy.proto"), Syntax: proto.String("proto3"),
+			MessageType: []*descriptorpb.DescriptorProto{descriptor},
 		}, nil)
 		if err != nil {
 			t.Fatal(err)

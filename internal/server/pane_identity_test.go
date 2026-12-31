@@ -217,14 +217,32 @@ func TestLivePaneSeen(t *testing.T) {
 		protocol.OptionState: "waiting",
 	})
 	reports := make(chan *vadav1.LivePaneRead, 2)
-	client := hostPanesClientWith(t, server.HostPanesConfig{
-		Tmux: tmux, Host: routingHost, NewTimer: neverTimer,
-		LiveSeen: func(read *vadav1.LivePaneRead) error { reports <- read; return nil },
-	})
+	rig := newPaneWorkRig(t)
+	rig.liveSeen = func(read *vadav1.LivePaneRead) error { reports <- read; return nil }
+	rig.startHost(t, tmux)
+	rig.awaitHost(t)
+	controller := newTmuxServer(t)
+	local := startFixturePane(t, controller, "local", map[string]string{protocol.OptionSeen: "1"})
+	client := routingClient(t, controller, server.Config{Hosts: []string{routingHost}, Fleet: rig.fleet})
 	live := &vadav1.LivePaneRead{Pane: pane, ClaudeSession: "first", Changed: 10}
 	mark := func() error {
 		_, err := client.MarkSeen(ctx, connect.NewRequest(&vadav1.MarkSeenRequest{Host: routingHost, Live: live}))
 		return err
+	}
+	for _, invalid := range []*vadav1.MarkSeenRequest{
+		{Host: routingHost, Pane: pane, Live: live},
+		{Host: routingHost, ExpectedSession: "other", Live: live},
+		{Host: routingHost, Live: &vadav1.LivePaneRead{Pane: pane, Changed: 10}},
+		{Host: routingHost, Live: &vadav1.LivePaneRead{Pane: pane, ClaudeSession: "first"}},
+	} {
+		if _, err := client.MarkSeen(
+			ctx,
+			connect.NewRequest(invalid),
+		); connect.CodeOf(
+			err,
+		) != connect.CodeInvalidArgument {
+			t.Fatalf("invalid request %v: %v", invalid, err)
+		}
 	}
 	for _, change := range []struct{ option, value string }{
 		{protocol.OptionClaudeSession, "replacement"}, {protocol.OptionID, "durable"}, {protocol.OptionChanged, "11"},
@@ -245,7 +263,12 @@ func TestLivePaneSeen(t *testing.T) {
 		if err := tmux.UnsetPaneOption(ctx, pane, protocol.OptionID); err != nil {
 			t.Fatal(err)
 		}
-		setRoutedOptions(t, tmux, pane, map[string]string{protocol.OptionClaudeSession: "first", protocol.OptionChanged: "10"})
+		setRoutedOptions(
+			t,
+			tmux,
+			pane,
+			map[string]string{protocol.OptionClaudeSession: "first", protocol.OptionChanged: "10"},
+		)
 	}
 	if _, set, err := tmux.PaneOption(ctx, pane, protocol.OptionSeen); set || err != nil || len(reports) != 0 {
 		t.Fatalf("replacement seen: %v, %v, %d reports", set, err, len(reports))
@@ -264,5 +287,8 @@ func TestLivePaneSeen(t *testing.T) {
 		if len(reports) != 1 || !proto.Equal(<-reports, live) {
 			t.Fatal("missing or uncapped live report")
 		}
+	}
+	if got := routedOption(t, controller, local, protocol.OptionSeen); got != "1" {
+		t.Fatalf("controller pane changed: %s", got)
 	}
 }

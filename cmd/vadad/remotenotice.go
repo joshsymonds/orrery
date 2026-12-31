@@ -141,7 +141,8 @@ func (r *relay) newestSnapshot(ctx context.Context, host string, snapshot node.P
 		r.logger.ErrorContext(ctx, "read pane snapshot", "host", host, "pane", snapshot.Pane, "error", err)
 		return snapshot
 	}
-	if !ok || newest.ID != snapshot.ID || (snapshot.ID == "" && newest.Fields.ClaudeSession != snapshot.Fields.ClaudeSession) {
+	if !ok || newest.ID != snapshot.ID ||
+		(snapshot.ID == "" && newest.Fields.ClaudeSession != snapshot.Fields.ClaudeSession) {
 		return snapshot
 	}
 	return newest

@@ -379,7 +379,9 @@ func TestFleetServiceLivePaneSeen(t *testing.T) {
 	t.Parallel()
 	router := &liveRouter{reads: make(chan *vadav1.LivePaneRead, 1)}
 	client := fleetClient(t, &Fleet{Router: router})
-	req := connect.NewRequest(&fleetv1.ReportSeenRequest{Live: &vadav1.LivePaneRead{Pane: "%3", ClaudeSession: "first", Changed: 10}})
+	req := connect.NewRequest(
+		&fleetv1.ReportSeenRequest{Live: &vadav1.LivePaneRead{Pane: "%3", ClaudeSession: "first", Changed: 10}},
+	)
 	req.Header().Set(protocol.HeaderHost, "b")
 	reply, err := client.ReportSeen(t.Context(), req)
 	if err != nil || !reply.Msg.LiveAccepted || len(router.reports()) != 0 || len(router.reads) != 1 {
