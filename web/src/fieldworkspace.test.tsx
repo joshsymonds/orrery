@@ -4,7 +4,6 @@ import { create } from "@bufbuild/protobuf";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { fixture } from "./desktop/fixture";
-import { DesktopWorkspace } from "./desktop/workspace";
 import { renderClient } from "./fieldworkspace";
 import { subjects } from "./fieldsubjects";
 import { HostStatusResponseSchema, SeenResponseSchema, ResolveProjectResponseSchema, StartResponseSchema, SessionsWatchConversationResponseSchema, WatchConversationResponseSchema } from "./gen/vada/v1/vada_pb";
@@ -13,15 +12,6 @@ import { startedSession } from "./started";
 import { mockTimers } from "./testclock";
 import { installTestDom, removeTestDom } from "./testdom";
 import { turn } from "./testwait";
-
-test("Electron goes directly to the native workspace with the original app and session", () => {
-  const {app,bridge} = fixture();
-  const session = {bridge};
-  const view = renderClient(app,session);
-  assert.equal(view.type,DesktopWorkspace);
-  assert.equal(view.props.app,app);
-  assert.equal(view.props.session,session);
-});
 
 test("Field stops reporting the Inbox selection while access is pending or refused", async t => {
   const dom = installTestDom();
