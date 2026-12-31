@@ -18,6 +18,15 @@ if [[ ${1-} == early || ${1-} == ask || ${1-} == lift || ${1-} == detach ]]; the
   exit
 fi
 [[ $# == 0 ]] || { echo "usage: $0 [early|ask|lift|detach]" >&2; exit 2; }
+# Check option parsing without starting a display.
+xvfb=
+for candidate in /nix/store/*-xvfb-run-*/bin/xvfb-run; do
+  if [[ -x $candidate ]] && "$candidate" -d --help >/dev/null 2>&1; then
+    xvfb=$candidate
+    break
+  fi
+done
+[[ -n $xvfb ]] || { echo "FAIL xvfb-run with -d support unavailable in /nix/store" >&2; exit 1; }
 export ARTIFACTS=${ARTIFACTS:-$(mktemp -d /tmp/vada-role-shots.XXXXXXXX)}
 echo "Synthetic Electron captures in $ARTIFACTS"
 scripts/build-web.sh "$root/page"
@@ -28,10 +37,9 @@ export NODE_PATH=$PWD/web/node_modules
 # Use the same private display and profile as the desktop tests, without
 # depending on the lab compositor or an installed desktop profile.
 electron=(/nix/store/*-electron-[0-9]*/bin/electron)
-xvfb=(/nix/store/*-xvfb-run-*/bin/xvfb-run)
 export ELECTRON=${ELECTRON:-${electron[0]}}
 unset DISPLAY WAYLAND_DISPLAY WAYLAND_SOCKET NIRI_SOCKET DBUS_SESSION_BUS_ADDRESS XAUTHORITY SWAYSOCK TMUX
 unset ELECTRON_RUN_AS_NODE NODE_OPTIONS
 export HOME=$root XDG_RUNTIME_DIR=$root XDG_CONFIG_HOME=$root/config XDG_DATA_HOME=$root/data XDG_CACHE_HOME=$root/cache XDG_STATE_HOME=$root/state TMPDIR=$root
 export VADA_TEST_TAB_DIR=$root/tabs
-"${xvfb[0]}" -d -s '-screen 0 1280x900x24 -nolisten tcp' dbus-run-session -- node "$root/roles.cjs" synthetic
+"$xvfb" -d -s '-screen 0 1280x900x24 -nolisten tcp' dbus-run-session -- node "$root/roles.cjs" synthetic
