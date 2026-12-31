@@ -1,4 +1,4 @@
-import { conversations } from "./tabs";
+import { chooseProject, conversations } from "./tabs";
 import type { Locator, Page } from "playwright-core";
 import type { Row } from "../src/rows";
 import type { Capture, InstalledWindow, Scenario } from "./api";
@@ -16,6 +16,12 @@ const assertions = ["DesktopCombined transferred pair", "DesktopCombined restore
 const selected = (p: Page) => p.getByRole("tab", { selected: true });
 const panes = (p: Page) => p.locator(".desktop-surface:visible");
 const box = (pane: Locator) => pane.locator(".dock-input textarea:visible");
+async function atlasFieldId(p: Page, selected: boolean) {
+  const tab = p.locator("[data-home]").getByRole("tab", { name: /^Field · atlas — /, selected });
+  if (!await tab.isVisible()) return;
+  return tab.evaluate(el => el.closest("[data-tab]")?.getAttribute("data-tab"));
+}
+
 async function menu(p: Page, name: string) {
   await selected(p).click({ button: "right" });
   await p.getByRole("button", { name, exact: true }).click();
@@ -28,10 +34,13 @@ async function run(c: Capture) {
   const first = await installed.launch("combined");
   const p = first.page;
   if(p.url().startsWith("data:")) throw Error("offline");
+  await chooseProject(p, "atlas");
+  const fieldId = await atlasFieldId(p, true);
+  if (!fieldId) throw Error("Missing Atlas Field identity");
   await conversations(p);
   await p.locator('[data-row][data-key="session:atlas"] .title').click();
   await panes(p).getByText("Entry 47", { exact: true }).waitFor();
-  if (await p.getByRole("tab").count() !== 2 || !await p.getByRole("tab", { name: /Field/ }).isVisible()) throw Error("Unexpected startup tabs");
+  if (await p.getByRole("tab").count() !== 2 || await atlasFieldId(p, false) !== fieldId) throw Error("Unexpected startup tabs");
   await menu(p, "Duplicate tab");
   await p.getByRole("tab").nth(2).waitFor();
   await menu(p, "Split conversation");
@@ -86,7 +95,7 @@ async function run(c: Capture) {
   await position(panes(p), 240);
   await moved.activate();
   c.trace("pointer", { matched: native(moved, "Review") });
-  c.assert(assertions[0], await intact(moved, pair) && await single(first, original) &&
+  c.assert(assertions[0], await intact(moved, pair) && await single(first, original, fieldId) &&
     (await service.calls("Control.Rename")).length === 1);
 
   console.log("Restart with reordered sessions and held list");
@@ -114,7 +123,7 @@ async function run(c: Capture) {
   for (const pane of [panes(source.page), panes(page).first(), panes(page).last()]) {
     await pane.getByText("Live update", { exact: true }).waitFor();
   }
-  c.assert(assertions[1], restored.length === 2 && await intact(review, pair) && await single(source, original) &&
+  c.assert(assertions[1], restored.length === 2 && await intact(review, pair) && await single(source, original, fieldId) &&
     !(await service.calls("Inbox.Send")).length && !(await service.calls("Control.Say")).length);
 
   console.log("Type, deliver and interrupt in restored right pane");
@@ -146,7 +155,7 @@ async function run(c: Capture) {
     deliveries[0].Body.Say.id === primary.id && deliveries[0].Body.Say.text === "Rightjk1" &&
     (await service.calls("Inbox.Send")).length === 1 && turns.length === 1 && turns[0].id === primary.id &&
     await active.inputValue() === "" && await box(panes(page).first()).inputValue() === "Left" &&
-    await single(source, original) && await webInput.inputValue() === "Browser" && !await browser.locator(".dt-workspace").count());
+    await single(source, original, fieldId) && await webInput.inputValue() === "Browser" && !await browser.locator(".dt-workspace").count());
 
   await source.close();
   ipc("action", "close-window", "--id", review.id);
@@ -188,12 +197,13 @@ async function position(pane: Locator, value?: number) {
   }, value);
 }
 
-async function single(win: InstalledWindow, original: string) {
+async function single(win: InstalledWindow, original: string, fieldId: string) {
   const p = win.page;
   return checked({
     sourceTitle: native(win, "Revised"),
     sourceIdentity: await identity(p) === original,
-    sourceTabs: await p.getByRole("tab").count() === 2 && await p.getByRole("tab", { name: /Field/ }).isVisible(),
+    sourceTabs: await p.getByRole("tab").count() === 2,
+    sourceField: await atlasFieldId(p, false) === fieldId,
     sourcePin: !await p.locator("[data-pinned]").count(),
     sourceDraft: await box(panes(p)).inputValue() === "Original",
     sourceReading: await position(panes(p)) === 240,
