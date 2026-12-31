@@ -20,6 +20,7 @@ export function fixture() {
   const event = {appId,version,...scope, request:"event"} as const;
   const emit = (e:HostEvent) => listeners.forEach(listener => listener(e));
   const bridge: DesktopBridge = {
+    orderedStartup: true,
     scope,
     subscribe(listener) {
       listeners.add(listener);

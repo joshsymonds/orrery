@@ -147,6 +147,7 @@ export function validEvent(value: unknown, scope: Scope): value is HostEvent {
 }
 
 export interface DesktopBridge {
+  orderedStartup?: true;
   scope: Scope;
   flushStorage?(): void;
   invoke(command: Command): Promise<HostEvent>;

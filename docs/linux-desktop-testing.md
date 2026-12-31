@@ -9,7 +9,8 @@ scripts/in-devenv -c 'scripts/test-linux-desktop harness'
 Use a Linux worker with the repository development shell, Git objects for
 the reference studies, the project's web dependencies (including
 `playwright-core`), Chromium, Python 3, D-Bus and Nix with flakes enabled.
-The Gnomon x86_64 Nix store must contain xvfb-run, X11 libraries including
+The worker’s x86_64 Nix store must contain xvfb-run with `-d` for independent
+displays, X11 libraries including
 XTest, Mesa 26.1 EGL with software rendering and a matching niri build.
 The runner checks the executable SHA-256 and version against
 `nix/desktop-test.nix` for revision
@@ -99,3 +100,16 @@ installed executable path accompany the compositor revision and sanitized
 report summary. Run the six individual modes separately for their matrices.
 
 The live client uses the conversation reader.
+
+## Paired upgrade and rollback
+
+Use matching desktop and service builds. The service supplies the renderer.
+The current preload advertises ordered startup after snapshot and pending
+transfer delivery. Opening this renderer on the previous host should show
+an update and relaunch message before tab writes or journal recovery.
+
+For rollback testing, preserve the complete isolated profile before upgrading,
+including local storage and the native window file. The older host cannot
+read the new tab owner and pending draft fields. Restore the matching older
+pair with a separate copy of its pre-upgrade profile. Retain the upgraded
+profile separately so newer unsent work remains available in the current pair.

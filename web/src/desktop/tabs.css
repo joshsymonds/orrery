@@ -205,3 +205,4 @@
 
 /* On short windows the first menu actions overlap the usage strip. */
 .dt-bar:has(.dt-popup) { z-index:7; }
+.dt-upgrade { background:var(--vada-surface-page); color:var(--vada-ink-1); padding:24px; }

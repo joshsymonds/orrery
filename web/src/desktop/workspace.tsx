@@ -101,6 +101,9 @@ function Divider({ratio, resize}: {ratio:number; resize: (value:number) => void}
 
 export function DesktopWorkspace({app,session}: {app: AppInputs; session: Session}) {
   const lastOwner = useRef<string>();
+  if (!session.bridge.orderedStartup) return <div class="dt-upgrade" role="alert">
+    Update Vada Desktop to match this service, then relaunch to open your saved workspace.
+  </div>;
   if (app.host) lastOwner.current = app.host.ownerScope;
   const owner = lastOwner.current;
   const scope = owner ? JSON.stringify([owner,session.bridge.scope.profile]) : "";

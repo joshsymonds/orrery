@@ -8,6 +8,7 @@ if (process.isMainFrame && /^https?:$/.test(location.protocol)) {
   const scope: Scope | null = ipcRenderer.sendSync("vada:scope");
   if (scope && location.origin === scope.service) {
     const bridge: DesktopBridge = {
+      orderedStartup: true,
       scope,
       flushStorage() { ipcRenderer.send("vada:flush-storage"); },
       async invoke(command) {
