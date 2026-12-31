@@ -73,12 +73,6 @@ export const tabs: Scenario = {
     };
     if (!await home(win)) throw Error("Missing initial Field");
     await button("Window menu").click();
-    console.log("Window menu",await page.locator(".dt-popup:visible").count(),await button("New window").count());
-    const hit = await button("New window").evaluate(el => {
-      const {x,y,width,height} = el.getBoundingClientRect();
-      return {x,y,width,height,hit:el.contains(document.elementFromPoint(x+width/2,y+height/2))};
-    });
-    console.log("New window bounds",hit);
     const [created] = await Promise.all([page.context().waitForEvent("page"),button("New window").click()]);
     await created.locator(".dt-bar").waitFor();
     const fresh = (await installed.windows()).find(w => w.page === created)!;
@@ -174,7 +168,7 @@ export const tabs: Scenario = {
     const focused = (await compositor.observe(other)).focused;
     const title = "Release notes · 4 · Vada";
     const titled = await nativeTitle(other,title) && await nativeTitle(win,"Release notes · Vada");
-    const separate = await compare("windows",other);
+    const separate = await compare("windows",other) && await other.page.getByRole("tab").count() === 1;
     await installed.drag(other,win,copy);
     await tab(copy).waitFor();
     await win.activate();

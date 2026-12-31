@@ -238,6 +238,13 @@ export const focus: Scenario = {
       await all.nth(2).evaluate((node,old) => node === old,prior) &&
       await all.nth(3).and(strip.getByRole("tab",{selected:true,name:/focus-two/})).isVisible());
 
+    for (const index of [0,2]) {
+      await all.nth(index).click();
+      await page.getByRole("button",{name:"Open Field",exact:true}).click();
+      await page.locator(".fp-board:visible").waitFor();
+    }
+    await all.nth(3).click();
+    await page.locator(focused).waitFor();
     // Visit every stop in both directions, including wraparound from the last reader.
     await page.locator(focused).fill("second recipient");
     for (const [keys, index] of [
@@ -250,6 +257,7 @@ export const focus: Scenario = {
       await all.nth(index).and(selected).waitFor();
       if (index === 0 || index === 2) {
         await field.waitFor();
+        await page.locator(".fp-board:visible").waitFor();
         if (await page.locator(composer).count()) throw Error("Field exposed a composer");
       } else {
         await page.locator(focused).waitFor();

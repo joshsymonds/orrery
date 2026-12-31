@@ -132,10 +132,6 @@ const marker = (page: Page) => page.locator(".fp-viewport:visible .fp-name > spa
 const button = (page: Page, name: string) => page.getByRole("button", {name, exact:true});
 
 async function checkBackground(page: Page, color: string, alpha: number, source = "desktop") {
-  console.log("Background check", await page.locator(".dt-view:not([hidden]) .desktop-surface").evaluate(el => {
-    const style = getComputedStyle(el.querySelector(".desktop-tint")!);
-    return [el.getAttribute("data-source"),style.opacity,style.backgroundColor];
-  }),source,alpha,color);
   await page.waitForFunction(({color, alpha, source}) => {
     const surface = document.querySelector(".dt-view:not([hidden]) .desktop-surface");
     const tint = surface?.querySelector(".desktop-tint");
@@ -144,7 +140,41 @@ async function checkBackground(page: Page, color: string, alpha: number, source 
   }, {color, alpha, source});
 }
 
+const owner = "a".repeat(64);
+
+async function pan(page: Page, dx: number) {
+  const rect = await page.locator(".fp-viewport:visible").boundingBox();
+  if (!rect) throw Error("Missing Field viewport");
+  const x = rect.x + 135, y = rect.y + rect.height/2;
+  await page.mouse.move(x,y);
+  await page.mouse.down();
+  await page.mouse.move(x+dx,y,{steps:4});
+  await page.mouse.up();
+  await button(page,"Recenter Field").waitFor();
+}
+
+async function checkLocation(page: Page, dir: string, dx: number) {
+  await page.locator('.dt-view:not([hidden]) [aria-label="Active checkout"] option:checked')
+    .filter({hasText:dir}).waitFor({state:"attached"});
+  await marker(page).waitFor();
+  await page.waitForFunction(dx => {
+    const world = document.querySelector<HTMLElement>(".dt-view:not([hidden]) .fp-world");
+    const point = world?.querySelector<HTMLElement>(".fp-point");
+    return world && point?.style.left === "60px" && point.style.top === "60px" &&
+      new DOMMatrix(getComputedStyle(world).transform).m41 - world.parentElement!.clientWidth/2 === dx;
+  },dx);
+  if (await page.getByRole("tab").count() !== 1) throw Error("Extra tab in Field window");
+}
+
 async function prepareField(page: Page) {
+  await marker(page).waitFor();
+  // A saved square from the former Field, shared by both checkouts.
+  await page.evaluate(owner => {
+    const scope = JSON.stringify([owner,window.vadaDesktop!.scope.profile]);
+    localStorage.setItem("vada.field.home."+JSON.stringify([scope,"sample"]),
+      JSON.stringify({host:"local",dir:"/study",repositoryId:"study",square:{x:60,y:60}}));
+  },owner);
+  await page.reload();
   await page.getByRole("tab", {name:/^Field · /, selected:true}).waitFor();
   await page.locator(".fp-project:visible").click();
   await page.locator('.fp-panel[data-menu="projects"] .fp-row').filter({hasText:/study/i}).click();
@@ -161,18 +191,28 @@ async function prepareField(page: Page) {
   await pane.getByText("Saved for new tabs").waitFor();
   await hex.fill("#583044");
   await button(page, "Dismiss background").click();
+  await pan(page,-52);
   await button(page, "New tab").click();
   await field(page).nth(1).waitFor();
   await checkBackground(page, "rgb(36, 49, 72)", 0.5);
-  await page.getByRole("tab", {selected:true}).click({button:"middle"});
+  await page.getByLabel("Active checkout",{exact:true}).selectOption("1");
+  await pan(page,64);
+  const id = await page.locator(".dt-tab:has([aria-selected=true])").getAttribute("data-tab");
+  await page.getByRole("tab", {selected:true}).click({button:"right"});
+  const [destination] = await Promise.all([page.context().waitForEvent("page"),button(page,"Move to new window").click()]);
+  await destination.locator(`[data-tab="${id}"] [aria-selected=true]`).waitFor();
+  await checkLocation(destination,"/other",64);
   await field(page).nth(1).waitFor({state:"detached"});
   await checkBackground(page, "rgb(88, 48, 68)", 0.5);
+  await checkLocation(page,"/study",-52);
+  return id;
 }
 
 // Measure the interior, ignoring the pane border and toolbar. The median
 // rejects grid lines, glyphs and other sparse foreground pixels.
 async function interior(c: Capture, win: InstalledWindow, move: Move, name: string, band: 0 | 1 | 2) {
   const page = win.page;
+  if (await page.locator(".dt-workspace > [role=alert]").count()) throw Error("Workspace warning");
   await page.mouse.move(1, 1);
   await page.locator(".desktop-options:visible, .dt-popup:visible, .dt-undo:visible, .list:visible").first().waitFor({state:"hidden"});
   await move(band);
@@ -280,15 +320,26 @@ async function compare(c: Capture, win: InstalledWindow, move: Move) {
 }
 
 export const panes: Scenario = {
-  assertions: ["Pinned niri and matched rule", "Field restored", "Live conversation", "Background choices", "Field interior", "Frost", "Matched reader", "windowed", "fullscreen"],
+  assertions: ["Pinned niri and matched rule", "Field restored", "Independent locations", "Live conversation", "Background choices", "Field interior", "Frost", "Matched reader", "windowed", "fullscreen"],
   async run(c) {
-    await c.service.seed([{ kind: "session", id: "sample", archiveId: "sample", key: "session:sample",
+    await c.service.discovery(owner,["/study","/other"].map(dir => ({dir,repositoryId:"study"})));
+    await c.service.seed([{ kind: "session", repositoryId:"study", id: "sample", archiveId: "sample", key: "session:sample",
       archiveKind: "headless", label: "Sample", project: "/study", host: "local", state: "idle", summary: "",
       question: "", questionHash: "", tool: "", changed: 1, seen: 1, archived: false, putOff: false, unseen: false }]);
     const initial = await c.installed.launch("panes");
     verifyTarget(c, initial);
-    await prepareField(initial.page);
-    const [win] = await c.installed.restart();
+    const moved = await prepareField(initial.page);
+    const restored = await c.installed.restart();
+    for (const w of restored) await marker(w.page).waitFor();
+    const [a,b] = restored;
+    const [win,other] = await a.page.locator(`[data-tab="${moved}"]`).count() ? [b,a] : [a,b];
+    await checkLocation(win.page,"/study",-52);
+    await checkLocation(other.page,"/other",64);
+    await checkBackground(other.page,"rgb(36, 49, 72)",0.5);
+    c.assert("Independent locations",restored.length === 2 && !!await other.page.locator(`[data-tab="${moved}"]`).count());
+    await other.close();
+    await win.activate();
+    await button(win.page,"Recenter Field").click();
     const page = win.page;
     await page.getByRole("tab", {name:/^Field · .*study/i, selected:true}).waitFor();
     await marker(page).waitFor();
