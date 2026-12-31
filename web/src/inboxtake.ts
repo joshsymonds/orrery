@@ -236,7 +236,8 @@ export function watchInbox(
     }
   };
   if (device) {
-    const acquire = () => device.locks.request(ackedStorageKey, { signal: aborter.signal }, async () => {
+    // Only windows that can receive each other's broadcasts should compete for the same Take.
+    const acquire = () => device.locks.request(device.channel.name, { signal: aborter.signal }, async () => {
       if (stopped) return;
       acked = storedAcked(storage);
       taken = acked;
