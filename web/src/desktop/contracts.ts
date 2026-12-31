@@ -54,10 +54,15 @@ const paneFields = {
 const basePane = shape(paneFields);
 // Existing profiles and ordinary drafts have no prompt field. An empty ID
 // records a Shipper draft begun without a visible answer.
-export type Pane = Value<typeof basePane> & { draftPromptId?: string };
-const pane: Guard<Pane> = either(basePane, shape({ ...paneFields, draftPromptId: string }));
+export type Pane = Value<typeof basePane> & { draftPromptId?: string; draftPendingId?: string };
+const pane: Guard<Pane> = either(
+  basePane, shape({ ...paneFields, draftPromptId: string }),
+  shape({ ...paneFields, draftPendingId: id }),
+  shape({ ...paneFields, draftPromptId: string, draftPendingId: id }),
+);
 
 export function setPaneDraft(pane: Pane, text: string, observed?: string) {
+  delete pane.draftPendingId;
   pane.draft = text;
   if (text && observed !== undefined) pane.draftPromptId = observed;
   else delete pane.draftPromptId;

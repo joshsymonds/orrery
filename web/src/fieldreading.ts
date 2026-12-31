@@ -46,12 +46,12 @@ function load(storage: Storage | undefined, key: string) {
   }
 }
 
-export function fieldReading(scope: string, session: string, copy: string, active: boolean, desktop = false): FieldReading {
-  const id = (desktop ? "vada.field.read." : "vada.field.tab.") + JSON.stringify([scope, session, copy]);
+export function fieldReading(scope: string, session: string, copy: string, active: boolean): FieldReading {
+  const id = "vada.field.tab." + JSON.stringify([scope, session, copy]);
   const anchorKey = id + ".anchor";
   let storage: Storage | undefined;
   try {
-    storage = desktop ? window.localStorage : window.sessionStorage;
+    storage = window.sessionStorage;
   } catch { /* Storage can be disabled. */ }
   let copies = journals.get(window);
   if (!copies) {
@@ -59,12 +59,10 @@ export function fieldReading(scope: string, session: string, copy: string, activ
     journals.set(window, copies);
   }
   let current = copies.get(id);
-  // Native tabs move between windows. On return, reread any changes made
-  // there, except for local writes that could not be persisted.
-  if (!current || (desktop && current.saved && current.frame === undefined)) {
+  if (!current) {
     const data = load(storage, id);
     const anchor = load(storage, anchorKey);
-    current ??= {value:{draft:""}, saved:!!storage, anchor:null};
+    current = {value:{draft:""}, saved:!!storage, anchor:null};
     current.value = typeof data?.draft === "string" ? data : { draft: "" };
     current.anchor = typeof anchor?.entry === "string" && Number.isFinite(anchor.offset) ? anchor : null;
     copies.set(id, current);
@@ -93,7 +91,7 @@ export function fieldReading(scope: string, session: string, copy: string, activ
   };
   const { draft, observed } = journal.value;
   return {
-    active, tabLocal: !desktop,
+    active, tabLocal: true,
     pane: { id, draft, draftPromptId: observed, anchor: journal.anchor },
     get saved() { return journal.saved; },
     get pending() { return journal.value.pending; },
@@ -109,11 +107,6 @@ export function fieldReading(scope: string, session: string, copy: string, activ
       window.addEventListener("pagehide", flush);
     },
     onDelivery(event, sent) {
-      if (desktop && journal.saved && event.phase !== "sending") {
-        const latest = load(storage,id);
-        if (typeof latest?.draft !== "string") return;
-        journal.value = latest;
-      }
       const value = journal.value;
       if (event.phase === "sending") save({ ...value, pending: event.promptId });
       else if (value.pending === event.promptId && event.phase !== "unknown") {

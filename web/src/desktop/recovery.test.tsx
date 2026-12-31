@@ -1,0 +1,173 @@
+import assert from "node:assert/strict";
+import { test, type TestContext } from "node:test";
+import { render } from "preact";
+import { act } from "preact/test-utils";
+import { deviceStorageKey } from "../device";
+import { draftDigest, pendingSays } from "../pendingsay";
+import { installTestDom, removeTestDom } from "../testdom";
+import { setPaneDraft, validWorkspace } from "./contracts";
+import { fixture } from "./fixture";
+import { useRecovery } from "./recovery";
+import { closeTab, connectTabs, newTab } from "./tabs";
+
+const scope = JSON.stringify(["owner","fixture"]);
+const anchor = {entry:"last",offset:-4};
+
+function setup(t: TestContext) {
+  const dom = installTestDom();
+  const root = document.createElement("div");
+  t.after(() => { render(null,root); removeTestDom(dom); });
+  const {bridge,state,commands} = fixture();
+  const win = state.windows[0];
+  const tab = newTab({kind:"session",session:"s"},[]);
+  win.tabs = [tab];
+  win.selected = tab.id;
+  const storage = window.localStorage;
+  storage.setItem(deviceStorageKey,"device");
+  const says = pendingSays(storage);
+  const key = (copy = tab.id, owner = scope) => "vada.field.read."+JSON.stringify([owner,"s",copy]);
+  const errors: string[] = [];
+  async function launch(owner = scope) {
+    const controls = connectTabs(bridge,() => {},message => errors.push(message),() => {});
+    const stop = controls.start();
+    function Reader() {
+      return <span>{useRecovery(owner,state,controls) ? "ready" : "waiting"}</span>;
+    }
+    await act(async () => {
+      render(<Reader/>,root);
+      await new Promise(resolve => setTimeout(resolve,0));
+    });
+    if (owner) assert.equal(root.textContent,"ready");
+    render(null,root);
+    stop();
+    assert.ok(validWorkspace(state,bridge.scope));
+  }
+  return {state,commands,tab,storage,says,key,launch,bridge,errors};
+}
+
+test("only the right owner imports Field reply, retry sequence and anchor once", async t => {
+  const {state,commands,tab,storage,says,key,launch} = setup(t);
+  const pane = tab.panes[0];
+  storage.setItem(key(),JSON.stringify({draft:"same",observed:"",pending:"old"}));
+  storage.setItem(key()+".anchor",JSON.stringify(anchor));
+  says.save({id:"old",pane:key(),session:"s",text:"",digest:await draftDigest("same"),
+    seq:"9",composed:"11",accepted:false,observedPromptId:""});
+  await launch("");
+  await launch(JSON.stringify(["other","fixture"]));
+  assert.equal(state.windows[0].tabs[0].panes[0].draft,"");
+  assert.equal(says.read("old")?.pane,key());
+  await launch();
+  const restored = state.windows[0].tabs[0].panes[0];
+  assert.deepEqual({...restored},{...pane,draft:"same",draftPromptId:"",draftPendingId:"old",anchor});
+  assert.equal(says.list("s",pane.id)[0].seq,"9");
+  assert.equal(storage.getItem(key()),null);
+  assert.equal(storage.getItem(key()+".anchor"),null);
+  setPaneDraft(restored,"later");
+  restored.anchor = null;
+  assert.equal(restored.draftPendingId,undefined);
+  closeTab(state.windows[0],tab.id);
+  await launch();
+  await launch();
+  assert.equal(state.windows[0].tabs.length,0);
+  assert.equal(state.windows[0].recent[0].panes[0].draft,"later");
+  assert.equal(commands.filter(c => c.kind === "update").length,1);
+});
+
+test("Director journals preserve conflicting native edits and each copy through transfer", async t => {
+  const {state,tab,storage,key,launch} = setup(t);
+  const original = tab.panes[0];
+  setPaneDraft(original,"native","answer");
+  original.anchor = {entry:"native",offset:3};
+  const other = newTab(original.target,[tab]);
+  state.windows[0].tabs.push(other);
+  for (const copy of [tab,other]) {
+    const id = key(JSON.stringify([copy.id,"design"]));
+    storage.setItem(id,JSON.stringify({draft:copy.id,pending:"pending-"+copy.id}));
+    storage.setItem(id+".anchor",JSON.stringify(anchor));
+  }
+  await launch();
+  const win = state.windows[0];
+  assert.equal(win.selected,tab.id);
+  assert.deepEqual(win.tabs[0],tab);
+  assert.equal(win.tabs[1].panes[0].draft,other.id);
+  assert.equal(win.tabs.length,3);
+  const recovered = win.tabs.pop()!;
+  assert.equal(recovered.panes[0].draft,tab.id);
+  assert.deepEqual(recovered.panes[0].anchor,anchor);
+  state.windows.push({id:"right",tabs:[recovered],selected:recovered.id,recent:[],pins:[]});
+  await launch();
+  assert.equal(win.tabs.length,2);
+  assert.equal(state.windows[0].tabs.length,2);
+});
+
+test("a closed split restores only its matching pane without reopening", async t => {
+  const {state,tab,storage,key,launch} = setup(t);
+  tab.panes.unshift(newTab({kind:"session",session:"peer"},[]).panes[0]);
+  tab.selectedPane = tab.panes[0].id;
+  closeTab(state.windows[0],tab.id);
+  storage.setItem(key()+".anchor",JSON.stringify(anchor));
+  await launch();
+  assert.equal(state.windows[0].selected,null);
+  assert.deepEqual(state.windows[0].recent[0].panes.map(p => p.anchor),[null,anchor]);
+});
+
+test("a refused native save leaves the journal and retry in place", async t => {
+  const {state,bridge,errors,storage,key,launch,says} = setup(t);
+  const invoke = bridge.invoke;
+  bridge.invoke = async command => {
+    if (command.kind === "update") throw new Error("offline");
+    return invoke(command);
+  };
+  storage.setItem(key(),JSON.stringify({draft:"reply",pending:"id"}));
+  says.save({id:"id",pane:key(),session:"s",text:"",digest:await draftDigest("reply"),
+    seq:"9",composed:"11",accepted:false});
+  await launch();
+  assert.equal(errors.length,1);
+  assert.ok(storage.getItem(key()));
+  assert.equal(says.read("id")?.pane,key());
+  bridge.invoke = invoke;
+  await launch();
+  assert.equal(state.windows[0].tabs[0].panes[0].draft,"reply");
+  assert.equal(storage.getItem(key()),null);
+});
+
+test("restart after committing a conflict copy finds it in its new window", async t => {
+  const {state,tab,storage,key,launch} = setup(t);
+  setPaneDraft(tab.panes[0],"native");
+  const copy = newTab(tab.panes[0].target,[tab]);
+  setPaneDraft(copy.panes[0],"legacy");
+  state.windows.push({id:"right",tabs:[copy],selected:copy.id,recent:[],pins:[]});
+  storage.setItem(key(),JSON.stringify({draft:"legacy"}));
+  storage.setItem(key()+".copy",copy.id);
+  await launch();
+  assert.equal(state.windows[0].tabs.length,1);
+  assert.equal(storage.getItem(key()),null);
+  assert.equal(storage.getItem(key()+".copy"),null);
+});
+
+test("an owner switch cancels queued migration before the initial snapshot arrives", async t => {
+  const {bridge,state,key,storage} = setup(t);
+  storage.setItem(key(),JSON.stringify({draft:"private",pending:"private-id"}));
+  const root = document.createElement("div");
+  const controls = connectTabs(bridge,() => {},assert.fail,() => {});
+  const stop = controls.start();
+  function Reader({owner}: {owner: string}) {
+    return <span>{useRecovery(owner,state,controls) ? "ready" : "waiting"}</span>;
+  }
+  await act(async () => {
+    render(<Reader owner={scope}/>,root);
+    render(<Reader owner=""/>,root);
+    await controls.flush();
+  });
+  assert.equal(root.textContent,"waiting");
+  assert.equal(state.windows[0].tabs[0].panes[0].draft,"");
+  assert.ok(storage.getItem(key()));
+  await act(async () => {
+    render(<Reader owner={scope}/>,root);
+    await new Promise(resolve => setTimeout(resolve,0));
+  });
+  assert.equal(root.textContent,"ready");
+  assert.equal(state.windows[0].tabs[0].panes[0].draftPendingId,"private-id");
+  render(null,root);
+  stop();
+});
