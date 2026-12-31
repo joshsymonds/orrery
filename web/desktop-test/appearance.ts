@@ -85,7 +85,23 @@ const scenario: Scenario = {
     await page.reload({waitUntil:"domcontentloaded"});
     await page.locator(".u-strip .u-provider").nth(1).waitFor();
     await resize(1152,740);
-    const item = page.locator('[data-key="session:demo0"] .title');
+    const fields = page.getByRole("tab", {name:/^Field · /});
+    const home = page.getByRole("tab", {name:/^Field · /, selected:true});
+    const conversations = async () => {
+      await home.waitFor();
+      if (await page.locator(".dt-popup").count()) throw Error("Field opened a picker");
+      if (!await page.locator(".list:visible").count()) await button("Conversations").click();
+      await page.locator(".list:visible").waitFor();
+    };
+    // Restore the reader-only strip for the original color, count and width comparisons.
+    const closeField = async () => {
+      await fields.click({button:"middle"});
+      await fields.waitFor({state:"detached"});
+    };
+    await home.waitFor();
+    if (await page.getByRole("tab").count() !== 1) throw Error("Expected a single home Field");
+    await conversations();
+    const item = page.locator('.list:visible [data-key="session:demo0"] .title');
     await item.waitFor();
     await shot("inbox");
     // The timestamp and More affordance trade places without reflowing any
@@ -114,6 +130,8 @@ const scenario: Scenario = {
     await page.locator(".reader:visible").getByText(/The workspace is ready/).waitFor();
     await page.locator(".u-strip .u-metric").nth(1).waitFor();
     await page.locator(".dt-head:visible .ctx").waitFor();
+    await closeField();
+    await page.locator(".dt-undo").waitFor({state:"hidden"});
     await shot("conversation");
     // A live call remains visible with its clock while it runs. Only
     // the work summary remains after the final reply. Reveal the exact result.
@@ -172,10 +190,8 @@ const scenario: Scenario = {
     await shot("menu");
     await page.keyboard.press("Escape");
     await button("New tab").click();
-    const inbox = page.getByRole("tab", {name:/Inbox/, selected:true});
-    await inbox.waitFor();
+    await conversations();
     await page.locator('.list:visible [data-key="session:demo0"]').waitFor();
-    if (await page.locator(".dt-popup").count()) throw Error("New tab opened a picker");
     await shot("new-inbox");
     // A retained Inbox keeps its current row. Its More button must stay hidden with the tab.
     await row.evaluate(node => node.classList.add("cur"));
@@ -186,14 +202,19 @@ const scenario: Scenario = {
     await retainedMenu.waitFor({state:"attached"});
     if (await retainedMenu.isVisible()) throw Error("Hidden Inbox painted More over the conversation");
     await page.screenshot({ path:join(process.env.ARTIFACTS!, "retained-inbox.png") });
-    await page.getByRole("tab", {name:/Inbox/}).click();
+    await fields.click();
+    await conversations();
     // Start through the real form. The service publishes the new session after Control.Start answers.
     const foldersRPC = "**/vada.v1.Host/Status";
     const projects = ["/work/vada", "/archive/vada", "/work/"+ "long-name-".repeat(12),
       ...Array.from({length:12},(_,i) => "/work/project-"+i)];
-    await page.route(foldersRPC, route => route.fulfill({json:{
-      host:"capture", hosts:[{name:"capture",reachable:true,folders:projects}],
-    }}));
+    await page.route(foldersRPC, async route => {
+      const response = await route.fetch();
+      const status = await response.json();
+      // Keep the signed-in owner and checkout mappings from the isolated service.
+      await route.fulfill({response, json:{...status, hosts:status.hosts.map((host: {name:string}) =>
+        host.name === status.host ? {...host, folders:projects} : host)}});
+    });
     await page.route("**/vada.v1.Control/Start", route => route.fulfill({json:{id:"fresh"}}));
     await page.locator('.inbox-head:visible button[title="Start a session, or find one"]').click();
     const results = page.locator(".starter-list");
@@ -223,9 +244,10 @@ const scenario: Scenario = {
     await page.locator(".reader:visible").getByText("The new conversation is open.").waitFor();
     const fresh = page.getByRole("tab", {name:/Session layout/, selected:true});
     await fresh.waitFor();
-    if (await page.locator(".list:visible").count() || await page.getByRole("tab").count() !== 2)
+    if (await page.locator(".list:visible").count() || await page.getByRole("tab").count() !== 3 || await fields.count() !== 1)
       throw Error("Starting a session left an Inbox beside it");
     await page.screenshot({path:join(process.env.ARTIFACTS!, "started-session.png"), animations:"disabled"});
+    await closeField();
     await fresh.click({button:"middle"});
     await service.seed(rows);
     await page.locator(".reader:visible").waitFor();
@@ -298,13 +320,13 @@ const scenario: Scenario = {
     await shot("pinned");
     for (const row of rows.slice(1)) {
       await button("New tab").click();
-      await inbox.waitFor();
-      if ((await tints())[0] !== "rgb(36, 49, 72)") throw Error("New Inbox tint");
+      await conversations();
+      if ((await tints())[0] !== "rgb(36, 49, 72)") throw Error("New Field tint");
       await page.locator(`.list:visible [data-key="${row.key}"] .title`).click();
       await page.getByRole("tab", {selected:true}).filter({hasText:row.label}).waitFor();
-      await inbox.waitFor({state:"detached"});
+      await closeField();
     }
-    if ((await tints())[0] !== "rgb(36, 49, 72)") throw Error("Retargeted tint");
+    if ((await tints())[0] !== "rgb(36, 49, 72)") throw Error("New conversation tint");
     if (!await page.locator(".desktop-surface:visible").evaluate(el =>
       el.getAttribute("data-source") === "desktop" && getComputedStyle(el.querySelector(".desktop-tint")!).opacity === "0.85")) {
       throw Error("New tabs did not inherit the saved background");
@@ -383,7 +405,7 @@ const scenario: Scenario = {
     const draft = page.locator(".dock-input textarea:focus");
     await draft.fill("Keep this draft");
     await button("New tab").click();
-    await inbox.waitFor();
+    await conversations();
     const openRow = page.locator('.list:visible [data-key="session:outside"] .title');
     await openRow.waitFor();
     const color = await page.getByRole("tab",{name:/Draft release notes/}).evaluate(el =>
@@ -391,6 +413,8 @@ const scenario: Scenario = {
     if (await openRow.evaluate(el => getComputedStyle(el).color) !== color) throw Error("Inbox color mismatch");
     await shot("open-colors");
     await openRow.click();
+    await draft.waitFor();
+    await closeField();
     await draft.waitFor();
     if (await draft.inputValue() !== "Keep this draft" || await page.getByRole("tab").count() !== 5)
       throw Error("Inbox lost the original tab");
@@ -404,20 +428,22 @@ const scenario: Scenario = {
     await draft.waitFor();
     await shot("archive-return");
     // Archive a pinned conversation, then close the remaining conversations
-    // by archiving them. An empty workspace returns to the live Inbox.
+    // by archiving them. The last close should reveal one usable Field.
     for (let count = 4; count > 0; count--) {
       await archive();
-      await page.locator("[data-tab]").nth(count-1).waitFor({state:"detached"});
+      if (count > 1) await page.locator("[data-tab]").nth(count-1).waitFor({state:"detached"});
     }
-    await page.locator(".list:visible").waitFor();
+    await conversations();
     await page.locator(".list:visible [data-row]").first().waitFor({state:"detached"});
     await page.screenshot({path:join(process.env.ARTIFACTS!, "archive-inbox.png")});
-    assert("archive-inbox", await page.getByRole("tab").count() === 0 && await page.locator(".reader:visible").count() === 0);
+    assert("archive-inbox", await page.getByRole("tab").count() === 1 && await home.isVisible() && await page.locator(".reader:visible").count() === 0);
 
     // Reproduce the ten-tab workspace without relying on the test compositor's output size.
     await page.setViewportSize({width:2560, height:1440});
     await service.seed(rows);
     await item.click();
+    await page.getByRole("tab", {name:/Desktop workspace/, selected:true}).waitFor();
+    await closeField();
     const tabs = page.locator(".dt-flow [role=tab]");
     await tabs.first().waitFor();
     for (let i = 1; i < 10; i++) {
@@ -434,10 +460,10 @@ const scenario: Scenario = {
     if (JSON.stringify(await positions()) !== JSON.stringify(ten)) throw Error("Selection moved the tabs");
     await page.screenshot({path:join(process.env.ARTIFACTS!, "ten-tabs.png"), animations:"disabled"});
     await button("New tab").click();
-    await inbox.waitFor();
+    await home.waitFor();
     const next = await positions();
     if (next.length !== 11 || next.some(([id,,width],i) => i < 10 && (id !== ten[i][0] || width !== ten[i][2]))) {
-      throw Error("Opening an Inbox changed the order or width of existing tabs");
+      throw Error("Opening a Field changed the order or width of existing tabs");
     }
     await page.setViewportSize({width:540,height:680});
     const fullyVisible = async () => {

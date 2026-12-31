@@ -27,12 +27,28 @@ PASS lines, the compositor revision and a sanitized report summary.
 
 ## Installed scenarios
 
-Replace `harness` with `package`, `tabs`, `labels`, `restore`, `panes`, `focus`
-or `combined`. Run each mode separately on the integrated revision. These
+Replace `harness` with `package`, `tabs`, `labels`, `restore`, `panes`, `focus`,
+`appearance` or `combined`. Run each mode separately on the integrated revision. These
 require the corresponding scenario module and the `vada-desktop` flake
 output. Each invocation builds from the checkout, installs into a private
 Nix profile and launches the installed desktop entry. The independent
-harness does not cover any of the six installed scenarios.
+harness does not cover the installed scenarios.
+
+Run `appearance` for the synthetic Conversations list, reader and strip at
+different sizes. Compare `conversation.png` with the same fixture on the
+base revision. The scenario closes the retained Field before comparing
+reader-only tab counts, colors and widths.
+
+Run `panes` to check the Field background before opening a reader and
+after restarting the isolated client. The test moves flat colors and
+four-pixel stripes behind the window. It enables blur only in the private
+niri configuration and compares stripe contrast inside the board and
+reader, with Background dismissed. Inspect `field-stripes.png`,
+`field-frost.png`, `field-solid.png` and `field-default.png` for the grid
+and marker text. Compare `reader-before.png` and `reader-after.png` for
+the same conversation opened through Conversations and then reselected
+from its marker. The windowed and fullscreen checks use the original rule
+and flat colors.
 
 The `focus` scenario sends tab shortcuts through the nested compositor to
 the installed client. Meta+Shift+[ and Ctrl+Shift+Tab select the previous

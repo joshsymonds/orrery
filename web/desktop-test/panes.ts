@@ -34,7 +34,7 @@ async function paint(page: Page) {
   });
 }
 
-type Move = (band: 0 | 1) => Promise<void>;
+type Move = (band: 0 | 1 | 2) => Promise<void>;
 
 async function movingSurface(check: (move: Move) => Promise<void>) {
   const { width, height } = JSON.parse(ipc("outputs")).winit.logical;
@@ -124,19 +124,170 @@ async function checkMode(c: Capture, win: InstalledWindow, mode: "windowed" | "f
     Math.abs(r.delta - r.expected) <= 2 && (r.expected !== 0 || String(r.pixels[0]) === String(r.pixels[1]))));
 }
 
+const field = (page: Page) => page.getByRole("tab", {name:/^Field · /});
+const marker = (page: Page) => page.locator(".fp-viewport:visible .fp-name > span");
+const button = (page: Page, name: string) => page.getByRole("button", {name, exact:true});
+
+async function checkBackground(page: Page, color: string, alpha: number, source = "desktop") {
+  await page.waitForFunction(({color, alpha, source}) => {
+    const surface = document.querySelector(".dt-view:not([hidden]) .desktop-surface");
+    const tint = surface?.querySelector(".desktop-tint");
+    return surface?.getAttribute("data-source") === source && tint &&
+      getComputedStyle(tint).backgroundColor === color && Number(getComputedStyle(tint).opacity) === alpha;
+  }, {color, alpha, source});
+}
+
+async function prepareField(page: Page) {
+  await page.getByRole("tab", {name:/^Field · /, selected:true}).waitFor();
+  await page.locator(".fp-project:visible").click();
+  await page.locator('.fp-panel[data-menu="projects"] .fp-row').filter({hasText:/study/i}).click();
+  await page.getByRole("tab", {name:/^Field · .*study/i, selected:true}).waitFor();
+  await marker(page).waitFor();
+  await button(page, "Background").click();
+  const pane = page.locator(visible);
+  await pane.locator(background).selectOption("desktop");
+  await pane.locator(opacity).fill("50");
+  const hex = pane.getByLabel("Tint hex");
+  await hex.fill("#243148");
+  await checkBackground(page, "rgb(36, 49, 72)", 0.5);
+  await button(page, "Set as default for new tabs").click();
+  await pane.getByText("Saved for new tabs").waitFor();
+  await hex.fill("#583044");
+  await button(page, "Dismiss background").click();
+  await button(page, "New tab").click();
+  await field(page).nth(1).waitFor();
+  await checkBackground(page, "rgb(36, 49, 72)", 0.5);
+  await page.getByRole("tab", {selected:true}).click({button:"middle"});
+  await field(page).nth(1).waitFor({state:"detached"});
+  await checkBackground(page, "rgb(88, 48, 68)", 0.5);
+}
+
+// Measure the interior, ignoring the pane border and toolbar. The median
+// rejects grid lines, glyphs and other sparse foreground pixels.
+async function interior(c: Capture, win: InstalledWindow, move: Move, name: string, band: 0 | 1 | 2) {
+  const page = win.page;
+  await page.mouse.move(1, 1);
+  await page.locator(".desktop-options:visible, .dt-popup:visible, .dt-undo:visible, .list:visible").first().waitFor({state:"hidden"});
+  await move(band);
+  await paint(page);
+  const area = await page.locator(".fp-viewport:visible, .reader:visible").boundingBox();
+  const label = await page.locator(".fp-viewport:visible .fp-name > span, .reader:visible .t > .body:has-text('Synthetic conversation')").boundingBox();
+  if (!area || !label || area.height < 80 || area.width < 120) throw Error("Missing visible content");
+  const {bounds, png} = await observe(c, win);
+  writeFileSync(resolve(process.env.ARTIFACTS!, name + ".png"), png);
+  const stats = await page.evaluate(async ({area, label, bounds, bytes}) => {
+    const bitmap = await createImageBitmap(new Blob([Uint8Array.from(atob(bytes), c => c.charCodeAt(0))]));
+    const ctx = new OffscreenCanvas(bitmap.width, bitmap.height).getContext("2d")!;
+    ctx.drawImage(bitmap, 0, 0);
+    const crop = (rect: typeof area, inset: number) => ctx.getImageData(
+      Math.round(bounds.x + rect.x + rect.width * inset), Math.round(bounds.y + rect.y + rect.height * inset),
+      Math.floor(rect.width * (1 - 2 * inset)), Math.floor(rect.height * (1 - 2 * inset)));
+    const {data, width} = crop(area, 0.2);
+    const red: number[] = [], contrast: number[] = [];
+    for (let i = 0; i < data.length; i += 4) {
+      red.push(data[i]);
+      if ((i / 4) % width >= 4) contrast.push(Math.abs(data[i] - data[i - 16]));
+    }
+    const median = (values: number[]) => values.sort((a,b) => a-b)[Math.floor(values.length / 2)];
+    // Count sharp one-pixel transitions in the actual text, even on glass.
+    const glyphs = crop(label, 0);
+    let edges = 0;
+    for (let i = 4; i < glyphs.data.length; i += 4) {
+      if ((i / 4) % glyphs.width && Math.abs(glyphs.data[i] - glyphs.data[i-4]) > 65) edges++;
+    }
+    return {red:median(red), contrast:median(contrast), edges};
+  }, {area, label, bounds, bytes:Buffer.from(png).toString("base64")});
+  console.log(name, stats);
+  return stats;
+}
+
+function frost(enabled: boolean) {
+  const path = resolve(process.env.XDG_RUNTIME_DIR!, "panes.kdl");
+  const base = readFileSync("web/desktop-test/niri.kdl", "utf8");
+  writeFileSync(path, enabled ? base.replace("window-rule {", "window-rule {\n    background-effect { blur true; }") +
+    "\nblur { noise 0; saturation 1; }\n" : base);
+  ipc("action", "load-config-file", "--path", path);
+}
+
+async function readerLayout(page: Page) {
+  await page.locator(".reader:visible").getByText("Synthetic conversation").first().waitFor();
+  await checkBackground(page, "rgb(36, 49, 72)", 0.5);
+  await paint(page);
+  return page.locator(visible).evaluate(pane =>
+    [".dt-head", ".dt-name", ".reader", ".t > .body", ".dock-input", ".dock-input textarea"].map(selector => {
+      const node = selector === ".t > .body" ?
+        [...pane.querySelectorAll(selector)].find(el => el.textContent?.includes("Synthetic conversation"))! :
+        pane.querySelector(selector)!;
+      const {font, color, padding, margin, lineHeight} = getComputedStyle(node);
+      return {selector, font, color, padding, margin, lineHeight, box:node.getBoundingClientRect().toJSON()};
+    }));
+}
+
+async function compare(c: Capture, win: InstalledWindow, move: Move) {
+  const page = win.page;
+  const capture = (name: string, band: 0 | 1 | 2) => interior(c, win, move, name, band);
+  await page.emulateMedia({reducedMotion:"reduce"});
+  const before = await readerLayout(page);
+  const rawReader = await capture("reader-stripes", 2);
+  frost(true);
+  const reader = await capture("reader-before", 2);
+  await field(page).click();
+  if (await page.locator(".list:visible").count()) await button(page, "Conversations").click();
+  await marker(page).waitFor();
+  await checkBackground(page, "rgb(88, 48, 68)", 0.5);
+  const glass = await capture("field-frost", 2);
+  frost(false);
+  const raw = await capture("field-stripes", 2);
+  const red = await capture("field-red", 0);
+  const blue = await capture("field-blue", 1);
+  await button(page, "Background").click();
+  const pane = page.locator(visible);
+  await pane.locator(background).selectOption("solid");
+  await checkBackground(page, "rgb(88, 48, 68)", 1, "solid");
+  await button(page, "Dismiss background").click();
+  const solid = await capture("field-solid", 0);
+  const moved = await capture("field-solid-moved", 1);
+  c.assert("Field interior", Math.abs(red.red - (237+88)/2) <= 2 && Math.abs(blue.red - (18+88)/2) <= 2 &&
+    solid.red === 88 && moved.red === solid.red && solid.edges > 10 && moved.edges === solid.edges);
+  await button(page, "Background").click();
+  await button(page, "Use default").click();
+  await checkBackground(page, "rgb(36, 49, 72)", 0.5);
+  await button(page, "Dismiss background").click();
+  frost(true);
+  const matched = await capture("field-default", 2);
+  c.assert("Frost", [rawReader, raw].every(s => Math.abs(s.contrast - 109.5) <= 3) &&
+    [reader, glass, matched].every(s => s.contrast < 10 && s.edges > 10) &&
+    Math.abs(reader.red - matched.red) <= 3 && Math.abs(glass.red - (127.5+88)/2) <= 5);
+  // Reopen with a different Field tint so copying its appearance would be visible.
+  await button(page, "Background").click();
+  await pane.getByLabel("Tint hex").fill("#583044");
+  await button(page, "Dismiss background").click();
+  await checkBackground(page, "rgb(88, 48, 68)", 0.5);
+  await marker(page).click();
+  const after = await readerLayout(page);
+  const reopened = await capture("reader-after", 2);
+  c.assert("Matched reader", JSON.stringify(before) === JSON.stringify(after) &&
+    JSON.stringify(reader) === JSON.stringify(reopened) && await page.getByRole("tab").count() === 2);
+  frost(false);
+  await page.emulateMedia({reducedMotion:"no-preference"});
+}
+
 export const panes: Scenario = {
-  assertions: ["Pinned niri and matched rule", "Live conversation", "Background choices", "windowed", "fullscreen"],
+  assertions: ["Pinned niri and matched rule", "Field restored", "Live conversation", "Background choices", "Field interior", "Frost", "Matched reader", "windowed", "fullscreen"],
   async run(c) {
     await c.service.seed([{ kind: "session", id: "sample", archiveId: "sample", key: "session:sample",
       archiveKind: "headless", label: "Sample", project: "/study", host: "local", state: "idle", summary: "",
       question: "", questionHash: "", tool: "", changed: 1, seen: 1, archived: false, putOff: false, unseen: false }]);
-    const win = await c.installed.launch("panes");
-    verifyTarget(c, win);
-    await win.page.getByRole("tab", {name:/Field · /, selected:true}).waitFor();
-    await win.page.locator(".fp-viewport:visible .fp-name").waitFor();
+    const initial = await c.installed.launch("panes");
+    verifyTarget(c, initial);
+    await prepareField(initial.page);
+    const [win] = await c.installed.restart();
     const page = win.page;
-    await page.getByRole("button", { name: "New tab", exact: true }).click();
-    await page.getByRole("tab", { name: /Inbox/, selected:true }).waitFor();
+    await page.getByRole("tab", {name:/^Field · .*study/i, selected:true}).waitFor();
+    await marker(page).waitFor();
+    await checkBackground(page, "rgb(88, 48, 68)", 0.5);
+    c.assert("Field restored", await page.getByRole("tab").count() === 1);
+    await button(page, "Conversations").click();
     const sample = page.locator('.list:visible [data-key="session:sample"] .title');
     await sample.waitFor();
     await Promise.all([
@@ -151,6 +302,7 @@ export const panes: Scenario = {
     const choices = await page.locator(visible).locator(background).locator("option").allTextContents();
     c.assert("Background choices", choices.join() === "Solid,Desktop");
     await movingSurface(async move => {
+      await compare(c, win, move);
       await checkMode(c, win, "windowed", move);
       ipc("action", "fullscreen-window", "--id", win.id);
       await page.waitForFunction(() => innerHeight === screen.height && innerWidth === screen.width);
