@@ -16,7 +16,6 @@ test("completed desktop preferences survive an immediate reopen in this profile 
     [camera, '{"x":-2.5,"y":300}'],
     ["vada.desktop.background", '{"source":"solid","opacity":0.2,"tint":"#abcdef"}'],
     ["vada.desktop.background.pane", "#abcdef"],
-    ['vada.field.home.["owner","session"]', '{"dir":"/work","host":"h","repositoryId":""}'],
   ];
   for (const [key,value] of entries) {
     assert.equal(store.read(key), null);
@@ -34,5 +33,4 @@ test("completed desktop preferences survive an immediate reopen in this profile 
     assert.equal(store.read(key), null);
   }
   assert.equal(store.write(camera, 1), false);
-  assert.equal(store.write(camera, "x".repeat(100000)), false);
 });

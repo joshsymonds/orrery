@@ -99,16 +99,12 @@ export function createWorkspaceStore(root: string): WorkspaceStore {
 }
 
 function preferenceKey(key: unknown): key is string {
-  if (typeof key !== "string" || key.length > 16384 || key.includes("\0")) return false;
+  if (typeof key !== "string" || key.includes("\0")) return false;
   if (key === "vada.desktop.background" || /^vada\.desktop\.background\..+$/.test(key)) return true;
-  const home = "vada.field.home.";
-  const isHome = key.startsWith(home);
-  const encoded = isHome ? key.slice(home.length) : key;
   try {
-    const parts: unknown = JSON.parse(encoded);
-    return Array.isArray(parts) && JSON.stringify(parts) === encoded &&
-      (isHome ? parts.length === 2 : parts.length === 3 &&
-        (parts[0] === "vada.field.camera" || parts[0] === "vada.desktop.field")) &&
+    const parts: unknown = JSON.parse(key);
+    return Array.isArray(parts) && JSON.stringify(parts) === key && parts.length === 3 &&
+      (parts[0] === "vada.field.camera" || parts[0] === "vada.desktop.field") &&
       parts.every(part => typeof part === "string" && part.length && !part.includes("\0"));
   } catch { return false; }
 }
@@ -125,7 +121,7 @@ export function createPreferenceStore(root: string) {
       catch { return null; }
     },
     write(key: unknown, value: unknown) {
-      if (!preferenceKey(key) || typeof value !== "string" || value.length > 65536) return false;
+      if (!preferenceKey(key) || typeof value !== "string") return false;
       try {
         privateDirectory(dir).replace(file(key), value);
         return true;

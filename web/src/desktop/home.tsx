@@ -7,10 +7,11 @@ import type { AppInputs, ViewContext } from "./context";
 import type { WindowState, Workspace } from "./contracts";
 import type { Controls } from "./tabs";
 import { useDesktopStarts } from "./fieldstarts";
+import { readPreference, writePreference } from "./preferences";
 import { showBackground } from "./appearance";
 
-function load<T>(key: string): T | undefined {
-  try { return JSON.parse(window.localStorage.getItem(key) ?? "null") ?? undefined; }
+function load<T>(key: string, read = readPreference): T | undefined {
+  try { return JSON.parse(read(key) ?? "null") ?? undefined; }
   catch { return; }
 }
 
@@ -89,7 +90,7 @@ export function useFields(app: AppInputs, scope: string, controls: Controls, wor
         let parts;
         try { parts = JSON.parse(key.slice(prefix.length)); } catch { continue; }
         if (!Array.isArray(parts) || parts[0] !== scope || typeof parts[1] !== "string") continue;
-        const target = load<Home & {square?:Square}>(key);
+        const target = load<Home & {square?:Square}>(key,k => storage.getItem(k));
         if (!target || typeof target.host !== "string" || typeof target.repositoryId !== "string" ||
             typeof target.dir !== "string" || !target.dir.startsWith("/")) continue;
         homes.set(parts[1],checkout(target));
@@ -142,7 +143,7 @@ export function useFields(app: AppInputs, scope: string, controls: Controls, wor
   const choose = (pane:string, project:Project, target = project.targets[0]) => {
     const location = {project:project.id,target};
     locations.set(pane,location);
-    if (!save(locationKey(scope,pane),location)) notify("Could not save the selected checkout.");
+    if (!writePreference(locationKey(scope,pane),JSON.stringify(location))) notify("Could not save the selected checkout.");
     update();
   };
   for (const {id} of panes) {
