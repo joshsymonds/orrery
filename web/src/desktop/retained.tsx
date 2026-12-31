@@ -3,8 +3,8 @@ import { memo } from "preact/compat";
 import type { ComponentChildren, ComponentType } from "preact";
 import { rowsFrom, type Row } from "../rows";
 import { DesktopContext, type AppInputs, type ViewContext } from "./context";
-import { durableSession, rowTarget } from "./contracts";
-import { selectedOwner, type ReaderFocus } from "./focus";
+import { durableSession, rowTarget, setPaneDraft, type Pane } from "./contracts";
+import { readyReader, selectedOwner, type ReaderFocus } from "./focus";
 import { forgetLivePane, restoreConversation, selected } from "./restore";
 
 type LivePage = ComponentType<AppInputs & { focus: ReaderFocus }>;
@@ -72,6 +72,16 @@ function useUnlistedShipper(clients: AppInputs["clients"], id?: string) {
   }, [clients, id, attempt]);
   const restored = verified?.source === clients && verified.row.id === id ? verified : undefined;
   return { restored, retry: () => retry(n => n + 1) };
+}
+
+// Only the seen write may use a verified bare address. Leave the row
+// itself guarded so sends and other actions still refuse it.
+export function seenTarget(view: ViewContext | null, row: Row): Row {
+  if (view && selected(view) && row.kind === "pane" && !row.archiveId &&
+      row.expectedSession === "" && readyReader(view, row)) {
+    return { ...row, expectedSession: undefined };
+  }
+  return row;
 }
 
 // follow normally reconnects even on a clean EOF. A bare address cannot
@@ -146,6 +156,7 @@ function Retained({ view, app, Page, focus }: {
   });
   useLayoutEffect(() => {
     if (!row && (target.kind === "session" || target.kind === "pane")) {
+      if (active) app.onViewing?.({ case: undefined });
       focus.update(selectedOwner(view), durableSession(target) ?? JSON.stringify(target), null, undefined, false);
     }
   });
@@ -155,18 +166,35 @@ function Retained({ view, app, Page, focus }: {
   }, [view.registerUnlisted, pane.id, unlistedRow]);
   // Availability and the current live address are observations. Never let
   // yesterday's availability authorize a composer or rewrite its saved key.
-  // A watch can end between a keystroke and the native save echo.
-  // A retired live pane cannot send or re-open, but its draft is copyable.
-  const lastEdit = useRef<{ id: string; text: string }>();
-  const draft = target.kind === "pane" && !target.session && lastEdit.current?.id === pane.id
-    ? lastEdit.current.text : pane.draft;
+  // A watch can end or move before the native save echoes. Keep edits
+  // across address changes, scoped to this copy and conversation.
+  const session = durableSession(target);
+  const edits = useMemo<{ draft?: { text: string; observed?: string }; anchor?: Pane["anchor"] }>(
+    () => ({}), [app.clients, tab.copy, pane.id, session]);
+  useLayoutEffect(() => {
+    if (edits.draft && edits.draft.text === pane.draft && edits.draft.observed === pane.draftPromptId) {
+      delete edits.draft;
+    }
+    if (edits.anchor?.entry === pane.anchor?.entry && edits.anchor?.offset === pane.anchor?.offset) {
+      delete edits.anchor;
+    }
+  });
+  const draft = edits.draft?.text ?? pane.draft;
   const live: ViewContext = row
     ? { ...view, pane: { ...pane, availability: "ready", target: rowTarget(row) } }
     : view;
-  if (bare) live.onDraft = (text, observed) => {
-    lastEdit.current = { id: pane.id, text };
-    view.onDraft(text, observed);
-  };
+  if (row && (bare || session)) {
+    if (edits.draft) setPaneDraft(live.pane, edits.draft.text, edits.draft.observed);
+    if (edits.anchor !== undefined) live.pane.anchor = edits.anchor;
+    live.onDraft = (text, observed) => {
+      edits.draft = { text, observed };
+      view.onDraft(text, observed);
+    };
+    live.onReading = anchor => {
+      edits.anchor = anchor;
+      view.onReading(anchor);
+    };
+  }
   const address = row ? {
     view: row.archived ? "archived" as const : "inbox" as const,
     entry: row.kind === "session" ? { kind: "session" as const, id: row.id }
