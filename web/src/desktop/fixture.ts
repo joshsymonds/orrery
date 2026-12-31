@@ -7,11 +7,10 @@ import { newTab } from "./tabs";
 
 // A local, deterministic host for catalog interactions and renderer tests.
 // Transfer offers stay outstanding until the test publishes the host decision.
-export function fixture() {
+export function fixture(scope = {window:"left", profile:"fixture", service:"https://fixture.test"}) {
   const {panes,sessions,headless} = sampleSlices;
   const rows = rowsFrom(panes.panes,sessions.sessions,headless.sessions);
   const app = {rows, clients:createFixtureTransport().clients, now:Date.parse(liveEpoch)/1000};
-  const scope = {window:"left", profile:"fixture", service:"https://fixture.test"};
   const tabs = rows.slice(0,3).map(row => newTab(rowTarget(row),[]));
   const state: Workspace = {appId,version,service:scope.service,profile:scope.profile,revision:1,
     windows:[{id:scope.window,tabs,selected:tabs[0].id,pins:[],recent:[]}]};

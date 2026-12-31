@@ -10,7 +10,7 @@ import { HostStatusResponseSchema, MarkSeenResponseSchema, PaneSchema, WatchConv
 import { rowsFrom } from "../rows";
 import { mockTimers } from "../testclock";
 import { installTestDom, removeTestDom } from "../testdom";
-import { turn } from "../testwait";
+import { turn, until } from "../testwait";
 import { DesktopContext, type ViewContext } from "./context";
 import { rowTarget } from "./contracts";
 import { bindLivePane } from "./restore";
@@ -111,7 +111,7 @@ test("a listed live pane cannot mark a replacement seen while the first snapshot
 });
 
 for (const session of ["", "durable"]) test("Input and dwell mark a pane seen " +
-  (session ? "with a durable guard" : "only in this workspace"), async t => {
+  (session ? "with a durable guard" : "without an address-only write"), async t => {
   const { app, draw, root, local } = setup(t, session);
   const seen: unknown[] = [];
   app.clients.panes.markSeen = async request => {
@@ -170,6 +170,64 @@ test("returning to the Field only clears the verified live occupant at the read 
   await draw(10, "replacement");
   assert.match(marker().textContent!, /Unread/);
   assert.deepEqual(calls, []);
+});
+
+test("A verified bare read reaches another open Field and survives reload in just this scope", async t => {
+  let peer: HTMLElement;
+  t.after(() => act(() => render(null,peer)));
+  const { app, row, root } = setup(t);
+  const host = create(HostStatusResponseSchema, { ownerScope:"owner", host:"box",
+    hosts:[{name:"box",reachable:true}] });
+  app.rows = [{...row,changed:10}];
+  app.clients.host.status = async () => host;
+  peer = document.body.appendChild(document.createElement("div"));
+  const mount = async (node: HTMLElement, scope = {}, ownerScope = host.ownerScope) => {
+    const {bridge,state} = fixture({window:node === peer ? "right" : "left",
+      profile:"fixture",service:"https://fixture.test",...scope});
+    Object.assign(state.windows[0], {tabs:[],selected:null});
+    const status = {...host,ownerScope};
+    app.clients.host.status = async () => status;
+    await act(async () => {
+      render(renderClient({...app,host:status,answered:true},{bridge}),node);
+      await turn();
+    });
+    await act(turn);
+  };
+  const unread = (node:HTMLElement) => node.querySelector(".fp-node")!.textContent!.includes("Unread");
+  await mount(root);
+  await mount(peer);
+  assert.ok(unread(peer));
+  await act(async () => { root.querySelector<HTMLElement>(".fp-node")!.click(); await turn(); });
+  await act(turn);
+  await until(t.signal, () => root.textContent!.includes("original reply"), "live watch", {step:()=>act(turn)});
+  const storage = window.localStorage;
+  const before = new Map(Array.from({length:storage.length},(_,i) => storage.key(i)!).map(k => [k,storage.getItem(k)]));
+  document.dispatchEvent(new Event("pointerdown"));
+  await act(async () => { t.mock.timers.tick(1001); await turn(); });
+  // happy-dom shares one document. Relay the actual changed keys as Chromium
+  // would to the other renderer, without redrawing its inventory.
+  await act(() => {
+    for (let i=0; i<storage.length; i++) {
+      const key = storage.key(i)!;
+      const newValue = storage.getItem(key);
+      if (newValue !== before.get(key)) window.dispatchEvent(Object.assign(new Event("storage"),{key,newValue}));
+    }
+  });
+  const otherWindow = unread(peer);
+  await act(() => render(null,root));
+  await mount(root);
+  assert.deepEqual({otherWindow,reloaded:unread(root)}, {otherWindow:false,reloaded:false});
+  for (const [scope,owner] of [[{},"other"],[{profile:"other"},"owner"],[{service:"https://other.test"},"owner"]] as const) {
+    await act(() => render(null,root));
+    await mount(root,scope,owner);
+    assert.ok(unread(root));
+  }
+  for (const change of [{host:"elsewhere"},{id:"%4"},{liveIdentity:""},{liveIdentity:"next"},{changed:11}]) {
+    await act(() => render(null,root));
+    app.rows = [{...row,changed:10,...change}];
+    await mount(root);
+    assert.ok(unread(root));
+  }
 });
 
 for (const field of ["draft", "anchor"]) test("Hidden durable move keeps the newer " + field, async t => {

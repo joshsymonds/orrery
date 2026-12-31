@@ -495,3 +495,34 @@ test("A restored Field verifies its saved checkout during cold discovery with al
   assert.equal(win().tabs.length,1);
   assert.match(visible(".dt-field-note")!.textContent!,/checkout changed/i);
 });
+
+for (const during of ["remap","duplicate","removed","another tab","unchanged"])
+test("Shipper rechecks listing after lookup: "+during,async t => {
+  const {app,draw,root,win,click,row,host,visible} = home(t);
+  const dir = "/work/manual";
+  const inventory = (repositoryId:string) => create(HostStatusResponseSchema,{ownerScope:host.ownerScope,
+    hosts:[{name:"local",reachable:true,checkouts:[{dir,repositoryId}]}]});
+  const alpha = {...row("alpha",dir,"one"),serviceRole:"shipper"};
+  app.rows = [alpha];
+  app.clients.host.status = async () => inventory("one");
+  await draw();
+  await act(() => render(null,root));
+
+  let finish!: (response:typeof host) => void;
+  const pending = new Promise<typeof host>(resolve => { finish = resolve; });
+  app.clients.host.status = () => pending;
+  await draw();
+  await click("[data-role=shipper]");
+  assert.equal(win().tabs.length,1);
+  if (during === "another tab") await click('[aria-label="New tab"]');
+  const beta = {...row("beta",dir,"two"),serviceRole:"shipper"};
+  app.rows = during === "remap" ? [{...alpha,project:"/retired/legacy"},beta]
+    : during === "duplicate" ? [alpha,{...beta,repositoryId:"one"}]
+    : during === "removed" ? [row("chat",dir,"one")] : [{...alpha}];
+  await draw();
+  await act(async () => { finish(host); await turn(); });
+  const field = {kind:"inbox"};
+  assert.deepEqual(win().tabs.map(t=>t.panes[0].target),during === "unchanged" ? [field,rowTarget(alpha)]
+    : during === "another tab" ? [field,field] : [field]);
+  if (during === "remap") assert.match(visible(".dt-field-note")!.textContent!,/checkout changed/i);
+});
