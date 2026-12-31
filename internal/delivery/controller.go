@@ -349,15 +349,7 @@ func (c *Controller) commitSnapshot(
 		}
 	}
 	if err := c.db.SaveDeliveryDecision(ctx, row, history, outputs, s.ownerPrompt); err != nil {
-		if s.publishProfile != nil {
-			err = errors.Join(err, c.recoverSource(context.WithoutCancel(ctx), s.publishProfile.Source))
-		}
-		// A lost acknowledgement may hide a committed pause. Invalidate
-		// any transfer in flight and let waiters reread the durable state.
-		if errors.Is(err, store.ErrCommitUnknown) || errors.Is(err, store.ErrDeliveryConflict) {
-			s.gate.signal()
-		}
-		return fmt.Errorf("commit Design: %w", err)
+		return c.snapshotCommitError(ctx, s, err)
 	}
 	s.savedEntries, s.operation, s.bodies = len(s.History), "", nil
 	s.savedNotice = latestDirectorNotice(s.Design)
@@ -382,6 +374,18 @@ func (c *Controller) commitSnapshot(
 		c.wakeLane(s)
 	}
 	return c.publishSource(ctx, s)
+}
+
+func (c *Controller) snapshotCommitError(ctx context.Context, s *state, err error) error {
+	if s.publishProfile != nil {
+		err = errors.Join(err, c.recoverSource(context.WithoutCancel(ctx), s.publishProfile.Source))
+	}
+	// A lost acknowledgement may hide a committed pause. Invalidate
+	// any transfer in flight and let waiters reread the durable state.
+	if errors.Is(err, store.ErrCommitUnknown) || errors.Is(err, store.ErrDeliveryConflict) {
+		s.gate.signal()
+	}
+	return fmt.Errorf("commit Design: %w", err)
 }
 
 func (s *state) afterClosure(m mutation) bool {
