@@ -4,6 +4,10 @@ import { appId, version, type Command, type HostEvent, type Workspace } from "..
 import { connectionPanel, offlinePage, retries } from "./connection";
 import { Authority, allowedResource, browserURL, serviceOrigin } from "./authority";
 import { Windows } from "./windows";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createWorkspaceStore } from "./state";
 
 const profile = { service: "https://service.test", profile: "work" };
 const envelope = { ...profile, version, appId, window: "a", request: "one" } as const;
@@ -109,21 +113,25 @@ test("Desktop recovery distinguishes server interruptions from refused access", 
   assert.match(connectionPanel(profile.service, "inbox"), /inbox hasn’t answered/);
 });
 
-async function windowsWithOwners() {
+async function windowsWithOwners(pinned = false, root?:string) {
   const parked = {id:"private",copy:"copy",owner:"A",label:null,accent:null,divider:0.5,selectedPane:"p",
     panes:[{id:"p",target:{kind:"inbox"},draft:"unsent A",source:"desktop",opacity:0.5,
       anchor:{entry:"anchor",offset:42},availability:"ready"}]} as const;
   let state: Workspace = {...profile,version,appId,revision:1,windows:[
-    {id:"a",tabs:[{...parked,panes:[...parked.panes]}],pins:[],selected:"private",recent:[]},
+    {id:"a",tabs:[{...parked,panes:[...parked.panes]}],pins:pinned ? ["private"] : [],selected:"private",
+      recent:[{...parked,id:"closed",copy:"old",selectedPane:"q",panes:[{...parked.panes[0],id:"q",draft:"undo me"}]}]},
     {id:"b",tabs:[],pins:[],selected:null,recent:[]},
   ]};
   const events: HostEvent[] = [];
+  const store = root && createWorkspaceStore(root);
+  if (store) await store.compareAndSwap(profile,0,state);
   const opened: string[] = [];
   let closed = false;
   const host = new Windows({
     async read() { return state; },
     async compareAndSwap(_,expected,next) {
       assert.equal(expected,state.revision);
+      if (store) assert.equal((await store.compareAndSwap(profile,expected,next)).result,"committed");
       state = next;
       return {result:"committed",state};
     },
@@ -145,9 +153,15 @@ test("A repeat welcome reports that the workspace is still unfocused", async () 
   assert.deepEqual(events.map(e=>e.kind),["snapshot","deactivated","welcome"]);
 });
 
-for (const pinned of [false,true]) test("Closing a second account window preserves parked tabs and pins, pinned="+pinned,async () => {
-  const {host,state,send,closed} = await windowsWithOwners();
-  if (pinned) state().windows[0].pins.push("private");
+for (const pinned of [false,true]) test("Closing a second account window preserves parked tabs and pins, pinned="+pinned,async t => {
+  const root = mkdtempSync(join(tmpdir(),"parked-"));
+  t.after(()=>rmSync(root,{recursive:true,force:true}));
+  const {host,state,send,closed} = await windowsWithOwners(pinned,root);
+  const recent = structuredClone(state().windows[0].recent);
+  if (pinned) {
+    assert.equal((await send({...envelope,kind:"close",owner:"A"})).kind,"refused");
+    assert.ok(!closed());
+  }
   const original = structuredClone(state().windows[0].tabs[0]);
   const result = await send({...envelope,kind:"close",owner:"B"});
   assert.equal(result.kind,"ok");
@@ -156,6 +170,9 @@ for (const pinned of [false,true]) test("Closing a second account window preserv
   assert.equal(state().windows.length,1);
   assert.deepEqual(state().windows[0].tabs,[original]);
   assert.deepEqual(state().windows[0].pins,pinned ? ["private"] : []);
+  const restored = await createWorkspaceStore(root).read(profile);
+  assert.deepEqual(restored?.windows[0].recent,recent);
+  assert.deepEqual(restored,state());
 });
 
 test("Move to a new window offers the tab before the earliest destination welcome", async () => {

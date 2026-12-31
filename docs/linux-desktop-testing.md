@@ -113,3 +113,13 @@ including local storage and the native window file. The older host cannot
 read the new tab owner and pending draft fields. Restore the matching older
 pair with a separate copy of its pre-upgrade profile. Retain the upgraded
 profile separately so newer unsent work remains available in the current pair.
+
+Version 1 native tabs have no account field. When a scoped Field journal,
+reading anchor or pending reply identifies the tab, first launch under a
+different account must leave it private. Check a Director copy as well as
+an ordinary reader. Conflicting evidence or unavailable storage leaves
+the tab parked. For native-only v1 data with no scoped evidence, the
+first verified account in that service and profile adopts the tab once.
+Close a secondary window while the other account has pinned and recently
+closed tabs there. Reopen the profile as the original owner and verify its
+drafts, reading positions, pins and closed tabs in the surviving window.
