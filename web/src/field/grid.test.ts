@@ -69,17 +69,18 @@ test("desktop fits all live entries around reservations independent of list orde
   const first = desktopMarkers(chats, new Map()).entries;
   const absent = first.get("entry0")!.square;
   const saved = first.get("entry2")!.square;
-  const places = new Map([["absent", absent], ["session1", saved]]);
+  const places = new Map([["absent", { ...absent }], ["session1", { ...saved }]]);
   const grid = desktopMarkers([...chats, { ...chats[0], id: "old", archived: true },
     { ...chats[0], id: "stale", unavailable: "Disconnected" }], places);
   assert.equal(grid.entries.size, 100);
-  assert.equal(grid.entries.get("entry1")?.square, saved);
+  assert.deepEqual(grid.entries.get("entry1")?.square, saved);
   assert.ok(grid.occupied(absent));
-  assert.equal(new Set([...grid.entries.values()].map(p => JSON.stringify(p.square)).concat(JSON.stringify(absent))).size, 101);
+  const squares = [absent, ...Array.from(grid.entries.values(), p => p.square)];
+  assert.equal(new Set(squares.map(({ x, y }) => JSON.stringify([x, y]))).size, 101);
   const updated = desktopMarkers(chats.reverse().map(c => ({ ...c, title: "New", unread: true })), places);
   for (const [id, point] of grid.entries) {
     assert.deepEqual(updated.entries.get(id)?.square, point.square);
     assert.equal(updated.entries.get(id)?.chat.unread, true);
   }
-  assert.equal(places.size, 2);
+  assert.deepEqual(places, new Map([["absent", absent], ["session1", saved]]));
 });
