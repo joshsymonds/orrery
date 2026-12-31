@@ -402,6 +402,7 @@ const baseline: Scenario = {
     await pane.locator(opacity).fill("50");
     await pane.getByLabel("Tint hex").fill("#243148");
     await button(page, "Dismiss background").click();
+    await pane.locator(".dock-input textarea").focus();
     await page.emulateMedia({reducedMotion:"reduce"});
     await movingSurface(async move => {
       const layout = await readerLayout(page);

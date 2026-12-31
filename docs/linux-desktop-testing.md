@@ -54,7 +54,7 @@ and flat colors.
 The `Inbox reference` assertion compares the marker result with measurements
 from the base Inbox. Both use session `sample` at 720×480 in the fresh
 profile's default theme, with Desktop tint `#243148` at 50%, reduced motion
-and controls dismissed. The Candidate keeps the Field tab throughout.
+with controls dismissed and the composer focused. The Candidate keeps the Field tab throughout.
 Compare the two `reader.json` files for computed typography, spacing and
 boxes (x, y, width, height in CSS pixels), median red, four-pixel stripe
 contrast and sharp text edges. The raw sample precedes marker reselection.
