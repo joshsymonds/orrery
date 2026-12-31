@@ -247,3 +247,53 @@ for (const replyFirst of [true,false]) for (const commit of [true,false]) {
     assert.deepEqual(state.windows[0].pins,commit ? [tab.id] : []);
   });
 }
+
+test("Two Fields share discovery and home reads, and only the opened distant chat gets a dwell", async t => {
+  const {app,row,draw,visible,click,seen,views} = home(t);
+  let discovery = 0;
+  app.clients.host.status = () => { discovery++; return new Promise(() => {}); };
+  app.rows = Array.from({length:100},(_,i) => row("Quiet "+i));
+  const storage = t.mock.method(Object.getPrototypeOf(window.localStorage),"getItem");
+  const reads = () => storage.mock.calls.filter(c => String(c.arguments[0]).startsWith("vada.field.home.")).length;
+  Object.defineProperty(document,"hasFocus",{value:()=>true});
+  t.mock.timers.enable({apis:["setTimeout","Date"]});
+  const dwell = () => act(async () => {
+    document.dispatchEvent(new window.Event("pointermove"));
+    t.mock.timers.tick(1100);
+    await turn();
+  });
+  await draw();
+  const once = reads();
+  await click('[aria-label="New tab"]');
+  app.rows = [...app.rows].reverse();
+  await draw();
+  app.rows[2] = {...app.rows[2],unseen:false};
+  await draw();
+  assert.equal(reads(),once);
+  assert.equal(discovery,1);
+  const active = ".dt-view:not([hidden]) ";
+  const find = async () => {
+    await click(active+".fp-chats");
+    const input = visible('[aria-label="Find conversation"]') as HTMLInputElement;
+    await act(() => {
+      input.value = "Quiet 99";
+      input.dispatchEvent(new Event("input",{bubbles:true}));
+    });
+    return visible(".fp-panel .fp-row")!.textContent!;
+  };
+  assert.match(await find(),/Unread/);
+  await dwell();
+  assert.deepEqual(seen,[]);
+  assert.equal(views.at(-1),undefined);
+  await click(active+".fp-panel .fp-row");
+  await click(active+".fp-node[data-highlight=true]");
+  await dwell();
+  assert.deepEqual(seen,["Quiet 99"]);
+  await click("[data-home] [role=tab]");
+  assert.doesNotMatch(await find(),/Unread/);
+  app.rows[0] = {...app.rows[0],changed:12};
+  await draw();
+  assert.match(visible(".fp-panel .fp-row")!.textContent!,/Unread/);
+  await dwell();
+  assert.deepEqual(seen,["Quiet 99"]);
+});
