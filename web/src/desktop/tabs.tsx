@@ -124,8 +124,8 @@ export function connectTabs(bridge: DesktopBridge, draw: (state: Workspace) => v
   // A profile can reconnect to the same service as another owner. Keep
   // parked tabs in the host file, outside the renderer and phone projection.
   let adopt: ReturnType<typeof legacyOwners> | undefined;
-  const mine = (tab:Tab) => tab.owner ? tab.owner === owner :
-    !owner || (adopt ??= legacyOwners(bridge.scope.profile))(tab,owner);
+  const legacy = (id:string) => !owner || (adopt ??= legacyOwners(bridge.scope.profile))(id,owner);
+  const mine = (tab:Tab) => tab.owner ? tab.owner === owner : legacy(tab.id);
   const selectionKey = JSON.stringify(["vada.desktop.selected",owner,bridge.scope.window]);
   let selected: string | null = null;
   try { if (owner) selected = window.localStorage.getItem(selectionKey); } catch { /* Use host selection. */ }
@@ -293,7 +293,7 @@ export function connectTabs(bridge: DesktopBridge, draw: (state: Workspace) => v
         unsubscribe();
       };
     },
-    scope: bridge.scope, owner, save, flush, get alpha() { return alpha; },
+    scope: bridge.scope, owner, legacy, save, flush, get alpha() { return alpha; },
     edit: (edit: Edit) => enqueue(() => update(edit)),
     title: (title: string) => enqueue(async () => { await send({ kind: "title", title }); }),
     newWindow: () => enqueue(async () => { await createWindow(); }),

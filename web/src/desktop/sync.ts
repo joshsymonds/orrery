@@ -67,9 +67,13 @@ export function syncTabs(client: Client<typeof Tabs>, id: string, controls: Cont
   let previous: SharedTab[] | undefined;
   try {
     const store = window.localStorage;
-    if (key !== legacy && store.getItem(legacy)) {
-      if (!store.getItem(key)) store.setItem(key,store.getItem(legacy)!);
-      store.removeItem(legacy);
+    const prior = key !== legacy && store.getItem(legacy);
+    if (prior && !store.getItem(key)) {
+      const checkpoint = fromJson(TabsSyncResponseSchema, JSON.parse(prior));
+      if (checkpoint.tabs.every(t => controls.legacy(t.id))) {
+        store.setItem(key,prior);
+        store.removeItem(legacy);
+      }
     }
     const saved = store.getItem(key);
     if (saved) previous = fromJson(TabsSyncResponseSchema, JSON.parse(saved)).tabs;

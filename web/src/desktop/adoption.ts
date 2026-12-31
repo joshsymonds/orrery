@@ -1,5 +1,3 @@
-import type { Tab } from "./contracts";
-
 function parse(text: string) {
   try { return JSON.parse(text); } catch { return null; }
 }
@@ -8,11 +6,13 @@ function parse(text: string) {
 // journals, even when only a reading anchor or pending reply survived.
 // A genuinely native-only tab belongs to the first verified profile owner.
 export function legacyOwners(profile: string) {
+  const owners = new Set<string>();
   const scopes = new Map<string,string | null>();
   const record = (tab: unknown, scope: unknown) => {
     if (typeof tab !== "string" || typeof scope !== "string") return;
     const value = parse(scope);
     if (!Array.isArray(value) || value[1] !== profile) return;
+    owners.add(scope);
     scopes.set(tab,!scopes.has(tab) || scopes.get(tab) === scope ? scope : null);
   };
   const read = "vada.field.read.";
@@ -43,5 +43,6 @@ export function legacyOwners(profile: string) {
     // The absence of readable storage is not evidence of an unscoped tab.
     return () => false;
   }
-  return (tab:Tab, owner:string) => !scopes.has(tab.id) || scopes.get(tab.id) === owner;
+  return (id:string, owner:string) => scopes.has(id) ? scopes.get(id) === owner :
+    !owners.size || (owners.size === 1 && owners.has(owner));
 }

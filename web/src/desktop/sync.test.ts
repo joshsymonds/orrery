@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { create } from "@bufbuild/protobuf";
+import { create, toJson } from "@bufbuild/protobuf";
 import { createClient, createRouterTransport } from "@connectrpc/connect";
-import { SharedTabSchema, Tabs, type SharedTab, type TabsSyncRequest } from "../gen/vada/v1/tabs_pb";
+import { SharedTabSchema, TabsSyncResponseSchema, Tabs, type SharedTab, type TabsSyncRequest } from "../gen/vada/v1/tabs_pb";
 import { fixture } from "./fixture";
 import { applyStrip, strip, syncTabs } from "./sync";
 import { closeTab, connectTabs, reopen } from "./tabs";
@@ -141,4 +141,34 @@ test("An unnamed landing Field stays shared after unpin until closed", async t =
   await active.changed();
   assert.equal(requests[3].before[0].id,home.id);
   assert.deepEqual(remote,[]);
+});
+
+test("Opening as B first cannot publish A's prior strip or an untagged sibling draft",async t => {
+  const dom = installTestDom();
+  const {state,bridge}=fixture();
+  const win = state.windows[0];
+  const scope = JSON.stringify(["A",bridge.scope.profile]);
+  const key = "vada.field.read."+JSON.stringify([scope,"session",JSON.stringify([win.tabs[0].id,"Design"])]);
+  window.localStorage.setItem(key+".anchor",JSON.stringify({entry:"saved",offset:0}));
+  win.tabs[1].panes[0].draft="only A";
+  const requests:TabsSyncRequest[]=[];
+  const client=createClient(Tabs,createRouterTransport(router=>{
+    router.service(Tabs,{sync(request) {
+      requests.push(request);
+      return {tabs:request.after};
+    }});
+  }));
+  const legacy="vada.tabs."+win.id;
+  window.localStorage.setItem(legacy,JSON.stringify(toJson(TabsSyncResponseSchema,create(TabsSyncResponseSchema,{tabs:strip(win)}))));
+  let visible:typeof state | undefined;
+  const controls=connectTabs(bridge,next=>{visible=next;},assert.fail,()=>{},JSON.stringify(["B",bridge.scope.profile]));
+  t.after(controls.start());
+  const sync=syncTabs(client,win.id,controls,()=>visible);
+  t.after(sync.stop);
+  t.after(()=>removeTestDom(dom));
+  await controls.flush();
+  await sync.changed();
+  assert.deepEqual(requests.map(r=>[r.before.length,r.after.length]),[[0,0]]);
+  assert.ok(window.localStorage.getItem(legacy));
+  assert.equal(visible?.windows[0].tabs.length,0);
 });
