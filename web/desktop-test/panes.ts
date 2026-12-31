@@ -176,6 +176,16 @@ async function prepareField(page: Page) {
       JSON.stringify({host:"local",dir:"/study",repositoryId:"study",square:{x:60,y:60}}));
   },owner);
   await page.reload();
+  // Simulate losing Chromium's pending preference writes on abrupt restart.
+  // Leave placements, drafts, the native store and the move itself untouched.
+  await page.evaluate(() => {
+    const write = Storage.prototype.setItem;
+    Storage.prototype.setItem = function(key, value) {
+      if (this === localStorage && (key.startsWith("vada.desktop.background") ||
+          key.startsWith('["vada.desktop.field",') || key.startsWith('["vada.field.camera",'))) return;
+      write.call(this,key,value);
+    };
+  });
   await page.getByRole("tab", {name:/^Field · /, selected:true}).waitFor();
   await page.locator(".fp-project:visible").click();
   await page.locator('.fp-panel[data-menu="projects"] .fp-row').filter({hasText:/study/i}).click();
