@@ -150,7 +150,7 @@ for (const failure of ["refused", "queued"]) {
       await act(async () => { root.querySelector<HTMLButtonElement>('[role=alert] button')!.click(); await turn(); });
       assert.deepEqual(calls, [liveRequest, liveRequest]);
       assert.deepEqual(local, ["first"]);
-      assert.doesNotMatch(root.textContent!, /could not mark seen/);
+      assert.doesNotMatch(root.textContent!, /could not mark seen|Retry/);
     });
   }
 }
@@ -176,14 +176,14 @@ test("A late live failure cannot offer Retry on the next verified activity", asy
   await act(async () => { advance(); await turn(); });
   assert.match(root.textContent!, /next activity/);
   await fail();
-  assert.doesNotMatch(root.textContent!, /could not mark seen/);
+  assert.doesNotMatch(root.textContent!, /could not mark seen|Retry/);
   assert.deepEqual(local, []);
   await act(async () => { t.mock.timers.tick(1001); await turn(); });
   assert.deepEqual(calls, [liveRequest, { host: "box", live: { ...liveRequest.live, changed: 11n } }]);
 });
 
 for (const change of ["replacement", "durable", "owner"]) {
-  test(`A late live failure cannot offer Retry after a ${change} change`, async t => {
+  test(`A late live failure cannot offer Retry in another reader (${change})`, async t => {
     const { app, row, draw, pane, source, root, calls, fail, local } = await pendingRead(t);
     if (change === "replacement") {
       source.claudeSession = "replacement";
@@ -199,7 +199,7 @@ for (const change of ["replacement", "durable", "owner"]) {
     await draw(true, change === "owner" ? "other" : "owner");
     assert.match(root.textContent!, /original reply/);
     await fail();
-    assert.doesNotMatch(root.textContent!, /could not mark seen/);
+    assert.doesNotMatch(root.textContent!, /could not mark seen|Retry/);
     assert.deepEqual(local, []);
     assert.deepEqual(calls, [liveRequest]);
   });

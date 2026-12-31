@@ -588,6 +588,13 @@ function LiveApp({
     stream.conversation.state?.pane?.claudeSession !== cursorRow.liveIdentity ||
     Number(stream.conversation.state.pane.changed) !== cursorRow.changed);
   const watchedRow = accountsOpen || hostsOpen || waitingForPane ? null : cursorRow;
+  // Inventory can already say seen while the controller report is still
+  // pending. Keep its failure with the activity, across fresh listing rows.
+  const liveActivity = bare
+    ? JSON.stringify([host?.ownerScope, cursorRow.host, cursorRow.id, cursorRow.liveIdentity, cursorRow.changed])
+    : undefined;
+  const [failedLiveRead, setFailedLiveRead] = useState<string>();
+  const reporting = useRef<string>();
   // The middle conversation's session totals, the one read the title row's readout and the Usage panel both draw. The
   // panel shows only while the read holds some totals.
   const usageTotals = useSessionTotals(clients, fieldThread ? null : cursorRow);
@@ -781,26 +788,26 @@ function LiveApp({
     }
   });
 
-  // seenWrite runs one seen write. A failure shows the fixed line and runs no landed; a landed write clears the line
-  // and runs landed.
-  const seenWrite = (write: () => Promise<unknown>, landed: () => void) =>
-    lineWrite(write, seenFailedText, setSeenError, landed);
-
-  // writeSeen marks a row seen through actions.markSeen. A success reads the row as seen; a failure leaves it unseen
-  // and shows a fixed line.
   const writeSeen = (row: Row) => {
     if (desktop && row.kind === "pane" && !row.archiveId) {
       if (!activeView || watchedRow !== row || !row.liveIdentity || !readyReader(desktop, row)) return;
+      if (!liveActivity || reporting.current === liveActivity) return;
+      reporting.current = liveActivity;
       const live = { pane: row.id, claudeSession: row.liveIdentity, changed: BigInt(row.changed) };
       // Only the workspace tracks these reads. The reader's timestamp cache
       // cannot distinguish two occupants of the same pane.
-      return seenWrite(async () => {
+      return lineWrite(async () => {
         const result = await clients.panes.markSeen({ host: row.host, live });
         if (result.queued) throw new Error("Live read not confirmed");
+      }, seenFailedText, error => {
+        if (reporting.current !== liveActivity) return;
+        reporting.current = undefined;
+        setFailedLiveRead(error ? liveActivity : undefined);
       }, () => onSeen?.(row));
     }
-    return seenWrite(
+    return lineWrite(
       () => actions.markSeen(clients, row),
+      seenFailedText, setSeenError,
       () => {
         if (row.serviceRole && (!row.unseen || !latestRows.current.includes(row))) return;
         onSeen?.(row);
@@ -2174,8 +2181,8 @@ function LiveApp({
       }
       interrupt={interruptRow}
       activity={<>
-        {bare && watchedRow?.unseen && seenError && <p role="alert" class="inote error">
-          {seenError} <button onClick={() => void writeSeen(watchedRow)}>Retry</button>
+        {watchedRow && liveActivity && failedLiveRead === liveActivity && <p role="alert" class="inote error">
+          {seenFailedText} <button onClick={() => void writeSeen(watchedRow)}>Retry</button>
         </p>}
         <ActivityLines
           lines={activityLines}
