@@ -10,6 +10,7 @@ import { appId, durableSession, rowTarget, setPaneDraft, validEvent, version, ty
 import { assignmentOrder, drawing, Ribbon } from "./ribbons";
 import { defaultBackground, paneTint, saveTint, showBackground } from "./appearance";
 import { overlayOpen } from "./focus";
+import { legacyOwners } from "./adoption";
 import { bindLivePane, restoreConversation } from "./restore";
 import { copySuffix, renderLabelControls, sourceTitle } from "./labels";
 
@@ -114,9 +115,12 @@ export function connectTabs(bridge: DesktopBridge, draw: (state: Workspace) => v
   let state: Workspace;
   let full: Workspace;
   let welcomed = false;
+  let alpha = false;
   // A profile can reconnect to the same service as another owner. Keep
   // parked tabs in the host file, outside the renderer and phone projection.
-  const mine = (tab:Tab) => !tab.owner || tab.owner === owner;
+  let adopt: ReturnType<typeof legacyOwners> | undefined;
+  const mine = (tab:Tab) => tab.owner ? tab.owner === owner :
+    !owner || (adopt ??= legacyOwners(bridge.scope.profile))(tab,owner);
   const selectionKey = JSON.stringify(["vada.desktop.selected",owner,bridge.scope.window]);
   let selected: string | null = null;
   try { if (owner) selected = window.localStorage.getItem(selectionKey); } catch { /* Use host selection. */ }
@@ -188,7 +192,10 @@ export function connectTabs(bridge: DesktopBridge, draw: (state: Workspace) => v
     const reply = await bridge.invoke({ ...bridge.scope, appId, version, request, ...command });
     if (!validEvent(reply, bridge.scope) || reply.request !== request || reply.kind === "refused" ||
         reply.kind === "cancelled") throw new Error("Host refused request");
-    if (ordered && reply.kind === "welcome") await ordered;
+    if (ordered && reply.kind === "welcome") {
+      alpha = reply.capabilities.includes("alpha");
+      await ordered;
+    }
     else receive(reply);
     return reply;
   }
@@ -215,7 +222,7 @@ export function connectTabs(bridge: DesktopBridge, draw: (state: Workspace) => v
       case "closing":
         void enqueue(async () => {
           if (own().pins.length) report("Unpin tabs before closing this window.");
-          else await send({ kind: "close" });
+          else await send(owner ? { kind: "close", owner } : { kind: "close" });
         });
     }
   }
@@ -247,8 +254,8 @@ export function connectTabs(bridge: DesktopBridge, draw: (state: Workspace) => v
     return destination;
   }
   async function transfer(tab: string, destination?: string) {
-    destination ??= await createWindow();
-    const result = await send({ kind: "transfer", tab, destination, transfer: uid(), revision: state.revision });
+    const result = await send({ kind: "transfer", tab, destination:destination ?? uid(), transfer: uid(),
+      revision:state.revision, ...(!destination ? {create:true as const} : {}) });
     if (result.kind === "conflict") report("Window changed. Try moving the tab again.");
   }
   return {
@@ -258,10 +265,10 @@ export function connectTabs(bridge: DesktopBridge, draw: (state: Workspace) => v
         await hello();
         // The host delivers the snapshot before any initial transfer offers.
         // Queue those acknowledgements before rendering can enqueue a home.
+        // Commit one-time adoption before readers, recovery and strip sync.
+        if (owner && own()) await update(() => {});
         welcomed = true;
         if (own()) draw(state);
-        // Adopt pre-upgrade tabs, including a window with only readers.
-        if (owner && own()) await update(() => {});
       });
       return () => {
         greeting?.finish();
@@ -271,7 +278,7 @@ export function connectTabs(bridge: DesktopBridge, draw: (state: Workspace) => v
         unsubscribe();
       };
     },
-    scope: bridge.scope, owner, save, flush,
+    scope: bridge.scope, owner, save, flush, get alpha() { return alpha; },
     edit: (edit: Edit) => enqueue(() => update(edit)),
     title: (title: string) => enqueue(async () => { await send({ kind: "title", title }); }),
     newWindow: () => enqueue(async () => { await createWindow(); }),

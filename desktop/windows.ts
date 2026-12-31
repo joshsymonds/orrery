@@ -38,6 +38,7 @@ type Body<T> = T extends HostEvent ? Omit<T, "version" | "appId" | keyof Profile
 
 export class Windows {
   private clients = new Map<string, NativeWindow>();
+  private closing = new Map<string,string>();
   private pending = new Map<string, Transfer>();
   private used = new Set<string>();
   private queue = Promise.resolve();
@@ -67,13 +68,15 @@ export class Windows {
 
   disconnect(id: string) {
     this.clients.delete(id);
+    this.closing.delete(id);
     for (const offer of this.pending.values()) {
       if (offer.window === id || offer.destination === id) this.finish(offer, "cancelled");
     }
   }
 
   private offer(c: Transfer) {
-    this.notify(c.destination, { kind: "offer", transfer: c.transfer, tab: c.tab, source: c.window });
+    this.notify(c.destination, { kind: "offer", transfer: c.transfer, tab: c.tab, source: c.window,
+      ...("live" in c ? {live:c.live} : {}) });
   }
 
   private finish(offer: Transfer, kind: "committed" | "cancelled") {
@@ -83,16 +86,27 @@ export class Windows {
     }
   }
 
-  pinned(id: string) {
-    return !!this.state.windows.find(w => w.id === id)?.pins.length;
+  private pinned(win: WindowState, owner?: string) {
+    return win.tabs.some(tab => win.pins.includes(tab.id) && (!owner || tab.owner === owner));
   }
 
-  // Keep the last window for relaunch. An explicit native close of any
-  // other window removes it only after the store accepts the new revision.
+  // Closing a window only closes the current account's tabs. Relocate
+  // parked tabs and their Undo history in the same durable transaction.
   async remove(id: string) {
     return this.serial(async () => {
-      if (this.pinned(id)) return false;
-      return this.state.windows.length === 1 || this.save(this.state.windows.filter(w => w.id !== id));
+      const owner = this.closing.get(id);
+      this.closing.delete(id);
+      const win = this.state.windows.find(w => w.id === id);
+      if (!win || this.pinned(win,owner)) return false;
+      const remaining = this.state.windows.filter(w => w !== win);
+      if (!remaining.length) return true;
+      const dest = remaining[0];
+      const parked = win.tabs.filter(t => owner && t.owner !== owner);
+      remaining[0] = {...dest,tabs:[...dest.tabs,...parked],
+        selected:dest.selected ?? parked[0]?.id ?? null,
+        pins:[...dest.pins,...win.pins],
+        recent:[...dest.recent,...win.recent.filter(t => owner && t.owner !== owner)]};
+      return this.save(remaining);
     });
   }
 
@@ -139,8 +153,8 @@ export class Windows {
         const first = !this.clients.has(c.window);
         this.clients.set(c.window, client);
         this.notify(c.window, { kind: "snapshot", state: this.state });
+        this.notify(c.window, { kind: client.focused() ? "activated" : "deactivated" });
         if (first) {
-          this.notify(c.window, { kind: client.focused() ? "activated" : "deactivated" });
           for (const offer of this.pending.values()) {
             if (offer.destination === c.window) this.offer(offer);
           }
@@ -159,10 +173,13 @@ export class Windows {
         case "activate":
           client.focus();
           return ok;
-        case "close":
-          if (own.pins.length) return refused;
+        case "close": {
+          const owner = "owner" in c ? c.owner : own.tabs.find(t => t.id === own.selected)?.owner;
+          if (this.pinned(own,owner)) return refused;
+          if (owner) this.closing.set(c.window,owner);
           client.close();
           return ok;
+        }
         case "create":
           if (this.state.windows.some(w => w.id === c.newWindow) ||
               !await this.save([...this.state.windows, empty(c.newWindow)])) return refused;
@@ -177,8 +194,19 @@ export class Windows {
           return await this.save(this.state.windows.map(w => w === own ? c.next : w))
             ? ok : reply({ kind: "conflict" });
         case "transfer":
-          if (this.used.has(c.transfer) ||
-              !move(this.state, c, c.destination)) return refused;
+          if (this.used.has(c.transfer)) return refused;
+          // Record the pending move before opening a new renderer. Its
+          // first hello can then never race an empty-window home edit.
+          if ("create" in c) {
+            if (c.revision !== this.state.revision || !own.tabs.some(t => t.id === c.tab) ||
+                this.state.windows.some(w => w.id === c.destination) ||
+                !await this.save([...this.state.windows,empty(c.destination)])) return refused;
+            this.used.add(c.transfer);
+            this.pending.set(c.transfer,{...c,revision:this.state.revision});
+            this.open(c.destination);
+            return ok;
+          }
+          if (!move(this.state, c, c.destination)) return refused;
           this.used.add(c.transfer);
           this.pending.set(c.transfer, c);
           this.offer(c);

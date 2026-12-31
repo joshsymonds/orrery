@@ -12,7 +12,7 @@ import { DesktopContext, type AppInputs, type DesktopSession, type ViewContext }
 import { durableSession, rowTarget, setPaneDraft, type Pane, type Tab, type Target, type Workspace } from "./contracts";
 import { tabTitle } from "./labels";
 import { assignmentOrder } from "./ribbons";
-import { closePane, renderPaneContent } from "./panes";
+import { closePane, renderSurface } from "./panes";
 import { restoreConversation, type RestoreConversation } from "./restore";
 import { closeTab, connectTabs, describe, newTab, textSizes, renderTabStrip, resolveRow, tabActions as TabActions, type StripProps } from "./tabs";
 
@@ -199,8 +199,11 @@ function WorkspaceWindow({source,session,scope}: {source:AppInputs; session:Sess
     });
   },[empty,controls]);
   const fields = useFields(app,scope,controls,snapshot,w);
-  const openTab = useMemo(() => (row: Row, where: "background" | "window") =>
-    void controls.open(rowTarget(row),where,{app}), [controls,app.rows]);
+  const currentApp = useRef(app);
+  currentApp.current = app;
+  const openTab = useCallback((row: Row, where: "background" | "window") => {
+    void controls.open(rowTarget(row),where,{app:currentApp.current});
+  },[controls]);
   const selected = w?.tabs.find(t => t.id === w.selected);
   // Tab order is independent of which tab the owner was just reading.
   const visits = useRef<string[]>([]);
@@ -390,7 +393,11 @@ function WorkspaceWindow({source,session,scope}: {source:AppInputs; session:Sess
               if (current?.panes.some(p => p.id === pane.id)) current.selectedPane = pane.id;
             });
           }}>
-          {(session.content ?? renderPaneContent)({view, retained}) ?? retained}
+          {session.content ? session.content({view,retained}) ?? retained :
+            renderSurface({pane,tab,retained,alpha:controls.alpha,change:edit => void controls.edit(win => {
+              win.tabs = win.tabs.map(current => current.id === tab.id && current.panes.some(p => p.id === pane.id)
+                ? edit(current) : current);
+            })})}
         </div>
       </DesktopContext.Provider>;
     })}

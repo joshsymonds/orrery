@@ -106,12 +106,17 @@ export function validWorkspace(value: unknown, config: Profile): value is Worksp
 const capability = one("windows", "title", "transfer", "state", "alpha");
 export type Capability = Value<typeof capability>;
 const envelope = { ...identity, window: id, request: id };
+const transfer = { ...envelope, kind: one("transfer"), transfer: id, tab: id, destination: id, revision };
+const offer = { ...envelope, kind: one("offer"), transfer: id, tab: id, source: id };
+const live = array(shape({pane:id, identity:id}));
 const command = either(
   shape({ ...envelope, kind: one("hello"), requested: array(capability) }),
   shape({ ...envelope, kind: one("create"), newWindow: id }),
   shape({ ...envelope, kind: one("activate", "close") }),
+  shape({ ...envelope, kind: one("close"), owner:id }),
   shape({ ...envelope, kind: one("title"), title: string }),
-  shape({ ...envelope, kind: one("transfer"), transfer: id, tab: id, destination: id, revision }),
+  shape(transfer), shape({...transfer,create:(v):v is true => v === true}),
+  shape({...transfer,live}), shape({...transfer,live,create:(v):v is true => v === true}),
   shape({ ...envelope, kind: one("ack"), transfer: id, decision: one("accept", "reject") }),
   // Compare and swap only the sender's window. Cross-window moves commit
   // together in the host after acknowledgement by the destination.
@@ -121,7 +126,7 @@ export type Command = Value<typeof command>;
 const event = either(
   shape({ ...envelope, kind: one("welcome"), capabilities: array(capability) }),
   shape({ ...envelope, kind: one("activated", "deactivated", "closing", "ok", "refused", "conflict") }),
-  shape({ ...envelope, kind: one("offer"), transfer: id, tab: id, source: id }),
+  shape(offer), shape({...offer,live}),
   shape({ ...envelope, kind: one("committed", "cancelled"), transfer: id, revision }),
   shape({ ...envelope, kind: one("snapshot"), state }),
 );
