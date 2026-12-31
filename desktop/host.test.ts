@@ -81,7 +81,8 @@ test("DesktopHost stale window transfer", async () => {
   assert.equal((await send(transfer)).kind, "ok");
   await send({ ...hello, requested: [...hello.requested], window: "b" });
   assert.ok(events.some(e => e.kind === "deactivated" && e.window === "b"));
-  assert.ok(events.some(e => e.kind === "offer" && e.window === "b"));
+  assert.deepEqual(events.filter(e => e.window === "b").map(e => e.kind),
+    ["snapshot", "deactivated", "offer", "welcome"]);
   const ack = { ...envelope, kind: "ack", transfer: "move", window: "b", decision: "accept" } as const;
   assert.equal((await send({ ...ack, window: "a" })).kind, "refused");
   await send({ ...envelope, kind: "update", revision: 1, next: state.windows[0] });

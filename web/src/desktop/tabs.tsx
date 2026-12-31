@@ -179,17 +179,25 @@ export function connectTabs(bridge: DesktopBridge, draw: (state: Workspace) => v
     flush();
     return queue(action);
   }
+  let greeting: {request:string; finish:()=>void} | undefined;
   async function send(command: Payload) {
     const request = uid();
+    const ordered = command.kind === "hello" && new Promise<void>(finish => {
+      greeting = {request,finish};
+    });
     const reply = await bridge.invoke({ ...bridge.scope, appId, version, request, ...command });
     if (!validEvent(reply, bridge.scope) || reply.request !== request || reply.kind === "refused" ||
         reply.kind === "cancelled") throw new Error("Host refused request");
-    receive(reply);
+    if (ordered && reply.kind === "welcome") await ordered;
+    else receive(reply);
     return reply;
   }
   function receive(event: HostEvent) {
     if (!validEvent(event, bridge.scope)) return;
     switch (event.kind) {
+      case "welcome":
+        if (event.request === greeting?.request) greeting.finish();
+        break;
       case "snapshot":
         if (state && state.revision > event.state.revision) return;
         receiveState(event.state);
@@ -198,7 +206,8 @@ export function connectTabs(bridge: DesktopBridge, draw: (state: Workspace) => v
         void enqueue(async () => {
           const source = state?.windows.find(w => w.id === event.source);
           const accept = source?.tabs.some(t => t.id === event.tab) && source.id !== bridge.scope.window;
-          await send({ kind: "ack", transfer: event.transfer, decision: accept ? "accept" : "reject" });
+          const result = await send({ kind: "ack", transfer: event.transfer, decision: accept ? "accept" : "reject" });
+          if (result.kind === "committed" && state.revision < result.revision) await hello();
         });
         break;
       case "activated": case "deactivated": focus(event.kind === "activated"); break;
@@ -255,6 +264,7 @@ export function connectTabs(bridge: DesktopBridge, draw: (state: Workspace) => v
         if (owner && own()) await update(() => {});
       });
       return () => {
+        greeting?.finish();
         clearTimeout(timer);
         timer = undefined;
         flush();

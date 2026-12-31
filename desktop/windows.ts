@@ -145,7 +145,11 @@ export class Windows {
             if (offer.destination === c.window) this.offer(offer);
           }
         }
-        return reply({ kind: "welcome", capabilities: c.requested });
+        const welcome = reply({ kind: "welcome", capabilities: c.requested });
+        // Invoke replies and the notification channel can overtake each other.
+        // End the initial batch on the same channel as snapshot and offers.
+        client.send(welcome);
+        return welcome;
       }
       if (this.clients.get(c.window) !== client) return refused;
       switch (c.kind) {
