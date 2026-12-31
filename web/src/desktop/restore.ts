@@ -19,7 +19,7 @@ function liveKey(row: Row) {
   }
 }
 
-function liveRow(pane: Pane, app: AppInputs & { panesComplete?: boolean }, identity: string) {
+function liveRow(pane: Pane, app: AppInputs, identity: string) {
   const target = pane.target;
   const complete = app.panesComplete ?? (app.rowsComplete !== false && !app.listFailed);
   if (!identity || target.kind !== "pane" || target.session || app.host === null || !complete ||
@@ -120,20 +120,6 @@ export function bindLiveCopy(original: Tab, copy: Tab, app: AppInputs) {
     pane: copy.panes[original.panes.findIndex(p => p.id === pane)].id, identity,
   }));
   return bindLiveTransfer(copy, live, app);
-}
-
-// sourceTitle also looks up linked panes by address. Hide every occupant
-// of a retired address from this tab without changing the global inventory.
-export function liveTitleRows(tab: Tab, rows: Row[], app?: AppInputs) {
-  for (const pane of tab.panes) {
-    const target = pane.target;
-    if (target.kind !== "pane" || target.session) continue;
-    if (app && restoreConversation(pane, app).availability === "ready") continue;
-    // A linked occupant can still be the other side's durable conversation.
-    rows = rows.filter(row => row.kind !== "pane" || row.host !== target.host || row.id !== target.pane ||
-      (pane.id !== tab.selectedPane && !!row.archiveId));
-  }
-  return rows;
 }
 
 export function ownsRow(view: ViewContext | null, row: Row): view is ViewContext {

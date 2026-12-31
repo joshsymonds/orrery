@@ -4,10 +4,9 @@ import { createRouterTransport } from "@connectrpc/connect";
 import { createClients } from "../client";
 import type { Row } from "../rows";
 import { rowTarget, type Tab } from "./contracts";
-import { sourceTitle } from "./labels";
 import { fixture } from "./fixture";
-import { connectTabs } from "./tabs";
-import { bindLiveCopy, bindLivePane, bindLiveTransfer, forgetLivePane, liveBindings, liveTitleRows,
+import { connectTabs, describe } from "./tabs";
+import { bindLiveCopy, bindLivePane, bindLiveTransfer, forgetLivePane, liveBindings,
   restoreConversation, stageLivePane } from "./restore";
 
 const row: Row = {
@@ -84,7 +83,7 @@ test("Retired tabs never take the title of a replacement, even after it links to
   const app = inputs();
   const tab = split("selected");
   tab.selectedPane = tab.panes[0].id;
-  const title = () => sourceTitle(tab, { rows: liveTitleRows(tab, app.rows, app) }, "Conversation");
+  const title = () => describe(tab,app.rows,undefined,app).title;
   assert.ok(bindLivePane(tab.panes[0], row, app));
   assert.equal(title(), "Original");
   for (const archiveId of ["", "linked"]) {
@@ -150,7 +149,7 @@ test("A delayed rollback cannot remove a newer binding on the same pane", () => 
 test("A retired bare split cannot hide its selected durable peer at the reused address", () => {
   const tab = split("retired");
   const app = inputs([{ ...row, archiveId: "other", label: "Linked" }]);
-  assert.equal(sourceTitle(tab, { rows: liveTitleRows(tab, app.rows, app) }, "Conversation"), "Linked");
+  assert.equal(describe(tab,app.rows,undefined,app).title, "Linked");
 });
 
 test("An offer needs one identity for the exact native pane and address", () => {

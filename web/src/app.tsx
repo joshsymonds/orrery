@@ -7,7 +7,7 @@ import { DesktopContext } from "./desktop/context";
 import { durableSession, rowTarget } from "./desktop/contracts";
 import { overlayOpen, plainEscape, ReaderFocus, readyReader, selectedOwner, visible, writable } from "./desktop/focus";
 import { ownsRow } from "./desktop/restore";
-import { renderRetained } from "./desktop/retained";
+import { renderRetained, seenTarget } from "./desktop/retained";
 import { openConversationTab, tabActions } from "./desktop/tabs";
 import { AccountsPage } from "./accountspage";
 import { renameable, renameConversation, renameNote } from "./desktop/labels";
@@ -786,7 +786,7 @@ function LiveApp({
   // and shows a fixed line.
   const writeSeen = (row: Row) =>
     seenWrite(
-      () => actions.markSeen(clients, row),
+      () => actions.markSeen(clients, seenTarget(desktop,row)),
       () => {
         if (row.serviceRole && (!row.unseen || !latestRows.current.includes(row))) return;
         onSeen?.(row);

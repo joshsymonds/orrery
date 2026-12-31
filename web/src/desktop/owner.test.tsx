@@ -120,7 +120,12 @@ test("Desktop checkout discovery supersedes a pending ordinary status and stale 
   await p.open();
   const old = p.current();
   const pending = gate();
-  p.clients.host.status = async () => { await pending.wait; return status("a"); };
+  const current = p.clients.host.status;
+  p.clients.host.status = async request => {
+    if (request.includeCheckouts) return current(request);
+    await pending.wait;
+    return status("a");
+  };
   await p.poll();
   p.switchTo("b");
   old.onOwnerChange!(status("b"));

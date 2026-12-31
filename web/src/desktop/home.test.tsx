@@ -66,6 +66,7 @@ test("Empty Electron home persists a private Field and opens the native reader b
   assert.deepEqual(strip(win()),[]);
   const initial = win().selected;
   assert.match(root.querySelector(".dt-bar [role=tab]")!.textContent!,/Field.*code/);
+  await until(t.signal,()=>views.length>0,"Field presence report",{step:()=>act(turn)});
   assert.deepEqual(views.at(-1),{case:undefined});
   await click(".fp-chats");
   assert.match(visible(".fp-panel")!.textContent!,/Older chat/);
