@@ -19,6 +19,10 @@ export function canRetry(start: FieldStart) {
   return !!start.expectedRepositoryId && start.dir.startsWith("/") &&
     (start.model ? !!start.harness && start.exactModel === true : start.exactModel === false);
 }
+interface NativeStarts {
+  reachable(host: string): boolean;
+  record(start: FieldStart): void;
+}
 export type Confirmed = (original: FieldStart, edited: boolean) => void;
 export type FieldDraft = Project & Setup & {
   origin: Checkout;
@@ -44,7 +48,7 @@ export class FieldStarts {
 
   constructor(
     private clients: Clients, scope: string, private confirmed: Confirmed, private changed: () => void,
-    storage?: Storage | null,
+    storage?: Storage | null, private native?: () => NativeStarts,
   ) {
     this.prefix = "vada.field.starts.v2." + JSON.stringify(scope) + ".";
     try {
@@ -150,6 +154,7 @@ export class FieldStarts {
     const { host, prompt, harness, project, off, square } = draft;
     const model = draft.model.trim();
     if (draft.native && !model) return;
+    if (!this.reachable(host)) return;
     if (destination.project !== project && destination.project !== draft.acceptedProject) return;
     const pending: FieldStart = {
       key, id: newStartId(), project: destination.project, name: destination.name,
@@ -167,10 +172,15 @@ export class FieldStarts {
     this.retry(key);
   }
 
+  reachable(host: string) {
+    return this.native?.().reachable(host) ?? true;
+  }
+
   retry(key: string) {
     const original = this.get(key)?.pending;
     if (!this.active || !original || !canRetry(original) || this.busy(original.id)) return;
     const { id, host, dir, prompt, harness, model, expectedRepositoryId, exactModel } = original;
+    if (!this.reachable(host)) return;
     const overrides = { harness, model, expectedRepositoryId, exactModel };
     this.sending.add(id);
     this.changed();
@@ -210,6 +220,8 @@ export class FieldStarts {
   private finish(original: FieldStart) {
     const draft = this.get(original.key);
     if (!this.active || draft?.pending !== original) return;
+    // Persist the native handoff before releasing the only copy of the submitted id.
+    this.native?.().record(original);
     if (draft.edited) this.drafts.set(original.key, { ...draft, pending: undefined, edited: false });
     else this.drafts.delete(original.key);
     this.save(original.key);
@@ -234,12 +246,16 @@ function validDraft(key: string, draft: FieldDraft) {
 
 // Mount once above the tab switch. Scope must include the principal, server and
 // workspace window. A remount loads pending attempts without sending anything.
-export function useFieldStarts(clients: Clients, scope: string, onConfirmed: Confirmed, storage?: Storage | null): FieldStarts {
+export function useFieldStarts(clients: Clients, scope: string, onConfirmed: Confirmed,
+  storage?: Storage | null, native?: NativeStarts): FieldStarts {
+  const policy = useRef(native);
+  policy.current = native;
   const callback = useRef(onConfirmed);
   callback.current = onConfirmed;
   const [, redraw] = useState(0);
   const starts = useMemo(() => new FieldStarts(clients, scope,
-    (original, edited) => callback.current(original, edited), () => redraw(n => n + 1), storage), [clients, scope, storage]);
+    (original, edited) => callback.current(original, edited), () => redraw(n => n + 1), storage,
+    native && (() => policy.current!)), [clients, scope, storage, !!native]);
   useLayoutEffect(() => starts.attach(), [starts]);
   return starts;
 }

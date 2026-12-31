@@ -1,0 +1,196 @@
+import assert from "node:assert/strict";
+import { test, type TestContext } from "node:test";
+import { create } from "@bufbuild/protobuf";
+import { createRouterTransport } from "@connectrpc/connect";
+import { render } from "preact";
+import { act } from "preact/test-utils";
+import { createClients } from "../client";
+import { checkout } from "../fieldprojects";
+import { Control, Host, HostStatusResponseSchema, type StartRequest } from "../gen/vada/v1/vada_pb";
+import { startedSession } from "../started";
+import { installTestDom, removeTestDom } from "../testdom";
+import { turn, until } from "../testwait";
+import { durableSession, type Workspace } from "./contracts";
+import { useDesktopStarts } from "./fieldstarts";
+import { fixture } from "./fixture";
+import { connectTabs, newTab } from "./tabs";
+
+const scope = JSON.stringify(["owner","fixture"]);
+const local = JSON.stringify([scope,"left"]);
+const home = checkout({host:"dock",dir:"/work",repositoryId:"repo"});
+const square = {x:3,y:-2};
+
+async function setup(t: TestContext) {
+  const dom = installTestDom();
+  const root = document.createElement("div");
+  document.body.append(root);
+  const {bridge,state,event,emit} = fixture();
+  window.vadaDesktop = bridge;
+  const calls: StartRequest[] = [];
+  let reply: (id: string) => void;
+  const clients = createClients(createRouterTransport(router => {
+    router.service(Host,{
+      status: () => ({}), conversationModels: () => ({}),
+      resolveProject: request => ({dir:request.dir,repositoryId:"repo"}),
+    });
+    router.service(Control,{start: async request => {
+      calls.push(request);
+      return {id:await new Promise<string>(resolve => { reply = resolve; })};
+    }});
+  }));
+  const host = create(HostStatusResponseSchema,{ownerScope:"owner",hosts:[{name:"dock",reachable:true}]});
+  const app = {clients,host,now:1,rows:[startedSession("other",1)]};
+  const homes: unknown[][] = [];
+  let snapshot: Workspace | undefined;
+  let ui: ReturnType<typeof useDesktopStarts>;
+  const controls = connectTabs(bridge,next => { snapshot = next; draw(); },assert.fail,()=>{});
+  const opened: string[] = [];
+  let hold = false;
+  const open = controls.open;
+  controls.open = (target,where) => {
+    opened.push(durableSession(target)!);
+    return hold ? Promise.resolve() : open(target,where);
+  };
+  function Root() {
+    ui = useDesktopStarts(app,scope,controls,snapshot,(...args) => homes.push(args));
+    return <>{ui.overlay}</>;
+  }
+  function draw() { render(<Root/>,root); }
+  const reload = () => act(() => { render(null,root); draw(); });
+  const stop = controls.start();
+  t.after(async () => { stop(); render(null,root); await removeTestDom(dom); });
+  await act(async () => { await controls.flush(); });
+  const wait = (check: () => boolean) => until(t.signal,check,"starter update",{step:()=>act(turn)});
+  const publish = () => act(() => emit({...event,kind:"snapshot",state:structuredClone(state)}));
+  return {publish,get ui(){ return ui; },root,app,calls,homes,opened,state,reload,draw,wait,
+    hold(value:boolean){ hold = value; }, reply(id:string){ reply(id); }};
+}
+
+test("New accepts a typed checkout and recovers confirmation before native save only once", async t => {
+  const f = await setup(t);
+  act(() => f.ui.start());
+  function type(label: string, value: string) {
+    const input = f.root.querySelector<HTMLInputElement>(`[aria-label="${label}"]`)!;
+    input.value = value;
+    act(() => { input.dispatchEvent(new Event("input",{bubbles:true})); });
+  }
+  type("Folder","/work");
+  type("Prompt","first");
+  const button = () => f.root.querySelector<HTMLButtonElement>(".primary")!;
+  await f.wait(() => !button().disabled);
+  assert.ok(f.root.querySelector('[aria-label="Model"]'));
+  act(() => button().click());
+  await f.wait(() => !!f.calls.length);
+  const {id,host,expectedRepositoryId} = f.calls[0];
+  assert.deepEqual([host,expectedRepositoryId],["dock","repo"]);
+  f.hold(true);
+  f.reply(id);
+  await f.wait(() => !!f.opened.length);
+  assert.deepEqual(f.homes,[[id,home,undefined]]);
+  f.hold(false);
+  await f.reload();
+  await f.wait(() => f.state.windows[0].tabs.some(tab => durableSession(tab.panes[0].target) === id));
+  await f.reload();
+  assert.deepEqual(f.opened,[id,id]);
+  assert.equal(f.calls.length,1);
+  assert.equal([...f.ui.starts.entries()].length,0);
+});
+
+test("Listing wins over late reply, keeps edits and places the submitted square", async t => {
+  const f = await setup(t);
+  act(() => f.ui.start(home));
+  const [key] = [...f.ui.starts.entries()][0];
+  act(() => [...f.root.querySelectorAll("button")].find(b => b.textContent === "Pick a square")!.click());
+  assert.equal(f.ui.pick?.project,home.id);
+  act(() => f.ui.pick!.onChoose(square));
+  act(() => f.ui.starts.edit(key,{prompt:"first"}));
+  act(() => f.ui.starts.submit(key,f.ui.starts.get(key)!,{...home,project:home.id}));
+  await f.wait(() => !!f.calls.length);
+  const {id} = f.calls[0];
+  act(() => f.ui.starts.edit(key,{prompt:"later",off:true}));
+  f.app.rows = [startedSession(id,1)];
+  await act(async () => { f.draw(); f.reply(id); await turn(); });
+  await f.reload();
+  assert.deepEqual(f.homes,[[id,home,square]]);
+  assert.deepEqual(f.opened,[id]);
+  assert.equal(f.ui.starts.get(key)?.prompt,"later");
+  assert.equal(f.ui.starts.get(key)?.pending,undefined);
+});
+
+test("Pending retry stays with the original host, owner, repository and id", async t => {
+  const f = await setup(t);
+  act(() => f.ui.start(home,square));
+  const [key] = [...f.ui.starts.entries()][0];
+  act(() => f.ui.starts.edit(key,{prompt:"first"}));
+  act(() => f.ui.starts.submit(key,f.ui.starts.get(key)!,{...home,project:home.id}));
+  await f.wait(() => !!f.calls.length);
+  f.app.host.ownerScope = "another";
+  act(f.draw);
+  assert.equal([...f.ui.starts.entries()].length,0);
+  assert.equal(f.root.textContent,"");
+  f.app.host.ownerScope = "owner";
+  f.app.host.hosts[0].reachable = false;
+  act(f.draw);
+  act(() => f.ui.starts.retry(key));
+  await act(turn);
+  assert.equal(f.calls.length,1);
+  f.app.host.hosts[0].reachable = true;
+  act(f.draw);
+  act(() => f.ui.starts.retry(key));
+  await f.wait(() => f.calls.length === 2);
+  assert.deepEqual(f.calls[1],f.calls[0]);
+});
+
+test("Upgrade consumes legacy confirmations, skipping closed and transferred readers", async t => {
+  const f = await setup(t);
+  const key = "vada.field.tabs."+JSON.stringify([local,"left"]);
+  const closed = newTab({kind:"session",session:"closed"},[]);
+  const moved = newTab({kind:"session",session:"moved"},[]);
+  const win = f.state.windows[0];
+  win.recent.push(closed);
+  f.state.windows.push({...win,id:"right",tabs:[moved],selected:moved.id,recent:[]});
+  f.state.revision++;
+  f.publish();
+  const confirmed = [{id:closed.id,session:"closed"},{id:moved.id,session:"moved"},{id:"missing",session:"fresh"}];
+  window.localStorage.setItem(key,JSON.stringify({order:confirmed.map(c=>c.id),confirmed,drafts:[],closed:[]}));
+  f.app.rows = confirmed.map(c => startedSession(c.session,1));
+  await f.reload();
+  await act(turn);
+  await f.reload();
+  assert.deepEqual(f.opened,["fresh"]);
+});
+
+test("A pre-upgrade pending id reconciles without resending and preserves later edits", async t => {
+  const f = await setup(t);
+  const origin = {project:home.id,name:home.name,host:home.host,dir:home.dir};
+  const id = "a".repeat(32);
+  const pending = {...origin,id,key:"old",prompt:"first",square,harness:"codex",model:"gpt-6-sol"};
+  const draft = {...origin,origin,prompt:"edited",off:true,native:false,harness:"",model:"",edited:true,pending};
+  window.localStorage.setItem("vada.field.starts.v1."+local,JSON.stringify([["old",draft]]));
+  await f.reload();
+  act(() => f.ui.resume("old"));
+  assert.ok(f.root.textContent?.includes("cannot be retried safely"));
+  f.app.rows = [startedSession(id,1)];
+  await act(async () => { f.draw(); await turn(); });
+  await f.reload();
+  assert.equal(f.calls.length,0);
+  assert.deepEqual(f.homes,[[id,home,square]]);
+  assert.deepEqual(f.opened,[id]);
+  assert.equal(f.ui.starts.get("old")?.prompt,"edited");
+  assert.equal(f.ui.starts.get("old")?.pending,undefined);
+});
+
+test("A crash between journaling confirmation and releasing the draft cannot offer a retry", async t => {
+  const f = await setup(t);
+  act(() => f.ui.start(home,square));
+  const [key] = [...f.ui.starts.entries()][0];
+  act(() => f.ui.starts.edit(key,{prompt:"first"}));
+  act(() => f.ui.starts.submit(key,f.ui.starts.get(key)!,{...home,project:home.id}));
+  await f.wait(() => !!f.calls.length);
+  const {id} = f.calls[0];
+  window.localStorage.setItem("vada.field.confirmed."+local,JSON.stringify([id]));
+  await f.reload();
+  assert.equal(f.ui.starts.get(key)?.pending,undefined);
+  assert.deepEqual(f.opened,[id]);
+  assert.equal(f.calls.length,1);
+});
