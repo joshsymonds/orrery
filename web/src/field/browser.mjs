@@ -232,6 +232,10 @@ try {
   await search.press("Enter");
   await distant.waitFor();
   assert.ok(await distant.evaluate(node => node === document.activeElement));
+  const initial = await distant.boundingBox();
+  const viewport = two.viewportSize();
+  assert.ok(initial.x >= 0 && initial.y >= 0 &&
+    initial.x + initial.width <= viewport.width && initial.y + initial.height <= viewport.height);
   const location = await distant.evaluate(position);
   await two.evaluate(() => {
     window.reads = 0;
@@ -255,19 +259,25 @@ try {
   assert.equal(await search.count(), 0);
   assert.equal(await one.locator('[data-entry="099"]').count(), 0);
   await two.evaluate(() => window.board());
-  await two.mouse.move(500, 470);
+  const start = { x: 500, y: 470 };
+  const end = { x: 560, y: 510 };
+  await two.mouse.move(start.x, start.y);
   await two.mouse.down();
-  await two.mouse.move(560, 470);
+  await two.mouse.move(end.x, end.y);
   await two.mouse.up();
-  const centerX = () => distant.locator("svg").evaluate(node => node.getBoundingClientRect().x + 23);
-  assert.equal(await centerX(), 500 - 95 + 60);
+  const screenPosition = () => distant.evaluate(node => {
+    const { x, y } = node.getBoundingClientRect();
+    return { x, y };
+  });
+  const panned = await screenPosition();
+  assert.deepEqual(panned, { x: initial.x + (end.x - start.x), y: initial.y + (end.y - start.y) });
   const chats = await two.evaluate(() => window.inventory);
   await two.reload();
   await two.evaluate(chats => window.show({
     scope: "desktop", desktop: { cameraKey: "pane1", active: true }, chats,
   }), chats);
   await two.waitForFunction(() => window.saved.includes("id0"));
-  assert.equal(await centerX(), 500 - 95 + 60);
+  assert.deepEqual(await screenPosition(), panned);
   assert.deepEqual(errors, []);
   console.log("Mouse, touch, resize, cancellation, reload, concurrent placement, retry and highlight passed");
 } finally {
