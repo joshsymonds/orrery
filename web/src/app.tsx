@@ -6,6 +6,7 @@ import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } fro
 import { DesktopContext } from "./desktop/context";
 import { durableSession, rowTarget } from "./desktop/contracts";
 import { overlayOpen, plainEscape, ReaderFocus, readyReader, selectedOwner, visible, writable } from "./desktop/focus";
+import { ownsRow } from "./desktop/restore";
 import { renderRetained } from "./desktop/retained";
 import { openConversationTab, tabActions } from "./desktop/tabs";
 import { AccountsPage } from "./accountspage";
@@ -554,9 +555,9 @@ function LiveApp({
   // The open ⋯ menu's entry, when the list draws it: a menu whose entry is not drawn counts as closed.
   const menuDrawn = menuKey !== null && flat.some((item) => item.key === menuKey);
   const openMenu = menuDrawn ? menuKey : null;
-  // A desktop Inbox tab starts with no selection. Falling back to row zero
+  // Desktop Inbox panes never own a reader. Falling back to row zero
   // would subscribe to a conversation and mark it seen before it was opened.
-  const inboxHome = desktop?.pane.target.kind === "inbox" && !cursor.key;
+  const inboxHome = desktop?.pane.target.kind === "inbox";
   const index = inboxHome || cursor.cleared ? -1 : resolveIndex(flat, cursor);
   const listedCursor = restoredRow && cursor.key === restoredRow.key
     ? rows.find(row => row.key === restoredRow.key) ?? restoredRow
@@ -854,59 +855,6 @@ function LiveApp({
     const timer = toastClock.setTimeout(() => setToast(null), toastMs);
     return () => toastClock.clearTimeout(timer);
   }, [toast, toastClock]);
-  // A list answer is read against the last: each conversation it draws at another spot has moved, and is marked for moveMs
-  // on the App's clock. The open entry the answer holds in its place does not move, and neither does a row the owner moved
-  // from this page. The first answer moves nothing. A move leaves no toast.
-  useEffect(() => {
-    const spots = spotsOfAnswer(rows, serving);
-    const before = lastSpots.current;
-    lastSpots.current = spots;
-    if (before === null) {
-      return;
-    }
-    const moves = movesBetween(before, spots).filter((move) => move.row.key !== keptKey && !rowMarks.has(move.row.key));
-    if (moves.length === 0) {
-      return;
-    }
-    setMoving((previous) => {
-      const next = new Map(previous);
-      for (const move of moves) {
-        next.set(move.row.key, move);
-      }
-      return next;
-    });
-    for (const move of moves) {
-      const key = move.row.key;
-      const pending = moveTimers.current.get(key);
-      if (pending !== undefined) {
-        toastClock.clearTimeout(pending);
-      }
-      moveTimers.current.set(
-        key,
-        toastClock.setTimeout(() => {
-          moveTimers.current.delete(key);
-          setMoving((previous) => {
-            if (!previous.has(key)) {
-              return previous;
-            }
-            const next = new Map(previous);
-            next.delete(key);
-            return next;
-          });
-        }, moveMs),
-      );
-    }
-  }, [rows]);
-  // Unmount clears the timers the moves left.
-  useEffect(() => {
-    const timers = moveTimers.current;
-    return () => {
-      for (const handle of timers.values()) {
-        toastClock.clearTimeout(handle);
-      }
-      timers.clear();
-    };
-  }, []);
   // Undo unarchives the row the toast names, through the same call an Unarchive from its menu makes, which leaves a row
   // with no archive kind alone, and takes the toast away. A usage toast offers no Undo.
   const undoToast = () => {
@@ -1317,6 +1265,16 @@ function LiveApp({
 
   useLayoutEffect(() => onWindow?.(windowLabel, shownAddress), [onWindow, windowLabel, shownForm]);
 
+  // Only a native pane owns a desktop reader. Reopening that same pane
+  // needs an explicit focus intent because its selection number won't change.
+  const openNative = (row: Row) => {
+    if (!desktop?.openConversation) return false;
+    if (inboxHome && (shownProject !== null || hostsOpen || accountsOpen)) navigated(backToInbox)();
+    if (ownsRow(desktop, row)) setBoxOpened({ column: "cursor", key: row.key });
+    desktop.openConversation(row);
+    return true;
+  };
+
   // The palette's answered row takes the cursor once the loaded rows hold it, so a row that arrives in a later render
   // is reached too. A filter that hides the row is accepted: the cursor then stays where it is. The answer is an open.
   useEffect(() => {
@@ -1330,10 +1288,7 @@ function LiveApp({
     setPending(null);
     // An Inbox cursor would mount the browser's split view while the tab update is in flight.
     // Use the same handoff as a row click, including when the new row is filtered out.
-    if (desktop?.openConversation && (desktop.pane.target.kind === "inbox" || pending.started)) {
-      desktop.openConversation(found);
-      return;
-    }
+    if (openNative(found)) return;
     const target = flat.findIndex((item) => item.key === found.key);
     if (pending.started && found.kind === "session") {
       navigated(waitTo)(found.key);
@@ -1460,13 +1415,10 @@ function LiveApp({
     if (!holds(tree)) {
       return;
     }
-    if (desktop?.pane.target.kind === "inbox" && desktop.openConversation) {
+    if (desktop?.openConversation) {
       const row = shownRows.find(candidate => candidate.key === key);
-      if (row?.serviceRole) {
-        backToInbox();
-        desktop.openConversation(row);
-        return;
-      }
+      if (row) openNative(row);
+      return;
     }
     if (!holds(projects)) {
       setNarrowBy("");
@@ -1590,8 +1542,17 @@ function LiveApp({
   const seenUnder = (key: NoticeKey | undefined) =>
     onAlertsSeen(key === undefined ? [] : unseenIds(alerts, key), true);
 
-  // openNotice moves the cursor to the row of the pane or the session a notice names, when the list shows it.
+  // Browser notices move the cursor. Desktop notices open a native reader.
   const openNotice = navigated((notice: NoticeFields) => {
+    if (desktop?.openConversation) {
+      // The native reader is independent of filters, folds and the current list view.
+      const key = notice.key;
+      const row = shownRows.find(row => row.kind === "pane"
+        ? row.id === key?.pane && row.host === key.host
+        : row.id === key?.session);
+      if (row) openNative(row);
+      return;
+    }
     const row = noticeEntry(treeEntries(tree, folded, endedOpen), notice.key);
     if (row !== undefined) {
       selectItem(row);
@@ -1639,7 +1600,7 @@ function LiveApp({
   // run in the other view opens once that view has drawn, as a flyout's row does.
   const pendingRun = useRef<Row | null>(null);
   const showRun = (row: Row) => {
-    if (desktop?.openConversation) return desktop.openConversation(row);
+    if (openNative(row)) return;
     if (row.archived !== (view === "archived")) {
       pendingRun.current = row;
       return openView(row.archived ? "archived" : "inbox");
@@ -1737,7 +1698,7 @@ function LiveApp({
   useLayoutEffect(() => {
     if (focusPending.current) {
       focusPending.current = false;
-      document.querySelector<HTMLElement>(".row.cur")?.focus();
+      panesRef.current?.querySelector<HTMLElement>(".row.cur")?.focus();
     }
   });
 
@@ -1883,7 +1844,7 @@ function LiveApp({
   // necks have faded.
   const renderConvo = (convo: Convo, project: Project) => {
     const fading = drawn.tree !== null && drawn.tree.convo === convo.key;
-    const existing = desktop && openConversationTab(desktop.window, rowTarget(convo.row));
+    const existing = desktop && openConversationTab(desktop.window, rowTarget(convo.row), desktop.app);
     return (
       <ConvoRow
         convo={convo}
@@ -1899,17 +1860,13 @@ function LiveApp({
             more={rowMore(row)}
             onOpen={() => {
               if (desktop?.sidebar && (panesRef.current?.clientWidth ?? 0) < 760) desktop.toggleSidebar?.();
-              if (desktop?.openConversation && (desktop.pane.target.kind === "inbox" ||
-                  (existing && existing.pane.id !== desktop.pane.id))) {
-                desktop.openConversation(row);
-                return;
-              }
+              if (openNative(row)) return;
               selectItem(row);
               setRowOpened(true);
               setBoxOpened({ column: "cursor", key: row.key });
             }}
             onSeen={() => {
-              selectItem(row);
+              if (!desktop?.openConversation) selectItem(row);
               void writeSeen(row);
             }}
           />
@@ -1948,7 +1905,9 @@ function LiveApp({
       ? durableSession(target) ?? JSON.stringify(target) : readerRow?.key ?? null;
     const apply = () => {
       const active = document.activeElement;
-      const editing = active?.closest("input, textarea, select, [contenteditable]") &&
+      // Find can still own DOM focus during the commit that hides its Field.
+      const editing = active && (!desktop || visible(active)) &&
+        active.closest("input, textarea, select, [contenteditable]") &&
         active !== box && !active.closest(".reply, .pin-reply");
       focus.update(owner, reader, boxOpened, ready && (!desktop || document.hasFocus()) ? box : undefined,
         !!(pickerOpen || starter || renaming || noticesOpen || openMenu ||
@@ -2215,12 +2174,73 @@ function LiveApp({
       move={wide ? drawn.move : ""}
     />
   );
-  // railed is whether the inbox draws as its rail: when the owner collapsed it at the desk, or while a card is held between 760px
-  // and 1250px, where the card takes the room the inbox's list would. Fold back draws the inbox as it was.
   const listOnly = inboxHome && !accountsOpen && !hostsOpen && shownProject === null && !openThing;
   const reading = desktop && !listOnly && !accountsOpen && !hostsOpen && shownProject === null &&
     !noticesPage && !openThing && cursorRow && desktop.pane.target.kind !== "inbox";
   const sidebar = reading && desktop.sidebar;
+  const renderField = listOnly && !browsing && !noticesPage ? desktop?.renderField : undefined;
+  // A Field or standalone reader has no list to animate. Establish a fresh
+  // baseline when the list appears so hidden changes never replay as moves.
+  const trackMoves = !desktop || (showing.current && !renderField && (reading ? !!sidebar : !listHides));
+  // A list answer is read against the last: each conversation it draws at another spot has moved, and is marked for moveMs
+  // on the App's clock. The open entry the answer holds in its place does not move, and neither does a row the owner moved
+  // from this page. The first answer moves nothing. A move leaves no toast.
+  useEffect(() => {
+    if (!trackMoves) {
+      lastSpots.current = null;
+      setMoving(previous => previous.size ? new Map() : previous);
+      return;
+    }
+    const spots = spotsOfAnswer(rows, serving);
+    const before = lastSpots.current;
+    lastSpots.current = spots;
+    if (before === null) {
+      return;
+    }
+    const moves = movesBetween(before, spots).filter((move) => move.row.key !== keptKey && !rowMarks.has(move.row.key));
+    if (moves.length === 0) {
+      return;
+    }
+    setMoving((previous) => {
+      const next = new Map(previous);
+      for (const move of moves) {
+        next.set(move.row.key, move);
+      }
+      return next;
+    });
+    for (const move of moves) {
+      const key = move.row.key;
+      const pending = moveTimers.current.get(key);
+      if (pending !== undefined) {
+        toastClock.clearTimeout(pending);
+      }
+      moveTimers.current.set(
+        key,
+        toastClock.setTimeout(() => {
+          moveTimers.current.delete(key);
+          setMoving((previous) => {
+            if (!previous.has(key)) {
+              return previous;
+            }
+            const next = new Map(previous);
+            next.delete(key);
+            return next;
+          });
+        }, moveMs),
+      );
+    }
+  }, [rows, trackMoves]);
+  // Clear outstanding marks on unmount or when the list disappears.
+  useEffect(() => {
+    const timers = moveTimers.current;
+    return () => {
+      for (const handle of timers.values()) {
+        toastClock.clearTimeout(handle);
+      }
+      timers.clear();
+    };
+  }, [trackMoves]);
+  // A held card may temporarily collapse the browser inbox to its rail.
   const railed = !desktop && !listOnly && (collapsed || (heldThing !== null && overlay));
   // Keep the band's spend line current behind the rail, but mount the open detail only at the visible trigger.
   const usageBand = quota || legacyBand ? (
@@ -2259,8 +2279,8 @@ function LiveApp({
         {usageOpen && <UsageDetail {...readout} selected={selectedProvider} select={setUsageProvider}
           clients={clients} quota={quota} refresh={rereadAccounts} onAccounts={openAccounts} close={() => setUsageOpen(false)}/>}
       </>, desktop.usageSlot);
-  if (desktop?.renderField && listOnly && !browsing && !noticesPage) {
-    return <>{meters}{desktop.renderField(() => browse(true))}</>;
+  if (renderField) {
+    return <>{meters}{renderField(() => browse(true))}</>;
   }
   return (
     <main class="app" hidden={suspended}>
@@ -2315,7 +2335,11 @@ function LiveApp({
         )}
         <div class="list" hidden={reading ? !sidebar : listHides}>
           {(!reading || sidebar) && <Inbox
-            onField={desktop?.renderField ? () => browse(false) : onField && (() => onField(cursorRow))}
+            onField={desktop?.renderField ? navigated(() => {
+              backToInbox();
+              setNoticesOpen(false);
+              browse(false);
+            }) : onField && (() => onField(cursorRow))}
             view={view}
             state={!answered ? "loading" : listFailed ? "error" : "ready"}
             projects={projects}

@@ -81,7 +81,7 @@ export class ReaderFocus {
     input.focus({ preventScroll: true });
     // A retained composer already has its own caret, selection direction and
     // scroll offset. Only position a newly opened conversation at the end.
-    if (!explicit && reader !== null && this.focused.get(input) === reader) return;
+    if ((!explicit || owner !== "browser") && reader !== null && this.focused.get(input) === reader) return;
     if (reader !== null) this.focused.set(input, reader);
     input.setSelectionRange(input.value.length, input.value.length);
     input.scrollTop = input.scrollHeight;
