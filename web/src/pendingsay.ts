@@ -66,7 +66,7 @@ export function pendingSays(storage: DeviceStorage | null) {
     }
   }
 
-  function list(session: string, pane: string): PendingSay[] {
+  function matching(include: (say: PendingSay) => boolean): PendingSay[] {
     const entries: PendingSay[] = [];
     if (!device) return entries;
     for (const source of [storage,tab]) {
@@ -76,13 +76,17 @@ export function pendingSays(storage: DeviceStorage | null) {
           const key = source.key(i);
           if (!key?.startsWith(prefix)) continue;
           const say = read(key.slice(prefix.length));
-          if (say?.session === session && say.pane === pane) entries.push(say);
+          if (say && include(say)) entries.push(say);
         }
       } catch {
         // Storage can become unavailable while the page is open.
       }
     }
     return entries.sort((a, b) => Number(BigInt(a.seq) - BigInt(b.seq)));
+  }
+
+  function list(session: string, pane: string) {
+    return matching(say => say.session === session && say.pane === pane);
   }
 
   function save(say: PendingSay): void {
@@ -111,5 +115,5 @@ export function pendingSays(storage: DeviceStorage | null) {
     else save({ ...say, final: receipt.state === ReceiptState.FAILED ? "failed" : "delivered" });
   }
 
-  return { read, list, save, forget, finish };
+  return { read, list, matching, save, forget, finish };
 }

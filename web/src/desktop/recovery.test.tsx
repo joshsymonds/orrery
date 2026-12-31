@@ -13,6 +13,13 @@ import { closeTab, connectTabs, newTab } from "./tabs";
 const scope = JSON.stringify(["owner","fixture"]);
 const anchor = {entry:"last",offset:-4};
 
+async function settle(root: HTMLElement) {
+  for (let i = 0; i < 50 && root.textContent !== "ready"; i++) {
+    await act(async () => { await new Promise(resolve => setTimeout(resolve,1)); });
+  }
+  assert.equal(root.textContent,"ready");
+}
+
 function setup(t: TestContext) {
   const dom = installTestDom();
   const root = document.createElement("div");
@@ -26,19 +33,19 @@ function setup(t: TestContext) {
   const storage = window.localStorage;
   storage.setItem(deviceStorageKey,"device");
   const says = pendingSays(storage);
-  const key = (copy = tab.id, owner = scope) => "vada.field.read."+JSON.stringify([owner,"s",copy]);
+  const key = (copy = tab.id, owner = scope, session = "s") => "vada.field.read."+JSON.stringify([owner,session,copy]);
   const errors: string[] = [];
   async function launch(owner = scope) {
     const controls = connectTabs(bridge,() => {},message => errors.push(message),() => {},owner);
     const stop = controls.start();
     function Reader() {
-      return <span>{useRecovery(owner,state,controls) ? "ready" : "waiting"}</span>;
+      return <span>{useRecovery(owner,state,controls) === true ? "ready" : "waiting"}</span>;
     }
     await act(async () => {
       render(<Reader/>,root);
       await new Promise(resolve => setTimeout(resolve,0));
     });
-    if (owner) assert.equal(root.textContent,"ready");
+    if (owner) await settle(root);
     render(null,root);
     stop();
     assert.ok(validWorkspace(state,bridge.scope));
@@ -153,7 +160,7 @@ test("an owner switch cancels queued migration before the initial snapshot arriv
   const controls = connectTabs(bridge,() => {},assert.fail,() => {},scope);
   const stop = controls.start();
   function Reader({owner}: {owner: string}) {
-    return <span>{useRecovery(owner,state,controls) ? "ready" : "waiting"}</span>;
+    return <span>{useRecovery(owner,state,controls) === true ? "ready" : "waiting"}</span>;
   }
   await act(async () => {
     render(<Reader owner={scope}/>,root);
@@ -167,7 +174,7 @@ test("an owner switch cancels queued migration before the initial snapshot arriv
     render(<Reader owner={scope}/>,root);
     await new Promise(resolve => setTimeout(resolve,0));
   });
-  assert.equal(root.textContent,"ready");
+  await settle(root);
   assert.equal(state.windows[0].tabs[0].panes[0].draftPendingId,"private-id");
   render(null,root);
   stop();
@@ -197,12 +204,13 @@ test("acceptance before the journal clears does not restore an already sent draf
   assert.equal(state.windows[0].tabs[0].panes[0].draft,"");
 });
 
-test("an old anchor alone cannot create another reader over a native position", async t => {
+test("a conflicting anchor stays in recent without opening another reader", async t => {
   const {state,tab,storage,key,launch} = setup(t);
   tab.panes[0].anchor = {entry:"native",offset:5};
   storage.setItem(key()+".anchor",JSON.stringify(anchor));
   await launch();
   assert.deepEqual(state.windows[0].tabs,[tab]);
+  assert.deepEqual(state.windows[0].recent.map(t => t.panes[0].anchor),[anchor]);
   assert.equal(storage.getItem(key()+".anchor"),null);
 });
 
@@ -224,26 +232,69 @@ test("a transfer into an already ready window gates only the arriving reader", a
   const incoming = newTab(tab.panes[0].target,[tab]);
   incoming.owner = scope;
   state.windows.push({id:"right",tabs:[incoming],selected:incoming.id,recent:[],pins:[]});
-  storage.setItem(key(incoming.id),JSON.stringify({draft:"arrived"}));
+  const journal = key(JSON.stringify([incoming.id,"design"]));
+  storage.setItem(journal,JSON.stringify({draft:"arrived",pending:"p"}));
   const root = document.createElement("div");
   const controls = connectTabs(bridge,() => {},assert.fail,() => {},scope);
   const stop = controls.start();
-  t.after(() => { render(null,root); stop(); });
+  t.after(stop);
   function Reader() {
     const ready = useRecovery(scope,state,controls);
-    return <span>{ready === true ? "ready" : ready ? "arriving" : "waiting"}</span>;
+    return <div>
+      {ready === true ? "ready" : ready ? [...ready].join() : "waiting"}
+      {ready && state.windows[0].tabs.map(tab =>
+        ready instanceof Set && ready.has(tab.id) ? null : <input key={tab.id} value={tab.panes[0].draft}/>)}
+    </div>;
   }
   await act(async () => { render(<Reader/>,root); await controls.flush(); });
-  assert.equal(root.textContent,"ready");
+  await settle(root);
+  const original = root.querySelector("input");
+  assert.ok(original);
   state.windows.pop();
   state.windows[0].tabs.push(incoming);
   state.revision++;
   await act(async () => {
     emit({...event,kind:"snapshot",state:structuredClone(state)});
     render(<Reader/>,root);
-    assert.equal(root.textContent,"arriving");
+    assert.equal(root.textContent,incoming.id);
+    assert.equal(root.querySelectorAll("input").length,1);
     await new Promise(resolve => setTimeout(resolve,0));
   });
-  assert.equal(root.textContent,"ready");
+  await settle(root);
+  assert.ok(original === root.querySelector("input"));
+  assert.equal(root.querySelectorAll("input")[1].value,"arrived");
+  render(null,root);
   assert.equal(state.windows[0].tabs[1].panes[0].draft,"arrived");
+  assert.equal(state.windows[0].tabs[1].panes[0].draftPendingId,"p");
+});
+
+test("a Director's other reading positions stay restorable without mounting more conversations", async t => {
+  const {state,storage,key,tab,launch} = setup(t);
+  for (const entry of ["a","b","c"]) {
+    const journal = key(JSON.stringify([tab.id,entry]),scope,entry);
+    storage.setItem(journal+".anchor",JSON.stringify({entry,offset:4}));
+  }
+  await launch();
+  await launch();
+  assert.deepEqual(state.windows[0].tabs,[tab]);
+  assert.deepEqual(state.windows[0].recent.map(t => t.panes[0].anchor?.entry).sort(),["a","b","c"]);
+});
+
+test("a failed outbox rewrite retries against the same conflict copy after restart", async t => {
+  const {state,storage,key,tab,says,launch} = setup(t);
+  setPaneDraft(tab.panes[0],"native");
+  storage.setItem(key(),JSON.stringify({draft:"reply",pending:"id"}));
+  says.save({id:"id",pane:key(),session:"s",text:"",digest:await draftDigest("reply"),
+    seq:"9",composed:"11",accepted:false});
+  const quota = t.mock.method(storage,"setItem",() => { throw new Error("quota"); });
+  await launch();
+  const copy = state.windows[0].tabs[1];
+  assert.equal(copy.panes[0].draft,"reply");
+  assert.ok(storage.getItem(key()));
+  assert.equal(says.read("id")?.pane,key());
+  quota.mock.restore();
+  await launch();
+  assert.equal(state.windows[0].tabs.length,2);
+  assert.equal(says.read("id")?.pane,copy.panes[0].id);
+  assert.equal(storage.getItem(key()),null);
 });
