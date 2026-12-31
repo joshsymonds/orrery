@@ -6,7 +6,7 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { App } from "../app";
 import { createClients } from "../client";
-import { MarkSeenResponseSchema, PaneSchema, WatchConversationResponseSchema } from "../gen/vada/v1/vada_pb";
+import { HostStatusResponseSchema, MarkSeenResponseSchema, PaneSchema, WatchConversationResponseSchema } from "../gen/vada/v1/vada_pb";
 import { rowsFrom } from "../rows";
 import { mockTimers } from "../testclock";
 import { installTestDom, removeTestDom } from "../testdom";
@@ -14,7 +14,8 @@ import { turn } from "../testwait";
 import { DesktopContext, type ViewContext } from "./context";
 import { rowTarget } from "./contracts";
 import { bindLivePane } from "./restore";
-import { seenTarget } from "./retained";
+import { renderClient } from "../fieldworkspace";
+import { fixture } from "./fixture";
 import { newTab } from "./tabs";
 
 function setup(t: TestContext, vadaId = "") {
@@ -33,6 +34,7 @@ function setup(t: TestContext, vadaId = "") {
   const pane = tab.panes[0];
   const clients = createClients(createRouterTransport(() => {}));
   const views: unknown[] = [];
+  const local: string[] = [];
   const app = { clients, rows: [row], now: 1 };
   if (!vadaId) assert.ok(bindLivePane(pane, row, app));
   const watches: AbortSignal[] = [];
@@ -55,11 +57,11 @@ function setup(t: TestContext, vadaId = "") {
       onReading() {}, onDraft() {}, onRename() {}, onDelivery() {},
     };
     act(() => render(<DesktopContext.Provider value={view}>
-      <App {...app} onViewing={v => views.push(v.value)} />
+      <App {...app} onViewing={v => views.push(v.value)} onSeen={r => local.push(r.liveIdentity!)} />
     </DesktopContext.Provider>, root));
     await act(turn);
   };
-  return { app, row, draw, views, root, watches, pane, tab };
+  return { app, row, draw, views, root, watches, pane, tab, local, source };
 }
 
 test("Retiring the selected live reader clears its presence", async t => {
@@ -82,23 +84,35 @@ test("A hidden retirement leaves the selected reader’s presence alone", async 
   assert.deepEqual(views, []);
 });
 
-test("Only the selected live binding can relax the seen guard", t => {
-  const { app, row, pane, tab } = setup(t);
-  const guarded = { ...row, expectedSession: "" };
-  const view = {
-    app, pane: { ...pane, availability: "ready" }, tab,
-    window: { id: "w", selected: tab.id }, bridge: { scope: { window: "w" } },
-    owner: { window: "w", tab: tab.id, pane: pane.id, selection: 1 },
-  } as ViewContext;
-  assert.equal(seenTarget(view, guarded).expectedSession, undefined);
-  assert.equal(guarded.expectedSession, "");
-  assert.equal(seenTarget({ ...view, owner: null }, guarded), guarded);
-  const reused = { ...guarded, liveIdentity: "other" };
-  assert.equal(seenTarget(view, reused), reused);
+test("a listed live pane cannot mark a replacement seen while the first snapshot is delayed", async t => {
+  const { app, draw, local, source, root } = setup(t);
+  const calls: unknown[] = [];
+  app.clients.panes.markSeen = async request => {
+    calls.push(request);
+    return create(MarkSeenResponseSchema);
+  };
+  let release!: () => void;
+  const held = new Promise<void>(resolve => { release = resolve; });
+  app.clients.panes.watchConversation = async function* (_, options) {
+    await held;
+    yield create(WatchConversationResponseSchema, {
+      transcript: "same", seq: 1n, state: { pane: { ...source, claudeSession: "replacement" } },
+    });
+    const signal = options!.signal!;
+    if (!signal.aborted) await new Promise<void>(resolve => signal.addEventListener("abort", () => resolve()));
+  };
+  await draw();
+  document.dispatchEvent(new Event("pointerdown"));
+  await act(async () => { t.mock.timers.tick(1001); await turn(); });
+  await act(async () => { release(); await turn(); });
+  assert.match(root.textContent!, /Conversation unavailable/);
+  assert.deepEqual(calls, []);
+  assert.deepEqual(local, []);
 });
 
-test("A live bare reader marks seen only after input and dwell", async t => {
-  const { app, draw, root } = setup(t);
+for (const session of ["", "durable"]) test("Input and dwell mark a pane seen " +
+  (session ? "with a durable guard" : "only in this workspace"), async t => {
+  const { app, draw, root, local } = setup(t, session);
   const seen: unknown[] = [];
   app.clients.panes.markSeen = async request => {
     seen.push([request.host, request.pane, request.expectedSession]);
@@ -110,9 +124,52 @@ test("A live bare reader marks seen only after input and dwell", async t => {
   document.dispatchEvent(new Event("pointerdown"));
   t.mock.timers.tick(999);
   assert.deepEqual(seen, []);
+  assert.deepEqual(local, []);
   await act(async () => { t.mock.timers.tick(1); await turn(); });
-  assert.deepEqual(seen, [["box", "%3", undefined]]);
+  assert.deepEqual(local, ["first"]);
+  assert.deepEqual(seen, session ? [["box", "%3", session]] : []);
   assert.doesNotMatch(root.textContent!, /could not mark seen/);
+});
+
+test("returning to the Field only clears the verified live occupant at the read timestamp", async t => {
+  const { app, row, source, root } = setup(t);
+  const { state, bridge } = fixture();
+  Object.assign(state.windows[0], { tabs: [], selected: null });
+  const host = create(HostStatusResponseSchema, { ownerScope: "owner", host: "box",
+    hosts: [{ name: "box", reachable: true }] });
+  app.clients.host.status = async () => host;
+  const calls: unknown[] = [];
+  app.clients.panes.markSeen = async request => {
+    calls.push(request);
+    return create(MarkSeenResponseSchema);
+  };
+  const draw = async (changed: number, liveIdentity = source.claudeSession) => {
+    app.rows = [{ ...row, changed, liveIdentity }];
+    await act(async () => {
+      render(renderClient({ ...app, host, answered: true }, { bridge }), root);
+      await turn();
+    });
+    await act(turn);
+  };
+  const marker = () => root.querySelector<HTMLElement>(".fp-node")!;
+  const click = async (element: HTMLElement) => {
+    await act(async () => { element.click(); await turn(); });
+    await act(turn);
+  };
+  await draw(10);
+  assert.match(marker().textContent!, /Unread/);
+  await click(marker());
+  await act(turn);
+  assert.match(root.textContent!, /original reply/);
+  document.dispatchEvent(new Event("pointerdown"));
+  await act(async () => { t.mock.timers.tick(1001); await turn(); });
+  await click(root.querySelector<HTMLElement>("[data-home] [role=tab]")!);
+  assert.doesNotMatch(marker().textContent!, /Unread/);
+  await draw(11);
+  assert.match(marker().textContent!, /Unread/);
+  await draw(10, "replacement");
+  assert.match(marker().textContent!, /Unread/);
+  assert.deepEqual(calls, []);
 });
 
 for (const field of ["draft", "anchor"]) test("Hidden durable move keeps the newer " + field, async t => {

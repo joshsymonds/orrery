@@ -7,7 +7,7 @@ import { DesktopContext } from "./desktop/context";
 import { durableSession, rowTarget } from "./desktop/contracts";
 import { overlayOpen, plainEscape, ReaderFocus, readyReader, selectedOwner, visible, writable } from "./desktop/focus";
 import { ownsRow } from "./desktop/restore";
-import { renderRetained, seenTarget } from "./desktop/retained";
+import { renderRetained } from "./desktop/retained";
 import { openConversationTab, tabActions } from "./desktop/tabs";
 import { AccountsPage } from "./accountspage";
 import { renameable, renameConversation, renameNote } from "./desktop/labels";
@@ -454,8 +454,7 @@ function LiveApp({
   // as sending in its row's reader until its delivered receipt and a later delta arrive, or its stored prompt does.
   const [sendingByRow, setSendingByRow] = useState<Map<string, Sending[]>>(() => new Map());
   const seenWatch = useRef<ReturnType<typeof watchSeen>>();
-  // The row the seen watch last rested on, which its write marks seen.
-  const restedSeen = useRef<Row | null>(null);
+  const restedSeen = useRef<() => void>();
   // The row the cursor rested on at the last commit, when the inbox drew it unarchived. A list answer
   // that archives it leaves it drawn while the cursor rests on it.
   const drawnOpen = useRef<Row | null>(null);
@@ -583,7 +582,12 @@ function LiveApp({
   const flyoutProject = collapsed && flyout !== null ? railTree.find((project) => project.key === flyout.key) : undefined;
   const flyoutModel = flyoutProject === undefined ? null : flyoutOf(flyoutProject);
   // The row the seen watch rests on: none while the accounts page or the hosts view covers the conversation.
-  const watchedRow = accountsOpen || hostsOpen ? null : cursorRow;
+  // A bare pane has no server-side identity guard. Start its dwell only
+  // after the retained watch has verified the occupant in its snapshot.
+  const bare = desktop && cursorRow?.kind === "pane" && !cursorRow.archiveId;
+  const waitingForPane = bare && (!cursorRow.liveIdentity || stream?.key !== cursorKey ||
+    stream.conversation.state?.pane?.claudeSession !== cursorRow.liveIdentity);
+  const watchedRow = accountsOpen || hostsOpen || waitingForPane ? null : cursorRow;
   // The middle conversation's session totals, the one read the title row's readout and the Usage panel both draw. The
   // panel shows only while the read holds some totals.
   const usageTotals = useSessionTotals(clients, fieldThread ? null : cursorRow);
@@ -786,7 +790,7 @@ function LiveApp({
   // and shows a fixed line.
   const writeSeen = (row: Row) =>
     seenWrite(
-      () => actions.markSeen(clients, seenTarget(desktop,row)),
+      () => actions.markSeen(clients, row),
       () => {
         if (row.serviceRole && (!row.unseen || !latestRows.current.includes(row))) return;
         onSeen?.(row);
@@ -904,11 +908,7 @@ function LiveApp({
     if (!activeView) return;
     const watch = watchSeen(
       seenWindow ?? window,
-      () => {
-        if (restedSeen.current !== null) {
-          void writeSeen(restedSeen.current);
-        }
-      },
+      () => restedSeen.current?.(),
       seenClock,
       fieldThread?.inputTime?.(),
     );
@@ -922,16 +922,23 @@ function LiveApp({
   // Each render tells the watch the cursor's row, and whether it reads as unseen. A changed row is a new key, so a change
   // made while the cursor rests on it gets its own dwell.
   useEffect(() => {
-    if (!activeView) {
-      restedSeen.current = null;
+    if (!activeView || !watchedRow) {
       seenWatch.current?.rest("", false);
       return;
     }
-    restedSeen.current = watchedRow;
+    restedSeen.current = () => {
+      if (bare) {
+        // Never send an address-only MarkSeen or cache it by address in
+        // this reader. The workspace keys reads by occupant and activity.
+        if (readyReader(desktop, watchedRow)) onSeen?.(watchedRow);
+      } else {
+        void writeSeen(watchedRow);
+      }
+    };
     seenWatch.current?.rest(
-      watchedRow === null ? "" : `${watchedRow.key}@${watchedRow.changed}`,
-      watchedRow?.unseen ?? false,
+      JSON.stringify([watchedRow.key, watchedRow.liveIdentity, watchedRow.changed]), watchedRow.unseen,
     );
+    return () => { restedSeen.current = undefined; };
   });
 
   // The conversation the cursor's reader holds, only when its stream belongs to the entry the cursor rests on.

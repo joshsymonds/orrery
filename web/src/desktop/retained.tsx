@@ -4,7 +4,7 @@ import type { ComponentChildren, ComponentType } from "preact";
 import { rowsFrom, type Row } from "../rows";
 import { DesktopContext, type AppInputs, type ViewContext } from "./context";
 import { durableSession, rowTarget, setPaneDraft, type Pane } from "./contracts";
-import { readyReader, selectedOwner, type ReaderFocus } from "./focus";
+import { selectedOwner, type ReaderFocus } from "./focus";
 import { forgetLivePane, restoreConversation, selected } from "./restore";
 
 type LivePage = ComponentType<AppInputs & { focus: ReaderFocus }>;
@@ -72,16 +72,6 @@ function useUnlistedShipper(clients: AppInputs["clients"], id?: string) {
   }, [clients, id, attempt]);
   const restored = verified?.source === clients && verified.row.id === id ? verified : undefined;
   return { restored, retry: () => retry(n => n + 1) };
-}
-
-// Only the seen write may use a verified bare address. Leave the row
-// itself guarded so sends and other actions still refuse it.
-export function seenTarget(view: ViewContext | null, row: Row): Row {
-  if (view && selected(view) && row.kind === "pane" && !row.archiveId &&
-      row.expectedSession === "" && readyReader(view, row)) {
-    return { ...row, expectedSession: undefined };
-  }
-  return row;
 }
 
 // follow normally reconnects even on a clean EOF. A bare address cannot
