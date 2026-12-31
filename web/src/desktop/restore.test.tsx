@@ -17,7 +17,7 @@ import { Reader, type ReaderHandle } from "../reader";
 import { ConversationPlaces, createClients } from "../client";
 import { watchInbox, type InboxClient } from "../inboxtake";
 import { InboxSendResponseSchema, InboxTakeResponseSchema, ReceiptState } from "../gen/vada/v1/inbox_pb";
-import { SessionsWatchConversationResponseSchema, SayRequestSchema } from "../gen/vada/v1/vada_pb";
+import { SessionsWatchConversationResponseSchema, SayRequestSchema, WatchConversationResponseSchema } from "../gen/vada/v1/vada_pb";
 import type { Row } from "../rows";
 import { mockTimers } from "../testclock";
 import { turn, until } from "../testwait";
@@ -603,4 +603,76 @@ test("Find keeps a visible Shipper answer eligible for a follow-up and excludes 
   assert.equal(reference(), "why");
   answer.getBoundingClientRect = () => new window.DOMRect(10, -100, 300, 80);
   assert.equal(reference(), "");
+});
+
+test("Moved unselected split keeps its draft and hands focus and sends to the unique new address", async t => {
+  const { app, tabs, root, view, streams } = fixture(t);
+  document.hasFocus = () => true;
+  const pair = tabs[0];
+  const right = tabs[1].panes[0];
+  pair.panes.push(right);
+  tabs.splice(1);
+  const original: Row = { ...row, key: "pane:host:%2", kind: "pane", id: "%2", archiveId: "b" };
+  right.target = rowTarget(original);
+  const moved = { ...original, host: "next", id: "%7", key: "pane:next:%7" };
+  const watches: [string | undefined, string | undefined, AbortSignal][] = [];
+  app.clients.panes.watchConversation = async function* (request, options) {
+    const signal = options!.signal!;
+    watches.push([request.host, request.pane, signal]);
+    yield create(WatchConversationResponseSchema, {
+      transcript: "same", seq: 1n, state: { pane: { vadaId: "b" } },
+      items: [{ kind: "reply", text: "moved transcript" }],
+    });
+    if (!signal.aborted) await new Promise<void>(resolve => signal.addEventListener("abort", () => resolve()));
+  };
+  const sent: unknown[] = [];
+  app.clients.inbox.send = async ({ message }) => {
+    const value = message?.body?.case === "sendText" && message.body.value;
+    sent.push(value && [value.host, value.pane, value.expectedSession, value.text]);
+    return create(InboxSendResponseSchema, { receipt: { id: message?.id, state: ReceiptState.DELIVERED } });
+  };
+  const show = async () => {
+    await act(async () => {
+      render(<>{pair.panes.map(pane => {
+        const base = view(0, 0);
+        const owner = { ...base.owner!, pane: pair.selectedPane };
+        return <DesktopContext.Provider key={pane.id} value={{ ...base, pane, owner,
+          onReading(anchor) { pane.anchor = anchor; }, onDraft(text) { setPaneDraft(pane, text); } }}>
+          <App {...app} />
+        </DesktopContext.Provider>;
+      })}</>, root);
+      await turn();
+    });
+    await act(turn);
+  };
+  app.rows = [row, original];
+  pair.selectedPane = right.id;
+  await show();
+  const reader = () => root.querySelector<HTMLElement>("[data-retained=two] .reader")!;
+  const item = reader().querySelector<HTMLElement>("[data-entry]")!;
+  Object.defineProperty(reader(), "scrollHeight", { value: 1500 });
+  reader().scrollTop = 23;
+  item.getBoundingClientRect = () => new window.DOMRect(0, -23, 100, 90);
+  act(() => { reader().dispatchEvent(new Event("scroll")); });
+  assert.deepEqual(right.anchor, { entry: item.dataset.entry, offset: -23 });
+  pair.selectedPane = pair.panes[0].id;
+  await show();
+  assert.equal(restoreConversation(right, { ...app, rows: [original, moved] }).availability, "missing");
+  app.rows = [row, { ...original, archiveId: "other" }, moved];
+  await show();
+  const boxes = () => Array.from(root.querySelectorAll<HTMLTextAreaElement>(".dock-input textarea"));
+  const [peer, draft] = boxes();
+  assert.equal(draft.value, "draft-two");
+  assert.ok(document.activeElement === peer);
+  pair.selectedPane = right.id;
+  await show();
+  assert.ok(document.activeElement === draft);
+  assert.equal(reader().scrollTop, 23);
+  assert.ok(boxes()[0] === peer && boxes()[1] === draft);
+  assert.equal(streams.length, 1);
+  assert.deepEqual(watches.map(([host, pane, signal]) => [host, pane, signal.aborted]),
+    [["host", "%2", true], ["next", "%7", false]]);
+  await act(async () => { draft.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
+  await until(t.signal, () => sent.length > 0, "moved send", { step: () => act(turn) });
+  assert.deepEqual(sent, [["next", "%7", "b", "draft-two"]]);
 });

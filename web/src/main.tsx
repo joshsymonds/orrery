@@ -4,7 +4,7 @@ import { render } from "preact";
 import { type AlertBook, emptyBook, endHere, listAlerts, markSeen, takeItem } from "./alertbook";
 import type { DesktopSession } from "./desktop/context";
 import { connectLabels } from "./desktop/labels";
-import { desktopRowReads, restoreConversation } from "./desktop/restore";
+import { desktopRowReads, resetLivePanes, restoreConversation } from "./desktop/restore";
 import { renderClient } from "./fieldworkspace";
 import { createClients, createTransport } from "./client";
 import { pageDevice, register } from "./device";
@@ -149,6 +149,7 @@ export function start(
   let quotaTimer: ReturnType<typeof setTimeout> | undefined;
   let stopped = false;
   let hostLoading = false;
+  let owner = "";
   let eventTimer: ReturnType<typeof setTimeout> | undefined;
   let stream: AbortController | null = null;
   // The panes of the last full rows load, which a conversations load rebuilds the rows from.
@@ -316,6 +317,23 @@ export function start(
       if (stopped) {
         return;
       }
+      // A failed poll cannot erase a known principal. On a switch, drop
+      // cached and in-flight lists before drawing the new principal even once.
+      if (desktop && status && status.ownerScope !== owner) {
+        owner = status.ownerScope;
+        resetLivePanes(clients);
+        closeStreams();
+        beginRows = desktopRowReads();
+        loaded = { rows: [], error: "" };
+        lastPanes = null;
+        rowsAnswered = rowsComplete = false;
+        book = emptyBook;
+        clearTimeout(alertsRetry);
+        readAlerts();
+        onViewing({ case: undefined });
+        render(null, root);
+        reloadRows();
+      }
       host = status;
       draw();
       if (status !== null) {
@@ -333,12 +351,13 @@ export function start(
 
   // A desktop retry or reconnect can overtake a held response. The generation
   // fences the old snapshot even for services that return no sequence.
-  const beginRows = desktop && desktopRowReads();
+  let beginRows = desktop && desktopRowReads();
   const readRows = async () => {
-    const current = beginRows?.();
+    const scope = beginRows;
+    const current = scope?.();
     const generation = labels?.generation();
     const next = await loadRows(clients);
-    if (stopped || generation !== labels?.generation()) {
+    if (stopped || scope !== beginRows || generation !== labels?.generation()) {
       return;
     }
     if (current && !current(next)) return;
@@ -352,6 +371,14 @@ export function start(
       }
       if (desktop || lastPanes === null) draw();
       return;
+    }
+    if (desktop) {
+      const identities = new Map(next.panes.map(pane => [`pane:${pane.host}:${pane.id}`, pane.claudeSession]));
+      for (const row of next.rows) {
+        if (row.kind !== "pane") continue;
+        row.expectedSession = row.archiveId;
+        if (!row.archiveId) row.liveIdentity = identities.get(row.key);
+      }
     }
     labels?.refreshTitle(next.rows);
     loaded = { ...loaded, rows: next.rows, error: next.error };
@@ -479,9 +506,10 @@ export function start(
   // readAlerts reads Inbox.List. A read that fails sets the notice centre's failed note, and is read again after retryMs,
   // until one answers. Nothing else reads the list again.
   const readAlerts = (): void => {
+    const scope = beginRows;
     clients.inbox.list({}).then(
       (response) => {
-        if (stopped) {
+        if (stopped || scope !== beginRows) {
           return;
         }
         book = listAlerts(book, response.alerts);
@@ -489,7 +517,7 @@ export function start(
         draw();
       },
       () => {
-        if (stopped) {
+        if (stopped || scope !== beginRows) {
           return;
         }
         alertsFailed = true;
@@ -573,6 +601,7 @@ export function start(
   return () => {
     stopped = true;
     labels?.close();
+    if (desktop) resetLivePanes(clients);
     window.removeEventListener("popstate", onPopState);
     win.document.removeEventListener("visibilitychange", onVisibility);
     root.removeEventListener("input", onInput);

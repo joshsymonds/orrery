@@ -1,3 +1,4 @@
+import { ownsRow } from "./restore";
 import type { BoxOpen } from "../keymap";
 import type { Row } from "../rows";
 import type { ViewContext } from "./context";
@@ -28,7 +29,7 @@ export function readyReader(view: ViewContext, row: Row | null): boolean {
   const { target, availability } = view.pane;
   if (availability !== "ready") return false;
   if (target.kind === "session") return row?.kind === "session" && row.id === target.session;
-  if (target.kind === "pane") return row?.kind === "pane" && row.host === target.host && row.id === target.pane;
+  if (target.kind === "pane") return row?.kind === "pane" && row.host === target.host && row.id === target.pane && ownsRow(view, row);
   return true;
 }
 

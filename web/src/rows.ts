@@ -18,7 +18,9 @@ export interface Row {
   // The session ID passed to Control.Archive and Control.Unarchive. For panes this comes from Pane.vadaId
   // and is empty when the pane has no linked session.
   archiveId: string;
-  // A durable Field reader cannot act on a new session reusing the same pane.
+  // Desktop-only identity from the current list, never a saved restore key.
+  liveIdentity?: string;
+  // A retained desktop reader cannot act on a new session reusing the same pane.
   expectedSession?: string;
   kind: "pane" | "session";
   // The conversation's name, which its title draws after its directory: a pane's Pane.label, its stored title, which is
