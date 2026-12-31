@@ -11,6 +11,7 @@ import * as nav from "../testnavigation";
 import { assertNone, installTestDom, removeTestDom } from "../testdom";
 import { rowTarget, type Workspace } from "./contracts";
 import { fixture } from "./fixture";
+import { bindLivePane } from "./restore";
 import accents from "./accents.json";
 import { drawing } from "./ribbons";
 import { renderWorkspace } from "./workspace";
@@ -670,6 +671,12 @@ test("DesktopTabs separate unread activity from waiting on either side of a spli
   split.panes.push(right);
   win.tabs = [split];
   const rows = app.rows.slice(0,2).map(r => ({...r, state:"working", unseen:false, archived:false, putOff:false}));
+  // Give both sides the same verified openings as a real Field gesture.
+  rows.forEach((row,i) => {
+    if (row.kind !== "pane" || row.archiveId) return;
+    row.liveIdentity = "occupant-"+i;
+    assert.ok(bindLivePane(split.panes[i],row,{...app,rows}));
+  });
   rows[0].unseen = true;
   const draw = async () => {
     await act(async () => {

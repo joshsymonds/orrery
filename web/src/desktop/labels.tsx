@@ -95,8 +95,11 @@ export async function renameConversation(clients: Clients, row: Row, title: stri
 
 function conversation(target: Target, rows: Row[]) {
   if (target.kind === "pane") {
+    // An address alone cannot name a live opening. The workspace passes
+    // the title from its verified resolution as the fallback.
+    if (!target.session) return;
     return rows.find(row => row.kind === "pane" && row.host === target.host && row.id === target.pane &&
-      (!target.session || row.archiveId === target.session));
+      row.archiveId === target.session);
   }
   return target.kind === "session" ? rows.find(row =>
     (row.kind === "session" ? row.id : row.archiveId) === target.session) : undefined;

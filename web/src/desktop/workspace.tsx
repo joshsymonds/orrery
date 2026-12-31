@@ -226,7 +226,7 @@ function WorkspaceWindow({source,session,scope}: {source:AppInputs; session:Sess
     });
   }, []);
   const tabRows = aliases.size ? [...app.rows, ...aliases.values()] : app.rows;
-  const title = windowTitle(selected ? tabTitle(selected, { rows: tabRows }, describe(selected, tabRows, fields.titles.get(selected.selectedPane)).title) : "");
+  const title = windowTitle(selected ? tabTitle(selected, { rows: tabRows }, describe(selected, tabRows, fields.titles.get(selected.selectedPane),app).title) : "");
   useLayoutEffect(() => {
     if (!w) return;
     document.title = title;

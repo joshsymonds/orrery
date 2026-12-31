@@ -155,6 +155,8 @@ export interface DesktopBridge {
   orderedStartup?: true;
   scope: Scope;
   flushStorage?(): void;
+  readPreference?(key:string): string | null;
+  writePreference?(key:string, value:string): boolean;
   invoke(command: Command): Promise<HostEvent>;
   subscribe(listener: (event: HostEvent) => void): () => void;
 }

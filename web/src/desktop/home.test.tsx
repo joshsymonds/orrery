@@ -430,3 +430,18 @@ test("A clock redraw with the same inventory does not rebuild Field previews",as
   await draw();
   assert.equal(reads,before);
 });
+
+test("A retired reader does not borrow its replacement's native title or unread badge", async t => {
+  const {app,row,win,draw,root,visible} = home(t);
+  const replacement = {...row("replacement"),id:"%1",kind:"pane" as const,archiveId:"",liveIdentity:"new"};
+  const reader = newTab(rowTarget(replacement),[]);
+  reader.panes[0].draft="private";
+  win().tabs=[reader];
+  win().selected=reader.id;
+  app.rows=[replacement];
+  await draw();
+  assert.ok(visible('[aria-label="Saved draft"]'));
+  assert.doesNotMatch(document.title,/replacement/);
+  assert.doesNotMatch(root.querySelector(".dt-bar")!.textContent!,/replacement/);
+  assert.ok(!root.querySelector("[data-tab][data-unread]"));
+});
