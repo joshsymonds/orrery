@@ -140,15 +140,38 @@ func (c *Client) PaneAction(ctx context.Context, args ...string) error {
 		_, err := c.Batch(ctx, args)
 		return err
 	}
+	return c.guardedAction(ctx, c.pane, optionEquals(protocol.OptionID, c.expected), args...)
+}
+
+func optionEquals(name, value string) string {
+	literal := strings.NewReplacer("#", "##", ",", "#,", "}", "#}").Replace(value)
+	return "#{==:#{" + name + "}," + literal + "}"
+}
+
+// MarkLiveSeen checks the listed occupant, activity and previous seen value
+// again inside tmux. A racing rebind, archive or newer read aborts the write.
+func (c *Client) MarkLiveSeen(ctx context.Context, pane Listed) error {
+	changed := strconv.FormatInt(pane.Changed, 10)
+	seen := strconv.FormatInt(pane.Seen, 10)
+	sameSeen := optionEquals(protocol.OptionSeen, seen)
+	if pane.Seen == 0 {
+		sameSeen = "#{||:" + sameSeen + "," + optionEquals(protocol.OptionSeen, "") + "}"
+	}
+	condition := "#{&&:" + optionEquals(protocol.OptionID, "") + "," + optionEquals(protocol.OptionClaudeSession, pane.ClaudeSession) + "}"
+	condition = "#{&&:" + condition + "," + optionEquals(protocol.OptionChanged, changed) + "}"
+	condition = "#{&&:" + condition + "," + sameSeen + "}"
+	return c.guardedAction(ctx, pane.ID, condition, setOptionCmd, "-p", "-t", pane.ID,
+		protocol.OptionSeen, strconv.FormatInt(max(pane.Changed, pane.Seen), 10))
+}
+
+func (c *Client) guardedAction(ctx context.Context, pane, condition string, args ...string) error {
 	// Only the condition is a format. The branch is tmux command syntax,
 	// where single quotes are literal and adjacent quoted words concatenate.
-	owner := strings.NewReplacer("#", "##", ",", "#,", "}", "#}").Replace(c.expected)
-	condition := "#{==:#{" + protocol.OptionID + "}," + owner + "}"
 	words := make([]string, len(args))
 	for i, arg := range args {
 		words[i] = "'" + strings.ReplaceAll(arg, "'", `'"'"'`) + "'"
 	}
-	out, err := c.Run(ctx, "if-shell", "-F", "-t", c.pane, condition,
+	out, err := c.Run(ctx, "if-shell", "-F", "-t", pane, condition,
 		strings.Join(words, " "), "display-message -p changed")
 	if err != nil {
 		return err

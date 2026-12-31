@@ -35,6 +35,7 @@ type panesServer struct {
 	textLocks             *paneLocks
 	seenLocks             *paneLocks
 	report                SeenReporter
+	liveSeen              LiveSeenReporter
 	readReport            ReadReporter
 	sends                 sendsReader
 	now                   func() time.Time
@@ -289,12 +290,55 @@ func (s panesServer) SendKeys(
 	return connect.NewResponse(&v1.SendKeysResponse{}), nil
 }
 
+// A live read has no legacy address, even before the controller queues it.
+// A peer ignoring Live must refuse the empty pane.
+func validateLiveRead(req *v1.MarkSeenRequest) error {
+	live := req.Live
+	if req.Pane != "" || req.ExpectedSession != "" || req.ReadUpTo != nil ||
+		!validPaneID(live.Pane) || live.ClaudeSession == "" || live.Changed <= 0 {
+		return connectError(routeError{status: http.StatusBadRequest, message: badRequestMessage})
+	}
+	return nil
+}
+
+func (s panesServer) markLiveSeen(ctx context.Context, live *v1.LivePaneRead) error {
+	if s.liveSeen == nil {
+		return routeError{status: http.StatusServiceUnavailable, message: "live seen reporting unavailable"}
+	}
+	mu := s.seenLocks.lock(live.Pane)
+	mu.Lock()
+	defer mu.Unlock()
+	pane, err := checkPane(ctx, s.tmux, live.Pane)
+	if err != nil {
+		return paneRouteError(err)
+	}
+	if pane.VadaID != "" || pane.ClaudeSession != live.ClaudeSession || pane.Changed != live.Changed {
+		return paneActionError(tmuxctl.ErrSessionChanged)
+	}
+	if err = s.tmux.MarkLiveSeen(ctx, pane); err != nil {
+		return paneActionError(err)
+	}
+	if err = s.liveSeen(live); err != nil {
+		return internalError(err)
+	}
+	return nil
+}
+
 // MarkSeen answers Panes.MarkSeen. The pane is checked first, and the seen time is set by markPaneSeen under the
 // pane's seen lock.
 func (s panesServer) MarkSeen(
 	ctx context.Context,
 	req *connect.Request[v1.MarkSeenRequest],
 ) (*connect.Response[v1.MarkSeenResponse], error) {
+	if req.Msg.Live != nil {
+		if err := validateLiveRead(req.Msg); err != nil {
+			return nil, err
+		}
+		if err := s.markLiveSeen(ctx, req.Msg.Live); err != nil {
+			return nil, connectError(err)
+		}
+		return connect.NewResponse(&v1.MarkSeenResponse{}), nil
+	}
 	if err := checkPaneAction(ctx, s.tmux, req.Msg.GetPane(), req.Msg.GetExpectedSession()); err != nil {
 		return nil, connectError(err)
 	}

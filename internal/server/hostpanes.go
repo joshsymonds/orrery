@@ -8,11 +8,15 @@ import (
 
 	"github.com/joshsymonds/vada/internal/conversation"
 	enginev1connect "github.com/joshsymonds/vada/internal/gen/vada/engine/v1/enginev1connect"
+	v1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
 	"github.com/joshsymonds/vada/internal/tmuxctl"
 )
 
 // SeenReporter reports the stored time and the optional Vada session checked by MarkSeen.
 type SeenReporter func(pane string, seen int64, expectedSession string) error
+
+// LiveSeenReporter confirms settlement of a guarded read with the controller.
+type LiveSeenReporter func(*v1.LivePaneRead) error
 
 // HostPanesConfig configures HostPanesHandler: the tmux client of this machine, the Vada name that each listed pane
 // names as its host, the clock, the timer that its streams run on, the sends that mark each echo, and the reporters of
@@ -37,6 +41,8 @@ type HostPanesConfig struct {
 	Sends func(ctx context.Context, pane string, from, to int64) ([]conversation.Send, error)
 	// Seen receives the pane and the seen time it holds after each MarkSeen succeeds, or is nil to report nothing.
 	Seen SeenReporter
+	// LiveSeen reports only the verified occupant and activity, never a later stored time.
+	LiveSeen LiveSeenReporter
 	// Read receives the pane and the read time after each Screen, Conversation or WatchConversation read, dated by Now,
 	// or is nil to report nothing.
 	Read ReadReporter
@@ -62,5 +68,6 @@ func HostPanesHandler(cfg HostPanesConfig) (string, http.Handler) {
 		cfg.Seen, cfg.Read, cfg.Sends, now, newChangeHub(cfg.Changes, cfg.NewTimer), cfg.NewTimer,
 		keepalive, defaultEventSendTimeout, nil,
 	)
+	local.liveSeen = cfg.LiveSeen
 	return newPanesHandler(local)
 }

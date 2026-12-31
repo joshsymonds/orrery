@@ -68,6 +68,8 @@ type Config struct {
 	// ReportSeen receives the pane and the seen time of each MarkSeen, as serverapi.HostPanesConfig.Seen does. Nil reports
 	// nothing.
 	ReportSeen serverapi.SeenReporter
+	// LiveSeen reports a verified live read to the controller.
+	LiveSeen serverapi.LiveSeenReporter
 	// ReportRead receives the pane and the read time of each read, as serverapi.HostPanesConfig.Read does. Nil reports
 	// nothing.
 	ReportRead serverapi.ReadReporter
@@ -174,12 +176,13 @@ func (h *Host) Run(ctx context.Context) error {
 // Handler serves vada.v1.Panes over the panes of DefaultServer, with Host set to Name.
 func (h *Host) Handler() http.Handler {
 	_, handler := serverapi.HostPanesHandler(serverapi.HostPanesConfig{
-		Tmux:  h.tmux,
-		Host:  h.cfg.Name,
-		Now:   h.cfg.Now,
-		Sends: h.cfg.Sends,
-		Seen:  h.cfg.ReportSeen,
-		Read:  h.cfg.ReportRead,
+		Tmux:     h.tmux,
+		Host:     h.cfg.Name,
+		Now:      h.cfg.Now,
+		Sends:    h.cfg.Sends,
+		Seen:     h.cfg.ReportSeen,
+		LiveSeen: h.cfg.LiveSeen,
+		Read:     h.cfg.ReportRead,
 	})
 	return handler
 }

@@ -272,6 +272,11 @@ func (r *Router) SeenPane(ctx context.Context, key notice.Key, seen int64, expec
 	r.seen(ctx, alertinbox.PaneTarget(key, expected), seen)
 }
 
+// SeenLivePane matches the activity the node checked at write time.
+func (r *Router) SeenLivePane(ctx context.Context, key notice.Key, session string, changed int64) {
+	r.seen(ctx, alertinbox.LivePaneTarget(key, session, changed), changed)
+}
+
 func (r *Router) seen(ctx context.Context, target alertinbox.SeenTarget, seen int64) {
 	key := target.Key
 	r.mu.Lock()
@@ -283,12 +288,12 @@ func (r *Router) seen(ctx context.Context, target alertinbox.SeenTarget, seen in
 		r.cfg.Inbox.SeenKey(ctx, target, seen)
 	}
 	for ent := range r.committing {
-		if ent.n.Key == key && seen >= ent.at && target.Matches(ent.alertID) {
+		if ent.n.Key == key && target.Matches(ent.alertID) && target.Covers(seen, ent.at) {
 			r.committing[ent] = true
 		}
 	}
 	for pending, ent := range r.pending {
-		if (ent.n.Key == key || pending == key) && seen >= ent.at && target.Matches(ent.alertID) {
+		if (ent.n.Key == key || pending == key) && target.Matches(ent.alertID) && target.Covers(seen, ent.at) {
 			r.endLocked(ent, None, reasonSeen)
 		}
 	}

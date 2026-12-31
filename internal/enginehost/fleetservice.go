@@ -136,6 +136,20 @@ func (s *fleetService) ReportSeen(
 	if host == "" {
 		return nil, refuse(connect.CodeInvalidArgument, "the "+protocol.HeaderHost+" header names no host")
 	}
+	if live := req.Msg.Live; live != nil {
+		if req.Msg.Pane != "" || req.Msg.Seen != 0 || req.Msg.ExpectedSession != "" ||
+			live.Pane == "" || live.ClaudeSession == "" || live.Changed <= 0 {
+			return nil, refuse(connect.CodeInvalidArgument, "invalid live pane report")
+		}
+		router, ok := s.fleet.Router.(interface {
+			SeenLivePane(context.Context, notice.Key, string, int64)
+		})
+		if !ok {
+			return nil, refuse(connect.CodeUnavailable, routerUnavailableMessage)
+		}
+		router.SeenLivePane(ctx, notice.Key{Pane: live.Pane, Host: host}, live.ClaudeSession, live.Changed)
+		return connect.NewResponse(&fleetv1.ReportSeenResponse{LiveAccepted: true}), nil
+	}
 	key := notice.Key{Pane: req.Msg.GetPane(), Host: host}
 	s.fleet.Router.SeenPane(ctx, key, req.Msg.GetSeen(), req.Msg.GetExpectedSession())
 	return connect.NewResponse(&fleetv1.ReportSeenResponse{}), nil

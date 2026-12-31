@@ -120,7 +120,7 @@ func (r *Router) restoreLocked(ctx context.Context, rows Rows, floor int64) {
 		target := alertinbox.AlertTarget(keyOf(row), row.AlertID)
 		seen, reported := r.seenBeforeAttach[unscoped]
 		guarded, matched := r.seenBeforeAttach[target]
-		if (reported && seen >= row.Time) || (matched && guarded >= row.Time) {
+		if (reported && seen >= row.Time) || (matched && target.Covers(guarded, row.Time)) {
 			r.endLocked(storedEntry(row), None, reasonSeen)
 			continue
 		}
