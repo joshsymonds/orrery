@@ -253,7 +253,7 @@ test("Two Fields share discovery and home reads, and only the opened distant cha
   let discovery = 0;
   app.clients.host.status = () => { discovery++; return new Promise(() => {}); };
   app.rows = Array.from({length:100},(_,i) => row("Quiet "+i));
-  const storage = t.mock.method(Object.getPrototypeOf(window.localStorage),"getItem");
+  const storage = t.mock.method(Object.getPrototypeOf(window.localStorage) as Storage,"getItem");
   const reads = () => storage.mock.calls.filter(c => String(c.arguments[0]).startsWith("vada.field.home.")).length;
   Object.defineProperty(document,"hasFocus",{value:()=>true});
   t.mock.timers.enable({apis:["setTimeout","Date"]});
@@ -297,4 +297,19 @@ test("Two Fields share discovery and home reads, and only the opened distant cha
   assert.match(visible(".fp-panel .fp-row")!.textContent!,/Unread/);
   await dwell();
   assert.deepEqual(seen,["Quiet 99"]);
+});
+
+test("A prior desktop must update before opening profiles with owner and recovery data", async t => {
+  const dom = installTestDom();
+  const root = document.createElement("div");
+  t.after(async () => { render(null,root); await removeTestDom(dom); });
+  const {app,bridge,commands} = fixture();
+  const prior = {scope:bridge.scope,invoke:bridge.invoke,subscribe:bridge.subscribe};
+  render(renderClient(app,{bridge:prior}),root);
+  await turn();
+  assert.match(root.querySelector("[role=alert]")?.textContent ?? "",/update.*relaunch/i);
+  assert.deepEqual(commands,[]);
+  render(renderClient(app,{bridge}),root);
+  await turn();
+  assert.equal(root.querySelectorAll("[role=tab]").length,3);
 });
