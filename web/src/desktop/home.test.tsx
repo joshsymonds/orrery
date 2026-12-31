@@ -9,6 +9,7 @@ import { HostStatusResponseSchema } from "../gen/vada/v1/vada_pb";
 import { startedSession } from "../started";
 import { renderClient } from "../fieldworkspace";
 import { fixture } from "./fixture";
+import { renderWorkspace } from "./workspace";
 import { newTab } from "./tabs";
 import { strip } from "./sync";
 import { rowTarget } from "./contracts";
@@ -189,3 +190,52 @@ test("A private checkout survives restart in each Field, without changing Inbox 
   assert.equal(checkout().value,"1");
   assert.match(checkout().selectedOptions[0].textContent!,/other/);
 });
+
+for (const commit of [true,false]) {
+  test("Empty destination waits for transfer before creating a home, commit="+commit,async t => {
+    const dom = installTestDom();
+    const root = document.createElement("div");
+    document.body.append(root);
+    t.after(async () => { render(null,root); await removeTestDom(dom); });
+    const {app,bridge,state,emit,event} = fixture();
+    const dest = state.windows[0];
+    const tab = dest.tabs[0];
+    const source = {...dest,id:"right",tabs:[tab],pins:[tab.id]};
+    state.windows.push(source);
+    dest.tabs = [];
+    dest.selected = null;
+    const revision = state.revision;
+    let ackRevision: number | undefined;
+    const invoke = bridge.invoke;
+    bridge.invoke = async cmd => {
+      const envelope = {...event,request:cmd.request};
+      if (cmd.kind === "hello") {
+        emit({...event,kind:"snapshot",state:structuredClone(state)});
+        await turn();
+        emit({...event,kind:"activated"});
+        emit({...event,kind:"offer",transfer:"incoming",source:"right",tab:tab.id});
+        return {...envelope,kind:"welcome",capabilities:cmd.requested};
+      }
+      if (cmd.kind === "ack") {
+        ackRevision = state.revision;
+        if (commit && revision === state.revision && cmd.decision === "accept") {
+          Object.assign(dest,{tabs:[tab],selected:tab.id,pins:[tab.id]});
+          Object.assign(source,{tabs:[],selected:null,pins:[]});
+          state.revision++;
+          emit({...event,kind:"snapshot",state:structuredClone(state)});
+          return {...envelope,kind:"committed",transfer:cmd.transfer,revision:state.revision};
+        }
+        return {...envelope,kind:"cancelled",transfer:cmd.transfer,revision:state.revision};
+      }
+      return invoke(cmd);
+    };
+    render(renderWorkspace(app,{bridge,content:()=> <span/>}),root);
+    await turn();
+    await turn();
+    await turn();
+    assert.equal(ackRevision,revision);
+    assert.deepEqual(state.windows[0].tabs.map(t => t.panes[0].target),[commit ? tab.panes[0].target : {kind:"inbox"}]);
+    assert.deepEqual(source.pins,commit ? [] : [tab.id]);
+    assert.deepEqual(state.windows[0].pins,commit ? [tab.id] : []);
+  });
+}
