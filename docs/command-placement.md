@@ -150,7 +150,11 @@ verification stays on the confirmed publication machine. Inspect the attempt by 
 An owner can select a host on a retry batch. Joining an existing retry keeps its original placement.
 
 In the owner's environment control, `commandHosts` lists additional direct destinations roles may select.
-Scheduled public inputs can use any compatible enrolled host subject to Scheduler restrictions.
+Scheduled public inputs can use compatible enrolled hosts subject to Scheduler restrictions.
+[Conversation enrollment](delivery/fleet-scheduling.md#enroll-and-operate-machines) limits a machine or
+type to the named project. A type shares one spending ceiling across its instances. Project scheduling
+ceilings apply across linked worktrees and cannot raise an approved budget. Source-only enrollment
+also excludes private bindings even when the project would otherwise permit them.
 `bindingHosts` separately authorizes sending this profile's private files and values to specific
 remote hosts. Both lists default to empty and must come from the owner. A tracked recipe cannot add
 either grant. Placement alone cannot export private bindings. Keep the complete approved recipe when

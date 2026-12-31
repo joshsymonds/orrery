@@ -1280,35 +1280,36 @@ func TestRolloutVerifiesWithoutAWrite(t *testing.T) {
 	}
 }
 
+func remoteSite(t *testing.T, answers string, opts fleettest.Options) (*site, string) {
+	t.Helper()
+	w := newSite(t)
+	nodes := fleettest.StartWith(t, opts, "builder")
+	w.steps = enginehost.NewSteps(enginehost.StepsConfig{Host: "local", Hosts: nodes.Hosts})
+	w.restart()
+	bindings, ok := w.policy["bindings"].([]any)
+	if !ok {
+		t.Fatal("no bindings")
+	}
+	for _, one := range bindings {
+		if b, isMap := one.(map[string]any); isMap {
+			b["host"] = "builder"
+		}
+	}
+	w.set("controller", "v1")
+	w.set("answers", answers)
+	w.set("schema", "same")
+	w.agree()
+	w.start("list")
+	w.permit("list", "go", &v1.ShippingInstruction{}, "deploy service controller", "restore service controller")
+	return w, nodes.StateDirs["builder"]
+}
+
 // The command runs on a host of its own, which is no part of the resource it
 // changes. That host starts it once and judges it when the controller is away.
 // What it needs for that runs there too.
 func TestGuardedCommandOnAnotherHost(t *testing.T) {
-	remote := func(t *testing.T, answers string) (*site, string) {
-		t.Helper()
-		w := newSite(t)
-		nodes := fleettest.StartWith(t, fleettest.Options{RunCommand: NodeCommand}, "builder")
-		w.steps = enginehost.NewSteps(enginehost.StepsConfig{Host: "local", Hosts: nodes.Hosts})
-		w.restart()
-		bindings, ok := w.policy["bindings"].([]any)
-		if !ok {
-			t.Fatal("no bindings")
-		}
-		for _, one := range bindings {
-			if b, isMap := one.(map[string]any); isMap {
-				b["host"] = "builder"
-			}
-		}
-		w.set("controller", "v1")
-		w.set("answers", answers)
-		w.set("schema", "same")
-		w.agree()
-		w.start("list")
-		w.permit("list", "go", &v1.ShippingInstruction{}, "deploy service controller", "restore service controller")
-		return w, nodes.StateDirs["builder"]
-	}
 	t.Run("judged by the controller", func(t *testing.T) {
-		w, node := remote(t, "yes")
+		w, node := remoteSite(t, "yes", fleettest.Options{RunCommand: NodeCommand})
 		w.propose("list", w.watched(3600))
 		w.settle()
 		if one := w.in("list", "switch", transitionDone, ""); one.Host != "builder" {
@@ -1321,7 +1322,7 @@ func TestGuardedCommandOnAnotherHost(t *testing.T) {
 		}
 	})
 	t.Run("restored by its host", func(t *testing.T) {
-		w, node := remote(t, "no")
+		w, node := remoteSite(t, "no", fleettest.Options{RunCommand: NodeCommand})
 		w.propose("list", w.watched(1))
 		ctx, die := context.WithCancel(t.Context())
 		w.launch(ctx)

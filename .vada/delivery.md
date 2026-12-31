@@ -86,3 +86,36 @@ Stop promotion on failed evidence. Keep receipts and report outstanding effects.
 or reverse a pin only within the owner’s mandate and actual host permissions. If an
 available tool cannot carry out the plan, choose another authorized means or tell the
 Director precisely which outcome remains unproven and what decision or capability is missing.
+
+## Rehearse a conversational upgrade
+
+Before replacing a controller, identify the installed source commit independently.
+On a build host with both commits, from the exact proposed source tree, run
+
+```sh
+scripts/in-devenv -c 'scripts/delivery/rehearse-upgrade "$1"' rehearsal "$installed_commit"
+```
+
+Set `installed_commit` to the verified full predecessor ID. If the host has sufficient
+tmpfs space and memory, set `VADA_TEST_PG_TMPDIR=/dev/shm` for the disposable cluster.
+The script builds the predecessor from a Git archive. The integration suite builds
+the replacement from the checkout. Run it with a clean tree. The two builds must
+be able to open the same test store. A schema change needs its own cutover rehearsal.
+
+In `TestConversationAfterUpgrade` scripted peers use real sessions, a private database
+and a local bare Git remote. The predecessor's generation-specific mandate covers
+the bootstrap installation only. The Shipper uses the advertised MCP `run_command`
+tool for installation, publication and readback. Look for the running binary checks, an
+acceptance-only Design with no Release, and a second Design that publishes with
+one owner message. After interruption the same push request must recover its receipt,
+the target must still be owed, and the installed command must run from the reviewed
+commit before confirmation. Keep the test output with the two source IDs.
+
+After rollout, repeat the journey on the published source in isolation. Compare the
+running fleet separately using the probes above. On desktop and phone, open the
+existing conversations for a disposable project. Check that Shipper and Scheduler
+can explain the same decisions across clients, and that the Director shows the
+publication audience and outstanding work after reconnect. Keep production projects,
+credentials and destinations out of this smoke test. Record which clients actually
+reconnected and which outcomes remain unobserved. The rehearsal needs no further
+Vada release.

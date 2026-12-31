@@ -15,6 +15,7 @@ import (
 	"github.com/joshsymonds/vada/internal/fleettest"
 	v1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
 	wire "github.com/joshsymonds/vada/internal/gen/vada/fleet/v1"
+	"github.com/joshsymonds/vada/internal/holder"
 )
 
 func (f *captureFixture) reserveBuilder(ctx context.Context) error {
@@ -155,7 +156,7 @@ func TestReservationFindsAcknowledgedSpool(t *testing.T) {
 			}
 			return answer, nil
 		}
-		if q.Operation == cancelCommand {
+		if q.Operation == withdrawCommand {
 			canceled.Store(true)
 		}
 		return idleNode(ctx, root, scope, q)
@@ -244,7 +245,7 @@ func checkStagedDeliveryRevocation(t *testing.T, duringSample bool) {
 				}
 			}
 		}
-		if q.Operation == cancelCommand {
+		if q.Operation == withdrawCommand {
 			canceled.Store(true)
 		}
 		return idleNode(ctx, root, scope, q)
@@ -648,5 +649,88 @@ func checkFirstApproval(t *testing.T, committed, missing bool) {
 	if probes.Load() != 0 || err != nil || r == nil || r.Acknowledged != 0 ||
 		!strings.Contains(r.Limit, "approved project environment") {
 		t.Fatal("obsolete host tools probes", probes.Load(), r, err)
+	}
+}
+
+// The worker publishes its launch after the last reserve sample but before
+// withdrawal reaches the node. Model a running worker with its real lease.
+func TestWithdrawalAfterLaunch(t *testing.T) {
+	f := newCaptureFixture(t)
+	f.scheduledHost(
+		t,
+		fleettest.Options{RunCommand: idleNode},
+		&v1.FleetHost{Name: "builder", Cpus: 4, MemoryMib: 8192},
+	)
+	ctx := t.Context()
+	dir, o, fl, target, _ := f.authorityFlight(t)
+	a := o.workerAttempt(fl)
+	j := &job{Root: f.root, RootID: fl.Target.Root, Attempt: a, Source: &o.Source, Argv: o.Argv, Disposable: true}
+	if r, err := f.stageRemote(ctx, dir, j, target); err != nil || r != nil {
+		t.Fatal(r, err)
+	}
+	if err := markOnce(dir, "dispatch"); err != nil {
+		t.Fatal(err)
+	}
+	send := target.send
+	var spool string
+	target.send = func(ctx context.Context, q *wire.CommandWork) (*wire.CommandAnswer, error) {
+		answer, err := send(ctx, q)
+		if err == nil && q.Operation == reserveCommand && spool == "" {
+			spool = filepath.Join(answer.Root, "commands", a.Execution)
+			lock, e := holder.Lock(filepath.Join(spool, "lock"))
+			if e != nil {
+				t.Fatal(e)
+			}
+			t.Cleanup(func() { lock.Close() })
+			if e = mark(spool, "accepted"); e != nil {
+				t.Fatal(e)
+			}
+			if e = persist(filepath.Join(spool, "launch"), f.now().UnixMilli()); e != nil {
+				t.Fatal(e)
+			}
+		}
+		return answer, err
+	}
+	r, err := f.withdrawDispatch(ctx, dir, a, target, fl, errors.New("binding permission revoked"))
+	if spool == "" || exists(spool, "cancel") || fl.Launch == "" || r != nil || err != nil {
+		t.Fatal("withdrawal stopped accepted work", spool, fl.Launch, r, err)
+	}
+	if _, err = target.send(ctx, fl.control(cancelCommand)); err != nil || !exists(spool, "cancel") {
+		t.Fatal("explicit stop lost", err)
+	}
+}
+
+func TestWithdrawBeforeLaunch(t *testing.T) {
+	ctx := t.Context()
+	dir := t.TempDir()
+	if err := persist(filepath.Join(dir, "request"), dispatchJob()); err != nil {
+		t.Fatal(err)
+	}
+	if err := mark(dir, "accepted"); err != nil {
+		t.Fatal(err)
+	}
+	if err := withdrawNode(ctx, dir, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := recordLaunch(ctx, dir, 123); err == nil || exists(dir, "launch") || !exists(dir, cancelFile) {
+		t.Fatal("withdrawn probe acquired launch", err)
+	}
+}
+
+func TestWithdrawUnsupported(t *testing.T) {
+	unsupported := errors.New("unknown command operation")
+	sends := 0
+	target := commandTarget{send: func(_ context.Context, q *wire.CommandWork) (*wire.CommandAnswer, error) {
+		sends++
+		if q.Operation != withdrawCommand {
+			t.Fatal("unsafe fallback", q)
+		}
+		return nil, unsupported
+	}}
+	r, err := new(
+		Controller,
+	).finishWithdrawal(t.Context(), t.TempDir(), dispatchJob().Attempt, target, new(flight), "revoked", false)
+	if !errors.Is(err, unsupported) || sends != 1 || r != nil {
+		t.Fatal("unknown launch outcome", r, err)
 	}
 }

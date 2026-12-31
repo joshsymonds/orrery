@@ -423,6 +423,25 @@ func (c *Controller) permitTransition(
 	return given, c.current(ctx, s, r, k, a)
 }
 
+// Use the same current policy snapshot as selection. A pre-existing file
+// grant or guarded binding cannot override a later project restriction.
+func (a *approvals) checkRepository(members []*v1.ShippingMember, destination string) error {
+	p := a.lane.defaults
+	for _, member := range members {
+		s := find(a.designs, member.Design)
+		if s == nil {
+			return denied("cannot verify project limits for " + member.Design)
+		}
+		if err := s.checkPublicationPolicy(p); err != nil {
+			return err
+		}
+	}
+	if !permitsDestination(&v1.DeliveryBounds{Destinations: p.Destinations, Exclusions: p.Exclusions}, destination) {
+		return denied("repository no longer authorizes delivery to " + destination)
+	}
+	return nil
+}
+
 // permit gathers what allows every change of one command now, and until when.
 func (a *approvals) permit(
 	r *v1.Release,
@@ -433,6 +452,11 @@ func (a *approvals) permit(
 	var given rollout.Permit
 	for _, change := range q.Changes {
 		concerned := a.concerned(members, change, q.Restoring)
+		if !q.Restoring {
+			if err := a.checkRepository(concerned, change.Key()); err != nil {
+				return rollout.Permit{}, &rollout.RefusalError{Reason: err.Error()}
+			}
+		}
 		ids, until, _ := a.grants(concerned, change)
 		if awaited := assurance.AwaitedBy(r, change.Key(), q.Transition.Step); len(awaited) > 0 && !q.Restoring {
 			why := "the plan holds " + change.Key() + " until its claims are met: " + strings.Join(awaited, ", ")

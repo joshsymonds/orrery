@@ -177,6 +177,8 @@ func mutatingTool(name string) bool {
 		"step_stop",
 		"step_resume",
 		deliveryActName,
+		controlToolName,
+		"session_move",
 		submitDesignsName:
 		return true
 	}

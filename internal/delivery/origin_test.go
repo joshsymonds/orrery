@@ -169,16 +169,24 @@ func TestConversationNoticeRecovery(t *testing.T) {
 func TestCombinationUsesConversationForReview(t *testing.T) {
 	y := newYard(t)
 	y.together()
+	y.write(projectFile, projectTOML)
 	y.agree()
+	remoteThreadRows(t, y, store.EngineAdd{ID: "origin", Kind: store.KindEngine, Host: y.host, Dir: y.repo})
+	source := y.state("list")
+	if err := y.selectCheckout(t.Context(), source, "origin", &v1.AgreeRequest{Base: y.base}); err != nil {
+		t.Fatal(err)
+	}
+	y.repo = source.Checkout.Repository
+	y.git("checkout", "-q", "-B", "main", y.base)
 	placed := func(d *v1.Design) {
 		d.DirectorSession = "origin"
-		d.Checkout = &v1.ProjectCheckout{Host: "desk", Directory: "/work", Repository: y.repo, CheckoutId: "checkout"}
+		d.Checkout = proto.CloneOf(source.Checkout)
 	}
 	y.design("list", y.commit(y.base, map[string]string{"list": shippedList}), placed)
 	y.design("notes", y.commit(y.base, map[string]string{"notes": "two notes\n"}), placed)
 	y.settle()
 	s := y.state(y.lane().Batches[0].Id)
-	if s.GetCheckout().GetCheckoutId() != "checkout" {
+	if !proto.Equal(s.Checkout, source.Checkout) {
 		t.Fatal("combination lost its source checkout")
 	}
 	if s.DirectorSession != "origin" || s.record.Conversation != "origin" {

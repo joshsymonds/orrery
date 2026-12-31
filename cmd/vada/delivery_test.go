@@ -504,6 +504,7 @@ func TestOtherSessionsKeepTheStandaloneTools(t *testing.T) {
 				if conversation {
 					want = []string{
 						"delivery_act",
+						"delivery_control",
 						"delivery_director_inspect",
 						"delivery_guide",
 						"delivery_inspect",

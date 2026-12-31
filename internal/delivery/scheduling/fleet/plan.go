@@ -185,14 +185,15 @@ func (p *plan) hostOf(id string) string {
 
 // planner searches for placements against a copy of the ledger's capacity. It never changes the ledger.
 type planner struct {
-	s      *state
-	p      Policy
-	now    time.Time
-	kinds  []string
-	lanes  []*lane
-	jobs   []*job // ranked
-	budget map[string]int64
-	free   bool // refuse priced hosts
+	s         *state
+	p         Policy
+	now       time.Time
+	kinds     []string
+	lanes     []*lane
+	jobs      []*job // ranked
+	remaining map[string]int64
+	budget    map[string]int64
+	free      bool // refuse priced hosts
 
 	peers     []start // sole-fit peers just outside joint search
 	order     []*job
@@ -205,6 +206,12 @@ type planner struct {
 
 func newPlanner(s *state, p Policy, now time.Time) *planner {
 	pl := &planner{s: s, p: p, now: now, budget: map[string]int64{}}
+	pl.remaining = make(map[string]int64)
+	for id := range s.ProjectLimits {
+		if left, ok := s.projectRemaining(id, ""); ok {
+			pl.remaining[id] = left
+		}
+	}
 	all := make([]Resources, 0, len(s.Hosts)+len(s.Live)+len(s.Queue))
 	for _, m := range s.Hosts {
 		all = append(all, m.Host.Capacity)
@@ -223,7 +230,11 @@ func newPlanner(s *state, p Policy, now time.Time) *planner {
 	}
 	for _, id := range s.hostIDs() {
 		m := s.Hosts[id]
-		ln := &lane{m: m, base: pl.vector(m.open()), left: m.Host.BudgetMicros - s.Spent[id] - committed[id]}
+		ln := &lane{
+			m:    m,
+			base: pl.vector(m.open()),
+			left: m.Host.BudgetMicros - s.Spent[m.Host.account()] - committed[m.Host.account()],
+		}
 		for _, r := range s.liveOn(id) {
 			sp := span{start: now, end: s.ends(r, now), use: pl.vector(r.takes()), quiet: r.Request.Quiet}
 			// A previous round may already have admitted a backfill beside the waiter.
@@ -669,11 +680,19 @@ func compareStarted(a, b []bool) int { return slices.CompareFunc(a, b, compareBo
 func (pl *planner) affords(j *job, st seat, h *start) bool {
 	ln := pl.lanes[st.lane]
 	budget, left := pl.budget[j.e.Request.Budget], ln.left
+	if available, ok := pl.remaining[j.e.Request.Project]; ok && st.ceiling > 0 {
+		if h != nil && h.job.e.Request.Project == j.e.Request.Project {
+			available -= h.seat.ceiling
+		}
+		if st.ceiling > available {
+			return false
+		}
+	}
 	if h != nil {
 		if h.job.e.Request.Budget == j.e.Request.Budget {
 			budget -= h.seat.ceiling
 		}
-		if h.seat.lane == st.lane && ln.m.Host.BudgetMicros != 0 {
+		if pl.lanes[h.seat.lane].m.Host.account() == ln.m.Host.account() && ln.m.Host.BudgetMicros != 0 {
 			left -= h.seat.ceiling
 		}
 	}
@@ -735,8 +754,8 @@ func (pl *planner) undo(j *job, st seat) {
 
 func (pl *planner) vacate(j *job, st seat) {
 	pl.lanes[st.lane].pop()
-	pl.lanes[st.lane].left += st.ceiling
-	pl.budget[j.e.Request.Budget] += st.ceiling
+	pl.adjustAccount(pl.lanes[st.lane], st.ceiling)
+	pl.adjustBudget(j.e.Request, st.ceiling)
 }
 
 func (pl *planner) occupy(j *job, st seat) {
@@ -750,8 +769,8 @@ func (pl *planner) occupy(j *job, st seat) {
 			quiet:  j.e.Request.Quiet,
 		},
 	)
-	ln.left -= st.ceiling
-	pl.budget[j.e.Request.Budget] -= st.ceiling
+	pl.adjustAccount(ln, -st.ceiling)
+	pl.adjustBudget(j.e.Request, -st.ceiling)
 }
 
 // hold protects the earliest start of the first waiting request from everything ranked after it. Aged work ranks by age,
@@ -957,6 +976,7 @@ func (st *start) protect(at time.Time) {
 func (pl *planner) fork() *planner {
 	p := *pl
 	p.budget = maps.Clone(pl.budget)
+	p.remaining = maps.Clone(pl.remaining)
 	p.lanes = make([]*lane, len(pl.lanes))
 	for i, ln := range pl.lanes {
 		copyLane := *ln
@@ -988,8 +1008,8 @@ func (pl *planner) forecast(waiting []*job) map[string]forecast {
 		if at, st, ok := pl.earliest(j); ok {
 			ln := pl.lanes[st.lane]
 			ln.push(span{start: at, end: at.Add(st.est.expected), use: st.use, quiet: j.e.Request.Quiet})
-			ln.left -= st.ceiling
-			pl.budget[j.e.Request.Budget] -= st.ceiling
+			pl.adjustAccount(ln, -st.ceiling)
+			pl.adjustBudget(j.e.Request, -st.ceiling)
 			out[j.id()] = forecast{at: at, host: st.host, high: st.est.high}
 		}
 	}

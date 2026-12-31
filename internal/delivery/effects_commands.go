@@ -155,7 +155,7 @@ func (h *operations) prepare(ctx context.Context, p rollout.Progress, execution 
 	if err != nil {
 		return err
 	}
-	if _, err = h.c.nodeProfile(j); err != nil {
+	if _, err = h.c.nodeProfile(ctx, j); err != nil {
 		return err
 	}
 	answer, err := target.send(ctx, &fleet.CommandWork{Operation: reserveCommand, Execution: execution})
@@ -205,6 +205,10 @@ func (h *operations) dispatch(ctx context.Context, p rollout.Progress, d rollout
 	if err := persist(filepath.Join(dir, "request"), j); err != nil {
 		return err
 	}
+	profile, err := h.c.nodeProfile(ctx, j)
+	if err != nil {
+		return err
+	}
 	if !h.c.placed(j) {
 		return h.c.accept(ctx, j.Attempt)
 	}
@@ -212,28 +216,32 @@ func (h *operations) dispatch(ctx context.Context, p rollout.Progress, d rollout
 	if err != nil {
 		return err
 	}
-	if j.Profile, err = h.c.nodeProfile(j); err != nil {
-		return err
-	}
-	if failure := mark(dir, offeredMark); failure != nil {
-		return failure
-	}
-	if _, err = target.send(ctx, &fleet.CommandWork{
-		Operation: stageCommand, Execution: d.Execution, Request: encodeJob(j), Directory: j.Dir, Repository: j.Repo,
-	}); err != nil {
+	j.Profile = profile
+	if err = h.c.stageJob(ctx, j, target, func() error { return mark(dir, offeredMark) }); err != nil {
 		return fmt.Errorf("stage command: %w", err)
 	}
 	return errors.Join(markOnce(dir, "staged"), markOnce(dir, "accepted"))
 }
 
-// nodeProfile returns the approved environment that another host may have.
-func (c *Controller) nodeProfile(j *job) (*profile, error) {
-	p := new(profile)
-	if err := j.loadProfile(&receipt{Manifest: j.Attempt.Manifest}, p, c.host); err != nil {
-		return nil, err
+// nodeProfile returns the environment the command host may still use.
+func (c *Controller) nodeProfile(ctx context.Context, j *job) (*profile, error) {
+	p := j.Profile
+	if p == nil {
+		p = new(profile)
+		if err := j.loadProfile(&receipt{Manifest: j.Attempt.Manifest}, p, c.host); err != nil {
+			return nil, err
+		}
 	}
 	if !p.allows(j.Attempt.Host) {
 		return nil, errors.New("approve private bindings for host " + j.Attempt.Host)
+	}
+	if p.private() {
+		if !c.currentBindings(p.Public) {
+			return nil, errors.New("private inputs changed before dispatch")
+		}
+		if err := c.checkPrivateHost(ctx, projectOf(p.Public), j.Attempt.Host); err != nil {
+			return nil, err
+		}
 	}
 	return p, nil
 }
@@ -340,7 +348,7 @@ func (r *receipt) recovered() *rollout.Recovered {
 func outcomeOf(r *receipt) rollout.Ended {
 	out := rollout.Ended{Result: r.Result, Detail: r.Limit, Recovered: r.recovered()}
 	switch {
-	case r.Limit == notStarted || r.Limit == expiredBeforeLaunch:
+	case r.Limit == notStarted || r.Limit == expiredBeforeLaunch || r.Limit == cancelledBeforeAcceptance:
 		out.NotStarted = true
 	case r.Missing != "":
 		// The environment failed before the command could run.
@@ -397,6 +405,9 @@ func (c *Controller) awaitNode(ctx context.Context, dir string, j *job) (*receip
 	target, err := c.target(j.Attempt.Host)
 	if err != nil {
 		return nil, err
+	}
+	if failure := c.withdrawRevoked(ctx, j, target); failure != nil {
+		return nil, failure
 	}
 	if !watched {
 		return target.follow(ctx, dir, j.Attempt.Execution, false)
@@ -503,6 +514,12 @@ func (c *Controller) runOnce(ctx context.Context, j *job, limit time.Duration) (
 	}
 	if err := persist(filepath.Join(dir, "request"), j); err != nil {
 		return capture.Result{}, err
+	}
+	if !c.placed(j) {
+		if _, err := c.nodeProfile(ctx, j); err != nil {
+			c.dropSpool(j.Attempt)
+			return capture.Result{}, err
+		}
 	}
 	// The spool is the worker's record until the worker ends. It is dropped
 	// only once the worker has ended, or when it is abandoned and later swept.

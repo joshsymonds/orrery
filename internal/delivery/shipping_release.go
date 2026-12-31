@@ -666,6 +666,11 @@ func (c *Controller) permit(
 	if len(members) == 0 {
 		return refuse("no Design wants this at " + dest + " any more")
 	}
+	if !rollback {
+		if failure := a.checkRepository(members, dest); failure != nil {
+			return refuse(failure.Error())
+		}
+	}
 	given := l.approvals(designs, members, dest, c.now())
 	granted, checkErr := selection.Check(l.terms(policy, designs, dest, c.now()), covers(members), rollback)
 	if failure := refusedBy(checkErr); failure != nil {

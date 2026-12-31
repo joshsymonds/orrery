@@ -217,9 +217,7 @@ func (c *Controller) record(ctx context.Context, s *state, a *v1.CommandAttempt,
 			k.Checks = append(k.Checks, o.Id)
 			switch phase {
 			case failed:
-				ch := s.change(k.Assembler)
-				ch.Revision, ch.Candidate = k.Revision, ""
-				s.inform(ch, o.Id, "shipping check failed")
+				s.failedShippingCheck(k, o)
 			case passed:
 				s.offerRelease(k)
 			default:

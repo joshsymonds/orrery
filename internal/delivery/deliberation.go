@@ -102,7 +102,7 @@ func (c *Controller) verifyWords(ctx context.Context, s *state, actor string, r 
 	var messages []string
 	if protocol.DeliverySession(actor) {
 		for _, h := range s.History {
-			if h.Actor == owner && h.Cause == "message" {
+			if h.Actor == owner && h.Cause == ownerMessageCause {
 				messages = append(messages, h.Detail)
 			}
 		}

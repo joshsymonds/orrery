@@ -33,9 +33,13 @@ func TestPlacementRelay(t *testing.T) {
 	_, act := client.Act(t.Context(), req)
 	_, inspect := client.Inspect(t.Context(), connect.NewRequest(&v1.InspectRequest{}))
 	_, control := client.Control(t.Context(), connect.NewRequest(&v1.ControlRequest{}))
+	claim := connect.NewRequest(&v1.ControlRequest{})
+	claim.Header().Set(protocol.HeaderSession, "forged")
+	claim.Header().Set("Vada-Verified-Session", "forged")
+	_, forged := client.Control(t.Context(), claim)
 	if connect.CodeOf(act) != connect.CodePermissionDenied || connect.CodeOf(inspect) != connect.CodePermissionDenied ||
-		connect.CodeOf(control) != connect.CodeUnimplemented {
-		t.Fatal(act, inspect, control)
+		connect.CodeOf(control) != connect.CodeUnimplemented || connect.CodeOf(forged) != connect.CodeUnimplemented {
+		t.Fatal(act, inspect, control, forged)
 	}
 }
 

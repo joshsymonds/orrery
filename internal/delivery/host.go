@@ -214,8 +214,8 @@ func (j *job) carryOut(ctx context.Context, clk clock.Clock, dir string) error {
 			return persist(filepath.Join(dir, "receipt"), j.failure(clk, err.Error()))
 		}
 		ack = clk.Now().UnixMilli()
-		if err := persist(filepath.Join(dir, "launch"), ack); err != nil {
-			return err
+		if err := recordLaunch(ctx, dir, ack); err != nil {
+			return persist(filepath.Join(dir, "receipt"), j.failure(clk, err.Error()))
 		}
 	}
 	result := j.execute(ctx, clk)
@@ -311,15 +311,22 @@ func (c *Controller) beforeDispatch(ctx context.Context, s *state, a *v1.Command
 		}
 	}
 
-	if deliveryAttempt(a) && !exists(dir, "accepted") && a.Cancel == "" {
-		if failure := c.authorizeDelivery(ctx, s, a, ""); failure != nil {
-			if err := markOnce(dir, "cancel"); err != nil {
-				return err
-			}
-			return c.record(ctx, s, a, lostReceipt("Dispatch withheld. "+failure.Error()))
-		}
+	if a.Cancel != "" || exists(dir, "accepted") {
+		return nil
 	}
-	return nil
+	failure := c.dispatchAuthority(ctx, s, a)
+	if failure == nil {
+		return nil
+	}
+	if err := markOnce(dir, "cancel"); err != nil {
+		return err
+	}
+	// Only a direct command fenced before any offer or acceptance
+	// is known not to have run. Recovery can race a launched worker.
+	if a.Origin == deliveryCommand && a.Schedule == nil && !exists(dir, "offered") && !exists(dir, "accepted") {
+		cancelAttempt(a, dispatchWithheld)
+	}
+	return c.record(ctx, s, a, failure)
 }
 
 func (c *Controller) follow(ctx context.Context, s *state, a *v1.CommandAttempt) error {
@@ -338,7 +345,7 @@ func (c *Controller) follow(ctx context.Context, s *state, a *v1.CommandAttempt)
 	}
 	id, key, execution, host := s.id, a.Id, a.Execution, a.Host
 	c.wg.Go(func() {
-		result, err := c.watch(ctx, dir, execution, host)
+		result, err := c.watchDesign(ctx, dir, execution, host, id)
 		gate := c.gate(id)
 		gate.Lock()
 		defer gate.Unlock()
@@ -423,7 +430,7 @@ func (c *Controller) probe(ctx context.Context, dir, execution string) (*receipt
 		return lost, nil
 	}
 	if exists(dir, "cancel") {
-		return lostReceipt("Cancelled before acceptance"), nil
+		return lostReceipt(cancelledBeforeAcceptance), nil
 	}
 	// Each launcher can die before exec. Only the worker accepts the command.
 	// One reconnect is safe while the original lease and acceptance are both absent.

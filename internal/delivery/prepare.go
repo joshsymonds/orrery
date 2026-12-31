@@ -369,6 +369,11 @@ func (j *job) complete(dep *v1.ProjectDependency) bool {
 	return true
 }
 
+func (r *receipt) missingBinding(version string) {
+	r.BindingMissing = true
+	r.Missing = "restore approved binding " + version + " or explicitly rebind"
+}
+
 func (j *job) loadProfile(r *receipt, p *profile, source string) error {
 	m := r.Manifest
 
@@ -382,8 +387,7 @@ func (j *job) loadProfile(r *receipt, p *profile, source string) error {
 			p,
 		); err != nil ||
 			p.Public.GetVersion() != m.Environment || !p.matchesSource(source, j.Source != nil) {
-			r.BindingMissing = true
-			r.Missing = "restore approved binding " + m.Environment + " or explicitly rebind"
+			r.missingBinding(m.Environment)
 			return errors.New(r.Missing)
 		}
 	} else {

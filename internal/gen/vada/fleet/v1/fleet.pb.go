@@ -778,6 +778,9 @@ const (
 	CommandOperation_COMMAND_OPERATION_PROJECT     CommandOperation = 9
 	// Resolve checkout identity at role placement without creating a pack.
 	CommandOperation_COMMAND_OPERATION_CHECKOUT CommandOperation = 10
+	// Withdraw only an unstarted command. A node that cannot determine
+	// launch state must refuse rather than cancel a running command.
+	CommandOperation_COMMAND_OPERATION_WITHDRAW CommandOperation = 11
 )
 
 // Enum value maps for CommandOperation.
@@ -794,6 +797,7 @@ var (
 		8:  "COMMAND_OPERATION_SNAPSHOT",
 		9:  "COMMAND_OPERATION_PROJECT",
 		10: "COMMAND_OPERATION_CHECKOUT",
+		11: "COMMAND_OPERATION_WITHDRAW",
 	}
 	CommandOperation_value = map[string]int32{
 		"COMMAND_OPERATION_UNSPECIFIED": 0,
@@ -807,6 +811,7 @@ var (
 		"COMMAND_OPERATION_SNAPSHOT":    8,
 		"COMMAND_OPERATION_PROJECT":     9,
 		"COMMAND_OPERATION_CHECKOUT":    10,
+		"COMMAND_OPERATION_WITHDRAW":    11,
 	}
 )
 
@@ -7791,7 +7796,7 @@ const file_vada_fleet_v1_fleet_proto_rawDesc = "" +
 	"\x13NOTICE_STATE_FIRING\x10\x04\x12\x17\n" +
 	"\x13NOTICE_STATE_FAILED\x10\x05\x12\x1c\n" +
 	"\x18NOTICE_STATE_INTERRUPTED\x10\x06\x12\x15\n" +
-	"\x11NOTICE_STATE_LOST\x10\a*\xe2\x02\n" +
+	"\x11NOTICE_STATE_LOST\x10\a*\x82\x03\n" +
 	"\x10CommandOperation\x12!\n" +
 	"\x1dCOMMAND_OPERATION_UNSPECIFIED\x10\x00\x12\x1d\n" +
 	"\x19COMMAND_OPERATION_RESERVE\x10\x01\x12\x1b\n" +
@@ -7804,7 +7809,8 @@ const file_vada_fleet_v1_fleet_proto_rawDesc = "" +
 	"\x1aCOMMAND_OPERATION_SNAPSHOT\x10\b\x12\x1d\n" +
 	"\x19COMMAND_OPERATION_PROJECT\x10\t\x12\x1e\n" +
 	"\x1aCOMMAND_OPERATION_CHECKOUT\x10\n" +
-	"2\xaf\x04\n" +
+	"\x12\x1e\n" +
+	"\x1aCOMMAND_OPERATION_WITHDRAW\x10\v2\xaf\x04\n" +
 	"\x05Fleet\x12A\n" +
 	"\x04Take\x12\x1a.vada.fleet.v1.TakeRequest\x1a\x1b.vada.fleet.v1.TakeResponse0\x01\x12E\n" +
 	"\x06Report\x12\x1c.vada.fleet.v1.ReportRequest\x1a\x1d.vada.fleet.v1.ReportResponse\x12Q\n" +

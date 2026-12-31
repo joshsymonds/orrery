@@ -57,6 +57,10 @@ func NodeCommand(ctx context.Context, stateDir, scope string, q *fleet.CommandWo
 		return answer, stageNode(root, dir, q)
 	case cleanCommand:
 		return answer, cleanNode(ctx, dir)
+	case withdrawCommand:
+		if err := withdrawNode(ctx, dir, q.Request != nil); err != nil {
+			return nil, err
+		}
 	case cancelCommand:
 		if err := endNode(dir); err != nil {
 			return nil, err
@@ -183,9 +187,9 @@ func stageNode(root, dir string, q *fleet.CommandWork) error {
 	return persist(filepath.Join(dir, "request"), j)
 }
 
-// The capture caller and recovery scan can both collect a receipt.
-// Wait for the other cleanup without relaxing the worker lease.
-func lockForCleanup(ctx context.Context, dir string) (*os.File, error) {
+// Serialize staging, scheduled launch, withdrawal and cleanup without
+// holding the stage lock for the lifetime of a command.
+func lockStage(ctx context.Context, dir string) (*os.File, error) {
 	path := filepath.Join(dir, "stage.lock")
 	for {
 		stage, err := holder.Lock(path)
@@ -208,7 +212,7 @@ func cleanNode(ctx context.Context, dir string) error {
 	if err := holder.PrepareDir(dir); err != nil {
 		return fmt.Errorf("prepare cleanup: %w", err)
 	}
-	stage, err := lockForCleanup(ctx, dir)
+	stage, err := lockStage(ctx, dir)
 	if err != nil {
 		return err
 	}

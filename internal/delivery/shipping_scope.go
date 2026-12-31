@@ -57,6 +57,9 @@ func (s *state) resolveAudience(
 	if err != nil {
 		return invalid(err.Error())
 	}
+	if failure := withinAudience(s.agreement().DeliveryBounds, obligation.Members(s.Design)); failure != nil {
+		return failure
+	}
 	for _, k := range s.Candidates {
 		s.reach(ctx, k)
 		s.credit(s.release(k.Submission.Id))
@@ -116,7 +119,9 @@ func (s *state) authority(k *v1.Candidate) []string {
 			}
 		}
 	}
-	return out
+	return slices.DeleteFunc(out, func(dest string) bool {
+		return !permitsDestination(s.agreement().DeliveryBounds, dest)
+	})
 }
 
 // needed leaves the destinations at which this Design wants a publication.
@@ -195,6 +200,11 @@ func (l *lane) excused(designs []*state, target string, kept selection.State) []
 		return nil
 	}
 	wanted := wanting(designs, b.Members, target)
+	// Excusing every member would count the whole batch as published
+	// while the remaining destinations can still need a correction.
+	if len(wanted) == 0 && !completed(hosted(designs, b)) {
+		return nil
+	}
 	return covers(slices.DeleteFunc(slices.Clone(b.Members), func(m *v1.ShippingMember) bool {
 		return slices.Contains(wanted, m)
 	}))

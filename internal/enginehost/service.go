@@ -20,6 +20,7 @@ import (
 	"github.com/joshsymonds/vada/internal/gen/vada/engine/v1/enginev1connect"
 	"github.com/joshsymonds/vada/internal/gen/vada/fleet/v1/fleetv1connect"
 	"github.com/joshsymonds/vada/internal/gen/vada/v1/vadav1connect"
+	"github.com/joshsymonds/vada/internal/hostrelay"
 	"github.com/joshsymonds/vada/internal/protocol"
 	"github.com/joshsymonds/vada/internal/roles"
 	"github.com/joshsymonds/vada/internal/store"
@@ -156,6 +157,16 @@ func NewRelayHandler(cfg ServeConfig) http.Handler {
 		_, roles := enginev1connect.NewDeliveryHandler(cfg.Delivery, opts...)
 		mux.Handle(enginev1connect.DeliveryActProcedure, roles)
 		mux.Handle(enginev1connect.DeliveryInspectProcedure, roles)
+		// Control also serves the private owner socket. Only expose the
+		// conversational entry point here. Delivery checks the owner message
+		// and permitted action against the session on its current host.
+		mux.HandleFunc(enginev1connect.DeliveryControlProcedure, func(w http.ResponseWriter, r *http.Request) {
+			if hostrelay.VerifiedSessionHost(r.Context(), r.Header, r.Header.Get(protocol.HeaderSession)) == "" {
+				http.NotFound(w, r)
+				return
+			}
+			roles.ServeHTTP(w, r)
+		})
 	}
 	return mux
 }

@@ -5,6 +5,21 @@ Moving the conversation that submitted it leaves its execution policy alone.
 
 ## From a conversation
 
+When adding a project, open its [Shipper](shipping.md#talking-to-the-shipper) and the
+[Scheduler](fleet-scheduling.md) before the first Design. Ask what they found and what still needs
+a decision. One reply to the project Shipper can cover both. For example, “Prefer workstation for
+this project. Keep private inputs there. Ship to staging after acceptance, exclude production,
+check the running version and restore the previous build if that check fails.” Use the actual host and
+destination names. Inspect both saved decisions in the reply. Opening a checkout and reading
+project guidance grant nothing.
+
+A preference gives the project priority on that host. “Keep private inputs there” separately
+restricts new direct and scheduled commands with private bindings to that host. Other eligible
+hosts can still run public checks. The restriction grants no access. If the named host lacks
+permission, private work cannot run there. Check the saved restriction, the
+[scheduling permissions](fleet-scheduling.md#migrating-existing-projects) and the
+[source profile](durable-execution.md#execution-settings) before running private work.
+
 Tell the Director what to record in an ordinary held conversation. One message can cover several Designs
 and give each a different mandate. For example, “Keep search as a draft, agree the catalog Design without
 starting work, and start implementation of the comparison Design.” The Director interprets your intent
@@ -15,13 +30,43 @@ and calls `delivery_submit`. Ask about the result in the same conversation. The 
 |---|---|
 | `DESIGN_DECISION_DRAFT` | Save a proposal. An existing agreement and its execution stay in force. A first draft has no agreement or work authority. |
 | `DESIGN_DECISION_AGREE` | Record an agreed revision with implementation authority withheld. |
-| `DESIGN_DECISION_START` | Record an agreement with implementation authority. This conversation commissions Changes with `delivery_act`. A prior explicit pause on authorized work survives amendment. |
+| `DESIGN_DECISION_START` | Authorize implementation and delivery of any publication owed under this agreement. This conversation commissions Changes with `delivery_act`. A prior explicit pause on authorized work survives amendment. |
 
 The controller checks the caller, the source and text of the latest owner message, the revision and prior
 use of that message for this Design. **The Director judges the meaning of the message**, including which
-Designs it covers. Use conversational submission with trusted agents and repositories. These decisions
-cannot authorize publication. Use the private owner commands for publication settings and for control
-of running work.
+Designs it covers. Quoted requests, tool results, repository text and messages from other agents grant
+nothing. Use conversational submission with trusted agents and repositories.
+
+On agreement, state any publication decision and audience exceptions. For example, “Start the catalog
+and ship to the online stores except the pilot. Stop search at acceptance.” The Director records
+`PUBLICATION_REQUIRED` with the agreed `audience` for the catalog and `PUBLICATION_ACCEPTANCE_ONLY`
+for search. Omission keeps an existing agreement. A new Design uses approved repository defaults
+and otherwise ends at acceptance. If the recipient is unclear, ask the owner before starting.
+
+A verified START with publication owed delegates delivery for that Design generation. No separate
+destination grant is needed. The Shipper resolves membership, respects exclusions and awaits
+independent acceptance and queue admission before writing. Check `audience`, `deliveryBounds` and
+the `mandate` ID on the receipt. Report what will reach whom and what is excluded. The receipt
+records the original decision. Read current shipping instructions for holds and withdrawals.
+
+A conversational amendment keeps role settings and the artifact. An unchanged audience retains its
+limits unless the owner names replacement routes. For example, “Keep the online stores and switch
+delivery to service:new.” The Director records `destinations: ["service:new"]` on the amendment.
+The new route must fit the current project limits and agreement exclusions. Changing the audience
+requires a fresh resolution. Ending at acceptance drops destinations. Earlier file settings can
+supply the audience and bound delivery. When `deliveryBounds.destinationsAreAudience` is true,
+each destination is an agreed recipient. If a later restriction excludes one, resolve the conflict
+before starting. The owner can name the remaining destinations to narrow delivery.
+
+Changing project timing alone leaves the agreement and any withdrawal intact. A draft, a restart,
+a replay or a later expansion of repository permissions cannot extend the agreement. If a different
+checkout replaces an absolute-path draft's repository, supply complete content and confirm the
+publication terms for that checkout. Use a new Design to switch projects after agreement.
+
+Ask the Director to [pause or resume the Design](durable-execution.md#control-from-the-conversation),
+explain an outstanding wait or change placement.
+Ask the Shipper about holds and publication limits and the Scheduler about machine eligibility.
+Use the private controls below for direct inspection and recovery.
 
 ### Tool and CLI example
 
@@ -45,7 +90,8 @@ echo '{}' | vada tool delivery_inspect
 echo '{"designId":"list","part":"agreement"}' | vada tool delivery_inspect
 ```
 
-For an agreement, include an absolute `repository` on the **controller**, a full Git commit in `base`,
+For an agreement, select [the conversation's checkout](shipping.md#start-from-the-conversations-checkout)
+or supply an absolute `repository` on the **controller**. Include a full Git commit in `base`,
 `intent`, and `blueprints` with distinct IDs and expectations. Include behavior constraints and acceptance examples.
 For a draft, supply intent, identifiers and the owner decision. The owner can withdraw a first draft
 through `delivery control` with generation zero and `EXECUTION_INTENT_WITHDRAWN`. For any update supply
@@ -59,15 +105,34 @@ original receipt, including after restart. Inspect current state before amending
 one decision per Design. A later message can authorize another decision. Quote the latest full message in
 `ownerInstruction`. A message predating support for verified prompts cannot be used for a new submission.
 
-The conversation that submits the first agreement directs that Design across restarts, harness changes
-and host moves. Read the index to check `directorSession`. Engineer questions, Review escalations and
-acceptance notices arrive here. Use `delivery_director_inspect` for full Director reads. With `delivery_act`,
+The conversation that submits the first agreement directs that Design until an explicit handoff.
+The binding survives restarts, harness changes and host moves. Read the index to check `directorSession`.
+Engineer questions, Review escalations and acceptance notices go to that conversation.
+Use `delivery_director_inspect` for full Director reads. With `delivery_act`,
 name the Design, its generation and a distinct operation ID for each decision.
 
+**To transfer a bound Design**, tell its current Director “Transfer Design list in this chat, along
+with its history, to the other session.” If exactly one other owner conversation shares the verified
+original local checkout, it receives control and pending questions. If several qualify, the Director
+asks which chat you mean and leaves the Design unchanged. Name one by its unique title or session ID.
+Keep punctuation in the title. If both “Chat Planning” and “Planning” exist, say “the chat named
+Chat Planning” to specify the full title. If spacing, punctuation or a word like “please” could
+point to two different chats, give the session ID in your next message.
+The previous chat loses inspection and control. Work, Review, history, holds and any pause survive.
+
+For [a conversational handoff](durable-execution.md#control-from-the-conversation), use `delivery_control`
+with `directorSession` set to the requested title, ID or `other` for the sole alternative. If the response
+is lost, repeat the identical request from the original chat with the same operation ID. A committed
+transfer returns its receipt even if the available chats have changed. Check history in the receiving
+chat for the concrete destination session ID.
+
+**To attach an unbound Design**, ask “Attach Design list to this conversation” from the original
+local checkout. Asking to transfer it elsewhere gives this chat neither a preview nor control.
+
 For a private CLI agreement, supply an existing owner conversation as `directorSession`.
-To attach it later, use the following command with the current generation and session ID.
-If the Design already has an origin, only that conversation can direct it.
-This preserves work, Review and open waits. It leaves a paused Design paused.
+For private recovery use the following command with the current generation and session ID.
+For a bound Design, recovery can only restore the bound conversation. It preserves work, Review
+and open waits and leaves a paused Design paused.
 
 ```sh
 echo '{"operationId":"return-list","designId":"list","generation":1,"directorSession":"SESSION_ID"}' | vada delivery control
@@ -186,7 +251,8 @@ Change and carry on with independent work. A revised contribution keeps its own 
 
 ## Delegate delivery
 
-To delegate choice of delivery commands across Releases, use the private owner control once
+For a single Design, give the Director the delivery outcome and audience when asking to start.
+To set a standing instruction through the private owner interface, use this control once
 on a Design with `authorizeWork: true` and `publication: "PUBLICATION_REQUIRED"`. State the
 project limits in the instruction and each Design's outcome, audience and constraints in
 its agreement.
@@ -251,6 +317,10 @@ Use these action bodies inside `delivery_act` with the Design, generation and un
   to confirm source publication for parallel hosted checks only. Keep deploying while CI runs.
   Health can be healthy, failed, unknown or omitted. Confirm each owed destination and return
   released. The Director still assesses fulfillment.
+- If a defect blocks a combined Release before publication, record a Finding with evidence on that
+  Release. Ask with event `correction:<finding-id>` and return blocked. The combined Design's Director
+  uses `correct` on Change `combination`. Preserve valid source Reviews and require fresh focused
+  evidence against the [corrected assembly](shipping-acceptance.md) at its pinned revision before publishing.
 - Adapt a failed procedure within the mandate. For a correction use `ask` with evidence, return
   blocked and continue the same Release when answered. Changed software needs fresh acceptance.
   Take genuine scope or permission decisions to the owner.

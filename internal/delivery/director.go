@@ -104,6 +104,7 @@ func (c *Controller) startDirectorNotice(
 	gate, id, generation := s.gate, s.id, s.Generation
 	gate.notifying = cancel
 	gate.noticeID = notice
+	gate.noticeSession = req.ID
 	c.wg.Go(func() {
 		defer cancel()
 		err := c.DirectorEvent(ctx, req)
@@ -162,7 +163,7 @@ func (s *state) cancelObsoleteNotice() {
 	if s.gate.notifying == nil {
 		return
 	}
-	if s.authorized(s.invocation(s.DirectorSession)) {
+	if s.gate.noticeSession == s.DirectorSession && s.authorized(s.invocation(s.DirectorSession)) {
 		for _, n := range s.Notices {
 			if n.Id == s.gate.noticeID && n.SupersededBy == 0 && !n.Acknowledged {
 				return

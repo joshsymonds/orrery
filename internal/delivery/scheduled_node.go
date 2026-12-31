@@ -68,7 +68,7 @@ func (c *Controller) pinTarget(
 	}
 	bound, cancel, err := remote.PinTake(ctx)
 	if err != nil {
-		return nil, nil, fmt.Errorf("pin scheduled host: %w", err)
+		return nil, nil, fmt.Errorf("pin command host: %w", err)
 	}
 	return bound, cancel, nil
 }
@@ -380,6 +380,9 @@ func (c *Controller) sendScheduled(
 	case f.Launch != "":
 		op = waitCommand
 	default:
+		if !c.machineCurrent(ctx, f.Target.Host, f.Target) {
+			return c.withdrawDispatch(ctx, dir, a, target, f, fleet.ErrFenced)
+		}
 		if err := c.beginScheduledProbe(ctx, f.Reservation, a.Manifest.Environment); err != nil {
 			return c.withdrawDispatch(ctx, dir, a, target, f, err)
 		}
@@ -560,8 +563,9 @@ func (c *Controller) finishWithdrawal(
 	reason string,
 	reserved bool,
 ) (*receipt, error) {
-	// Race cancellation with any probe that was already in transit.
-	stopped, failure := target.send(ctx, f.control(cancelCommand))
+	// Older nodes reject this operation. Keep the outcome pending until
+	// the node can fence an unstarted job or report its launch.
+	stopped, failure := target.send(ctx, f.control(withdrawCommand))
 	if failure != nil {
 		return nil, fmt.Errorf("withdraw dispatch: %w", failure)
 	}
@@ -572,7 +576,7 @@ func (c *Controller) finishWithdrawal(
 			result.Replace = replaceNever
 		}
 	}
-	if result == nil && failure == nil {
+	if result == nil && failure == nil && stopped.Acknowledged == 0 {
 		return nil, errors.New("waiting for withdrawn dispatch")
 	}
 	return result, failure
@@ -757,6 +761,14 @@ func (c *Controller) verifyTarget(
 	if want.Root == "" || want.Root != member.Target.Root || want.Platform != member.Target.Platform {
 		return transport.ErrTarget
 	}
+	boot, err := target.identity(ctx, want, root)
+	if err != nil {
+		return err
+	}
+	return c.verifyStart(ctx, member, want, boot, start)
+}
+
+func (target commandTarget) identity(ctx context.Context, want transport.Target, root string) (string, error) {
 	contact, cancel := context.WithTimeout(ctx, contactLimit)
 	defer cancel()
 	answer, err := target.send(
@@ -764,13 +776,27 @@ func (c *Controller) verifyTarget(
 		&wire.CommandWork{Operation: sampleCommand, Execution: rand.Text(), Directory: identityOnly},
 	)
 	if err != nil {
-		return fmt.Errorf("verify scheduled target: %w", err)
+		return "", fmt.Errorf("verify command target: %w", err)
 	}
 	s := answer.GetSample()
-	if s.GetRoot() != want.Root || s.Platform != want.Platform || s.Boot == "" || root != "" && answer.Root != root {
-		return transport.ErrTarget
+	if want.Root == "" || s.GetRoot() != want.Root || s.Platform != want.Platform ||
+		s.Boot == "" || root != "" && answer.Root != root {
+		return "", transport.ErrTarget
 	}
-	if start && (s.Boot != want.Boot || !member.Target.Expires.IsZero() && !c.now().Before(member.Target.Expires)) {
+	return s.Boot, nil
+}
+
+func (c *Controller) verifyStart(
+	ctx context.Context,
+	member enrolled,
+	want transport.Target,
+	boot string,
+	start bool,
+) error {
+	if start && member.Rule != "" && !c.machineCurrent(ctx, want.Host, want) {
+		return fleet.ErrFenced
+	}
+	if start && (boot != want.Boot || !member.Target.Expires.IsZero() && !c.now().Before(member.Target.Expires)) {
 		return fleet.ErrFenced
 	}
 	return nil
@@ -832,6 +858,9 @@ func (c *Controller) withTransfer(ctx context.Context, j *job, send func() error
 		return c.transferDecision(j, err)
 	}
 	// Both directory creation and the ledger commit may have blocked.
+	if !c.machineCurrent(ctx, j.Attempt.Host, j.scheduledTarget()) {
+		return c.transferDecision(j, fleet.ErrFenced)
+	}
 	if failure := c.checkScheduledGrant(j.Attempt.Host, j.Profile); failure != nil {
 		return failure
 	}

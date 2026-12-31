@@ -1445,6 +1445,9 @@ enum CommandOperation {
   COMMAND_OPERATION_PROJECT = 9;
   // Resolve checkout identity at role placement without creating a pack.
   COMMAND_OPERATION_CHECKOUT = 10;
+  // Withdraw only an unstarted command. A node that cannot determine
+  // launch state must refuse rather than cancel a running command.
+  COMMAND_OPERATION_WITHDRAW = 11;
 }
 
 // CommandWork addresses one durable spool. Only stage carries the job.

@@ -452,7 +452,10 @@ In an ordinary held conversation `stepmcp.WithDesigns` adds `delivery_submit`, `
 the full table shared by MCP and `vada tool`. The first uses the `Designs` service's `SubmitDesigns` RPC and the other
 two its `ReadDesign`. `delivery_guide` reads or proposes a project's [delivery guide](delivery/shipping-guidance.md)
 without a Design. `stepmcp.WithDirector` adds `delivery_act` and `delivery_director_inspect` using the
-Director schemas for Delivery Act and Inspect. The ordinary step server omits all five. See the [operator guide](delivery/operator.md#from-a-conversation)
+Director schemas for Delivery Act and Inspect. It also adds `delivery_control` for
+[scoped conversation decisions](delivery/durable-execution.md#control-from-the-conversation).
+The controller checks the originating session, generation and inspected version. Private owner actions
+remain unavailable through this tool. The ordinary step server omits all six. See the [operator guide](delivery/operator.md#from-a-conversation)
 for the decision and receipt contract. The controller verifies the session independently of the table.
 
 For [Design Review](delivery/operator.md#optional-design-review), Discovery uses `finding` on the

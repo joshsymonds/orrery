@@ -29,40 +29,58 @@ type OwnerPolicy struct {
 // PolicyChange is the immutable decision for one trusted message. Binding the
 // prior revision prevents a delayed cancellation from affecting a later booking.
 type PolicyChange struct {
-	Project  string    `json:"project,omitempty"`
-	Host     string    `json:"host"`
-	Revision int64     `json:"revision"`
-	Message  string    `json:"message"`
-	Action   string    `json:"action"`
-	Until    time.Time `json:"until,omitzero"`
+	PrivateOnly  bool      `json:"privateOnly,omitempty"`
+	PriorPrivate string    `json:"priorPrivate,omitempty"`
+	Limit        *int64    `json:"limit,omitempty"`
+	Prior        string    `json:"prior,omitempty"`
+	Project      string    `json:"project,omitempty"`
+	Host         string    `json:"host"`
+	Revision     int64     `json:"revision"`
+	Message      string    `json:"message"`
+	Action       string    `json:"action"`
+	Until        time.Time `json:"until,omitzero"`
 }
 
-// ApplyPolicy changes only the named member. The caller persists one decision
+// ApplyPolicy changes the named member and optional project ceiling atomically. The caller persists one decision
 // per message before applying it, so a lost reply can replay the same edit.
 func (l *Ledger) ApplyPolicy(ctx context.Context, change PolicyChange) error {
 	return l.apply(ctx, func(s *state, now time.Time) error {
-		m := s.Hosts[change.Host]
-		if m == nil {
-			return fmt.Errorf("%w: host %s", ErrUnknown, change.Host)
-		}
-		if change.Message == "" {
-			return fmt.Errorf("%w: missing owner message", ErrInvalid)
-		}
-		if m.Owner.Message == change.Message {
-			return nil
-		}
-		if m.Owner.Revision != change.Revision {
-			return fmt.Errorf("%w: policy changed on %s", ErrStale, change.Host)
-		}
-		if change.Action == excludeProject || change.Action == onlyProject {
-			for _, t := range s.pendingProbes(m) {
-				if l.unresolved(s.Live[t.Request].Request.Project) {
-					return fmt.Errorf("%w: unconfirmed project on %s", ErrBusy, change.Host)
-				}
+		if change.Limit != nil {
+			if err := s.changeLimit(change); err != nil || change.Host == "" {
+				return err
 			}
 		}
-		return s.editPolicy(m, change, now)
+		return l.applyMember(s, change, now)
 	})
+}
+
+func (l *Ledger) applyMember(s *state, change PolicyChange, now time.Time) error {
+	m := s.Hosts[change.Host]
+	if m == nil {
+		return fmt.Errorf("%w: host %s", ErrUnknown, change.Host)
+	}
+	if change.Message == "" {
+		return fmt.Errorf("%w: missing owner message", ErrInvalid)
+	}
+	if m.Owner.Message == change.Message {
+		return nil
+	}
+	if m.Owner.Revision != change.Revision {
+		return fmt.Errorf("%w: policy changed on %s", ErrStale, change.Host)
+	}
+	if change.Action == excludeProject || change.Action == onlyProject {
+		for _, t := range s.pendingProbes(m) {
+			if l.unresolved(s.Live[t.Request].Request.Project) {
+				return fmt.Errorf("%w: unconfirmed project on %s", ErrBusy, change.Host)
+			}
+		}
+	}
+	if change.PrivateOnly {
+		if err := s.restrictPrivate(m, change); err != nil {
+			return err
+		}
+	}
+	return s.editPolicy(m, change, now)
 }
 
 func (s *state) editPolicy(m *member, change PolicyChange, now time.Time) error {
@@ -150,6 +168,11 @@ func (s *state) checkTransfer(host, project string, now time.Time) error {
 	if project == "" {
 		return fmt.Errorf("%w: project required for transfer to %s", ErrFenced, host)
 	}
+	if m.Host.Unavailable || m.Host.ForProject != "" && m.Host.ForProject != project ||
+		m.Host.ForProject != "" &&
+			(m.Draining || s.PlacementOff || !m.Host.ExpiresAt.IsZero() && !now.Before(m.Host.ExpiresAt)) {
+		return fmt.Errorf("%w: machine enrollment does not permit this transfer", ErrFenced)
+	}
 	if reason := m.Owner.ProjectReason(project); reason != nil {
 		return fmt.Errorf("%w: %s %s", ErrFenced, host, reason.Detail)
 	}
@@ -170,6 +193,12 @@ func (l *Ledger) BeginTransfer(ctx context.Context, t Ticket, host, project stri
 		}
 		if r.Phase != Launched || r.Host != host {
 			return ErrFenced
+		}
+		if m := s.Hosts[host]; m != nil && len(r.Request.Trust) > 0 {
+			rule, restricted := s.PrivateHosts[project]
+			if r.Request.Project != project || m.Host.SourceOnly || restricted && !rule.Allows(m.Host) {
+				return ErrFenced
+			}
 		}
 		if failure := s.checkTransfer(host, project, now); failure != nil {
 			return failure
@@ -243,6 +272,7 @@ func (p OwnerPolicy) ProjectReason(project string) *Reason {
 }
 
 const (
+	preferProject  = "prefer"
 	excludeProject = "exclude"
 	onlyProject    = "only"
 )
@@ -253,8 +283,8 @@ func (s *state) editProject(m *member, c PolicyChange) error {
 		return fmt.Errorf("%w: project required", ErrInvalid)
 	}
 	switch c.Action {
-	case "prefer", "unprefer":
-		p.Preferred = membership(p.Preferred, id, c.Action == "prefer")
+	case preferProject, "unprefer":
+		p.Preferred = membership(p.Preferred, id, c.Action == preferProject)
 	case excludeProject, "unexclude":
 		p.Excluded = membership(p.Excluded, id, c.Action == excludeProject)
 	case onlyProject:
