@@ -5,6 +5,7 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { installTestDom, removeTestDom } from "../testdom";
 import { turn } from "../testwait";
+import { mockTimers } from "../testclock";
 import { HostStatusResponseSchema } from "../gen/vada/v1/vada_pb";
 import { startedSession } from "../started";
 import { renderClient } from "../fieldworkspace";
@@ -258,7 +259,7 @@ test("Two Fields share discovery and home reads, and only the opened distant cha
   const storage = t.mock.method(Object.getPrototypeOf(window.localStorage) as Storage,"getItem");
   const reads = () => storage.mock.calls.filter(c => String(c.arguments[0]).startsWith("vada.field.home.")).length;
   Object.defineProperty(document,"hasFocus",{value:()=>true});
-  t.mock.timers.enable({apis:["setTimeout","Date"]});
+  mockTimers(t,["setTimeout","Date"]);
   const dwell = () => act(async () => {
     document.dispatchEvent(new window.Event("pointermove"));
     t.mock.timers.tick(1100);

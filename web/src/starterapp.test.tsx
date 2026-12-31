@@ -135,7 +135,7 @@ async function withApp(signal: AbortSignal, check: (mounted: Mounted) => Promise
   if (workspace) {
     const invoke = workspace.bridge.invoke;
     workspace.bridge.invoke = command => {
-      if (command.kind === "update" && command.next.tabs[0]?.panes[0].target.kind === "session") {
+      if (command.kind === "update" && command.next.tabs.find(t => t.id === command.next.selected)?.panes[0].target.kind === "session") {
         listAtHandoff ??= container.querySelector<HTMLElement>(".panes")?.dataset.inbox;
       }
       return invoke(command);
@@ -157,6 +157,10 @@ async function withApp(signal: AbortSignal, check: (mounted: Mounted) => Promise
   });
   try {
     await show(apiRows());
+    if (desktop) {
+      await untilTurn(signal, () => !!container.querySelector(".dt-tools"), "Field mounted");
+      await click(buttonIn(container,".dt-tools","Conversations"));
+    }
     await check({ container, server, show });
     if (desktop) assert.equal(listAtHandoff, "list", "the Inbox stays full width until the tab changes target");
   } finally {
@@ -351,9 +355,9 @@ for (const desktop of [false, true]) {
       if (desktop) {
         await untilTurn(t.signal, () => !!container.querySelector('.dt-view:not([hidden]) [data-desktop-list="hidden"]'),
           "the conversation fills the tab without an Inbox sidebar");
-        assert.equal(container.querySelectorAll("[data-tab]").length, 1);
+        assert.equal(container.querySelectorAll("[data-tab]").length, 2);
         assert.equal(container.querySelector("[data-tab]")?.getAttribute("data-tab"), tab);
-        assert.match(container.querySelector("[data-tab]")!.textContent!, /web/);
+        assert.match(container.querySelector('[data-tab] [aria-selected="true"]')!.textContent!, /web/);
       } else {
         assert.equal(cursorKey(container), "session:sess-new", "the started session takes the cursor");
       }

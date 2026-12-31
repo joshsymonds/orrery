@@ -36,7 +36,7 @@ Nix profile and launches the installed desktop entry. The independent
 harness does not cover the installed scenarios.
 
 Run `appearance` for the synthetic Conversations list, reader and strip at
-different sizes. Compare `conversation.png` with the same fixture on the
+different sizes. Compare the conversation.png capture with the same fixture on the
 base revision. The scenario closes the retained Field before comparing
 reader-only tab counts, colors and widths.
 
