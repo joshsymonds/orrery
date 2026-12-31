@@ -122,7 +122,7 @@ func TestNativeErrorAndInterruption(t *testing.T) {
 			t,
 			p,
 			d,
-			`{"method":"account/rateLimits/updated","params":{"rateLimits":{"limitId":"codex","primary":{"usedPercent":100,"resetsAt":123},"secondary":{"usedPercent":40}}}}`,
+			`{"method":"account/rateLimits/updated","params":{"rateLimits":{"limitId":"codex","rateLimitReachedType":"rate_limit_reached","primary":{"usedPercent":100,"resetsAt":123},"secondary":{"usedPercent":40}}}}`,
 		),
 	)
 	if limit.Status != "rejected" || limit.ResetsAt.Unix() != 123 {

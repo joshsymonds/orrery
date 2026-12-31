@@ -156,7 +156,7 @@ func (d *Driver) report(msg envelope, note notification, raw []byte) []session.E
 	return nil
 }
 
-func (quota window) reading(slot string) session.RateLimit {
+func (quota window) reading(slot string, reached bool) session.RateLimit {
 	const percent, minute = 100, 60
 	limit := session.RateLimit{Kind: "codex-" + slot, Slot: slot}
 	if quota.Minutes > 0 && quota.Minutes <= math.MaxInt64/minute {
@@ -165,7 +165,9 @@ func (quota window) reading(slot string) session.RateLimit {
 	}
 	if quota.Used != nil && *quota.Used >= 0 && *quota.Used <= percent {
 		limit.Utilization = new(*quota.Used / percent)
-		limit.Limited = new(*quota.Used == percent)
+		// A full window can still serve requests on credits. Only an explicit
+		// limit signal turns that measurement into a rejection.
+		limit.Limited = new(reached && *quota.Used == percent)
 		limit.Status = "allowed"
 		if *limit.Limited {
 			limit.Status = statusRejected
@@ -201,7 +203,7 @@ func (n notification) limits(key session.QuotaKey) []session.Event {
 		if index > 0 {
 			kind = "secondary"
 		}
-		limit := quota.reading(kind)
+		limit := quota.reading(kind, n.RateLimits.Reached != "")
 		limit.QuotaKey = key
 		if limit.Utilization == nil && limit.DurationSeconds == nil && limit.ResetsAt.IsZero() {
 			continue

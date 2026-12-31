@@ -89,6 +89,22 @@ func (s *accountStream) check(t *testing.T, want session.QuotaKey) string {
 	return frame
 }
 
+func TestFullCodexWindowWithCredits(t *testing.T) {
+	s := newAccountStream(t)
+	for _, slot := range []string{"primary", "secondary"} {
+		report := fmt.Sprintf(`{"method":"account/rateLimits/updated","params":{"rateLimits":{
+			"%s":{"usedPercent":100,"windowDurationMins":10080,"resetsAt":900},
+			"credits":{"hasCredits":true,"balance":"fixture-balance"},"rateLimitReachedType":null
+		}}}`, slot)
+		_, events := s.observe(t, report)
+		limit := event[session.RateLimit](t, events)
+		if len(events) != 1 || limit.Status != "allowed" || limit.Limited == nil || *limit.Limited ||
+			limit.Utilization == nil || *limit.Utilization != 1 || limit.ResetsAt.Unix() != 900 {
+			t.Errorf("full %s window with credits: %+v", slot, events)
+		}
+	}
+}
+
 func TestUsageSourcesCodexAccount(t *testing.T) {
 	data, err := os.ReadFile("testdata/account-0.177.4.json")
 	must(t, err)
@@ -197,8 +213,8 @@ func TestUsageSourcesCodexAccount(t *testing.T) {
 		}
 		for i, slot := range []string{"spend", "primary", "secondary"} {
 			limit := event[session.RateLimit](t, events[i:i+1])
-			if limit.Slot != slot || limit.QuotaKey != key || limit.Limited == nil || *limit.Limited != (i == 1) ||
-				limit.Status != []string{"allowed", "rejected", "allowed"}[i] {
+			if limit.Slot != slot || limit.QuotaKey != key || limit.Limited == nil || *limit.Limited ||
+				limit.Status != "allowed" {
 				t.Fatal(limit)
 			}
 			if i == 1 &&
