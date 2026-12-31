@@ -58,4 +58,12 @@ test("Conversations and Open Field keep the found conversation in its automatic 
   assert.ok(!root.querySelector(".fp-board"));
   await click(".field-entry");
   assert.deepEqual(position(), found);
+
+  await click(".dt-tools button", "Conversations");
+  await draw("0abcdefg");
+  await click(".field-entry");
+  assert.deepEqual(position(), found);
+  await click(".fp-chats");
+  await click(".fp-row", "0");
+  assert.ok(root.querySelector('[data-title="0"]'));
 });

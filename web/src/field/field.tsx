@@ -1,8 +1,9 @@
-import { useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import { createContext } from "preact";
+import { useContext, useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import ribbon from "../brand/ribbon.json";
 import { overlayOpen, plainEscape } from "../desktop/focus";
 import { useCamera } from "./camera";
-import { desktopMarkers, eligible, markers } from "./grid";
+import { desktopMarkers, type DesktopLayout, eligible, markers } from "./grid";
 import { usePlacementSnapshot } from "./places";
 import type { FieldChat, FieldProps, Square } from "./types";
 
@@ -141,6 +142,10 @@ export function Field(props: FieldProps) {
   return <Board key={JSON.stringify([props.scope, props.project.id, props.desktop?.cameraKey])} {...props} />;
 }
 
+// The pane keeps geometry across navigation, without retaining conversation payloads.
+export type FieldLayouts = Map<string, DesktopLayout>;
+export const PaneLayouts = createContext<FieldLayouts | undefined>(undefined);
+
 function Board(props: FieldProps) {
   const { scope, project, chats, pick, highlight, desktop } = props;
   const inert = props.inert || desktop?.active === false;
@@ -150,8 +155,15 @@ function Board(props: FieldProps) {
     desktop?.cameraKey ?? scope, project.id, !!pick, inert,
   );
   const index = useRef<ReturnType<typeof desktopMarkers>>();
-  const points = useMemo(() => desktop ? (index.current = desktopMarkers(chats, places, index.current))
-    : markers(chats, places, layout.width, layout.height), [chats, places, layout, !!desktop]);
+  const layouts = useContext(PaneLayouts);
+  const saved = layouts?.get(project.id);
+  // A remount starts with an empty snapshot while IndexedDB opens.
+  const reservations = desktop && state === "loading" && saved ? saved.places : places;
+  const points = useMemo(() => desktop ? (index.current = desktopMarkers(chats, reservations, index.current ?? saved))
+    : markers(chats, places, layout.width, layout.height), [chats, reservations, layout, !!desktop]);
+  useLayoutEffect(() => {
+    if (index.current) layouts?.set(project.id, index.current.layout);
+  }, [points, layouts, project.id]);
   const [menu, setMenu] = useState<"projects" | "chats" | null>(null);
   const [notice, setNotice] = useState("");
   const [selected, select] = useState(highlight);

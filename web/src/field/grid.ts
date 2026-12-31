@@ -119,10 +119,12 @@ function* slots(): Generator<Square, never> {
 
 // Automatic slots are derived, never claimed. Both windows can see a new
 // session before the user's square commits. Always give the receipt priority.
-type DesktopIndex = ReturnType<typeof markerIndex> & {
+export interface DesktopLayout {
+  automatic: ReadonlyMap<string, Square>;
   places: ReadonlyMap<string, Square>;
-  bindings: Map<string, string>;
-};
+  bindings: ReadonlyMap<string, string>;
+}
+type DesktopIndex = ReturnType<typeof markerIndex> & { layout: DesktopLayout };
 
 function samePlaces(a: ReadonlyMap<string, Square>, b: ReadonlyMap<string, Square>) {
   if (a === b) return true;
@@ -137,10 +139,10 @@ function samePlaces(a: ReadonlyMap<string, Square>, b: ReadonlyMap<string, Squar
 // Each mounted desktop board owns its index. Refresh the payloads in place
 // on a clock tick or status change, without sorting or rebuilding tiles.
 export function desktopMarkers(
-  chats: readonly FieldChat[], places: ReadonlyMap<string, Square>, previous?: DesktopIndex,
+  chats: readonly FieldChat[], places: ReadonlyMap<string, Square>, previous?: DesktopIndex | DesktopLayout,
 ): DesktopIndex {
   const active = chats.filter(c => c.id && !c.archived && !c.unavailable);
-  if (previous && previous.entries.size === active.length && samePlaces(places, previous.places) &&
+  if (previous && "entries" in previous && previous.entries.size === active.length && samePlaces(places, previous.layout.places) &&
       active.every(chat => {
         const old = previous.entries.get(chat.id)?.chat;
         return old && old.sessionId === chat.sessionId && old.director === chat.director;
@@ -148,14 +150,14 @@ export function desktopMarkers(
     for (const chat of active) previous.entries.get(chat.id)!.chat = chat;
     return previous;
   }
+  const layout = previous && "layout" in previous ? previous.layout : previous;
   active.sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
-  const assigned = new Map<string, Square>();
   // Several Designs can share one session. Keep the binding that was
   // already using its saved square as long as that binding survives.
   const bindings = new Map<string, string>();
   for (const { id, sessionId } of active) {
     if (!sessionId || !places.has(sessionId)) continue;
-    if (!bindings.has(sessionId) || previous?.bindings.get(sessionId) === id) bindings.set(sessionId, id);
+    if (!bindings.has(sessionId) || layout?.bindings.get(sessionId) === id) bindings.set(sessionId, id);
   }
   const used = new Set<string>();
   const blocked = new Set<string>();
@@ -173,23 +175,22 @@ export function desktopMarkers(
   }
   // Claim surviving slots before filling holes, even when a new entry
   // sorts first. Only a competing reservation can evict a survivor.
+  const automatic = new Map<string, Square>();
+  const saved = (chat: FieldChat) => chat.sessionId && bindings.get(chat.sessionId) === chat.id
+    ? places.get(chat.sessionId) : undefined;
   for (const chat of active) {
-    const session = chat.sessionId;
-    if (session && bindings.get(session) === chat.id) {
-      assigned.set(chat.id, places.get(session)!);
-      continue;
-    }
-    const old = previous?.entries.get(chat.id);
-    if (!old || (old.chat.sessionId && previous?.bindings.get(old.chat.sessionId) === chat.id)) continue;
-    const key = old.square.x + "," + old.square.y;
+    if (saved(chat)) continue;
+    const old = layout?.automatic.get(chat.id);
+    if (!old) continue;
+    const key = old.x + "," + old.y;
     if (blocked.has(key) || used.has(key)) continue;
-    assigned.set(chat.id, old.square);
+    automatic.set(chat.id, old);
     used.add(key);
   }
   const free = slots();
   let contact = 0;
   const result = active.map(chat => {
-    let square = assigned.get(chat.id);
+    let square = saved(chat) ?? automatic.get(chat.id);
     if (!square) {
       let key: string;
       do {
@@ -197,8 +198,9 @@ export function desktopMarkers(
         key = square.x + "," + square.y;
       } while (blocked.has(key) || used.has(key));
       used.add(key);
+      automatic.set(chat.id, square);
     }
     return { chat, square, badge: chat.director ? contact++ : undefined };
   });
-  return { ...markerIndex(result, used), places, bindings };
+  return { ...markerIndex(result, used), layout: { automatic, places, bindings } };
 }

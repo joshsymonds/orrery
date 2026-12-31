@@ -3,6 +3,7 @@ import type { ComponentChildren } from "preact";
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { useRecovery } from "./recovery";
 import { useFields } from "./home";
+import { PaneLayouts, type FieldLayouts } from "../field";
 import { App } from "../app";
 import { useStartedSessions } from "../started";
 import { type Row, waitsOnYou } from "../rows";
@@ -232,7 +233,7 @@ function WorkspaceWindow({source,session,scope}: {source:AppInputs; session:Sess
     document.title = title;
     void controls.title(title);
   }, [title, !!w, controls]);
-  const history = useRef(new Map<string, {entries: HistoryEntry[]; index: number}>());
+  const history = useRef(new Map<string, {entries: HistoryEntry[]; index: number; layouts: FieldLayouts}>());
   // Undo can still restore a recent tab. Once a pane leaves both lists its navigation stack
   // and sidebar state have no remaining consumer in this window.
   useLayoutEffect(() => {
@@ -269,7 +270,7 @@ function WorkspaceWindow({source,session,scope}: {source:AppInputs; session:Sess
       };
       const result = (session.restore ?? resolve)(pane, app);
       const row = result.availability === "ready" ? result.row : undefined;
-      const stack = history.current.get(pane.id) ?? {entries:[{address:addressOf(row),target:pane.target}],index:0};
+      const stack = history.current.get(pane.id) ?? {entries:[{address:addressOf(row),target:pane.target}],index:0,layouts:new Map()};
       if (row || pane.target.kind === "inbox") history.current.set(pane.id,stack);
       const select = (target: Target) => void controls.open(target,"select",{app});
       const navigate = (target: Target) => {
@@ -330,7 +331,8 @@ function WorkspaceWindow({source,session,scope}: {source:AppInputs; session:Sess
       const resolved = row && (pane.target.kind === "session" || pane.target.kind === "pane") ? { ...pane, availability: result.availability, target: rowTarget(row) } : pane;
       const view: ViewContext = { ...session, app:inputs, window:w, tab, pane:resolved, owner, history:local,
         registerUnlisted, usageSlot,
-        renderField: pane.target.kind === "inbox" ? browse => fields.render(view,browse) : undefined,
+        renderField: pane.target.kind === "inbox" ? browse =>
+          <PaneLayouts.Provider value={stack.layouts}>{fields.render(view,browse)}</PaneLayouts.Provider> : undefined,
         sidebar: sidebars.has(pane.id),
         toggleSidebar: () => setSidebars(prev => {
           const next = new Set(prev);
