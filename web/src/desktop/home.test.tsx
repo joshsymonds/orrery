@@ -316,3 +316,26 @@ test("A prior desktop must update before opening profiles with owner and recover
   await turn();
   assert.equal(root.querySelectorAll("[role=tab]").length,3);
 });
+
+test("A changed checkout cannot silently route a new question to the old Shipper", async t => {
+  const {app,row,draw,click,visible,win,host} = home(t);
+  const old = {...row("old"),serviceRole:"shipper"};
+  const next = {...row("next","/a/code","b"),serviceRole:"shipper"};
+  app.rows = [row("Listed"),old,next];
+  let finish!: (response:typeof host) => void;
+  app.clients.host.status = () => new Promise(resolve => { finish = resolve; });
+  await draw();
+  await act(async () => {
+    finish(create(HostStatusResponseSchema,{ownerScope:"owner",hosts:[
+      {name:"local",reachable:true,checkouts:[{dir:"/a/code",repositoryId:"b"}]},
+    ]}));
+    await turn();
+  });
+  await click("[data-role=shipper]");
+  assert.equal(win().tabs.length,1);
+  assert.match(visible("[role=status]")!.textContent!,/checkout.*changed/i);
+  await click(".fp-project");
+  await click('[data-menu="projects"] .fp-row:not([aria-current=true])');
+  await click("[data-role=shipper]");
+  assert.deepEqual(win().tabs.at(-1)?.panes[0].target,rowTarget(next));
+});
