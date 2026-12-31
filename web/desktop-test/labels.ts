@@ -1,3 +1,4 @@
+import { chooseProject, conversations } from "./tabs";
 import { ipc, nativeTitle } from "./compositor";
 import type { Locator, Page } from "playwright-core";
 import type { Row } from "../src/rows";
@@ -48,8 +49,11 @@ export const labels: Scenario = {
     ipc("action", "set-window-width", "--id", first.id, "980");
     await page.waitForFunction(() => innerWidth >= 960);
     const inbox = page.locator('[data-row][data-key="session:labels"]:visible .title').first();
+    await chooseProject(page, "fleet");
+    await page.locator(".fp-node:visible").filter({ hasText: source.label }).waitFor();
+    await conversations(page);
     await inbox.click({ modifiers: ["Control"] });
-    await tab(page,"Inbox").waitFor();
+    await tab(page,"Field · fleet").waitFor();
     const originalId = await tab(page, source.label).evaluate(el => el.closest<HTMLElement>("[data-tab-id]")?.dataset.tabId);
     if (!originalId) throw Error("Missing original");
     const original = page.locator(`[data-tab-id="${originalId}"] [role=tab]`);
@@ -94,7 +98,7 @@ export const labels: Scenario = {
       "Amber rgb(255, 189, 114)", "Sky rgb(121, 185, 255)", "Lime rgb(180, 233, 106)",
       "Pink rgb(238, 138, 220)", "Aqua rgb(81, 221, 246)", "Coral rgb(255, 138, 101)",
       "Lemon rgb(255, 228, 108)", "None",
-    ].join("|") && await accents() && await titles("Inbox"));
+    ].join("|") && await accents() && await titles("Field · fleet"));
 
     await first.activate();
     await original.click();
@@ -105,9 +109,10 @@ export const labels: Scenario = {
     await input.press("Enter");
     await tab(page, "Fleet review").waitFor();
     const renamed = await titles("Fleet review");
-    await tab(page, "Inbox").click();
+    await tab(page, "Field · fleet").click();
+    if (!await inbox.isVisible()) await conversations(page);
     await inbox.filter({ hasText: "Fleet review" }).waitFor();
-    capture.assert("authoritative", (await service.calls(method)).length === 1 && renamed && await moved.isVisible() && await titles("Inbox"));
+    capture.assert("authoritative", (await service.calls(method)).length === 1 && renamed && await moved.isVisible() && await titles("Field · fleet"));
     await service.failNext(method, "title refused");
     await menu(original, "Rename conversation");
     await input.fill("Rejected");

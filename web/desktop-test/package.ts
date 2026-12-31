@@ -1,3 +1,4 @@
+import { chooseProject } from "./tabs";
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -10,7 +11,7 @@ import type { Scenario } from "./api";
 const assertions = [
   "clean flake build", "private installation", "desktop entry launch", "authorized device",
   "foreign link refused", "foreign frame refused", "denied workspace hidden", "reconnected",
-  "browser layout", "browser access", "rollback", "browser handoff",
+  "browser layout", "browser access", "rollback", "browser handoff", "workspace images",
 ] as const;
 
 // Exercise the server's device guard independently of the UI's error display.
@@ -58,7 +59,8 @@ const scenario: Scenario = {
       label: "Links", project: "/work/vada", host: "local", state: "idle", summary: "Browser handoff",
       question: "", questionHash: "", tool: "", changed: Math.floor(Date.now() / 1000), seen: 0, unseen: true, archived: false, putOff: false,
     }]);
-    await service.stream("links", "[**Open preview**](" + url + ") and " + second);
+    await service.stream("links", "[**Open preview**](" + url + ") and " + second +
+      "\n\n[Workspace shot](shots/preview.png) and ![Inline shot](shots/inline.png)");
 
     // Intercept Linux browser dispatch inside the disposable test profile.
     // No destination should reach the machine's real browser in a capture.
@@ -77,7 +79,31 @@ const scenario: Scenario = {
     const device = await page.evaluate(() => localStorage.getItem("vada.device"));
     assert("authorized device", !!device && await access(page) === 200);
 
-    await page.locator('[data-key="session:links"] .title').click();
+    // Serve synthetic PNGs only on the disposable service origin. Verify the
+    // renderer supplied the conversation and device for both relative paths.
+    const images: string[] = [];
+    await page.route(service.origin + "/conversation-image?*", async route => {
+      const request = route.request();
+      const query = new URL(request.url()).searchParams;
+      if (request.headers()["x-vada-device"] !== device || query.get("session") !== "links" ||
+          query.has("pane") || query.has("host")) throw Error("Wrong image context");
+      images.push(query.get("path")!);
+      await route.fulfill({ contentType: "image/png", body: Buffer.from(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=", "base64") });
+    });
+    await chooseProject(page, "vada");
+    await page.locator(".fp-board:visible .fp-node").filter({hasText:"Links"}).click();
+    await strip.getByRole("tab", { name: /Links/, selected: true }).waitFor();
+    const pictures = page.locator(".reader:visible a[href^='blob:'] > img.markdown-image");
+    await pictures.nth(1).waitFor();
+    const decoded = await pictures.evaluateAll(async nodes => Promise.all(nodes.map(async node => {
+      const img = node as HTMLImageElement;
+      await img.decode();
+      return img.naturalWidth === 1 && img.naturalHeight === 1 && img.parentElement!.getAttribute("href") === img.src;
+    })));
+    assert("workspace images", decoded.length === 2 && decoded.every(Boolean) &&
+      images.sort().join(",") === "shots/inline.png,shots/preview.png" &&
+      await pictures.last().getAttribute("alt") === "Inline shot");
     const preview = page.getByRole("link", { name: "Open preview" });
     await preview.waitFor();
     const beforeLink = page.url();

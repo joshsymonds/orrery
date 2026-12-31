@@ -1,3 +1,4 @@
+import { conversations } from "./tabs";
 import type { Locator, Page } from "playwright-core";
 import type { Row } from "../src/rows";
 import type { Capture, InstalledWindow, Scenario } from "./api";
@@ -27,11 +28,12 @@ async function run(c: Capture) {
   const first = await installed.launch("combined");
   const p = first.page;
   if(p.url().startsWith("data:")) throw Error("offline");
+  await conversations(p);
   await p.locator('[data-row][data-key="session:atlas"] .title').click();
   await panes(p).getByText("Entry 47", { exact: true }).waitFor();
-  if (await p.getByRole("tab").count() !== 1) throw Error("Unexpected startup tab");
+  if (await p.getByRole("tab").count() !== 2 || !await p.getByRole("tab", { name: /Field/ }).isVisible()) throw Error("Unexpected startup tabs");
   await menu(p, "Duplicate tab");
-  await p.getByRole("tab").nth(1).waitFor();
+  await p.getByRole("tab").nth(2).waitFor();
   await menu(p, "Split conversation");
   await panes(p).nth(1).getByText("Entry 47", { exact: true }).waitFor();
   await menu(p, "Mint");
@@ -77,6 +79,7 @@ async function run(c: Capture) {
   const moved = (await installed.windows()).find(w => w.page === destination);
   if (!moved) throw Error("Missing destination");
   await first.activate();
+  await p.getByRole("tab", { name: /Revised/ }).click();
   await box(panes(p)).fill("Original");
   const original = await identity(p);
 
@@ -190,7 +193,7 @@ async function single(win: InstalledWindow, original: string) {
   return checked({
     sourceTitle: native(win, "Revised"),
     sourceIdentity: await identity(p) === original,
-    sourceTabs: await p.getByRole("tab").count() === 1,
+    sourceTabs: await p.getByRole("tab").count() === 2 && await p.getByRole("tab", { name: /Field/ }).isVisible(),
     sourcePin: !await p.locator("[data-pinned]").count(),
     sourceDraft: await box(panes(p)).inputValue() === "Original",
     sourceReading: await position(panes(p)) === 240,
