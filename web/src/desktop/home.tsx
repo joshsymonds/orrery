@@ -169,10 +169,10 @@ export function useFields(app: AppInputs, scope: string, controls: Controls, wor
           {drafts.map(([key,d]) => <option value={key}>{d.name} · {d.prompt || "New conversation"}</option>)}
         </select>}
         {(project.targets.length > 1 || (target && index < 0)) &&
-          <select aria-label="Active checkout" value={index}
+          <select aria-label="Active checkout" value={String(index)}
             onChange={event => choose(pane,project,project.targets[Number(event.currentTarget.value)])}>
             {index < 0 && <option value="-1" disabled>Checkout changed</option>}
-            {project.targets.map((t,i) => <option key={JSON.stringify([t.host,t.dir])} value={i}>{t.host} · {t.dir}</option>)}
+            {project.targets.map((t,i) => <option key={JSON.stringify([t.host,t.dir])} selected={i === index} value={String(i)}>{t.host} · {t.dir}</option>)}
           </select>}
       </div>
       {(notice || status === null) && <div role="status" class="dt-field-note">

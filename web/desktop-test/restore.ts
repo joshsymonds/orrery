@@ -170,6 +170,9 @@ async function run(capture: Capture) {
     });
     return saved;
   });
+  // Page Up/Down checks start at the live end, after verifying the restored anchor.
+  await box(first).press("End");
+  await first.getByRole("button",{name:"Jump to latest"}).waitFor({state:"hidden"});
   await checkPaging(first);
   await box(first).fill("first copy");
   const position = await observe(capture, first, "launch");

@@ -129,6 +129,10 @@ const marker = (page: Page) => page.locator(".fp-viewport:visible .fp-name > spa
 const button = (page: Page, name: string) => page.getByRole("button", {name, exact:true});
 
 async function checkBackground(page: Page, color: string, alpha: number, source = "desktop") {
+  console.log("Background check", await page.locator(".dt-view:not([hidden]) .desktop-surface").evaluate(el => {
+    const style = getComputedStyle(el.querySelector(".desktop-tint")!);
+    return [el.getAttribute("data-source"),style.opacity,style.backgroundColor];
+  }),source,alpha,color);
   await page.waitForFunction(({color, alpha, source}) => {
     const surface = document.querySelector(".dt-view:not([hidden]) .desktop-surface");
     const tint = surface?.querySelector(".desktop-tint");

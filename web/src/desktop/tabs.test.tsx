@@ -38,6 +38,7 @@ test("Empty windows get a native Field, including after close and transfer", asy
   t.after(() => { render(null,root); removeTestDom(dom); });
   const {app,state,bridge,commands,emit,event} = fixture();
   app.rows[0].project = "/home/user/Personal/vada/";
+  app.rows[0].archiveId = "saved";
   const win = state.windows[0];
   win.recent = win.tabs.splice(0);
   win.selected = null;
@@ -582,7 +583,8 @@ test("DesktopTabs cycles in strip order only in the active desktop window", asyn
 test("An unpinned Field jumps to an open conversation with its original draft and color", async () => {
   const {state,bridge,app,commands} = fixture();
   const w = state.windows[0];
-  const target = rowTarget(app.rows[0]);
+  const target = rowTarget({...app.rows[0],archiveId:"durable"});
+  w.tabs[0].panes[0].target = target;
   const home = newTab({kind:"inbox"},w.tabs);
   home.accent = accents.Iris;
   home.panes[0].opacity = 0.65;
@@ -636,7 +638,7 @@ test("Pinned Field stays open and background copies have independent drafts and 
   const controls = connectTabs(bridge,()=>{},assert.fail,()=>{});
   const stop = controls.start();
   try {
-    const target = rowTarget(app.rows[0]);
+    const target = rowTarget({...app.rows[0],archiveId:"durable"});
     await controls.open(target,"select");
     const original = state.windows[0].selected;
     assert.notEqual(original,home.id);

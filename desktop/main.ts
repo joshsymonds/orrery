@@ -95,7 +95,7 @@ async function run() {
     const denied = d.statusCode === 401 || d.statusCode === 403;
     const cancel = redirect || (main && d.statusCode !== 200);
     if (main) {
-      headers["Content-Security-Policy"] = ["default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-src 'self'; worker-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'"];
+      headers["Content-Security-Policy"] = ["default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; frame-src 'self'; worker-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'"];
       headers["Referrer-Policy"] = ["no-referrer"];
     }
     answer({ cancel, responseHeaders: headers });

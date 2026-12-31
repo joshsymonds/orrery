@@ -36,6 +36,9 @@ test("DesktopHost rejected navigation", () => {
   assert.equal(serviceOrigin("http://127.0.0.1:3000/"), "http://127.0.0.1:3000");
   assert.ok(allowedResource(site, site + "/#inbox", "mainFrame"));
   assert.ok(allowedResource(site, site + "/main.js", "script"));
+  assert.ok(allowedResource(site, "blob:" + site + "/object", "image"));
+  assert.ok(!allowedResource(site, "blob:https://foreign.test/object", "image"));
+  assert.ok(!allowedResource(site, "blob:" + site + "/object", "script"));
   assert.equal(allowedResource(site, site, "subFrame"), false);
   assert.ok(allowedResource(site, site + "/math.html#inline", "subFrame"));
   assert.ok(allowedResource(site, site + "/diagram.html", "subFrame"));

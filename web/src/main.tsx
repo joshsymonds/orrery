@@ -149,7 +149,7 @@ export function start(
   let quotaTimer: ReturnType<typeof setTimeout> | undefined;
   let stopped = false;
   let hostLoading = false;
-  let owner = "";
+  let owner: string | undefined;
   let eventTimer: ReturnType<typeof setTimeout> | undefined;
   let stream: AbortController | null = null;
   // The panes of the last full rows load, which a conversations load rebuilds the rows from.
@@ -319,6 +319,7 @@ export function start(
       }
       // A failed poll cannot erase a known principal. On a switch, drop
       // cached and in-flight lists before drawing the new principal even once.
+      if (desktop && status && owner === undefined) owner = status.ownerScope;
       if (desktop && status && status.ownerScope !== owner) {
         owner = status.ownerScope;
         resetLivePanes(clients);

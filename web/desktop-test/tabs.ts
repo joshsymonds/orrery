@@ -73,7 +73,11 @@ export const tabs: Scenario = {
     };
     if (!await home(win)) throw Error("Missing initial Field");
     await button("Window menu").click();
-    const [created] = await Promise.all([page.context().waitForEvent("page"), button("New window").click()]);
+    console.log("Window menu",await page.locator(".dt-popup:visible").count(),await button("New window").count());
+    const createdPromise = page.context().waitForEvent("page");
+    await button("New window").click();
+    console.log("New window requested");
+    const created = await createdPromise;
     await created.locator(".dt-bar").waitFor();
     const fresh = (await installed.windows()).find(w => w.page === created)!;
     capture.assert("new window",await home(fresh));

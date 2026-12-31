@@ -126,7 +126,8 @@ const scenario: Scenario = {
     await page.mouse.move(1,1);
     await row.locator(".age").waitFor();
     assert("hover", [hovered,opened,await geometry()].every(rects => JSON.stringify(rects) === JSON.stringify(before)));
-    await item.click();
+    await button("Open Field").click();
+    await page.locator(".fp-node:visible").filter({hasText:"Desktop workspace"}).click();
     await page.locator(".reader:visible").getByText(/The workspace is ready/).waitFor();
     await page.locator(".u-strip .u-metric").nth(1).waitFor();
     await page.locator(".dt-head:visible .ctx").waitFor();
@@ -414,7 +415,11 @@ const scenario: Scenario = {
     await shot("open-colors");
     await openRow.click();
     await draft.waitFor();
+    if (await draft.inputValue() !== "Keep this draft" || await page.getByRole("tab").count() !== 6)
+      throw Error("The original draft did not receive focus");
     await closeField();
+    // Middle clicking a different tab takes focus off the composer.
+    await page.keyboard.press("i");
     await draft.waitFor();
     if (await draft.inputValue() !== "Keep this draft" || await page.getByRole("tab").count() !== 5)
       throw Error("Inbox lost the original tab");
