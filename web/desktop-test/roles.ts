@@ -233,8 +233,8 @@ async function mappedProject(page: Page, view: Locator, api: SyntheticService) {
   console.log("Start project", {host, dir});
 }
 
-// Shared by the isolated launch and the installed package journey. Enter on
-// a fresh Field. Reload to exercise discovery without waiting on poll timers.
+// The installed package exercises the routing matrix on a fresh Field.
+// Reload to exercise discovery without waiting on poll timers.
 export async function fieldRoles(page: Page, api: SyntheticService) {
   const owner = "a".repeat(64);
   const view = page.locator(".dt-view:not([hidden])");
@@ -388,7 +388,12 @@ async function run() {
         await conversations(view);
       }
       const scheduler = view.locator(".service-row[data-service=scheduler]");
-      await view.getByRole("button",{name:"Conversations",exact:true}).click();
+      // Exercise the synthetic launch's Field with the same fleet as the Inbox.
+      await view.locator(".fp-project").filter({hasText:/atlas|books|catalog/}).waitFor();
+      await view.getByRole("button",{name:"Shipper",exact:true}).waitFor();
+      await view.getByRole("button",{name:"Scheduler",exact:true}).click();
+      await view.locator(".dt-head svg[data-service=scheduler]").waitFor();
+      await returnToList();
       await scheduler.waitFor();
       assert.equal(await view.locator(".inbox-rows > :first-child").getAttribute("data-key"),"session:fleet");
       const first = view.locator('.dir-kids > :first-child[data-service="shipper"]');
@@ -468,10 +473,6 @@ async function run() {
       await backscroll(page, view.locator(".dt-pane"), local.api);
       await returnToList();
       await mappedProject(page, view, local.api);
-      // Discard the intentionally rejected Start dialog before opening a Field.
-      await page.reload({waitUntil:"domcontentloaded"});
-      await page.getByRole("button",{name:"New tab",exact:true}).click();
-      await fieldRoles(page,local.api);
     } finally { await app.close(); }
   } finally { await local.close(); }
 }
