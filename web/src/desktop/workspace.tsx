@@ -254,7 +254,7 @@ function WorkspaceWindow({source,session,scope}: {source:AppInputs; session:Sess
   // to the renderer so an idle pane cannot pin every sibling's old DOM.
   const views: ViewContext[] = [];
   let navigation: StripProps["navigation"];
-  const content = w.tabs.map(tab => <div class="dt-view" data-split={tab.panes.length === 2 || undefined} key={tab.id} hidden={tab !== selected} inert={tab !== selected}
+  const content = w.tabs.map(tab => recovered instanceof Set && recovered.has(tab.id) ? null : <div class="dt-view" data-split={tab.panes.length === 2 || undefined} key={tab.id} hidden={tab !== selected} inert={tab !== selected}
     style={{"--split":tab.divider*100+"%", "--tab-color":tab.accent}}>
     {tab.panes.map(pane => {
       const owns = active && selected === tab && pane.id === tab.selectedPane;
