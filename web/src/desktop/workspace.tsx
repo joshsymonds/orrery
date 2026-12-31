@@ -11,6 +11,7 @@ import { windowTitle } from "../titleparts";
 import { DesktopContext, type AppInputs, type DesktopSession, type ViewContext } from "./context";
 import { durableSession, rowTarget, setPaneDraft, type Pane, type Tab, type Target, type Workspace } from "./contracts";
 import { tabTitle } from "./labels";
+import { assignmentOrder } from "./ribbons";
 import { closePane, renderPaneContent } from "./panes";
 import { restoreConversation, type RestoreConversation } from "./restore";
 import { closeTab, connectTabs, describe, newTab, textSizes, renderTabStrip, resolveRow, tabActions as TabActions, type StripProps } from "./tabs";
@@ -191,6 +192,8 @@ function WorkspaceWindow({source,session,scope}: {source:AppInputs; session:Sess
       if (win.tabs.length) return;
       const home = newTab({kind:"inbox"},[]);
       home.copy = "home:"+home.id;
+      // Leave the original first accent available for the first reader.
+      home.accent = assignmentOrder[assignmentOrder.length-1];
       win.tabs.push(home);
       win.selected = home.id;
     });
