@@ -108,3 +108,62 @@ test("Desktop recovery distinguishes server interruptions from refused access", 
   }
   assert.match(connectionPanel(profile.service, "inbox"), /inbox hasn’t answered/);
 });
+
+async function windowsWithOwners() {
+  const parked = {id:"private",copy:"copy",owner:"A",label:null,accent:null,divider:0.5,selectedPane:"p",
+    panes:[{id:"p",target:{kind:"inbox"},draft:"unsent A",source:"desktop",opacity:0.5,
+      anchor:{entry:"anchor",offset:42},availability:"ready"}]} as const;
+  let state: Workspace = {...profile,version,appId,revision:1,windows:[
+    {id:"a",tabs:[{...parked,panes:[...parked.panes]}],pins:[],selected:"private",recent:[]},
+    {id:"b",tabs:[],pins:[],selected:null,recent:[]},
+  ]};
+  const events: HostEvent[] = [];
+  const opened: string[] = [];
+  let closed = false;
+  const host = new Windows({
+    async read() { return state; },
+    async compareAndSwap(_,expected,next) {
+      assert.equal(expected,state.revision);
+      state = next;
+      return {result:"committed",state};
+    },
+  },profile,id => opened.push(id));
+  await host.start();
+  const bound = host.bind({send:e => events.push(e),close(){closed=true;},title(){},focus(){},focused:()=>false},()=>true);
+  let request = 0;
+  const send = (c:Command) => bound.dispatch({...profile,window:c.window,origin:profile.service,authorized:true,topLevel:true},
+    {...c,request:String(++request)});
+  const hello = (window:string) => send({...envelope,window,kind:"hello",requested:["windows"]});
+  await hello("a");
+  return {host,hello,send,events,opened,state:()=>state,closed:()=>closed};
+}
+
+test("A repeat welcome reports that the workspace is still unfocused", async () => {
+  const {hello,events} = await windowsWithOwners();
+  events.length = 0;
+  await hello("a");
+  assert.deepEqual(events.map(e=>e.kind),["snapshot","deactivated","welcome"]);
+});
+
+for (const pinned of [false,true]) test("Closing a second account window preserves parked tabs and pins, pinned="+pinned,async () => {
+  const {host,state,send,closed} = await windowsWithOwners();
+  if (pinned) state().windows[0].pins.push("private");
+  const original = structuredClone(state().windows[0].tabs[0]);
+  const result = await send({...envelope,kind:"close",owner:"B"});
+  assert.equal(result.kind,"ok");
+  assert.ok(closed());
+  assert.ok(await host.remove("a"));
+  assert.equal(state().windows.length,1);
+  assert.deepEqual(state().windows[0].tabs,[original]);
+  assert.deepEqual(state().windows[0].pins,pinned ? ["private"] : []);
+});
+
+test("Move to a new window offers the tab before the earliest destination welcome", async () => {
+  const {send,hello,opened,state,events} = await windowsWithOwners();
+  assert.equal((await send({...envelope,kind:"transfer",destination:"new",tab:"private",revision:1,transfer:"move",create:true})).kind,"ok");
+  assert.ok(opened.includes("new"));
+  await hello("new");
+  assert.deepEqual(events.filter(e=>e.window==="new").map(e=>e.kind),["snapshot","deactivated","offer","welcome"]);
+  assert.equal((await send({...envelope,window:"new",kind:"ack",decision:"accept",transfer:"move"})).kind,"committed");
+  assert.deepEqual(state().windows.find(w=>w.id==="new")?.tabs.map(t=>t.id),["private"]);
+});

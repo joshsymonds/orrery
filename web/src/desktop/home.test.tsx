@@ -24,7 +24,7 @@ function home(t: TestContext) {
     await act(() => render(null,root));
     await removeTestDom(dom);
   });
-  const {app,state,bridge} = fixture();
+  const {app,state,bridge,commands} = fixture();
   const win = () => state.windows[0];
   Object.assign(win(), {tabs:[],selected:null});
   const host = create(HostStatusResponseSchema,{ownerScope:"owner",host:"local",hosts:[{name:"local",reachable:true}]});
@@ -50,7 +50,7 @@ function home(t: TestContext) {
     await act(turn);
   };
   app.clients.host.status = async () => host;
-  return {root,app,win,host,row,draw,click,visible,seen,views};
+  return {root,app,win,host,row,draw,click,visible,seen,views,commands};
 }
 
 test("Empty Electron home persists a private Field and opens the native reader before checkout discovery", async t => {
@@ -338,4 +338,50 @@ test("A changed checkout cannot silently route a new question to the old Shipper
   await click('[data-menu="projects"] .fp-row:not([aria-current=true])');
   await click("[data-role=shipper]");
   assert.deepEqual(win().tabs.at(-1)?.panes[0].target,rowTarget(next));
+});
+
+test("Restored Fields share one window handshake", async t => {
+  const {draw,win,commands} = home(t);
+  win().tabs = Array.from({length:8},()=>newTab({kind:"inbox"},[]));
+  win().selected = win().tabs[0].id;
+  await draw();
+  assert.equal(commands.filter(c=>c.kind==="hello").length,1);
+});
+
+test("First launch under another account parks the reader matching a previous owner's journal",async t => {
+  const {app,draw,win,row,host,root,visible} = home(t);
+  const reader = newTab(rowTarget(row("session")),[]);
+  reader.panes[0].draft = "native secret";
+  reader.label = "private title";
+  win().tabs = [reader];
+  win().selected = reader.id;
+  const scope = JSON.stringify(["owner","fixture"]);
+  const key = "vada.field.read."+JSON.stringify([scope,"session",reader.id]);
+  window.localStorage.setItem(key,JSON.stringify({draft:"legacy secret"}));
+  host.ownerScope = "second";
+  app.rows = [];
+  await draw();
+  assert.ok(visible(".fp-board"));
+  assert.doesNotMatch(root.textContent!,/private title/);
+  assert.ok(window.localStorage.getItem(key));
+  host.ownerScope = "owner";
+  app.rows=[row("session")];
+  await draw();
+  assert.deepEqual(win().tabs.filter(t=>t.owner===scope).map(t=>t.panes[0].draft).sort(),["legacy secret","native secret"]);
+});
+
+test("A remapped checkout cannot reopen the old Shipper from the selected Field",async t => {
+  const {app,draw,win,click,row,host,visible} = home(t);
+  let repositoryId = "a";
+  app.clients.host.status = async () => create(HostStatusResponseSchema,{ownerScope:host.ownerScope,
+    hosts:[{name:"local",reachable:true,checkouts:[{dir:"/a/code",repositoryId}]}]});
+  const ship = {...row("alpha"),serviceRole:"shipper"};
+  app.rows=[ship];
+  await draw();
+  repositoryId = "b";
+  app.rows=[{...ship,project:"/retired/code"},{...row("beta","/other/code","b"),serviceRole:"shipper"}];
+  await draw();
+  await click("[data-role=shipper]");
+  assert.equal(win().tabs.length,1);
+  assert.match(visible(".dt-field-note")!.textContent!,/changed/);
 });
