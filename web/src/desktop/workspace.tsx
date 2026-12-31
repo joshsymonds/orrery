@@ -1,7 +1,7 @@
 import { strip, syncTabs } from "./sync";
 import type { ComponentChildren } from "preact";
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import type { FieldRenderer } from "../fieldtabs/types";
+import { useFields } from "./home";
 import { App } from "../app";
 import { useStartedSessions } from "../started";
 import { type Row, waitsOnYou } from "../rows";
@@ -12,7 +12,7 @@ import { durableSession, rowTarget, setPaneDraft, type Pane, type Tab, type Targ
 import { tabTitle } from "./labels";
 import { closePane, renderPaneContent } from "./panes";
 import { restoreConversation, type RestoreConversation } from "./restore";
-import { closeTab, connectTabs, describe, newTab, textSizes, renderTabStrip, resolveRow, selectedPane, tabActions as TabActions, type StripProps } from "./tabs";
+import { closeTab, connectTabs, describe, newTab, textSizes, renderTabStrip, resolveRow, tabActions as TabActions, type StripProps } from "./tabs";
 
 interface HistoryEntry {
   // Keep the source row across the conversation → Inbox remount and Back/Forward.
@@ -98,7 +98,15 @@ function Divider({ratio, resize}: {ratio:number; resize: (value:number) => void}
     onDblClick={() => resize(0.5)} />;
 }
 
-export function DesktopWorkspace({app: source, session, field}: {app: AppInputs; session: Session; field?: FieldRenderer}) {
+export function DesktopWorkspace({app,session}: {app: AppInputs; session: Session}) {
+  const lastOwner = useRef<string>();
+  if (app.host) lastOwner.current = app.host.ownerScope;
+  const owner = lastOwner.current;
+  const scope = owner ? JSON.stringify([owner,session.bridge.scope.profile]) : "";
+  return <WorkspaceWindow key={scope} source={app} session={session} scope={scope} />;
+}
+
+function WorkspaceWindow({source,session,scope}: {source:AppInputs; session:Session; scope:string}) {
   const started = useStartedSessions(source.rows);
   const app = {...source, rows: started.rows, onSessionStarted: started.add};
   // The mounted composer and reader already show their own edits. Keep every
@@ -157,18 +165,21 @@ export function DesktopWorkspace({app: source, session, field}: {app: AppInputs;
   }, [controls, session.tabs]);
   const layout = useMemo(() => saved && JSON.stringify(strip(saved)), [saved]);
   useLayoutEffect(() => { if (layout) sync.current?.changed(); }, [layout, controls]);
-  // Only the pane renderer needs a selected view. The strip, host, recent
-  // list and incoming transfers all see the actual empty window.
-  const empty = saved?.tabs.length === 0;
-  const initialHome = useMemo(() => empty ? newTab({kind:"inbox"}, []) : undefined, [empty]);
-  const [editedHome, setHome] = useState<Tab>();
-  const home = initialHome && editedHome?.id === initialHome.id ? editedHome : initialHome;
-  const openTab = useMemo(() => (row: AppInputs["rows"][number], where: "background" | "window") =>
-    void controls.open(rowTarget(row), where, {home}), [controls, home]);
-  const native = saved && home ? {...saved, tabs:[home], selected:home.id} : saved;
-  // Relinquish keyboard, focus, seen timers and viewing callbacks together.
-  // Keep the host selection and all retained Inbox pages for the return.
-  const w = field && native ? {...native, selected:null} : native;
+  const w = saved;
+  const empty = w?.tabs.length === 0;
+  useLayoutEffect(() => {
+    if (!empty) return;
+    void controls.edit(win => {
+      if (win.tabs.length) return;
+      const home = newTab({kind:"inbox"},[]);
+      home.copy = "home:"+home.id;
+      win.tabs.push(home);
+      win.selected = home.id;
+    });
+  },[empty,controls]);
+  const fields = useFields(app,scope,w);
+  const openTab = useMemo(() => (row: Row, where: "background" | "window") =>
+    void controls.open(rowTarget(row),where), [controls]);
   const selected = w?.tabs.find(t => t.id === w.selected);
   // Tab order is independent of which tab the owner was just reading.
   const visits = useRef<string[]>([]);
@@ -179,18 +190,6 @@ export function DesktopWorkspace({app: source, session, field}: {app: AppInputs;
     if (saved.selected) visits.current.unshift(saved.selected);
   }, [saved]);
   const root = useRef<HTMLDivElement>(null);
-  const current = selected && selectedPane(selected);
-  const previous = useRef<Pane>();
-  useLayoutEffect(() => {
-    const from = previous.current;
-    previous.current = current;
-    if (!from || from.target.kind !== "inbox" || current?.id !== from.id ||
-        current.target.kind === "inbox" || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-    // Keep the tab frame, pane tint and keyboard focus steady. Animate
-    // only the new label and reader, never an ordinary tab switch.
-    root.current?.querySelectorAll(".dt-bar [aria-selected=true] > span, .dt-view:not([hidden]) .desktop-content")
-      .forEach(node => node.animate?.([{opacity:0},{opacity:1}], {duration:100, easing:"ease-out"}));
-  }, [current]);
   // Only tab descriptions see verified aliases. The Inbox and restore lookup
   // must still use the service inventory, even when several panes share an ID.
   const [aliases, setAliases] = useState(() => new Map<string, Row>());
@@ -203,12 +202,12 @@ export function DesktopWorkspace({app: source, session, field}: {app: AppInputs;
     });
   }, []);
   const tabRows = aliases.size ? [...app.rows, ...aliases.values()] : app.rows;
-  const title = windowTitle(selected ? tabTitle(selected, { rows: tabRows }, describe(selected, tabRows).title) : "");
+  const title = windowTitle(selected ? tabTitle(selected, { rows: tabRows }, describe(selected, tabRows, fields.titles.get(selected.selectedPane)).title) : "");
   useLayoutEffect(() => {
-    if (!w || field) return;
+    if (!w) return;
     document.title = title;
     void controls.title(title);
-  }, [title, !!w, controls, !!field]);
+  }, [title, !!w, controls]);
   const history = useRef(new Map<string, {entries: HistoryEntry[]; index: number}>());
   // Undo can still restore a recent tab. Once a pane leaves both lists its navigation stack
   // and sidebar state have no remaining consumer in this window.
@@ -230,8 +229,6 @@ export function DesktopWorkspace({app: source, session, field}: {app: AppInputs;
   // A mounted VNode points back into the whole workspace tree. Pass it only
   // to the renderer so an idle pane cannot pin every sibling's old DOM.
   const views: ViewContext[] = [];
-  const editHome = home && ((edit: (tab: Tab) => Tab) =>
-    setHome(previous => edit(previous?.id === home.id ? previous : home)));
   let navigation: StripProps["navigation"];
   const content = w.tabs.map(tab => <div class="dt-view" data-split={tab.panes.length === 2 || undefined} key={tab.id} hidden={tab !== selected} inert={tab !== selected}
     style={{"--split":tab.divider*100+"%", "--tab-color":tab.accent}}>
@@ -239,14 +236,6 @@ export function DesktopWorkspace({app: source, session, field}: {app: AppInputs;
       const owns = active && selected === tab && pane.id === tab.selectedPane;
       const owner = owns ? {window:w.id, tab:tab.id, pane:pane.id, selection:selection.current.number} : null;
       const update = (change: (p: Pane) => void, field?: "draft" | "anchor") => {
-        if (editHome) {
-          editHome(tab => {
-            const next = structuredClone(tab);
-            change(next.panes[0]);
-            return next;
-          });
-          return;
-        }
         const edit: Parameters<typeof controls.edit>[0] = win => {
           const current = win.tabs.find(t => t.id === tab.id)?.panes.find(p => p.id === pane.id);
           if (current && JSON.stringify(current.target) === JSON.stringify(pane.target)) change(current);
@@ -258,10 +247,7 @@ export function DesktopWorkspace({app: source, session, field}: {app: AppInputs;
       const row = result.availability === "ready" ? result.row : undefined;
       const stack = history.current.get(pane.id) ?? {entries:[{address:addressOf(row),target:pane.target}],index:0};
       if (row || pane.target.kind === "inbox") history.current.set(pane.id,stack);
-      // Keep the source Inbox available when visiting a service, including
-      // the temporary Inbox drawn before an empty window has a saved tab.
-      const select = (target: Target) => void controls.open(target, "select",
-        resolveRow(target, app.rows)?.serviceRole ? {home} : {inbox:tab.id});
+      const select = (target: Target) => void controls.open(target,"select");
       const navigate = (target: Target) => {
         report(message => message === unavailable ? "" : message);
         if (pane.target.kind === "inbox" && target.kind !== "inbox") {
@@ -319,7 +305,9 @@ export function DesktopWorkspace({app: source, session, field}: {app: AppInputs;
       const retained = <App {...inputs} />;
       const resolved = row && (pane.target.kind === "session" || pane.target.kind === "pane") ? { ...pane, availability: result.availability, target: rowTarget(row) } : pane;
       const view: ViewContext = { ...session, app:inputs, window:w, tab, pane:resolved, owner, history:local,
-        registerUnlisted, usageSlot, editHome, sidebar: sidebars.has(pane.id),
+        registerUnlisted, usageSlot,
+        renderField: pane.target.kind === "inbox" ? browse => fields.render(view,browse) : undefined,
+        sidebar: sidebars.has(pane.id),
         toggleSidebar: () => setSidebars(prev => {
           const next = new Set(prev);
           if (!next.delete(pane.id)) next.add(pane.id);
@@ -388,17 +376,15 @@ export function DesktopWorkspace({app: source, session, field}: {app: AppInputs;
     })} />}
   </div>);
   return <TabActions.Provider value={openTab}>
-    <div ref={root} class="dt-workspace" hidden={!!field} inert={!!field} data-active={active} style={{display:field ? "none" : undefined, "--dt-size": textSize.value + "px"}}>
+    <div ref={root} class="dt-workspace" data-active={active} style={{"--dt-size": textSize.value + "px"}}>
       <div class="dt-usage" ref={setUsageSlot} />
-      {!field && warning}
+      {warning}
       <div class="dt-stage">{content}</div>
-      {!field && renderTabStrip({...session,app,tabRows,window:saved,windows:snapshot.windows,revision:snapshot.revision,controls,views,navigation,textSize})}
+      {renderTabStrip({...session,app,tabRows,fieldTitles:fields.titles,window:w,windows:snapshot.windows,revision:snapshot.revision,controls,views,navigation,textSize})}
     </div>
-    {field && warning}
-    {field?.({window:saved, windows:snapshot.windows, controls, active})}
   </TabActions.Provider>;
 }
 
-export function renderWorkspace(app: AppInputs, session?: Session, field?: FieldRenderer) {
-  return session ? <DesktopWorkspace app={app} session={session} field={field} /> : <App {...app} />;
+export function renderWorkspace(app: AppInputs, session?: Session) {
+  return session ? <DesktopWorkspace app={app} session={session} /> : <App {...app} />;
 }

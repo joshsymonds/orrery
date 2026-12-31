@@ -262,6 +262,7 @@ function LiveApp({
 }: AppProps & { focus: ReaderFocus }) {
   const openTab = useContext(tabActions);
   const desktop = useContext(DesktopContext);
+  const [browsing, browse] = useState(false);
   const owner = suspended || fieldThread?.active === false ? null : desktop ? selectedOwner(desktop) : "browser";
   const activeView = !!owner;
   const local = useStartedSessions(inventoryRows);
@@ -2248,16 +2249,20 @@ function LiveApp({
     {escapeErrors.map(error => <p key={error} role="alert">{error}</p>)}
     {middleColumn}
   </>;
-  return (
-    <main class="app" hidden={suspended}>
-      {desktop?.usageSlot && showStrip && createPortal(<>
+  const meters = desktop?.usageSlot && showStrip && createPortal(<>
         <UsageStrip {...readout} open={usageOpen} selected={selectedProvider} toggle={provider => {
           if (provider) setUsageProvider(provider);
           setUsageOpen(!usageOpen || !!provider && provider !== selectedProvider);
         }}/>
         {usageOpen && <UsageDetail {...readout} selected={selectedProvider} select={setUsageProvider}
           clients={clients} quota={quota} refresh={rereadAccounts} onAccounts={openAccounts} close={() => setUsageOpen(false)}/>}
-      </>, desktop.usageSlot)}
+      </>, desktop.usageSlot);
+  if (desktop?.renderField && listOnly && !browsing && !noticesPage) {
+    return <>{meters}{desktop.renderField(() => browse(true))}</>;
+  }
+  return (
+    <main class="app" hidden={suspended}>
+      {meters}
       <div
         ref={panesRef}
         class={`panes${pinned !== null ? " split" : ""}${overlay ? " overlay" : ""}`}
@@ -2308,7 +2313,7 @@ function LiveApp({
         )}
         <div class="list" hidden={reading ? !sidebar : listHides}>
           {(!reading || sidebar) && <Inbox
-            onField={onField && (() => onField(cursorRow))}
+            onField={desktop?.renderField ? () => browse(false) : onField && (() => onField(cursorRow))}
             view={view}
             state={!answered ? "loading" : listFailed ? "error" : "ready"}
             projects={projects}

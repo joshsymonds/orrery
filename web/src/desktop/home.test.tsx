@@ -69,6 +69,7 @@ test("Empty Electron home persists a private Field and opens the native reader b
   assert.doesNotMatch(visible(".fp-panel")!.textContent!,/Hidden/);
   assert.deepEqual(seen,[]);
   await click(".fp-panel .fp-row");
+  await click(".fp-node");
   assert.ok(visible(".reader"));
   assert.deepEqual(win().tabs.map(tab => tab.panes[0].target),[{kind:"inbox"},rowTarget(app.rows[0])]);
   await click("[data-home] [role=tab]");
@@ -96,10 +97,11 @@ test("A marker reselects a moved conversation in the other side of an existing s
   const item = [...visible(".fp-panel")!.querySelectorAll<HTMLElement>(".fp-row")].find(el=>el.textContent?.includes(left.id));
   assert.ok(item);
   await act(async () => { item.click(); await turn(); });
+  await click(".fp-node[data-highlight=true]");
   assert.equal(win().tabs.length,2);
   assert.equal(win().selected,tab.id);
   assert.equal(win().tabs[0].selectedPane,tab.panes[0].id);
-  assert.equal(visible(".dock-input textarea")?.getAttribute("placeholder") !== undefined,true);
+  assert.ok(visible(".dock-input textarea"));
   assert.equal((visible(".dock-input textarea") as HTMLTextAreaElement).value,"unsent");
 });
 

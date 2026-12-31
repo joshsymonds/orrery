@@ -260,12 +260,12 @@ function Board(props: FieldProps) {
       </div>
     </div>
     {!pick && <>
-      {!desktop && <div class="fp-corner fp-left">
+      <div class="fp-corner fp-left">
         <button type="button" class="fp-project" aria-expanded={menu === "projects"} onClick={e => {
           trigger.current = e.currentTarget;
           setMenu(menu === "projects" ? null : "projects");
         }}>{logo()}<span>{project.name}</span>{icon("down")}</button>
-      </div>}
+      </div>
       <div class="fp-corner fp-right">
         {(camera.x !== 0 || camera.y !== 0) &&
           <button type="button" aria-label="Recenter Field" title="Recenter Field" onClick={() => {
@@ -286,7 +286,7 @@ function Board(props: FieldProps) {
         <h2>{menu === "projects" ? "Projects" : desktop ? "Find conversation" : "Chats · " + project.name}</h2>
         <button type="button" aria-label="Close" ref={closeButton} onClick={close}>×</button>
       </header>
-      {desktop ? <Find chats={chats} locate={locate} /> : <section>
+      {desktop && menu === "chats" ? <Find chats={chats} locate={locate} /> : <section>
         {menu === "projects" ? props.projects.map(p => <button type="button" key={p.id} class="fp-row"
           aria-current={p.id === project.id} onClick={() => { close(); props.onProject(p.id); }}>
           {logo()}<span class="fp-caption">{p.name}</span>{p.id === project.id && icon("check", 20)}

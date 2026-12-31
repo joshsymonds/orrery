@@ -213,3 +213,19 @@ html:has(.desktop-surface), body:has(.desktop-surface) { background: transparent
 .dt-pane .dt-head > .title-row .acts .btn.more { height:32px; width:32px; min-height:32px; }
 .dt-pane .dt-head > .title-row .acts .btn.more:hover { background:var(--vada-surface-raised); }
 .dt-pane .dock-input button.go { min-height:0; }
+
+.dt-field {
+  display:flex; flex-direction:column; height:100%; position:relative;
+  font:15px/1.4 var(--v-sans); color:var(--v-fg);
+}
+.dt-board { position:relative; flex:1; min-height:0; }
+.dt-tools, .dt-field-note {
+  display:flex; align-items:center; gap:6px; flex-wrap:wrap; padding:7px 14px;
+  border-bottom:1px solid var(--v-line);
+}
+.dt-tools :is(button,select), .dt-field-note button {
+  padding:4px 10px; font:600 14px var(--v-sans); border-radius:6px; cursor:pointer;
+  border:1px solid var(--v-line); background:var(--v-raised); color:var(--v-fg);
+}
+.dt-tools button:hover { color:var(--v-three); }
+.dt-tools select { appearance:auto; min-width:0; max-width:100%; flex:1; text-overflow:ellipsis; }

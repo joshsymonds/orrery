@@ -31,7 +31,7 @@ test("New tabs alternate accents without reordering saved colors or assigning a 
   assert.equal(drawing(null), undefined);
 });
 
-test("Empty windows show the live Inbox without writing a tab, including after close and transfer", async t => {
+test("Empty windows get a native Field, including after close and transfer", async t => {
   const dom = installTestDom();
   const root = document.createElement("div");
   document.body.append(root);
@@ -42,12 +42,12 @@ test("Empty windows show the live Inbox without writing a tab, including after c
   win.recent = win.tabs.splice(0);
   win.selected = null;
   const home = () => {
-    assert.equal(root.querySelectorAll("[data-tab], [aria-label='Close tab']").length,0);
+    assert.equal(root.querySelectorAll("[data-home]").length,1);
     assert.ok(!root.textContent?.includes("Open Inbox"));
     assert.ok(root.querySelector("[data-home-row]"));
-    assert.equal(document.title,"Inbox · Vada");
-    assert.equal(state.windows[0].selected,null);
-    assert.deepEqual(state.windows[0].tabs,[]);
+    assert.match(document.title,/^Field .* · Vada$/);
+    assert.equal(state.windows[0].selected,state.windows[0].tabs[0].id);
+    assert.equal(state.windows[0].tabs.length,1);
   };
   await act(async () => {
     render(renderWorkspace(app,{bridge,content:({view}) =>
@@ -55,33 +55,35 @@ test("Empty windows show the live Inbox without writing a tab, including after c
         <button data-home-row onClick={() => view.openConversation!(app.rows[0])}/> : <span/>}),root);
     await flushBridge();
   });
+  await act(flushBridge);
   home();
-  assert.equal(commands.filter(c => c.kind === "update").length,0);
+  const field = state.windows[0].tabs[0];
+  assert.equal(commands.filter(c => c.kind === "update").length,1);
   const click = (selector: string) => act(async () => {
     root.querySelector<HTMLButtonElement>(selector)!.click();
     await flushBridge();
   });
   await click("[data-home-row]");
-  const conversation = state.windows[0].tabs[0];
+  const conversation = state.windows[0].tabs[1];
   assert.deepEqual(conversation.panes[0].target,rowTarget(app.rows[0]));
-  assert.equal(root.querySelectorAll("[data-tab]").length,1);
-  const tab = root.querySelector<HTMLElement>("[data-tab]")!;
+  assert.equal(root.querySelectorAll("[data-tab]").length,2);
+  const tab = root.querySelector<HTMLElement>("[data-tab]:not([data-home])")!;
   assert.equal(tab.querySelector(".dt-lines small")?.textContent,"vada");
   assert.ok(tab.title.endsWith(app.rows[0].project));
-  await click("[aria-label='Close tab']");
+  await click("[data-tab]:not([data-home]) [aria-label='Close tab']");
   home();
   assert.deepEqual(state.windows[0].recent,[conversation,...win.recent]);
   await click(".dt-undo");
-  assert.deepEqual(state.windows[0].tabs,[conversation]);
+  assert.deepEqual(state.windows[0].tabs,[field,conversation]);
   const source = state.windows[0];
   state.windows.push({...source,id:"destination",recent:[]});
   source.tabs = [];
   source.selected = null;
   state.revision++;
   act(() => emit({...event,kind:"snapshot",state:structuredClone(state)}));
-  await flushBridge();
+  await act(flushBridge);
   home();
-  assert.equal(commands.filter(c => c.kind === "update").length,3);
+  assert.equal(commands.filter(c => c.kind === "update").length,5);
   assert.deepEqual(source.recent,win.recent);
 });
 
@@ -124,7 +126,7 @@ test("Pane state survives Undo and is released after the pane leaves the window"
   assert.equal(selected.sidebar, false);
 });
 
-test("Plus appends a fresh Inbox from any selection without moving other tabs", async t => {
+test("Plus appends a fresh Field from any selection without moving other tabs", async t => {
   const dom = installTestDom();
   const root = document.createElement("div");
   document.body.append(root);
@@ -413,7 +415,7 @@ test("Desktop draft and anchor bursts drain before a close, retaining the last e
   assert.equal(commands.filter(c => c.kind === "update").length, 3);
 });
 
-test("Desktop archive closes just the matching pane, then the last tab returns to Inbox", async t => {
+test("Desktop archive closes just the matching pane, then the last tab returns to Field", async t => {
   const h = await historyFixture(t);
   const archive = (row: typeof h.a) => act(async () => {
     h.reader().onArchived!(row);
@@ -426,8 +428,9 @@ test("Desktop archive closes just the matching pane, then the last tab returns t
   assert.deepEqual(h.reader().pane.target, rowTarget(h.b));
   assert.equal(h.reader().pane.draft, "other pane");
   await archive(h.b);
+  await act(flushBridge);
   assert.equal(h.reader().pane.target.kind, "inbox");
-  assert.equal(h.root.querySelectorAll("[data-tab]").length, 0);
+  assert.equal(h.root.querySelectorAll("[data-home]").length, 1);
 });
 
 test("A late archive cannot close a pane now reading another conversation", async t => {
@@ -576,7 +579,7 @@ test("DesktopTabs cycles in strip order only in the active desktop window", asyn
   await cycle("T",meta,inbox.id);
 });
 
-test("An ordinary Inbox jumps to an open conversation with its original draft and color", async () => {
+test("An unpinned Field jumps to an open conversation with its original draft and color", async () => {
   const {state,bridge,app,commands} = fixture();
   const w = state.windows[0];
   const target = rowTarget(app.rows[0]);
@@ -589,10 +592,10 @@ test("An ordinary Inbox jumps to an open conversation with its original draft an
   const controls = connectTabs(bridge,()=>{},assert.fail,()=>{});
   const stop = controls.start();
   try {
-    await controls.open(target,"select",{inbox:home.id});
+    await controls.open(target,"select");
     const result = state.windows[0];
     assert.equal(result.selected,w.tabs[0].id);
-    assert.deepEqual(result.tabs,w.tabs.filter(t => t !== home));
+    assert.deepEqual(result.tabs,w.tabs);
     assert.deepEqual(result.recent,[]);
     assert.equal(commands.filter(c=>c.kind==="update").length,1);
   } finally { stop(); }
@@ -623,7 +626,7 @@ test("New tabs use the full palette, spare manual colors, and ignore closed tabs
   } finally { stop(); }
 });
 
-test("Pinned Inbox stays open and background copies have independent drafts and colors", async () => {
+test("Pinned Field stays open and background copies have independent drafts and colors", async () => {
   const {state, bridge, app} = fixture();
   const home = newTab({kind:"inbox"},[]);
   const win = state.windows[0];
@@ -634,14 +637,14 @@ test("Pinned Inbox stays open and background copies have independent drafts and 
   const stop = controls.start();
   try {
     const target = rowTarget(app.rows[0]);
-    await controls.open(target,"select",{inbox:home.id});
+    await controls.open(target,"select");
     const original = state.windows[0].selected;
     assert.notEqual(original,home.id);
     await controls.edit(w => {
       w.tabs[1].panes[0].draft = "Still here";
       w.selected = home.id;
     });
-    await controls.open(target,"select",{inbox:home.id});
+    await controls.open(target,"select");
     assert.equal(state.windows[0].selected,original);
     assert.equal(state.windows[0].tabs.length,2);
     await controls.open(target,"background");
@@ -760,6 +763,8 @@ test("Service conversations retain Inbox, project status and ordered fleet polic
   });
   const inbox = () => root.querySelector(".dt-view:not([hidden]) .inbox-rows")!;
   await draw("");
+  await act(flushBridge);
+  await nav.control(".dt-tools button:first-child");
   assert.match(inbox().firstElementChild!.textContent!, /Fleet · 2 hosts/);
   assert.ok(inbox().querySelector(".service-hosts") === null);
   await draw("Available");
@@ -883,6 +888,7 @@ test("Opening the Shipper from a project leaves the Inbox on its list", async t 
     await flushBridge();
   });
   await draw("Idle");
+  await click(".dt-tools button:first-child");
   await click("button.proj");
   const role = () => root.querySelector('.pconvs [data-key="session:ship"]')!;
   assert.match(role().textContent!, /Idle/);

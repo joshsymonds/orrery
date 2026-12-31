@@ -9,7 +9,9 @@ import { closeTab, newTab, type Controls } from "./tabs";
 // Only the shared projection goes over Connect. The host remains authoritative
 // for pane identities, drafts, reading positions, focus and closed history.
 export function strip(win: WindowState): SharedTab[] {
-  return [...win.tabs]
+  // The initial landing surface is private. Its native copy identity stays
+  // local even when the phone changes the surrounding strip.
+  return win.tabs.filter(t => !t.copy.startsWith("home:") || !!t.label || win.pins.includes(t.id))
     .sort((a,b) => Number(win.pins.includes(b.id)) - Number(win.pins.includes(a.id)))
     .map(tab => create(SharedTabSchema, {
       id: tab.id, window: win.id, pinned: win.pins.includes(tab.id),
@@ -35,10 +37,10 @@ function encode(tabs: SharedTab[]) {
 export function applyStrip(win: WindowState, remote: SharedTab[]) {
   const ids = new Set(remote.map(t => t.id));
   for (const tab of strip(win)) if (!ids.has(tab.id)) closeTab(win, tab.id);
-  const local = win.tabs.filter(t => !ids.has(t.id));
+  const local = win.tabs.map((tab,index) => ({tab,index})).filter(({tab}) => !ids.has(tab.id));
   const restored = remote.map(item => {
     const existing = [...win.tabs, ...win.recent].find(t => t.id === item.id);
-    if (existing) return existing;
+    if (existing) return {...existing,label:item.label || null,accent:item.accent || null};
     const tab = newTab(destination(item.targets[0]), win.tabs);
     tab.id = item.id;
     if (item.targets[1]) tab.panes.push(newTab(destination(item.targets[1]), []).panes[0]);
@@ -47,7 +49,8 @@ export function applyStrip(win: WindowState, remote: SharedTab[]) {
     return tab;
   });
   win.recent = win.recent.filter(t => !ids.has(t.id));
-  win.tabs = [...restored, ...local];
+  win.tabs = restored;
+  for (const {tab,index} of local) win.tabs.splice(index,0,tab);
   win.pins = remote.filter(t => t.pinned).map(t => t.id);
   win.selected ??= win.tabs[0]?.id ?? null;
 }

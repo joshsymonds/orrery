@@ -42,14 +42,14 @@ export function openConversationTab(w: WindowState, target: Target) {
   return {tab, pane: match(active) ? active : tab.panes.find(match)!};
 }
 
-export function describe(tab: Tab, rows: Row[]) {
+export function describe(tab: Tab, rows: Row[], field?: string) {
   const selected = selectedPane(tab);
   const target = selected.target;
   const row = resolveRow(target, rows);
   // The selected pane names a split, but either side can need a reply.
   const panes = tab.panes.map(p => p === selected ? row : resolveRow(p.target, rows));
   const waiting = panes.some(r => r && waitsOnYou(r));
-  const fallback = row?.label || (target.kind === "inbox" ? "Inbox" : "Conversation");
+  const fallback = row?.label || (target.kind === "inbox" ? field || "Field" : "Conversation");
   const title = sourceTitle(tab, { rows }, fallback);
   const label = (tab.label || title) + copySuffix(tab);
   const fleet = row?.serviceRole === "scheduler";
@@ -116,31 +116,10 @@ export function connectTabs(bridge: DesktopBridge, draw: (state: Workspace) => v
   // reading position per pane matter. Never put a backlog of obsolete disk writes
   // ahead of a gesture, and drain pending edits before a move or window close.
   const saves = new Map<string, Edit>();
-  let selection: { id: string } | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
   function queue(action: () => Promise<void>) {
-    selection = undefined;
     pending = pending.then(action).catch(() => report("Window update failed. Check the connection and try again."));
     return pending;
-  }
-  // Field resolves relative cycling locally. Replace consecutive absolute
-  // selections only until dispatch. Other edits and conflict retries keep
-  // their position and target in the queue.
-  function select(id: string) {
-    flush();
-    if (selection) {
-      selection.id = id;
-      return pending;
-    }
-    const request = {id};
-    const done = queue(() => {
-      if (selection === request) selection = undefined;
-      return update(win => {
-        if (win.tabs.some(tab => tab.id === request.id)) win.selected = request.id;
-      });
-    });
-    selection = request;
-    return done;
   }
   function flush() {
     if (!saves.size) return pending;
@@ -242,44 +221,25 @@ export function connectTabs(bridge: DesktopBridge, draw: (state: Workspace) => v
         unsubscribe();
       };
     },
-    save, flush, select,
+    save, flush,
     edit: (edit: Edit) => enqueue(() => update(edit)),
     title: (title: string) => enqueue(async () => { await send({ kind: "title", title }); }),
     newWindow: () => enqueue(async () => { await createWindow(); }),
     move: (tab: string, destination?: string) => enqueue(() => transfer(tab, destination)),
     open: (target: Target, where: "background" | "window" | "here" | "select",
-      options: {original?: Tab; home?: Tab; inbox?: string} = {}) => enqueue(async () => {
+      options: {original?: Tab} = {}) => enqueue(async () => {
       let id = "";
       await update((w, snapshot) => {
         const all = snapshot.windows.flatMap(win => [...win.tabs, ...win.recent]);
         if (where === "select") {
           const existing = openConversationTab(w, target);
-          // Only consume the originating unpinned Inbox, even after a conflict.
-          const inbox = w.tabs.find(t => t.id === options.inbox && !w.pins.includes(t.id) &&
-            t.panes.length === 1 && t.panes[0].target.kind === "inbox");
           if (existing) {
-            if (inbox) w.tabs.splice(w.tabs.indexOf(inbox), 1);
             w.selected = existing.tab.id;
             existing.tab.selectedPane = existing.pane.id;
             return;
           }
-          if (inbox) {
-            inbox.copy = copyKey(target, all, inbox.id);
-            inbox.label = null;
-            inbox.panes[0] = {...inbox.panes[0], target, availability:"pending", anchor:null};
-            setPaneDraft(inbox.panes[0], "");
-            w.selected = inbox.id;
-            return;
-          }
-        }
-        // Opening in the background is a request to keep browsing this Inbox.
-        if ((where === "background" || options.home) && !w.tabs.length) {
-          const inbox = options.home ?? newTab({kind:"inbox"}, all);
-          w.tabs.push(inbox);
-          w.selected = inbox.id;
         }
         const tab = newTab(target, all, options.original, w.tabs);
-        // Selection never determines placement. Only an existing Inbox can change in place.
         w.tabs.push(tab);
         id = tab.id;
         if (where === "here" || where === "select" || !w.selected) w.selected = id;
@@ -325,6 +285,7 @@ export const textSizes = { min:14, default:18, max:24 };
 
 export interface StripProps extends DesktopSession {
   tabRows?: Row[];
+  fieldTitles?: ReadonlyMap<string,string>;
   app: AppInputs;
   window: WindowState;
   revision: number;
@@ -336,7 +297,7 @@ export interface StripProps extends DesktopSession {
   labels?: (props: {view: ViewContext; title: string}) => ComponentChildren;
 }
 const dragType = "application/x-vada-tab";
-export function DesktopTabs({ app, tabRows = app.rows, window: w, controls, windows, views, navigation, bridge, textSize, labels = renderLabelControls }: StripProps) {
+export function DesktopTabs({ app, tabRows = app.rows, fieldTitles, window: w, controls, windows, views, navigation, bridge, textSize, labels = renderLabelControls }: StripProps) {
   const groups = tabGroups(w);
   const ownsKeys = views.some(view => view.owner);
   useLayoutEffect(() => {
@@ -440,7 +401,7 @@ export function DesktopTabs({ app, tabRows = app.rows, window: w, controls, wind
     bar.current?.querySelector("input")?.focus();
     return () => document.removeEventListener("pointerdown", outside);
   }, [popup]);
-  const info = new Map(w.tabs.map(t => [t.id, describe(t,tabRows)]));
+  const info = new Map(w.tabs.map(t => [t.id, describe(t,tabRows,fieldTitles?.get(t.selectedPane))]));
   const names = new Map<string,Set<string>>();
   for (const {label,directory} of info.values()) {
     if (!names.has(label)) names.set(label,new Set());
@@ -475,7 +436,7 @@ export function DesktopTabs({ app, tabRows = app.rows, window: w, controls, wind
       }}>
       <button role="tab" aria-label={label + " — " + directory} aria-description={description || undefined} aria-selected={tab.id === w.selected}
         onClick={() => edit(win => { if (win.tabs.some(t => t.id === tab.id)) win.selected = tab.id; })}>
-        <span aria-hidden="true">{home ? <svg viewBox="0 0 20 20" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M2 11l3-7h10l3 7v5H2z M2 11h5l2 2h2l2-2h5"/></svg> : serviceRole ? serviceIcon(serviceRole) : pinned ? label.trim().split(/\s+/).map(word => word[0]).join("").slice(0,2).toUpperCase()
+        <span aria-hidden="true">{home ? <svg viewBox="0 0 20 20" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M3 3h14v14H3z M10 3v14 M3 10h14"/></svg> : serviceRole ? serviceIcon(serviceRole) : pinned ? label.trim().split(/\s+/).map(word => word[0]).join("").slice(0,2).toUpperCase()
           : tab.panes.length === 2 ? "◫" : mark ? <Ribbon mark={mark} /> : <Icon name="chat" />}</span>
         {!pinned && <span class="dt-lines"><b>{label}</b>{subtitle && <small dir="rtl"><bdi>{subtitle}</bdi></small>}</span>}
         {status && <i aria-hidden="true" />}
@@ -521,7 +482,7 @@ export function DesktopTabs({ app, tabRows = app.rows, window: w, controls, wind
   }}>
     <div class="dt-pins" role="tablist" aria-label="Pinned tabs">{groups.pinned.map(item)}</div>
     <div class="dt-flow" role="tablist" aria-label="Open tabs">{groups.open.map(item)}</div>
-    <button aria-label="New tab" title="New Inbox tab" onClick={() => {
+    <button aria-label="New tab" title="New Field tab" onClick={() => {
       open("");
       void controls.open({kind:"inbox"}, "here");
     }}><Icon name="plus" /></button>
@@ -574,7 +535,7 @@ export function DesktopTabs({ app, tabRows = app.rows, window: w, controls, wind
             current.selectedPane = right.id;
             current.divider = .5;
           })}>Split conversation</button>}
-        {view && labels({view, title: describe(menu, tabRows).title})}
+        {view && labels({view, title: info.get(menu.id)!.title})}
         {windows.filter(win => win.id !== w.id).map((win, i) =>
           <button key={win.id} onClick={() => { show(""); void controls.move(menu.id, win.id); }}>Move to other window {i+1}</button>)}
         <button onClick={() => { show(""); void controls.move(menu.id); }}>Move to new window</button>
@@ -598,7 +559,7 @@ export function DesktopTabs({ app, tabRows = app.rows, window: w, controls, wind
       <strong>{popup === "all" ? "Open tabs" : "Recently closed"}</strong>
       <input type="search" aria-label="Search tabs and projects" placeholder="Search tabs and projects" value={query} onInput={e => search(e.currentTarget.value)} />
       {choices.map(t => {
-        const {label,directory} = describe(t,tabRows);
+        const {label,directory} = describe(t,tabRows,fieldTitles?.get(t.selectedPane));
         const mark = drawing(t.accent);
         return matches(label+" "+directory) && <button key={t.id} onClick={() => edit(win => {
           if (popup === "recent") reopen(win,t.id);

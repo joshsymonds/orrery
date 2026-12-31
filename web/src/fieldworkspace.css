@@ -3,7 +3,7 @@
 
 #app .app[hidden], .field-workspace [hidden] { display: none !important; }
 .inbox .field-entry { width: 100%; justify-content: start; }
-.field-workspace {
+.field-workspace, .dt-field {
  color-scheme:light dark;
  --v-page:light-dark(#f7f5eb,#121419);
  --v-fg:light-dark(#15171d,#faf8ef);
@@ -27,6 +27,8 @@
   --vada-surface-page: var(--v-page); --vada-surface-raised: var(--v-raised); --vada-surface-well: var(--v-soft);
   --vada-role-ref: var(--v-accent); --vada-role-focus: var(--v-accent); --vada-role-bad: var(--v-one);
   --vada-state-working: var(--v-two); --vada-state-waiting: var(--v-four);
+}
+.field-workspace {
   position: fixed; inset: 0; height: 100dvh; background: var(--v-page); color: var(--v-fg);
   display: grid; grid-template: minmax(0,1fr) auto auto / minmax(0,1fr); font: 15px/1.4 var(--v-sans);
   overflow: hidden; isolation: isolate;

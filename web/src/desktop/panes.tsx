@@ -130,7 +130,7 @@ function ConnectedPane({ view, retained }: ContentProps) {
     };
   }, [bridge]);
 
-  const change: PaneProps["change"] = view.editHome ?? (edit => {
+  const change: PaneProps["change"] = edit => {
     pending.current = pending.current.then(async () => {
       for (;;) {
         const state = latest.current;
@@ -148,7 +148,7 @@ function ConnectedPane({ view, retained }: ContentProps) {
         if (reply.kind !== "conflict" || latest.current?.revision === state.revision) throw Error("Update refused");
       }
     }).catch(() => report("Could not save pane settings. Try again."));
-  });
+  };
   return <>
     {error && <div role="alert">{error}</div>}
     {renderSurface({ pane, tab, retained, alpha, change })}

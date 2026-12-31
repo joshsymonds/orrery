@@ -1,6 +1,6 @@
 import type { Client } from "@connectrpc/connect";
 import type { Tabs } from "../gen/vada/v1/tabs_pb";
-import { createContext } from "preact";
+import { createContext, type ComponentChildren } from "preact";
 import type { WriteOutcome } from "../accountswrite";
 import type { SendOutcome } from "../actions";
 import type { App } from "../app";
@@ -26,7 +26,7 @@ export interface ViewContext extends DesktopSession {
   tab: Tab;
   pane: Pane;
   owner: ComposerOwner | null;
-  editHome?: (edit: (tab: Tab) => Tab) => void;
+  renderField?: (browse: () => void) => ComponentChildren;
   sidebar?: boolean;
   toggleSidebar?: () => void;
   closePane?: () => void;
