@@ -115,8 +115,9 @@ name the Design, its generation and a distinct operation ID for each decision.
 with its history, to the other session.” If exactly one other owner conversation shares the verified
 original local checkout, it receives control and pending questions. If several qualify, the Director
 asks which chat you mean and leaves the Design unchanged. Name one by its unique title or session ID.
-Keep punctuation in the title. If a final mark or a word like “please” could point to two different
-chats, use the session ID to clarify.
+Keep punctuation in the title. If both “Chat Planning” and “Planning” exist, say “the chat named
+Chat Planning” to specify the full title. If spacing, punctuation or a word like “please” could
+point to two different chats, give the session ID in your next message.
 The previous chat loses inspection and control. Work, Review, history, holds and any pause survive.
 
 For [a conversational handoff](durable-execution.md#control-from-the-conversation), use `delivery_control`

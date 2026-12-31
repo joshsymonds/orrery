@@ -328,14 +328,14 @@ func TestHandoffTitlePunctuation(t *testing.T) {
 	t.Parallel()
 	for _, title := range []string{
 		"Release (QA)", "Release: QA", "Release, QA", "Release;QA", "Release... QA", "St. Louis", "Go! Team",
-		"Release Please", "Release!", "Named Team", "Hand It Off Now",
+		"Release Please", "Release!", "Named Team", "Hand It Off Now", "Chat Project Notes",
 	} {
 		for _, prefix := range []string{"named ", "called "} {
 			words := "Transfer Design list to the chat " + prefix + title + ", please."
 			address := handoffDestination(words, "list", controlSession)
-			name, other := handoffName(address)
-			if other || matchingAddress(name, nextChat, title) != title {
-				t.Errorf("destination %q became %q", title, name)
+			names, other := handoffNames(address)
+			if other || matchingAddress(names, nextChat, title) != title {
+				t.Errorf("destination %q became %q", title, names)
 			}
 		}
 	}

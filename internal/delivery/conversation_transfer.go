@@ -46,7 +46,7 @@ func (c *Controller) conversationTransfer(ctx context.Context, s *state, actor s
 // ambiguous owner words or replace an explicit target.
 func resolveHandoff(h *store.DeliveryHandoff, actor, address, request string) error {
 	var origin bool
-	name, other := handoffName(address)
+	names, other := handoffNames(address)
 	var matched string
 	for _, row := range h.Sessions {
 		if row.ID == actor {
@@ -55,9 +55,9 @@ func resolveHandoff(h *store.DeliveryHandoff, actor, address, request string) er
 				continue
 			}
 		}
-		match := name
+		match := "other"
 		if !other {
-			match = matchingAddress(name, row.ID, row.Title)
+			match = matchingAddress(names, row.ID, row.Title)
 		}
 		if protocol.DeliverySession(row.ID) || match == "" {
 			continue
@@ -74,9 +74,8 @@ func resolveHandoff(h *store.DeliveryHandoff, actor, address, request string) er
 	return nil
 }
 
-func matchingAddress(literal, id, title string) string {
-	beforeCourtesy := withoutCourtesy(literal)
-	name := withoutStop(beforeCourtesy)
+func matchingAddress(names []string, id, title string) string {
+	name := shortAddress(names[0])
 	if name == id {
 		return id
 	}
@@ -85,29 +84,39 @@ func matchingAddress(literal, id, title string) string {
 	if len(name) == sessionIDLength && strings.Trim(name, "0123456789abcdef") == "" {
 		return ""
 	}
-	// Check both readings of the final mark with and without a courtesy.
-	// Count each matching session only once.
-	title = strings.TrimSpace(title)
-	for _, form := range []string{literal, withoutStop(literal), beforeCourtesy, name} {
-		if strings.EqualFold(form, title) {
-			return title
+	// handoffText folds whitespace in the instruction. Compare titles
+	// the same way, but keep the original for the tool argument.
+	display := strings.Join(strings.Fields(title), " ")
+	for _, literal := range names {
+		beforeCourtesy := withoutCourtesy(literal)
+		for _, form := range []string{literal, withoutStop(literal), beforeCourtesy, withoutStop(beforeCourtesy)} {
+			if strings.EqualFold(form, display) {
+				return strings.TrimSpace(title)
+			}
 		}
 	}
 	return ""
 }
 
-func handoffName(address string) (string, bool) {
+func handoffNames(address string) ([]string, bool) {
 	switch shortAddress(address) {
 	case "the other session", "the other chat", "the other conversation", "the other one":
-		return "other", true
+		return nil, true
 	}
+	label := strings.TrimPrefix(strings.TrimPrefix(address, "the "), "other ")
 	for _, kind := range []string{"chat ", "session ", "conversation "} {
-		if name, ok := strings.CutPrefix(strings.TrimPrefix(strings.TrimPrefix(address, "the "), "other "), kind); ok {
-			if called, found := strings.CutPrefix(name, "called "); found {
-				return called, false
-			}
-			return strings.TrimPrefix(name, "named "), false
+		name, ok := strings.CutPrefix(label, kind)
+		if !ok {
+			continue
 		}
+		for _, prefix := range []string{"named ", "called "} {
+			if explicit, found := strings.CutPrefix(name, prefix); found {
+				return []string{explicit}, false
+			}
+		}
+		// Without an explicit delimiter, "Chat Planning" can be
+		// the whole title or a reference to a chat called Planning.
+		return []string{name, label, address}, false
 	}
-	return address, false
+	return []string{address}, false
 }

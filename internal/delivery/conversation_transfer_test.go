@@ -289,6 +289,16 @@ func TestConversationControlTransferChoice(t *testing.T) {
 		t.Fatal(err)
 	}
 	deny(f.route(t, "same-title", "Transfer Design example to Project Notes.", nextChat), connect.CodeInvalidArgument)
+	if err := f.db.RenameSession(ctx, thirdChat, "Chat Project Notes"); err != nil {
+		t.Fatal(err)
+	}
+	const prefixed = "Transfer Design example to Chat Project Notes."
+	deny(f.route(t, "prefix", prefixed, nextChat), connect.CodeInvalidArgument)
+	deny(f.route(t, "literal", prefixed, thirdChat), connect.CodeInvalidArgument)
+	if err := f.db.RenameSession(ctx, thirdChat, "Project  Notes"); err != nil {
+		t.Fatal(err)
+	}
+	deny(f.route(t, "spacing", "Transfer Design example to Project  Notes.", nextChat), connect.CodeInvalidArgument)
 	if err := f.db.RenameSession(ctx, thirdChat, "Project Notes!"); err != nil {
 		t.Fatal(err)
 	}
@@ -373,6 +383,10 @@ func TestConversationControlTransferCommit(t *testing.T) {
 	err = f.save(ctx, s)
 	if !errors.Is(err, store.ErrDeliveryConflict) || f.state(t).DirectorSession != controlSession {
 		t.Fatal("changed destination owner turn", err)
+	}
+	// A title cannot intercept a transfer explicitly addressed by session ID.
+	if err = f.db.RenameSession(ctx, nextChat, thirdChat); err != nil {
+		t.Fatal(err)
 	}
 	r = f.route(t, "exact", "Transfer Design example to session "+thirdChat+".", thirdChat)
 	if _, err := f.Control(ctx, r); err != nil || f.state(t).DirectorSession != thirdChat {
