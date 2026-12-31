@@ -45,11 +45,17 @@ export function fieldInventory(targets: Target[], rows: Row[], homes: ReadonlyMa
   // in a checkout that the current machine now maps to another repository.
   const location = (t: Target) => JSON.stringify([t.host,t.dir]);
   const current = new Map(targets.map(t => [location(t),checkout(t).id]));
+  const added = new Set<string>();
   const add = (home: Home) => {
     const project = projects.get(home.id) ?? {id:home.id, name:home.name, targets:[], chats:[]} as Project;
     if (home.repositoryId) project.repositoryId = home.repositoryId;
-    const mapped = current.get(location(home));
-    if (home.dir && home.host && (!mapped || mapped === home.id) && !project.targets.some(t => t.host === home.host && t.dir === home.dir)) project.targets.push(home);
+    const key = location(home);
+    const mapped = current.get(key);
+    const identity = JSON.stringify([home.id,key]);
+    if (home.dir && home.host && (!mapped || mapped === home.id) && !added.has(identity)) {
+      added.add(identity);
+      project.targets.push(home);
+    }
     projects.set(home.id, project);
     return project;
   };
@@ -78,9 +84,10 @@ export function fieldInventory(targets: Target[], rows: Row[], homes: ReadonlyMa
       continue;
     }
     const project = add(home);
-    if (live && live.id === home.id) add(live);
+    if (live && live !== home && live.id === home.id) add(live);
     if (row.archived) continue;
-    const unavailable = !session && !desktop ? "Live pane only. No durable session to reopen."
+    const unavailable = desktop && !session && row.unbound && !row.liveIdentity ? "No conversation is bound to this pane."
+      : !session && !desktop ? "Live pane only. No durable session to reopen."
       : duplicates.has("session:"+session) ? "Multiple rows for this session. Refresh to retry." : undefined;
     const choices: Entry[] = [];
     if (session && !unavailable) sessions.set(session, {row,home,choices});

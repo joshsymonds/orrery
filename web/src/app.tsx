@@ -225,6 +225,8 @@ interface AppProps {
   // alertsFailed is whether the latest read of the alert inbox failed, which the notice centre says.
   alertsFailed?: boolean;
   host?: HostStatusResponse | null;
+  onOwnerChange?: (status:HostStatusResponse) => void;
+  panesComplete?: boolean;
   onViewing?: (viewing: Viewing) => void;
   address?: Address;
   onWindow?: (label: string, shown: Address) => void;

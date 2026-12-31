@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Field, placeSession, type Square } from "../field";
 import { checkout, fieldInventory, type Home, type Project } from "../fieldprojects";
 import { liveHosts } from "../hostreach";
@@ -34,71 +34,91 @@ function useDiscovery(app: AppInputs, scope: string, needed: boolean) {
   const [attempt, retry] = useState(0);
   const refresh = () => retry(n => n+1);
   const reachable = JSON.stringify(liveHosts(app.host ?? null,app.now).sort());
+  const request = useRef<AbortController>();
+  const lookup = async () => {
+    request.current?.abort();
+    const controller = request.current = new AbortController();
+    const {signal} = controller;
+    try {
+      const next = await app.clients.host.status({includeFolders:true,includeCheckouts:true},{signal});
+      if (signal.aborted) return;
+      if (next.ownerScope !== app.host?.ownerScope) {
+        set(null);
+        app.onOwnerChange?.(next);
+        return;
+      }
+      set(next);
+      return next;
+    } catch {
+      if (!signal.aborted) set(null);
+    }
+  };
   useEffect(() => {
     if (!needed || !scope) return;
-    const controller = new AbortController();
-    const signal = controller.signal;
     set(undefined);
     window.addEventListener("online",refresh);
-    void app.clients.host.status({includeFolders:true,includeCheckouts:true},{signal}).then(
-      next => { if (!signal.aborted) set(next.ownerScope === app.host?.ownerScope ? next : null); },
-      () => { if (!signal.aborted) set(null); },
-    );
+    void lookup();
     return () => {
-      controller.abort();
+      request.current?.abort();
       window.removeEventListener("online",refresh);
     };
   }, [app.clients,scope,attempt,reachable,needed]);
-  return {status,refresh};
+  return {status,refresh,lookup};
 }
 
 export function useFields(app: AppInputs, scope: string, controls: Controls, workspace?:Workspace, win?: WindowState) {
   const panes = win?.tabs.flatMap(t => t.panes.filter(p => p.target.kind === "inbox")) ?? [];
-  const {status,refresh} = useDiscovery(app,scope,!!panes.length);
+  const {status,refresh,lookup} = useDiscovery(app,scope,!!panes.length);
   const [notice,notify] = useState("");
   const [,redraw] = useState(0);
-  const cache = useMemo(() => ({
-    locations:new Map<string,Location | undefined>(),
-    homes:new Map<string,Home>(), checked:new Set<string>(), claims:new Map<string,Square>(),
-  }), [scope]);
-  const {homes,checked,claims,locations} = cache;
   const update = () => redraw(n => n+1);
-  useEffect(() => {
-    function changed(event: StorageEvent) {
-      if (!event.key?.startsWith("vada.field.home.")) return;
-      for (const id of checked) if (event.key === homeKey(scope,id)) {
-        checked.delete(id);
-        homes.delete(id);
-        update();
-        break;
+  const locations = useMemo(() => new Map<string,Location | undefined>(),[scope]);
+  const [revision,invalidate] = useState(0);
+  const needed = panes.length > 0;
+  // A confirmed square is reserved even when its row is absent on the
+  // first poll. Inventory stored homes once, independently of the list.
+  const {homes,claims} = useMemo(() => {
+    const homes = new Map<string,Home>();
+    const claims = new Map<string,Square>();
+    const prefix = "vada.field.home.";
+    if (scope && needed) try {
+      const storage = window.localStorage;
+      for (let i = 0; i < storage.length; i++) {
+        const key = storage.key(i);
+        if (!key?.startsWith(prefix)) continue;
+        let parts;
+        try { parts = JSON.parse(key.slice(prefix.length)); } catch { continue; }
+        if (!Array.isArray(parts) || parts[0] !== scope || typeof parts[1] !== "string") continue;
+        const target = load<Home & {square?:Square}>(key);
+        if (!target || typeof target.host !== "string" || typeof target.repositoryId !== "string" ||
+            typeof target.dir !== "string" || !target.dir.startsWith("/")) continue;
+        homes.set(parts[1],checkout(target));
+        if (target.square) claims.set(parts[1],target.square);
       }
-    }
+    } catch { /* Leave listed conversations available if storage is disabled. */ }
+    return {homes,claims};
+  },[scope,needed,revision]);
+  useEffect(() => {
+    const changed = (event: StorageEvent) => {
+      if (!event.key || event.key.startsWith("vada.field.home.")) invalidate(n => n+1);
+    };
     window.addEventListener("storage",changed);
     return () => window.removeEventListener("storage",changed);
-  },[cache]);
-  // Read legacy homes once per identity, even across reordered polls.
-  if (scope && panes.length) for (const {archiveId:id} of app.rows) {
-    if (!id || checked.has(id)) continue;
-    checked.add(id);
-    const target = load<Home & {square?:Square}>(homeKey(scope,id));
-    if (!target || typeof target.host !== "string" || typeof target.repositoryId !== "string" ||
-        typeof target.dir !== "string" || !target.dir.startsWith("/")) continue;
-    homes.set(id,checkout(target));
-    if (target.square) claims.set(id,target.square);
-  }
+  },[]);
   function saveHome(id: string, home: Home, square?: Square) {
-    checked.add(id);
-    homes.set(id,home);
-    if (square) claims.set(id,square);
-    if (!save(homeKey(scope,id),{...home,square})) notify("Could not save the project on this device.");
-    update();
+    if (!save(homeKey(scope,id),{...home,square})) {
+      notify("Could not save the project on this device.");
+      return false;
+    }
+    invalidate(n => n+1);
+    return true;
   }
   useEffect(() => {
+    let active = true;
     for (const [id,square] of claims) {
-      const home = homes.get(id);
-      if (!home) continue;
-      claims.delete(id);
+      const home = homes.get(id)!;
       void placeSession(scope,home.id,{projectId:home.id,sessionId:id},square).then(result => {
+        if (!active) return;
         if (result === "unavailable") notify("Could not save the square. It will be retried on reload.");
         else {
           if (result === "occupied") notify("That square is taken. The conversation has an automatic position.");
@@ -106,13 +126,17 @@ export function useFields(app: AppInputs, scope: string, controls: Controls, wor
         }
       });
     }
-  });
+    return () => { active = false; };
+  },[claims]);
   const form = useDesktopStarts(app,scope,controls,workspace,saveHome);
   const drafts = [...form.starts.entries()];
-  const targets = status?.hosts.flatMap(host => host.checkouts.map(c =>
-    ({host:host.name,dir:c.dir,repositoryId:c.repositoryId}))) ?? [];
-  const {projects} = fieldInventory(targets,panes.length ? app.rows : [],homes,undefined,true);
-  const ordered = [...projects.values()].sort((a,b) => Number(!!b.chats.length)-Number(!!a.chats.length));
+  const {targets,projects,ordered} = useMemo(() => {
+    const targets = status?.hosts.flatMap(host => host.checkouts.map(c =>
+      ({host:host.name,dir:c.dir,repositoryId:c.repositoryId}))) ?? [];
+    const {projects} = fieldInventory(targets,needed ? app.rows : [],homes,undefined,true);
+    const ordered = [...projects.values()].sort((a,b) => Number(!!b.chats.length)-Number(!!a.chats.length));
+    return {targets,projects,ordered};
+  },[app.rows,homes,status,needed]);
   const selected = new Map<string,{project:Project; target?:Home}>();
   const titles = new Map<string,string>();
   const choose = (pane:string, project:Project, target = project.targets[0]) => {
@@ -156,13 +180,20 @@ export function useFields(app: AppInputs, scope: string, controls: Controls, wor
       form.start(target,square);
     };
     const index = project.targets.findIndex(t => t.host === target?.host && t.dir === target.dir);
-    const open = (role:"shipper"|"scheduler") => {
+    const open = async (role:"shipper"|"scheduler") => {
       if (role === "shipper" && changed) return reselect();
       const rows = app.rows.filter(row => row.serviceRole === role && !row.archived &&
         (role === "scheduler" || (!!project.repositoryId && row.repositoryId === project.repositoryId)));
       const name = role === "shipper" ? "Shipper" : "Scheduler";
       if (!rows.length) return notify("No "+name+" is listed for this "+(role === "shipper" ? "repository." : "fleet."));
       if (rows.length !== 1) return notify("Multiple "+name+" conversations are listed. Refresh to check the binding.");
+      if (role === "shipper" && target && targets.some(t => t.host === target.host && t.dir === target.dir)) {
+        const fresh = await lookup();
+        if (!fresh || location !== locations.get(pane)) return;
+        const bindings = fresh.hosts.filter(h => h.name === target.host)
+          .flatMap(h => h.checkouts.filter(c => c.dir === target.dir));
+        if (!bindings.length || bindings.some(c => c.repositoryId !== project.repositoryId)) return reselect();
+      }
       notify("");
       view.openConversation!(rows[0]);
     };

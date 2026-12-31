@@ -329,9 +329,11 @@ test("A changed checkout cannot silently route a new question to the old Shipper
   app.clients.host.status = () => new Promise(resolve => { finish = resolve; });
   await draw();
   await act(async () => {
-    finish(create(HostStatusResponseSchema,{ownerScope:"owner",hosts:[
+    const current = create(HostStatusResponseSchema,{ownerScope:"owner",hosts:[
       {name:"local",reachable:true,checkouts:[{dir:"/a/code",repositoryId:"b"}]},
-    ]}));
+    ]});
+    app.clients.host.status = async () => current;
+    finish(current);
     await turn();
   });
   await click("[data-role=shipper]");
