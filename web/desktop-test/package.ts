@@ -1,3 +1,4 @@
+import { fieldRoles } from "./roles";
 import { chooseProject } from "./tabs";
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
@@ -11,7 +12,7 @@ import type { Scenario } from "./api";
 const assertions = [
   "clean flake build", "private installation", "desktop entry launch", "authorized device",
   "foreign link refused", "foreign frame refused", "denied workspace hidden", "reconnected",
-  "browser layout", "browser access", "rollback", "browser handoff", "workspace images",
+  "browser layout", "browser access", "rollback", "browser handoff", "workspace images", "Field services",
 ] as const;
 
 // Exercise the server's device guard independently of the UI's error display.
@@ -185,6 +186,10 @@ const scenario: Scenario = {
     await service.authorize(other!, true);
     assert("browser access", !!other && other !== device && before === 200 &&
       [401, 403].includes(denied) && await access(ordinary) === 200);
+
+    await page.getByRole("button",{name:"New tab",exact:true}).click();
+    await fieldRoles(page,service);
+    assert("Field services",true);
 
     // Exercise generation changes only on a private disposable installation.
     const dir = mkdtempSync(join(tmpdir(), "rollback-"));

@@ -1,10 +1,12 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useMemo, useState } from "preact/hooks";
 import { Field, placeSession, type Square } from "../field";
 import { checkout, fieldInventory, type Home, type Project } from "../fieldprojects";
 import { liveHosts } from "../hostreach";
 import type { HostStatusResponse } from "../gen/vada/v1/vada_pb";
 import type { AppInputs, ViewContext } from "./context";
-import type { WindowState } from "./contracts";
+import type { WindowState, Workspace } from "./contracts";
+import type { Controls } from "./tabs";
+import { useDesktopStarts } from "./fieldstarts";
 import { showBackground } from "./appearance";
 
 function load<T>(key: string): T | undefined {
@@ -46,7 +48,7 @@ function useDiscovery(app: AppInputs, scope: string, needed: boolean) {
   return {status,refresh};
 }
 
-export function useFields(app: AppInputs, scope: string, win?: WindowState) {
+export function useFields(app: AppInputs, scope: string, controls: Controls, workspace?:Workspace, win?: WindowState) {
   const panes = win?.tabs.flatMap(t => t.panes.filter(p => p.target.kind === "inbox")) ?? [];
   const {status,refresh} = useDiscovery(app,scope,!!panes.length);
   const [notice,notify] = useState("");
@@ -101,10 +103,12 @@ export function useFields(app: AppInputs, scope: string, win?: WindowState) {
       });
     }
   });
+  const form = useDesktopStarts(app,scope,controls,workspace,saveHome);
+  const drafts = [...form.starts.entries()];
   const targets = status?.hosts.flatMap(host => host.checkouts.map(c =>
     ({host:host.name,dir:c.dir,repositoryId:c.repositoryId}))) ?? [];
   const {projects} = fieldInventory(targets,panes.length ? app.rows : [],homes,undefined,true);
-  const ordered = [...projects.values()];
+  const ordered = [...projects.values()].sort((a,b) => Number(!!b.chats.length)-Number(!!a.chats.length));
   const selected = new Map<string,{project:Project; target?:Home}>();
   const titles = new Map<string,string>();
   const choose = (pane:string, project:Project, target = project.targets[0]) => {
@@ -132,7 +136,16 @@ export function useFields(app: AppInputs, scope: string, win?: WindowState) {
   for (const id of locations.keys()) if (!selected.has(id)) locations.delete(id);
   function render(view:ViewContext,browse:()=>void) {
     const pane = view.pane.id;
-    const {project,target} = selected.get(pane)!;
+    const current = selected.get(pane)!;
+    const {target} = current;
+    const active = !!view.owner;
+    const pick = active ? form.pick : undefined;
+    const project = (pick && projects.get(pick.project)) || current.project;
+    const overlay = active && form.overlay;
+    const start = (square?:Square) => {
+      if (!scope || !app.host) return notify("Waiting for host status before starting.");
+      form.start(target,square);
+    };
     const index = project.targets.findIndex(t => t.host === target?.host && t.dir === target.dir);
     const open = (role:"shipper"|"scheduler") => {
       const rows = app.rows.filter(row => row.serviceRole === role && !row.archived &&
@@ -144,11 +157,17 @@ export function useFields(app: AppInputs, scope: string, win?: WindowState) {
       view.openConversation!(rows[0]);
     };
     return <div class="dt-field">
-      <div class="dt-tools">
+      <div class="dt-tools" inert={!!overlay || !!pick}>
+        <button class="dt-new" onClick={() => start()}>New</button>
         <button onClick={browse}>Conversations</button>
         <button data-role="shipper" onClick={() => open("shipper")}>Shipper</button>
         <button data-role="scheduler" onClick={() => open("scheduler")}>Scheduler</button>
         <button onClick={() => showBackground(pane)}>Background</button>
+        {drafts.length > 0 && <select aria-label="Unsent starts" value=""
+          onChange={event => form.resume(event.currentTarget.value)}>
+          <option value="" disabled>Drafts ({drafts.length})</option>
+          {drafts.map(([key,d]) => <option value={key}>{d.name} · {d.prompt || "New conversation"}</option>)}
+        </select>}
         {(project.targets.length > 1 || (target && index < 0)) &&
           <select aria-label="Active checkout" value={index}
             onChange={event => choose(pane,project,project.targets[Number(event.currentTarget.value)])}>
@@ -162,15 +181,16 @@ export function useFields(app: AppInputs, scope: string, win?: WindowState) {
       </div>}
       <div class="dt-board">
         <Field scope={scope} project={project} projects={ordered} chats={project.chats}
-          desktop={{active:!!view.owner,cameraKey:locationKey(scope,pane)}}
+          desktop={{active,cameraKey:locationKey(scope,pane)}} inert={!!overlay} pick={pick}
           onProject={id => { notify(""); choose(pane,projects.get(id)!); }}
           onOpen={chat => {
             const entry = project.chats.find(c => c.id === chat.id);
             if (entry?.row && !entry.unavailable) view.openConversation!(entry.row);
           }}
-          onNew={() => {}} />
+          onNew={start} />
       </div>
+      {overlay}
     </div>;
   }
-  return {render,titles,saveHome};
+  return {render,titles};
 }

@@ -344,7 +344,7 @@ export function Dock(props: {
   function confirm(id: string, delivered: boolean) {
     if (!mounted.current || retryable.current?.promptId !== id) return;
     forgetRetry();
-    if (!delivered) field?.onDelivery({ phase: "failed", promptId: id });
+    if (!delivered) desktop?.onDelivery({ phase: "failed", promptId: id });
     setError("");
     setNote("");
     if (delivered) setText("");
@@ -378,7 +378,17 @@ export function Dock(props: {
   useLayoutEffect(() => {
     if (!session) return;
     const restore = async () => {
-      for (const say of session.says.list(session.id, desktop?.pane.id ?? "")) {
+      const says = session.says.list(session.id, desktop?.pane.id ?? "");
+      const pending = desktop && "draftPendingId" in desktop.pane && desktop.pane.draftPendingId;
+      if (pending && draft.current && !says.some(say => say.id === pending)) {
+        retryable.current = {text:draft.current,promptId:pending};
+        if (held(pending)) confirm(pending,true);
+        else {
+          setNote(dockLines.sendUnknown);
+          watchRetry(pending);
+        }
+      }
+      for (const say of says) {
         const reference = props.visiblePrompt ? say.observedPromptId ?? "" : undefined;
         if (say.accepted) {
           if (held(say.id)) {

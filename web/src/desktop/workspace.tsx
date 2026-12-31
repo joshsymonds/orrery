@@ -1,6 +1,7 @@
 import { strip, syncTabs } from "./sync";
 import type { ComponentChildren } from "preact";
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useRecovery } from "./recovery";
 import { useFields } from "./home";
 import { App } from "../app";
 import { useStartedSessions } from "../started";
@@ -103,6 +104,7 @@ export function DesktopWorkspace({app,session}: {app: AppInputs; session: Sessio
   if (app.host) lastOwner.current = app.host.ownerScope;
   const owner = lastOwner.current;
   const scope = owner ? JSON.stringify([owner,session.bridge.scope.profile]) : "";
+  if (!scope && session.tabs) return <div role="status">Checking workspace account…</div>;
   return <WorkspaceWindow key={scope} source={app} session={session} scope={scope} />;
 }
 
@@ -117,7 +119,7 @@ function WorkspaceWindow({source,session,scope}: {source:AppInputs; session:Sess
   const draw = (next: Workspace) => {
     latest.current = next;
     setLayout(JSON.stringify(next.windows, (key, value) =>
-      key === "draft" || key === "draftPromptId" || key === "anchor" ? undefined : value));
+      key === "draft" || key === "draftPromptId" || key === "draftPendingId" || key === "anchor" ? undefined : value));
   };
   const snapshot = latest.current;
   const textSize = useTextSize();
@@ -155,6 +157,7 @@ function WorkspaceWindow({source,session,scope}: {source:AppInputs; session:Sess
       stop();
     };
   }, [controls]);
+  const recovered = useRecovery(scope,snapshot,controls);
   const saved = snapshot?.windows.find(win => win.id === bridge.scope.window);
   const sync = useRef<ReturnType<typeof syncTabs>>();
   useLayoutEffect(() => {
@@ -177,9 +180,9 @@ function WorkspaceWindow({source,session,scope}: {source:AppInputs; session:Sess
       win.selected = home.id;
     });
   },[empty,controls]);
-  const fields = useFields(app,scope,w);
+  const fields = useFields(app,scope,controls,snapshot,w);
   const openTab = useMemo(() => (row: Row, where: "background" | "window") =>
-    void controls.open(rowTarget(row),where), [controls]);
+    void controls.open(rowTarget(row),where,{app}), [controls,app.rows]);
   const selected = w?.tabs.find(t => t.id === w.selected);
   // Tab order is independent of which tab the owner was just reading.
   const visits = useRef<string[]>([]);
@@ -224,7 +227,7 @@ function WorkspaceWindow({source,session,scope}: {source:AppInputs; session:Sess
   const key = active && selected ? selected.id + "/" + selected.selectedPane : "";
   if (selection.current.key !== key) selection.current = {key, number:selection.current.number+1};
   const warning = error && <button role="alert" onClick={() => report("")}>{error}</button>;
-  if (!saved || !w || !snapshot) return <div>{warning || "Opening workspace…"}</div>;
+  if ((scope && !recovered) || !w || !snapshot) return <div>{warning || "Opening workspace…"}</div>;
   // Pane callbacks can keep this render's views alive across tab switches.
   // A mounted VNode points back into the whole workspace tree. Pass it only
   // to the renderer so an idle pane cannot pin every sibling's old DOM.
@@ -247,7 +250,7 @@ function WorkspaceWindow({source,session,scope}: {source:AppInputs; session:Sess
       const row = result.availability === "ready" ? result.row : undefined;
       const stack = history.current.get(pane.id) ?? {entries:[{address:addressOf(row),target:pane.target}],index:0};
       if (row || pane.target.kind === "inbox") history.current.set(pane.id,stack);
-      const select = (target: Target) => void controls.open(target,"select");
+      const select = (target: Target) => void controls.open(target,"select",{app});
       const navigate = (target: Target) => {
         report(message => message === unavailable ? "" : message);
         if (pane.target.kind === "inbox" && target.kind !== "inbox") {
@@ -348,6 +351,9 @@ function WorkspaceWindow({source,session,scope}: {source:AppInputs; session:Sess
         onRename: (...args) => session.onRename?.(...args),
         onDelivery: (event, sent, observed) => {
           session.onDelivery?.(event);
+          if (event.phase === "failed") update(p => {
+            if (p.draftPendingId === event.promptId) delete p.draftPendingId;
+          });
           if (event.phase === "accepted") update(p => {
             if (p.draft === sent && p.draftPromptId === observed) setPaneDraft(p, "");
           });

@@ -78,7 +78,7 @@ function repository(start: FieldStart) {
 
 export function useDesktopStarts(app: AppInputs, scope: string, controls: Controls, workspace: Workspace | undefined,
   saveHome: (session:string, home:Home, square?:Square) => void) {
-  const bridge = window.vadaDesktop?.scope;
+  const bridge = controls.scope;
   const owner = app.host?.ownerScope;
   const local = owner && bridge && scope === JSON.stringify([owner,bridge.profile])
     ? JSON.stringify([scope,bridge.window]) : "";

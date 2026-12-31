@@ -10,6 +10,7 @@ import { appId, durableSession, rowTarget, setPaneDraft, validEvent, version, ty
 import { assignmentOrder, drawing, Ribbon } from "./ribbons";
 import { defaultBackground, paneTint, saveTint, showBackground } from "./appearance";
 import { overlayOpen } from "./focus";
+import { bindLivePane, restoreConversation } from "./restore";
 import { copySuffix, renderLabelControls, sourceTitle } from "./labels";
 
 export const tabActions = createContext<((row: Row, where: "background" | "window") => void) | null>(null);
@@ -31,10 +32,11 @@ function keyOf(target: Target) {
 
 // The row color and the click destination must agree, including when a
 // conversation has several copies or occupies the other side of a split.
-export function openConversationTab(w: WindowState, target: Target) {
+export function openConversationTab(w: WindowState, target: Target, app?:AppInputs) {
   if (target.kind !== "session" && target.kind !== "pane") return;
   const key = keyOf(target);
-  const match = (pane: Pane) => keyOf(pane.target) === key;
+  const match = (pane: Pane) => keyOf(pane.target) === key && (durableSession(target) ||
+    (app && restoreConversation(pane,app).availability === "ready"));
   const tab = w.tabs.find(t => t.id === w.selected && t.panes.some(match)) ??
     w.tabs.find(t => t.panes.some(match));
   if (!tab) return;
@@ -221,18 +223,18 @@ export function connectTabs(bridge: DesktopBridge, draw: (state: Workspace) => v
         unsubscribe();
       };
     },
-    save, flush,
+    scope: bridge.scope, save, flush,
     edit: (edit: Edit) => enqueue(() => update(edit)),
     title: (title: string) => enqueue(async () => { await send({ kind: "title", title }); }),
     newWindow: () => enqueue(async () => { await createWindow(); }),
     move: (tab: string, destination?: string) => enqueue(() => transfer(tab, destination)),
     open: (target: Target, where: "background" | "window" | "here" | "select",
-      options: {original?: Tab} = {}) => enqueue(async () => {
+      options: {original?: Tab; app?: AppInputs} = {}) => enqueue(async () => {
       let id = "";
       await update((w, snapshot) => {
         const all = snapshot.windows.flatMap(win => [...win.tabs, ...win.recent]);
         if (where === "select") {
-          const existing = openConversationTab(w, target);
+          const existing = openConversationTab(w, target, options.app);
           if (existing) {
             w.selected = existing.tab.id;
             existing.tab.selectedPane = existing.pane.id;
@@ -240,11 +242,18 @@ export function connectTabs(bridge: DesktopBridge, draw: (state: Workspace) => v
           }
         }
         const tab = newTab(target, all, options.original, w.tabs);
+        if (target.kind === "pane" && !target.session && options.app) {
+          const row = resolveRow(target,options.app.rows);
+          if (!row || !bindLivePane(selectedPane(tab),row,options.app)) {
+            report("Live pane unavailable. Refresh the conversation list.");
+            return;
+          }
+        }
         w.tabs.push(tab);
         id = tab.id;
         if (where === "here" || where === "select" || !w.selected) w.selected = id;
       });
-      if (where === "window") await transfer(id);
+      if (where === "window" && id) await transfer(id);
     }),
   };
 }
@@ -547,7 +556,7 @@ export function DesktopTabs({ app, tabRows = app.rows, fieldTitles, window: w, c
       <strong>{waiting.length ? "Waiting for you" : "Nothing waiting for you"}</strong>
       {waiting.map(row => <button key={row.key} onClick={() => {
         show("");
-        void controls.open(rowTarget(row), "select");
+        void controls.open(rowTarget(row), "select",{app});
       }}>
         <span>{row.label || row.project || row.host}</span>
         <small>{[row.label && (row.project || row.host),

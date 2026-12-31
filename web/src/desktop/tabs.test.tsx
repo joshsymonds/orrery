@@ -764,7 +764,7 @@ test("Service conversations retain Inbox, project status and ordered fleet polic
   const inbox = () => root.querySelector(".dt-view:not([hidden]) .inbox-rows")!;
   await draw("");
   await act(flushBridge);
-  await nav.control(".dt-tools button:first-child");
+  await nav.control(".dt-tools button:nth-child(2)");
   assert.match(inbox().firstElementChild!.textContent!, /Fleet · 2 hosts/);
   assert.ok(inbox().querySelector(".service-hosts") === null);
   await draw("Available");
@@ -888,7 +888,7 @@ test("Opening the Shipper from a project leaves the Inbox on its list", async t 
     await flushBridge();
   });
   await draw("Idle");
-  await click(".dt-tools button:first-child");
+  await click(".dt-tools button:nth-child(2)");
   await click("button.proj");
   const role = () => root.querySelector('.pconvs [data-key="session:ship"]')!;
   assert.match(role().textContent!, /Idle/);
