@@ -146,12 +146,18 @@ export function useFields(app: AppInputs, scope: string, controls: Controls, wor
     const pick = active ? form.pick : undefined;
     const project = (pick && projects.get(pick.project)) || current.project;
     const overlay = active && form.overlay;
+    const location = locations.get(pane);
+    const changed = (location && location.project !== current.project.id) ||
+      (target && targets.some(t => t.host === target.host && t.dir === target.dir && t.repositoryId !== target.repositoryId));
+    const reselect = () => notify("The checkout changed. Choose the current project or checkout before starting or opening Shipper.");
     const start = (square?:Square) => {
+      if (changed && target) return reselect();
       if (!scope || !app.host) return notify("Waiting for host status before starting.");
       form.start(target,square);
     };
     const index = project.targets.findIndex(t => t.host === target?.host && t.dir === target.dir);
     const open = (role:"shipper"|"scheduler") => {
+      if (role === "shipper" && changed) return reselect();
       const rows = app.rows.filter(row => row.serviceRole === role && !row.archived &&
         (role === "scheduler" || (!!project.repositoryId && row.repositoryId === project.repositoryId)));
       const name = role === "shipper" ? "Shipper" : "Scheduler";
