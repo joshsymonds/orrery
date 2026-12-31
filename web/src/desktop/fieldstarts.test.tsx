@@ -5,7 +5,8 @@ import { createRouterTransport } from "@connectrpc/connect";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { createClients } from "../client";
-import { checkout } from "../fieldprojects";
+import { placeSession } from "../field/places";
+import { checkout, type Home } from "../fieldprojects";
 import { Control, Host, HostStatusResponseSchema, type StartRequest } from "../gen/vada/v1/vada_pb";
 import { startedSession } from "../started";
 import { installTestDom, removeTestDom } from "../testdom";
@@ -18,9 +19,10 @@ import { connectTabs, newTab } from "./tabs";
 const scope = JSON.stringify(["owner","fixture"]);
 const local = JSON.stringify([scope,"left"]);
 const home = checkout({host:"dock",dir:"/work",repositoryId:"repo"});
-const square = {x:3,y:-2};
+const square = {x:60,y:30};
+type SavedHome = [string,Home,(typeof square)?];
 
-async function setup(t: TestContext) {
+async function setup(t: TestContext, report: (message:string) => void = assert.fail) {
   const dom = installTestDom();
   const root = document.createElement("div");
   document.body.append(root);
@@ -40,10 +42,10 @@ async function setup(t: TestContext) {
   }));
   const host = create(HostStatusResponseSchema,{ownerScope:"owner",hosts:[{name:"dock",reachable:true}]});
   const app = {clients,host,now:1,rows:[startedSession("other",1)]};
-  const homes: unknown[][] = [];
+  const homes: SavedHome[] = [];
   let snapshot: Workspace | undefined;
   let ui: ReturnType<typeof useDesktopStarts>;
-  const controls = connectTabs(bridge,next => { snapshot = next; draw(); },assert.fail,()=>{});
+  const controls = connectTabs(bridge,next => { snapshot = next; draw(); },report,()=>{});
   const opened: string[] = [];
   let hold = false;
   let writable = true;
@@ -63,7 +65,7 @@ async function setup(t: TestContext) {
   await act(async () => { await controls.flush(); });
   const wait = (check: () => boolean) => until(t.signal,check,"starter update",{step:()=>act(turn)});
   const publish = () => act(() => emit({...event,kind:"snapshot",state:structuredClone(state)}));
-  return {publish,get ui(){ return ui; },root,app,calls,homes,opened,state,reload,draw,wait,
+  return {publish,bridge,event,get ui(){ return ui; },root,app,calls,homes,opened,state,reload,draw,wait,
     writable(value:boolean){ writable = value; },
     hold(value:boolean){ hold = value; }, reply(id:string){ reply(id); }};
 }
@@ -98,6 +100,12 @@ test("New accepts a typed checkout and recovers confirmation before native save 
   assert.equal([...f.ui.starts.entries()].length,0);
 });
 
+async function checkPlacement([sessionId,target,position]: SavedHome) {
+  assert.ok(position);
+  // The test DOM lacks IndexedDB. A mismatch would reject the handoff before opening it.
+  assert.notEqual(await placeSession(scope,home.id,{projectId:target.id,sessionId},position),"mismatch");
+}
+
 test("Listing wins over late reply, keeps edits and places the submitted square", async t => {
   const f = await setup(t);
   act(() => f.ui.start(home));
@@ -113,6 +121,7 @@ test("Listing wins over late reply, keeps edits and places the submitted square"
   f.app.rows = [startedSession(id,1)];
   await act(async () => { f.draw(); await turn(); });
   assert.deepEqual(f.homes,[[id,home,square]]);
+  await checkPlacement(f.homes[0]);
   assert.deepEqual(f.opened,[id]);
   assert.equal(f.ui.starts.get(key)?.pending,undefined);
   await act(async () => { f.reply(id); await turn(); });
@@ -181,6 +190,7 @@ test("A pre-upgrade pending id reconciles without resending and preserves later 
   await f.reload();
   assert.equal(f.calls.length,0);
   assert.deepEqual(f.homes,[[id,home,square]]);
+  await checkPlacement(f.homes[0]);
   assert.deepEqual(f.opened,[id]);
   assert.equal(f.ui.starts.get("old")?.prompt,"edited");
   assert.equal(f.ui.starts.get("old")?.pending,undefined);
@@ -212,17 +222,25 @@ async function submitPlaced(f: Awaited<ReturnType<typeof setup>>) {
 }
 
 test("A failed native open can recover on a fresh snapshot without reloading", async t => {
-  const f = await setup(t);
+  const failures: string[] = [];
+  const f = await setup(t,message => failures.push(message));
   const {id} = await submitPlaced(f);
-  f.hold(true);
+  const invoke = f.bridge.invoke;
+  f.bridge.invoke = async command => {
+    if (command.kind !== "update") return invoke(command);
+    f.bridge.invoke = invoke;
+    return {...f.event,request:command.request,kind:"refused"};
+  };
   f.reply(id);
-  await f.wait(() => !!f.opened.length);
+  await f.wait(() => !!failures.length);
+  assert.deepEqual(f.opened,[id]);
   await act(turn);
-  f.hold(false);
   f.state.revision++;
   f.publish();
   await act(turn);
   assert.deepEqual(f.opened,[id,id]);
+  assert.equal(failures.length,1);
+  assert.ok(f.state.windows[0].tabs.some(tab => durableSession(tab.panes[0].target) === id));
   await f.reload();
   assert.deepEqual(f.opened,[id,id]);
 });
@@ -242,6 +260,23 @@ test("A failed home write preserves the submitted square and later edits through
   assert.deepEqual(f.opened,[id]);
   assert.equal(f.ui.starts.get(key)?.prompt,"later");
   assert.equal(f.ui.starts.get(key)?.pending,undefined);
+  assert.equal(f.calls.length,1);
+});
+
+test("A listed unedited start retains its square when saving home fails before the reply", async t => {
+  const f = await setup(t);
+  const {id,key} = await submitPlaced(f);
+  f.writable(false);
+  f.app.rows = [startedSession(id,1)];
+  act(f.draw);
+  assert.deepEqual(f.homes,[[id,home,square]]);
+  assert.equal(f.ui.starts.get(key)?.pending?.id,id);
+  f.writable(true);
+  await f.reload();
+  await act(turn);
+  assert.deepEqual(f.homes,[[id,home,square],[id,home,square]]);
+  await checkPlacement(f.homes[1]);
+  assert.equal(f.ui.starts.get(key),undefined);
   assert.equal(f.calls.length,1);
 });
 
@@ -273,6 +308,13 @@ test("Closing untouched New forms leaves no unsent starts, while an edited draft
   function close() {
     act(() => f.root.querySelector<HTMLButtonElement>('[aria-label="Close"]')!.click());
   }
+  for (let i = 0; i < 100; i++) {
+    act(() => f.ui.start(home));
+    act(() => { f.root.querySelector('[role="dialog"]')!.dispatchEvent(
+      new KeyboardEvent("keydown",{key:"Escape",bubbles:true})); });
+  }
+  await f.reload();
+  assert.equal([...f.ui.starts.entries()].length,0);
   for (const target of [home,undefined,home]) {
     act(() => f.ui.start(target));
     close();
@@ -314,6 +356,7 @@ test("A square chosen before a checkout is known follows the first resolved proj
   f.reply(id);
   await f.wait(() => !!f.homes.length);
   assert.deepEqual(f.homes,[[id,home,square]]);
+  await checkPlacement(f.homes[0]);
 });
 
 test("A fresh listing retries a failed reader open when the workspace has not changed", async t => {
