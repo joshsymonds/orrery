@@ -11,6 +11,7 @@ import { renderClient } from "../fieldworkspace";
 import { fixture } from "./fixture";
 import { renderWorkspace } from "./workspace";
 import { newTab } from "./tabs";
+import { assignmentOrder } from "./ribbons";
 import { strip } from "./sync";
 import { rowTarget } from "./contracts";
 
@@ -73,6 +74,7 @@ test("Empty Electron home persists a private Field and opens the native reader b
   await click(".fp-node");
   assert.ok(visible(".reader"));
   assert.deepEqual(win().tabs.map(tab => tab.panes[0].target),[{kind:"inbox"},rowTarget(app.rows[0])]);
+  assert.equal(win().tabs[1].accent,assignmentOrder[0]);
   await click("[data-home] [role=tab]");
   assert.equal(win().selected,initial);
   assert.equal(views.at(-1),undefined);
