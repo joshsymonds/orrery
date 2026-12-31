@@ -16,10 +16,8 @@ test("Explicit duplicate and window transfer carry live identity only while veri
   const target = rowTarget(row);
   source.app.rows=dest.app.rows=[row];
   const initial = newTab(target,[]);
-  initial.panes[0].anchor={entry:"scroll",offset:15};
   const pane = initial.panes[0];
-  const originalAnchor = pane.anchor;
-  pane.anchor=null;
+  const originalAnchor = {entry:"scroll",offset:15};
   assert.ok(bindLivePane(pane,row,source.app));
   pane.anchor=originalAnchor;
   pane.draft="source only";
