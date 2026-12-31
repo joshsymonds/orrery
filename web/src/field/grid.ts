@@ -93,3 +93,63 @@ function markerIndex(points: Marker[], used: Set<string>) {
   const occupied = (p: Square) => used.has(p.x + "," + p.y);
   return { entries, visible, occupied };
 }
+
+// Grow in rectangular rings, starting with a central column on narrow panes.
+// Leave room for a two-line label to the right of each seal.
+const columnWidth = 11 * pitch;
+const rowHeight = 4 * pitch;
+const inset = 3 * pitch;
+function* slots(): Generator<Square, never> {
+  yield { x: -inset, y: 0 };
+  for (let ring = 1; ; ring++) {
+    for (let row = ring * 2 - 1; row <= ring * 2; row++) {
+      for (let col = 1 - ring; col < ring; col++) {
+        const x = col * columnWidth - inset;
+        yield { x, y: -row * rowHeight };
+        yield { x, y: row * rowHeight };
+      }
+    }
+    for (let row = -ring * 2; row <= ring * 2; row++) {
+      const y = row * rowHeight;
+      yield { x: ring * columnWidth - inset, y };
+      yield { x: -ring * columnWidth - inset, y };
+    }
+  }
+}
+
+// Automatic slots are derived, never claimed. Both windows can see a new
+// session before the user's square commits. Always give the receipt priority.
+export function desktopMarkers(chats: readonly FieldChat[], places: ReadonlyMap<string, Square>) {
+  const used = new Set<string>();
+  const blocked = new Set<string>();
+  for (const { x, y } of places.values()) {
+    used.add(x + "," + y);
+    // Exclude nearby slots too, so an automatic label won't cover a saved seal.
+    const col = (x + inset) / columnWidth;
+    const row = y / rowHeight;
+    for (const i of [Math.floor(col), Math.ceil(col)]) {
+      for (const j of [Math.floor(row), Math.ceil(row)]) {
+        blocked.add((i * columnWidth - inset) + "," + j * rowHeight);
+      }
+    }
+  }
+  const result: Marker[] = [];
+  const shown = new Set<string>();
+  const free = slots();
+  let contact = 0;
+  const active = chats.filter(c => c.id && !c.archived && !c.unavailable);
+  active.sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+  for (const chat of active) {
+    const session = chat.sessionId;
+    let square = session && !shown.has(session) ? places.get(session) : undefined;
+    if (session && square) shown.add(session);
+    if (!square) {
+      do {
+        square = free.next().value;
+      } while (blocked.has(square.x + "," + square.y));
+      used.add(square.x + "," + square.y);
+    }
+    result.push({ chat, square, badge: chat.director ? contact++ : undefined });
+  }
+  return markerIndex(result, used);
+}

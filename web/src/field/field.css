@@ -117,3 +117,10 @@
     inset: auto 0 1px; max-height: calc(100% - 6px); width: 100%; border-radius: 16px 16px 0 0;
   }
 }
+
+.fp-board[data-desktop] { background: transparent; }
+.fp-board[data-desktop] .fp-right { grid-column: 2; }
+.fp-board[data-desktop] .fp-panel input {
+  margin: 10px; padding: 8px; border: 1px solid var(--v-line); border-radius: 6px;
+  color: var(--v-fg); background: var(--v-page); font: inherit;
+}

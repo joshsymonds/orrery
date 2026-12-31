@@ -201,6 +201,73 @@ try {
   await far.waitFor();
   assert.deepEqual(await far.evaluate(position), ["9000px", "3000px"]);
   assert.equal(await far.evaluate(node => document.activeElement === node), true);
+  // Listing can precede the start receipt in both native Fields. Only the
+  // receipt writes a position. Polling and activity cost no storage reads.
+  await resize(1000, 800);
+  for (const [i, page] of pages.entries()) {
+    await page.setViewportSize({ width: 1000, height: 800 });
+    await page.evaluate(i => {
+      window.inventory = Array.from({ length: 100 }, (_, n) => ({
+        id: String(n).padStart(3, "0"), sessionId: "id" + n, title: "Conversation " + n, preview: "",
+      }));
+      window.board = (active = true) => window.show({
+        scope: "desktop", desktop: { cameraKey: "pane" + i, active }, chats: window.inventory.slice(),
+      });
+      window.board();
+    }, i);
+    await page.locator('.fp-board[data-desktop] .fp-node[data-title="Conversation 0"]').waitFor();
+    await page.waitForFunction(() => !window.saved.length);
+  }
+  const picked = { x: 60, y: 30 };
+  assert.equal(await one.evaluate(p => window.claim("id0", p, "desktop"), picked), "placed");
+  for (const page of pages) {
+    await page.waitForFunction(() => window.saved.includes("id0"));
+    assert.deepEqual(await page.locator('[data-entry="000"]').evaluate(position), ["60px", "30px"]);
+  }
+  const distant = two.locator('.fp-node[data-title="Conversation 99"]');
+  assert.equal(await distant.count(), 0);
+  await two.getByRole("button", { name: "Find" }).click();
+  const search = two.getByRole("searchbox");
+  await search.fill("Conversation 99");
+  await search.press("Enter");
+  await distant.waitFor();
+  assert.ok(await distant.evaluate(node => node === document.activeElement));
+  const location = await distant.evaluate(position);
+  await two.evaluate(() => {
+    window.reads = 0;
+    const get = Storage.prototype.getItem;
+    Storage.prototype.getItem = function(...args) {
+      window.reads++;
+      return get.apply(this, args);
+    };
+    window.board();
+    window.inventory.reverse();
+    window.inventory[0] = { ...window.inventory[0], activity: "Waiting", unread: true };
+    window.board();
+  });
+  assert.deepEqual(await distant.evaluate(position), location);
+  assert.match(await distant.textContent(), /Unread.*Waiting/);
+  assert.equal(await two.evaluate(() => window.reads), 0);
+  await distant.locator("svg").click();
+  assert.equal(await two.evaluate(() => window.events.at(-1)), "id99");
+  await two.getByRole("button", { name: "Find" }).click();
+  await two.evaluate(() => window.board(false));
+  assert.equal(await search.count(), 0);
+  assert.equal(await one.locator('[data-entry="099"]').count(), 0);
+  await two.evaluate(() => window.board());
+  await two.mouse.move(500, 470);
+  await two.mouse.down();
+  await two.mouse.move(560, 470);
+  await two.mouse.up();
+  const centerX = () => distant.locator("svg").evaluate(node => node.getBoundingClientRect().x + 23);
+  assert.equal(await centerX(), 500 - 95 + 60);
+  const chats = await two.evaluate(() => window.inventory);
+  await two.reload();
+  await two.evaluate(chats => window.show({
+    scope: "desktop", desktop: { cameraKey: "pane1", active: true }, chats,
+  }), chats);
+  await two.waitForFunction(() => window.saved.includes("id0"));
+  assert.equal(await centerX(), 500 - 95 + 60);
   assert.deepEqual(errors, []);
   console.log("Mouse, touch, resize, cancellation, reload, concurrent placement, retry and highlight passed");
 } finally {

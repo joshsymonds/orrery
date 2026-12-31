@@ -84,3 +84,51 @@ test("Chats follows current bindings, draft and activity without falling back to
     await cleanup();
   }
 });
+
+test("desktop Find centers a distant live entry and becomes inactive with its pane", async () => {
+  const win = installTestDom();
+  const root = document.createElement("div");
+  document.body.append(root);
+  const opened: string[] = [];
+  const project = { id: "id", name: "Project" };
+  const chats = Array.from({ length: 100 }, (_, i) => ({
+    id: String(i).padStart(3, "0"), title: "Live " + i, preview: "", activity: "Running", unread: true,
+  }));
+  const show = (active: boolean, cameraKey = "pane") => act(() => {
+    render(<Field scope="user" desktop={{ active, cameraKey }} project={project} projects={[project]} chats={chats}
+      onProject={() => assert.fail()} onNew={() => assert.fail()} onOpen={chat => opened.push(chat.id)} />, root);
+  });
+  const find = () => act(() => { root.querySelector<HTMLButtonElement>(".fp-chats")!.click(); });
+  try {
+    await show(true);
+    assertNone(root.querySelector('[data-title="Live 99"]'));
+    await find();
+    const input = root.querySelector("input");
+    assert.ok(input && input === document.activeElement);
+    await act(() => {
+      input.value = "live 99";
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    assert.equal(root.querySelectorAll(".fp-row").length, 1);
+    await act(() => { root.querySelector<HTMLButtonElement>(".fp-row")!.click(); });
+    const node = root.querySelector<HTMLButtonElement>('[data-title="Live 99"]');
+    assert.ok(node && node === document.activeElement);
+    assert.match(node.textContent, /Unread.*Running/);
+    assert.deepEqual(opened, []);
+    await act(() => { node.click(); });
+    assert.deepEqual(opened, ["099"]);
+    await find();
+    await show(false);
+    assertNone(root.querySelector("aside"));
+    const escape = new KeyboardEvent("keydown", { key: "Escape", cancelable: true });
+    document.dispatchEvent(escape);
+    assert.ok(!escape.defaultPrevented);
+    await show(true, "other");
+    assertNone(root.querySelector('[data-title="Live 99"]'));
+    await show(true);
+    assert.ok(root.querySelector('[data-title="Live 99"]'));
+  } finally {
+    render(null, root);
+    await removeTestDom(win);
+  }
+});

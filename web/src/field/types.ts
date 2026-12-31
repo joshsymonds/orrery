@@ -18,6 +18,7 @@ export interface FieldChat {
 }
 
 export interface FieldProps {
+  desktop?: { cameraKey: string; active: boolean };
   inert?: boolean;
   scope: string;
   project: FieldProject;

@@ -2,7 +2,7 @@ import { useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks"
 import ribbon from "../brand/ribbon.json";
 import { overlayOpen, plainEscape } from "../desktop/focus";
 import { useCamera } from "./camera";
-import { eligible, markers } from "./grid";
+import { desktopMarkers, eligible, markers } from "./grid";
 import { usePlacementSnapshot } from "./places";
 import type { FieldChat, FieldProps, Square } from "./types";
 
@@ -99,17 +99,54 @@ function chatsPanel(props: FieldProps, places: ReadonlyMap<string, Square>, clos
   </>;
 }
 
+function status(chat: FieldChat) {
+  return [chat.unread && "Unread", chat.director && "Director", chat.activity, chat.draft && "Draft"]
+    .filter(Boolean).join(" · ") || (chat.sessionId ? "Conversation" : "Live");
+}
+
+function Find({ chats, locate }: { chats: readonly FieldChat[]; locate: (chat: FieldChat) => void }) {
+  const [query, setQuery] = useState("");
+  const needle = query.trim().toLowerCase();
+  const matches = chats.filter(chat => !chat.archived &&
+    [chat.title, chat.preview, chat.sessionId, chat.id].some(value => value?.toLowerCase().includes(needle)));
+  return <>
+    <input type="search" aria-label="Find conversation" placeholder="Find conversation" value={query}
+      onInput={e => setQuery(e.currentTarget.value)}
+      onKeyDown={e => {
+        if (e.key !== "Enter" || e.isComposing || e.keyCode === 229 || e.repeat || e.defaultPrevented ||
+            e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return;
+        if (matches.length && !matches[0].unavailable) {
+          e.preventDefault();
+          locate(matches[0]);
+        }
+      }} />
+    <section>
+      {matches.map(chat => <button type="button" key={chat.id} class="fp-row" disabled={!!chat.unavailable}
+        onClick={() => locate(chat)}>
+        {icon("focus")}
+        <span class="fp-caption">{chat.title}<small>{chat.unavailable ||
+          [status(chat), chat.preview, chat.sessionId || chat.id].filter(Boolean).join(" · ")}</small></span>
+      </button>)}
+      {!matches.length && <p>No matching conversations.</p>}
+    </section>
+  </>;
+}
+
 export function Field(props: FieldProps) {
   // Don't carry a menu, gesture or camera across a project or account change.
-  return <Board key={JSON.stringify([props.scope, props.project.id])} {...props} />;
+  return <Board key={JSON.stringify([props.scope, props.project.id, props.desktop?.cameraKey])} {...props} />;
 }
 
 function Board(props: FieldProps) {
-  const { scope, project, chats, pick, highlight } = props;
+  const { scope, project, chats, pick, highlight, desktop } = props;
+  const inert = props.inert || desktop?.active === false;
   const gridId = useId();
   const { places, state } = usePlacementSnapshot(scope, project.id);
-  const { viewport, size, layout, camera, center, handlers, tap, origin, hover } = useCamera(scope, project.id, !!pick);
-  const points = useMemo(() => markers(chats, places, layout.width, layout.height), [chats, places, layout]);
+  const { viewport, size, layout, camera, center, handlers, tap, origin, hover } = useCamera(
+    desktop?.cameraKey ?? scope, project.id, !!pick, inert,
+  );
+  const points = useMemo(() => desktop ? desktopMarkers(chats, places)
+    : markers(chats, places, layout.width, layout.height), [chats, places, layout, !!desktop]);
   const [menu, setMenu] = useState<"projects" | "chats" | null>(null);
   const [notice, setNotice] = useState("");
   const [selected, select] = useState(highlight);
@@ -123,15 +160,16 @@ function Board(props: FieldProps) {
   useLayoutEffect(() => {
     setNotice("");
     setMenu(null);
-  }, [!!pick, props.inert]);
+    focusPending.current = false;
+  }, [!!pick, inert]);
   useLayoutEffect(() => { select(highlight); }, [highlight]);
   useLayoutEffect(() => {
     if (!highlight) centered.current = undefined;
-    if (state === "loading" || !wanted || !size.width || selected !== highlight || centered.current === highlight) return;
+    if (inert || state === "loading" || !wanted || !size.width || selected !== highlight || centered.current === highlight) return;
     centered.current = highlight;
     focusPending.current = true;
     center({ x: wanted.x + Math.min(95, size.width / 4), y: wanted.y });
-  }, [highlight, selected, wanted?.x, wanted?.y, size.width, state]);
+  }, [highlight, selected, wanted?.x, wanted?.y, size.width, state, inert]);
   // The destination can be outside the previous viewport.
   useLayoutEffect(() => {
     if (!focusPending.current || !current.current) return;
@@ -144,8 +182,9 @@ function Board(props: FieldProps) {
     trigger.current?.focus({ preventScroll: true });
   }
   useLayoutEffect(() => {
-    if (props.inert || (!menu && !pick)) return;
-    closeButton.current?.focus({ preventScroll: true });
+    if (inert || (!menu && !pick)) return;
+    const search = desktop && menu === "chats" && closeButton.current?.closest("aside")?.querySelector("input");
+    (search || closeButton.current)?.focus({ preventScroll: true });
     function escape(e: KeyboardEvent) {
       if (!plainEscape(e) || overlayOpen()) return;
       e.preventDefault();
@@ -155,7 +194,16 @@ function Board(props: FieldProps) {
     }
     document.addEventListener("keydown", escape, true);
     return () => document.removeEventListener("keydown", escape, true);
-  }, [menu, pick, props.inert]);
+  }, [menu, pick, inert]);
+
+  function locate(chat: FieldChat) {
+    const point = points.entries.get(chat.id);
+    if (!point || inert) return;
+    setMenu(null);
+    select(chat.id);
+    focusPending.current = true;
+    center({ x: point.square.x + Math.min(95, size.width / 4), y: point.square.y });
+  }
 
   function choose(square: Square) {
     if (state !== "ready") {
@@ -173,8 +221,9 @@ function Board(props: FieldProps) {
     else props.onNew(square);
   }
 
-  return <div class="fp-board" inert={props.inert} role="region" aria-label="Field">
-    <div class="fp-viewport" ref={viewport} {...handlers} onClick={e => {
+  return <div class="fp-board" data-desktop={desktop && true} inert={inert} role="region" aria-label="Field">
+    <div class="fp-viewport" ref={viewport} {...inert ? {} : handlers} onClick={e => {
+      if (inert) return;
       const square = tap(e);
       if (menu) { close(); return; }
       const button = (e.target as Element).closest("button");
@@ -192,15 +241,16 @@ function Board(props: FieldProps) {
         {hover && <div class="fp-hover" style={{ left: hover.x, top: hover.y }} />}
         {points.visible(origin, size.width, size.height).map(({ chat, square, badge }) => {
           const col = square.x + origin.x;
-          const reverse = col > size.width - 215 && col > size.width / 2;
+          const reverse = !desktop && col > size.width - 215 && col > size.width / 2;
           const room = Math.max(65, (reverse ? col : size.width - col) - 45);
-          const title = chat.director ? "Director · " + chat.title : "Conversation";
-          const preview = chat.preview || chat.title;
+          const title = desktop ? status(chat) : chat.director ? "Director · " + chat.title : "Conversation";
+          const preview = desktop ? chat.title : chat.preview || chat.title;
           const active = selected === chat.id;
           return <div class="fp-point" key={JSON.stringify([chat.id, chat.sessionId])}
             style={{ left: square.x, top: square.y, "--fp-room": room + "px",
               "--fp-tint": badge === undefined ? "var(--v-four)" : colors[badge % colors.length] }}>
-            <button type="button" class="fp-node" data-entry={chat.id} data-reverse={reverse} data-highlight={active}
+            <button type="button" class="fp-node" data-title={desktop && chat.title} data-entry={chat.id}
+              data-reverse={reverse} data-highlight={active}
               ref={active ? current : undefined} aria-label={title + " · " + preview}>
               {seal(46, badge)}
               <span class="fp-name"><b>{title}</b><span>{preview}</span></span>
@@ -210,12 +260,12 @@ function Board(props: FieldProps) {
       </div>
     </div>
     {!pick && <>
-      <div class="fp-corner fp-left">
+      {!desktop && <div class="fp-corner fp-left">
         <button type="button" class="fp-project" aria-expanded={menu === "projects"} onClick={e => {
           trigger.current = e.currentTarget;
           setMenu(menu === "projects" ? null : "projects");
         }}>{logo()}<span>{project.name}</span>{icon("down")}</button>
-      </div>
+      </div>}
       <div class="fp-corner fp-right">
         {(camera.x !== 0 || camera.y !== 0) &&
           <button type="button" aria-label="Recenter Field" title="Recenter Field" onClick={() => {
@@ -226,22 +276,22 @@ function Board(props: FieldProps) {
         <button type="button" class="fp-chats" aria-expanded={menu === "chats"} onClick={e => {
           trigger.current = e.currentTarget;
           setMenu(menu === "chats" ? null : "chats");
-        }}>{icon("chat", 17)}Chats</button>
+        }}>{desktop ? icon("focus", 17) : icon("chat", 17)}{desktop ? "Find" : "Chats"}</button>
       </div>
     </>}
     {pick && <div class="fp-pick">Tap an empty square<button type="button" onClick={pick.onCancel}>Cancel</button></div>}
     {notice && <div class="fp-notice" role="status">{notice}</div>}
-    {menu && <aside class="fp-panel" data-menu={menu} aria-label={menu === "projects" ? "Projects" : "Chats"}>
+    {menu && <aside class="fp-panel" data-menu={menu} aria-label={menu === "projects" ? "Projects" : desktop ? "Find" : "Chats"}>
       <header>
-        <h2>{menu === "projects" ? "Projects" : "Chats · " + project.name}</h2>
+        <h2>{menu === "projects" ? "Projects" : desktop ? "Find conversation" : "Chats · " + project.name}</h2>
         <button type="button" aria-label="Close" ref={closeButton} onClick={close}>×</button>
       </header>
-      <section>
+      {desktop ? <Find chats={chats} locate={locate} /> : <section>
         {menu === "projects" ? props.projects.map(p => <button type="button" key={p.id} class="fp-row"
           aria-current={p.id === project.id} onClick={() => { close(); props.onProject(p.id); }}>
           {logo()}<span class="fp-caption">{p.name}</span>{p.id === project.id && icon("check", 20)}
         </button>) : chatsPanel(props, places, close)}
-      </section>
+      </section>}
     </aside>}
   </div>;
 }
