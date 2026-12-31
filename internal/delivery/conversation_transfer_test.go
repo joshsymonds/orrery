@@ -236,9 +236,13 @@ func TestConversationControlTransferChoice(t *testing.T) {
 		t.Helper()
 		_, err := f.Control(ctx, r)
 		after, e := f.load(ctx, r.Msg.DesignId)
-		if connect.CodeOf(err) != want || e != nil || after.version != version ||
-			after.DirectorSession != controlSession {
-			t.Fatal(r.Msg.OperationId, err, e)
+		if e != nil {
+			t.Fatal(e)
+		}
+		if connect.CodeOf(err) != want || after.version != version ||
+			after.DirectorSession != controlSession || after.record.Conversation != controlSession {
+			t.Fatalf("%s: Director %q at version %d, want %v, got %v",
+				r.Msg.OperationId, after.DirectorSession, after.version, want, err)
 		}
 	}
 	deny(f.route(t, "missing", otherWords, "other"), connect.CodePermissionDenied)
@@ -289,6 +293,9 @@ func TestConversationControlTransferChoice(t *testing.T) {
 		t.Fatal(err)
 	}
 	deny(f.route(t, "punctuation", "Transfer Design example to Project Notes!", nextChat), connect.CodeInvalidArgument)
+	const withThanks = "Transfer Design example to the chat named Project Notes! Thanks."
+	deny(f.route(t, "thanks", withThanks, thirdChat), connect.CodeInvalidArgument)
+	deny(f.route(t, "thanks-other", withThanks, nextChat), connect.CodeInvalidArgument)
 	if err := f.db.RenameSession(ctx, thirdChat, "Project Notes Please"); err != nil {
 		t.Fatal(err)
 	}
@@ -299,7 +306,7 @@ func TestConversationControlTransferChoice(t *testing.T) {
 	if err := f.db.RenameSession(ctx, thirdChat, "Planning"); err != nil {
 		t.Fatal(err)
 	}
-	r := f.route(t, "named", "Transfer Design example to Project Notes.", "Project Notes")
+	r := f.route(t, "named", withThanks, "Project Notes")
 	if _, err := f.Control(ctx, r); err != nil || f.state(t).DirectorSession != nextChat {
 		t.Fatal(err)
 	}

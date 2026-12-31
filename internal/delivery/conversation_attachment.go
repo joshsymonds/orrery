@@ -268,13 +268,17 @@ func handoffAddress(direction, actor string) string {
 	return address
 }
 
-// A closing courtesy may follow a sentence mark or a comma. Keep
-// punctuation inside the title when a comma separates the two.
 func shortAddress(address string) string {
-	address = withoutStop(address)
+	return withoutStop(withoutCourtesy(address))
+}
+
+// Keep the mark before a courtesy. It may be part of the title or
+// separate the destination from the courtesy.
+func withoutCourtesy(address string) string {
+	plain := withoutStop(address)
 	for _, suffix := range []string{"please", "kindly", "thanks", "thank you"} {
-		if name, ok := strings.CutSuffix(address, " "+suffix); ok {
-			return strings.TrimSpace(strings.TrimSuffix(name, ","))
+		if name, ok := strings.CutSuffix(plain, " "+suffix); ok {
+			return name
 		}
 	}
 	return address

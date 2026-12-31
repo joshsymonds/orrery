@@ -75,7 +75,8 @@ func resolveHandoff(h *store.DeliveryHandoff, actor, address, request string) er
 }
 
 func matchingAddress(literal, id, title string) string {
-	name := shortAddress(literal)
+	beforeCourtesy := withoutCourtesy(literal)
+	name := withoutStop(beforeCourtesy)
 	if name == id {
 		return id
 	}
@@ -84,12 +85,13 @@ func matchingAddress(literal, id, title string) string {
 	if len(name) == sessionIDLength && strings.Trim(name, "0123456789abcdef") == "" {
 		return ""
 	}
-	// A closing courtesy or final mark can belong to the title. Count
-	// every matching session so a tool argument cannot break a tie.
+	// Check both readings of the final mark with and without a courtesy.
+	// Count each matching session only once.
 	title = strings.TrimSpace(title)
-	if strings.EqualFold(literal, title) || strings.EqualFold(withoutStop(literal), title) ||
-		strings.EqualFold(name, title) {
-		return title
+	for _, form := range []string{literal, withoutStop(literal), beforeCourtesy, name} {
+		if strings.EqualFold(form, title) {
+			return title
+		}
 	}
 	return ""
 }
