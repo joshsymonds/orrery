@@ -28,11 +28,12 @@ function setup(t: TestContext, vadaId = "") {
     act(() => render(null, root));
     await removeTestDom(dom);
   });
-  const source = create(PaneSchema, { host: "box", id: "%3", session: "work", claudeSession: "first", vadaId });
+  const source = create(PaneSchema, { host: "box", id: "%3", session: "work", changed: 10n, claudeSession: "first", vadaId });
   const row = { ...rowsFrom([source], [])[0], liveIdentity: source.claudeSession, unseen: true };
   const tab = newTab(rowTarget(row), []);
   const pane = tab.panes[0];
   const clients = createClients(createRouterTransport(() => {}));
+  clients.panes.markSeen = async () => create(MarkSeenResponseSchema);
   const views: unknown[] = [];
   const local: string[] = [];
   const app = { clients, rows: [row], now: 1 };
@@ -110,12 +111,27 @@ test("a listed live pane cannot mark a replacement seen while the first snapshot
   assert.deepEqual(local, []);
 });
 
+const liveRequest = { host: "box", live: { pane: "%3", claudeSession: "first", changed: 10n } };
+
+for (const failure of ["refused", "queued"]) test("A " + failure + " live read stays unread", async t => {
+  const { app, draw, local, root } = setup(t);
+  app.clients.panes.markSeen = async () => {
+    if (failure === "refused") throw new Error("changed");
+    return create(MarkSeenResponseSchema, { queued: true });
+  };
+  await draw();
+  document.dispatchEvent(new Event("pointerdown"));
+  await act(async () => { t.mock.timers.tick(1001); await turn(); });
+  assert.deepEqual(local, []);
+  assert.match(root.textContent!, /could not mark seen/);
+});
+
 for (const session of ["", "durable"]) test("Input and dwell mark a pane seen " +
   (session ? "with a durable guard" : "without an address-only write"), async t => {
   const { app, draw, root, local } = setup(t, session);
   const seen: unknown[] = [];
   app.clients.panes.markSeen = async request => {
-    seen.push([request.host, request.pane, request.expectedSession]);
+    seen.push(request);
     return create(MarkSeenResponseSchema);
   };
   await draw();
@@ -127,7 +143,7 @@ for (const session of ["", "durable"]) test("Input and dwell mark a pane seen " 
   assert.deepEqual(local, []);
   await act(async () => { t.mock.timers.tick(1); await turn(); });
   assert.deepEqual(local, ["first"]);
-  assert.deepEqual(seen, session ? [["box", "%3", session]] : []);
+  assert.deepEqual(seen, session ? [{ host: "box", pane: "%3", expectedSession: session }] : [liveRequest]);
   assert.doesNotMatch(root.textContent!, /could not mark seen/);
 });
 
@@ -169,7 +185,7 @@ test("returning to the Field only clears the verified live occupant at the read 
   assert.match(marker().textContent!, /Unread/);
   await draw(10, "replacement");
   assert.match(marker().textContent!, /Unread/);
-  assert.deepEqual(calls, []);
+  assert.deepEqual(calls, [liveRequest]);
 });
 
 test("A verified bare read reaches another open Field and survives reload in just this scope", async t => {

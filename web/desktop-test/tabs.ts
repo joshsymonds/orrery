@@ -203,7 +203,13 @@ export const tabs: Scenario = {
     await read.waitFor();
     await other.page.reload();
     await read.waitFor();
-    capture.assert("live read across windows and reload",(await service.calls("Panes.MarkSeen")).length === 0);
+    const reads = await service.calls("Panes.MarkSeen") as {
+      host: string; pane?: string; live?: { pane: string; claude_session: string; changed: number };
+    }[];
+    const [report] = reads;
+    capture.assert("live read across windows and reload",reads.length === 1 && report.host === live.host &&
+      !report.pane && report.live?.pane === live.id && report.live.claude_session === live.id &&
+      report.live.changed === live.changed);
     for (const current of await installed.windows()) await current.close();
     await service.seed(rows);
     await service.stream("alpha","Still running after close");

@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"connectrpc.com/connect"
+	"google.golang.org/protobuf/proto"
 
 	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
 	"github.com/joshsymonds/vada/internal/protocol"
@@ -205,4 +206,63 @@ func TestPullQueuedReboundAfterUp(t *testing.T) {
 		t.Errorf("rebound pull = %v, want aborted", got.err)
 	}
 	pqAssertInput(t, tmux, pane, file, pqUp)
+}
+
+func TestLivePaneSeen(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	tmux := newTmuxServer(t)
+	pane := startFixturePane(t, tmux, "live", map[string]string{
+		protocol.OptionClaudeSession: "first", protocol.OptionChanged: "10",
+		protocol.OptionState: "waiting",
+	})
+	reports := make(chan *vadav1.LivePaneRead, 2)
+	client := hostPanesClientWith(t, server.HostPanesConfig{
+		Tmux: tmux, Host: routingHost, NewTimer: neverTimer,
+		LiveSeen: func(read *vadav1.LivePaneRead) error { reports <- read; return nil },
+	})
+	live := &vadav1.LivePaneRead{Pane: pane, ClaudeSession: "first", Changed: 10}
+	mark := func() error {
+		_, err := client.MarkSeen(ctx, connect.NewRequest(&vadav1.MarkSeenRequest{Host: routingHost, Live: live}))
+		return err
+	}
+	for _, change := range []struct{ option, value string }{
+		{protocol.OptionClaudeSession, "replacement"}, {protocol.OptionID, "durable"}, {protocol.OptionChanged, "11"},
+	} {
+		hook := "set-option -p -t " + pane + " " + change.option + " " + change.value
+		if _, err := tmux.Run(ctx, "set-hook", "-g", "after-list-panes", hook); err != nil {
+			t.Fatal(err)
+		}
+		if err := mark(); connect.CodeOf(err) != connect.CodeAborted {
+			t.Fatalf("rebound %s: %v", change.option, err)
+		}
+		if _, err := tmux.Run(ctx, "set-hook", "-gu", "after-list-panes"); err != nil {
+			t.Fatal(err)
+		}
+		if got, _, err := tmux.PaneOption(ctx, pane, change.option); err != nil || got != change.value {
+			t.Fatalf("hook failed: %q, %v", got, err)
+		}
+		if err := tmux.UnsetPaneOption(ctx, pane, protocol.OptionID); err != nil {
+			t.Fatal(err)
+		}
+		setRoutedOptions(t, tmux, pane, map[string]string{protocol.OptionClaudeSession: "first", protocol.OptionChanged: "10"})
+	}
+	if _, set, err := tmux.PaneOption(ctx, pane, protocol.OptionSeen); set || err != nil || len(reports) != 0 {
+		t.Fatalf("replacement seen: %v, %v, %d reports", set, err, len(reports))
+	}
+	for _, want := range []int64{10, 20} {
+		if want == 20 {
+			setRoutedOptions(t, tmux, pane, map[string]string{protocol.OptionSeen: "20"})
+		}
+		if err := mark(); err != nil {
+			t.Fatal(err)
+		}
+		// A fresh client has no workspace or reader state.
+		if got := hostPanesList(t, tmux); len(got) != 1 || got[0].Seen != want {
+			t.Fatalf("second installation: %v", got)
+		}
+		if len(reports) != 1 || !proto.Equal(<-reports, live) {
+			t.Fatal("missing or uncapped live report")
+		}
+	}
 }

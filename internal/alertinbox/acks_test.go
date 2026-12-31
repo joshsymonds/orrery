@@ -3,6 +3,7 @@ package alertinbox_test
 import (
 	"testing"
 
+	"github.com/joshsymonds/vada/internal/alertinbox"
 	"github.com/joshsymonds/vada/internal/clientinbox"
 	"github.com/joshsymonds/vada/internal/notice"
 	"github.com/joshsymonds/vada/internal/push"
@@ -107,5 +108,30 @@ func TestAlertResolved(t *testing.T) {
 	}
 	if open := h.list(webDevice).GetAlerts(); len(open) != 1 || open[0].GetId() != "n-open" {
 		t.Fatalf("open alerts = %v, want only n-open", open)
+	}
+}
+
+func TestLivePaneSeenAcrossDevices(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t, webDevice, phoneDevice)
+	key := notice.Key{Host: "node", Pane: "%3"}
+	target := alertinbox.LivePaneTarget(key, "current", 10)
+	a := alertOf(target.MintID(), key)
+	h.raise(a)
+	h.ack(phoneDevice, deliveredAck(a.ID, 0))
+	for _, stale := range []alertinbox.SeenTarget{
+		alertinbox.LivePaneTarget(key, "former", 10), alertinbox.LivePaneTarget(key, "current", 9), alertinbox.PaneTarget(key, "current"),
+	} {
+		h.inbox.SeenKey(h.ctx, stale, 10)
+		if len(h.list(webDevice).GetAlerts()) != 1 {
+			t.Fatal("delayed report cleared replacement")
+		}
+	}
+	h.inbox.SeenKey(h.ctx, target, 10)
+	if len(h.list(webDevice).GetAlerts()) != 0 {
+		t.Fatal("matching open alert remains")
+	}
+	if _, ok := h.queuedItem(phoneDevice, clientinbox.ItemCleared, a.ID); !ok {
+		t.Fatal("phone did not receive clear")
 	}
 }
