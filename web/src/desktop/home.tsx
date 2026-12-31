@@ -24,7 +24,7 @@ function save(key: string, value: unknown) {
   catch { return false; }
 }
 
-type Location = { project: string; target?: Home };
+type Location = { project: string; target?: Home; restored?: boolean };
 const locationKey = (scope: string, pane: string) => JSON.stringify(["vada.desktop.field",scope,pane]);
 const homeKey = (scope: string, id: string) => "vada.field.home."+JSON.stringify([scope,id]);
 
@@ -151,7 +151,10 @@ export function useFields(app: AppInputs, scope: string, controls: Controls, wor
     update();
   };
   for (const {id} of panes) {
-    if (!locations.has(id)) locations.set(id,scope ? load<Location>(locationKey(scope,id)) : undefined);
+    if (!locations.has(id)) {
+      const saved = scope ? load<Location>(locationKey(scope,id)) : undefined;
+      locations.set(id,saved && {...saved,restored:true});
+    }
     const location = locations.get(id);
     const project = projects.get(location?.project ?? "") ?? ordered[0];
     const target = location?.project === project.id && location.target || project.targets[0];
@@ -192,12 +195,17 @@ export function useFields(app: AppInputs, scope: string, controls: Controls, wor
       const name = role === "shipper" ? "Shipper" : "Scheduler";
       if (!rows.length) return notify("No "+name+" is listed for this "+(role === "shipper" ? "repository." : "fleet."));
       if (rows.length !== 1) return notify("Multiple "+name+" conversations are listed. Refresh to check the binding.");
-      if (role === "shipper" && target && targets.some(t => t.host === target.host && t.dir === target.dir)) {
+      const mapped = target && targets.some(t => t.host === target.host && t.dir === target.dir);
+      // A saved path may have moved while the Field was closed. Only a
+      // current listing at that path can stand in for absent inventory.
+      const listed = target && rows[0].host === target.host && rows[0].project === target.dir;
+      const requiresBinding = mapped || !listed;
+      if (role === "shipper" && target && (requiresBinding || (location?.restored && !status))) {
         const fresh = await lookup();
         if (!fresh || location !== locations.get(pane)) return;
         const bindings = fresh.hosts.filter(h => h.name === target.host)
           .flatMap(h => h.checkouts.filter(c => c.dir === target.dir));
-        if (!bindings.length || bindings.some(c => c.repositoryId !== project.repositoryId)) return reselect();
+        if ((requiresBinding && !bindings.length) || bindings.some(c => c.repositoryId !== project.repositoryId)) return reselect();
       }
       notify("");
       view.openConversation!(rows[0]);

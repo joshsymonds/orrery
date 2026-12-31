@@ -457,3 +457,41 @@ test("A retired reader does not borrow its replacement's native title or unread 
   assert.doesNotMatch(root.querySelector(".dt-bar")!.textContent!,/replacement/);
   assert.ok(!root.querySelector("[data-tab][data-unread]"));
 });
+
+test("A listed Shipper and Scheduler open on a fresh Field while discovery is pending",async t => {
+  const {app,draw,win,click,row} = home(t);
+  const ship = {...row("alpha"),serviceRole:"shipper"};
+  const fleet = {...row("fleet","",""),serviceRole:"scheduler"};
+  app.rows = [ship,fleet];
+  app.clients.host.status = () => new Promise(() => {});
+  await draw();
+  await click("[data-role=shipper]");
+  assert.deepEqual(win().tabs.at(-1)?.panes[0].target,rowTarget(ship));
+  await click("[data-home] [role=tab]");
+  await click("[data-role=scheduler]");
+  assert.deepEqual(win().tabs.at(-1)?.panes[0].target,rowTarget(fleet));
+});
+
+for (const project of ["/retired/legacy","/work/manual"])
+test("A restored Field verifies its saved checkout during cold discovery with alpha at "+project,async t => {
+  const {app,draw,root,win,click,row,host,visible} = home(t);
+  const dir = "/work/manual";
+  const inventory = (repositoryId:string) => create(HostStatusResponseSchema,{ownerScope:host.ownerScope,
+    hosts:[{name:"local",reachable:true,checkouts:[{dir,repositoryId}]}]});
+  const alpha = {...row("alpha",dir,"one"),serviceRole:"shipper"};
+  app.rows = [alpha];
+  app.clients.host.status = async () => inventory("one");
+  await draw();
+  await act(() => render(null,root));
+
+  app.rows = [{...alpha,project},{...row("beta","/other/manual","two"),serviceRole:"shipper"}];
+  let finish!: (response:typeof host) => void;
+  const pending = new Promise<typeof host>(resolve => { finish = resolve; });
+  app.clients.host.status = () => pending;
+  await draw();
+  await click("[data-role=shipper]");
+  assert.equal(win().tabs.length,1);
+  await act(async () => { finish(inventory("two")); await turn(); });
+  assert.equal(win().tabs.length,1);
+  assert.match(visible(".dt-field-note")!.textContent!,/checkout changed/i);
+});
