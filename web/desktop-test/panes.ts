@@ -132,6 +132,8 @@ export const panes: Scenario = {
       question: "", questionHash: "", tool: "", changed: 1, seen: 1, archived: false, putOff: false, unseen: false }]);
     const win = await c.installed.launch("panes");
     verifyTarget(c, win);
+    await win.page.getByRole("tab", {name:/Field · /, selected:true}).waitFor();
+    await win.page.locator(".fp-viewport:visible .fp-name").waitFor();
     const page = win.page;
     await page.getByRole("button", { name: "New tab", exact: true }).click();
     await page.getByRole("tab", { name: /Inbox/, selected:true }).waitFor();
