@@ -17,6 +17,7 @@ export function saveCamera(scope: string, project: string, center: Square) {
   if (!scope || !project) return;
   try {
     window.localStorage.setItem(cameraKey(scope, project), JSON.stringify(center));
+    window.vadaDesktop?.flushStorage?.();
   } catch { /* Panning remains usable when storage is disabled. */ }
 }
 
