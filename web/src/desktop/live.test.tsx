@@ -98,6 +98,12 @@ for (const disconnect of [false, true]) test("Live reader retires on " + (discon
   assert.ok(bindLivePane(pane, live, app));
   await draw();
   assert.match(root.textContent!, /original reply/);
+  Object.assign(app, { rowsComplete: false, panesComplete: true, rows: [{ ...live }] });
+  await draw();
+  assert.match(root.textContent!, /original reply/);
+  assert.deepEqual(watches.map(signal => signal.aborted), [false]);
+  Object.assign(app, { rowsComplete: true, panesComplete: true });
+  await draw();
   const box = root.querySelector<HTMLTextAreaElement>(".dock-input textarea")!;
   act(() => {
     box.value = "mine";
@@ -159,4 +165,15 @@ test("Desktop owner switch evicts old rows before rendering and fences an outsta
   await act(turn);
   assert.ok(!seen.has("second/first/first"), [...seen].join(", "));
   assert.ok(seen.has("second/second/first"), [...seen].join(", "));
+});
+
+test("A partial session list preserves a verified pane, but a failed pane list retires it", () => {
+  const { pane, app } = setup();
+  const partial = { ...app, rowsComplete: false, panesComplete: true, listFailed: true };
+  assert.ok(bindLivePane(pane, live, app));
+  assert.equal(restoreConversation(pane, partial).availability, "ready");
+  assert.ok(bindLivePane({ ...pane, id: "another" }, live, partial));
+  const stale = { ...app, panesComplete: false };
+  assert.equal(restoreConversation(pane, stale).availability, "missing");
+  assert.equal(restoreConversation(pane, app).availability, "missing");
 });
