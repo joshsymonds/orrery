@@ -255,12 +255,17 @@ func CheckBlueprints(d *v1.Design, actor *v1.Invocation, ids []string) error {
 // OwnerObservation records a report under the authenticated owner's identity.
 // It has no execution, wake or decision attached.
 func OwnerObservation(d *v1.Design, m *v1.ControlRequest, now time.Time) error {
+	return ConversationObservation(d, "owner", m, now)
+}
+
+// ConversationObservation attributes an owner-directed report to the conversation that recorded it.
+func ConversationObservation(d *v1.Design, actor string, m *v1.ControlRequest, now time.Time) error {
 	s, err := commission(d, nil)
 	if err != nil {
 		return err
 	}
 	s.actor = &v1.Invocation{
-		Id:         "owner",
+		Id:         actor,
 		Generation: m.Generation,
 		Subject:    &v1.Subject{Kind: designKind, Id: m.DesignId},
 	}

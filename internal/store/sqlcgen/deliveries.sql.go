@@ -118,6 +118,44 @@ func (q *Queries) GetDeliveryOutput(ctx context.Context, arg GetDeliveryOutputPa
 	return body, err
 }
 
+const handoffSessions = `-- name: HandoffSessions :many
+SELECT id, title FROM sessions WHERE kind = 'engine' AND host = $1 AND dir = $2 ORDER BY id
+`
+
+type HandoffSessionsParams struct {
+	Host string
+	Dir  string
+}
+
+type HandoffSessionsRow struct {
+	ID    string
+	Title string
+}
+
+// Only conversation identity and title participate in a Director transfer.
+func (q *Queries) HandoffSessions(ctx context.Context, arg HandoffSessionsParams) ([]HandoffSessionsRow, error) {
+	rows, err := q.db.QueryContext(ctx, handoffSessions, arg.Host, arg.Dir)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []HandoffSessionsRow
+	for rows.Next() {
+		var i HandoffSessionsRow
+		if err := rows.Scan(&i.ID, &i.Title); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const insertDelivery = `-- name: InsertDelivery :execrows
 INSERT INTO deliveries (id, version, data, closed)
 VALUES ($1, 1, $2, $3)

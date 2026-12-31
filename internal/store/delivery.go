@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 
 	"github.com/joshsymonds/vada/internal/store/sqlcgen"
 )
@@ -70,6 +71,117 @@ func (s *Store) SaveDeliveryVersion(
 	history []byte,
 	outputs map[string][]byte,
 ) error {
+	return s.SaveDeliveryDecision(ctx, record, history, outputs, nil)
+}
+
+// DeliveryInstruction pins the owner prompt and any repository defaults read for a decision.
+type DeliveryInstruction struct {
+	Session string
+	Seq     int64
+	// Only an authenticated private Director message can proceed without a prompt.
+	AllowAbsent bool
+	// Repository is the full delivery row key. Version zero pins its absence.
+	Repository        string
+	RepositoryVersion int64
+	Handoff           *DeliveryHandoff
+}
+
+// DeliveryHandoff pins the set used to resolve a conversation and the
+// destination's owner turn. A move, rename or new match must not redirect it.
+type DeliveryHandoff struct {
+	project     sqlcgen.HandoffSessionsParams
+	Sessions    []sqlcgen.HandoffSessionsRow
+	Destination string
+	Seq         int64
+}
+
+// HandoffSessions reads only engine session identities and titles in one checkout.
+func (s *Store) HandoffSessions(ctx context.Context, host, dir string) (*DeliveryHandoff, error) {
+	h := &DeliveryHandoff{project: sqlcgen.HandoffSessionsParams{Host: host, Dir: dir}}
+	rows, err := sqlcgen.New(s.read).HandoffSessions(ctx, h.project)
+	if err != nil {
+		return nil, fmt.Errorf("read handoff conversations: %w", err)
+	}
+	h.Sessions = rows
+	return h, nil
+}
+
+func (h *DeliveryHandoff) check(ctx context.Context, q *sqlcgen.Queries) error {
+	rows, err := q.HandoffSessions(ctx, h.project)
+	if err != nil {
+		return fmt.Errorf("check handoff conversations: %w", err)
+	}
+	seq, _, err := designInstruction(ctx, q, h.Destination)
+	if err != nil {
+		return err
+	}
+	if !slices.Equal(rows, h.Sessions) || seq != h.Seq {
+		return fmt.Errorf("%w: handoff conversations changed before commit", ErrDeliveryConflict)
+	}
+	return nil
+}
+
+func (instruction *DeliveryInstruction) check(ctx context.Context, queries *sqlcgen.Queries) error {
+	if instruction == nil {
+		return nil
+	}
+	if err := instruction.checkPrompt(ctx, queries); err != nil {
+		return err
+	}
+	if instruction.Handoff != nil {
+		if err := instruction.Handoff.check(ctx, queries); err != nil {
+			return err
+		}
+	}
+	if instruction.Repository == "" {
+		return nil
+	}
+	row, err := queries.GetDelivery(ctx, instruction.Repository)
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		if instruction.RepositoryVersion == 0 {
+			return nil
+		}
+	case err != nil:
+		return fmt.Errorf("read repository defaults: %w", err)
+	case row.Version == instruction.RepositoryVersion:
+		return nil
+	}
+	return fmt.Errorf("%w: repository defaults changed before commit", ErrDeliveryConflict)
+}
+
+func (instruction *DeliveryInstruction) checkPrompt(ctx context.Context, queries *sqlcgen.Queries) error {
+	if instruction.AllowAbsent && instruction.Seq == 0 {
+		// An interrupt or withdrawn prompt also gives a zero sequence through
+		// designInstruction. Only a missing row preserves this snapshot.
+		_, err := queries.LatestDesignInstruction(ctx, instruction.Session)
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil
+		}
+		if err != nil {
+			return fmt.Errorf("read owner message: %w", err)
+		}
+		return fmt.Errorf("%w: owner instruction arrived before commit", ErrDeliveryConflict)
+	}
+	seq, _, err := designInstruction(ctx, queries, instruction.Session)
+	if err != nil {
+		return err
+	}
+	if seq == 0 || seq != instruction.Seq {
+		return fmt.Errorf("%w: owner instruction changed before commit", ErrDeliveryConflict)
+	}
+	return nil
+}
+
+// SaveDeliveryDecision checks the owner's instruction and repository defaults
+// in the same transaction as the write.
+func (s *Store) SaveDeliveryDecision(
+	ctx context.Context,
+	record DeliveryRecord,
+	history []byte,
+	outputs map[string][]byte,
+	instruction *DeliveryInstruction,
+) error {
 	if record.ID == "" {
 		return fmt.Errorf("delivery: %w", ErrEmptyRowID)
 	}
@@ -81,6 +193,9 @@ func (s *Store) SaveDeliveryVersion(
 		record.Data = []byte{}
 	}
 	return s.write(ctx, func(queries *sqlcgen.Queries) error {
+		if failure := instruction.check(ctx, queries); failure != nil {
+			return failure
+		}
 		var saved int64
 		var err error
 		if record.Version == 1 {
@@ -135,7 +250,11 @@ func (s *Store) DeliveryOutput(ctx context.Context, design, observation string) 
 // DesignInstruction identifies the latest owner message in an ordinary conversation.
 // Engine events, step results and withdrawn messages cannot supply a decision.
 func (s *Store) DesignInstruction(ctx context.Context, session string) (int64, string, error) {
-	row, err := sqlcgen.New(s.read).LatestDesignInstruction(ctx, session)
+	return designInstruction(ctx, sqlcgen.New(s.read), session)
+}
+
+func designInstruction(ctx context.Context, q *sqlcgen.Queries, session string) (int64, string, error) {
+	row, err := q.LatestDesignInstruction(ctx, session)
 	if errors.Is(err, sql.ErrNoRows) {
 		return 0, "", nil
 	}

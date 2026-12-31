@@ -843,10 +843,11 @@ func (x *ScopeMember) GetAwaits() []string {
 }
 
 type AgreeRequest struct {
-	state protoimpl.MessageState `protogen:"open.v1"`
+	state          protoimpl.MessageState `protogen:"open.v1"`
+	DeliveryBounds *DeliveryBounds        `protobuf:"bytes,104,opt,name=delivery_bounds,json=deliveryBounds,proto3" json:"delivery_bounds,omitempty"`
 	// Private owner only. Bind the initial agreement to an existing owner conversation.
 	DirectorSession string `protobuf:"bytes,103,opt,name=director_session,json=directorSession,proto3" json:"director_session,omitempty"`
-	// Private owner only. Delegate delivery of this agreement under its intent and constraints.
+	// Private owner decision or derived by the controller on verified conversational START.
 	DelegateDelivery    bool              `protobuf:"varint,102,opt,name=delegate_delivery,json=delegateDelivery,proto3" json:"delegate_delivery,omitempty"`
 	OperationId         string            `protobuf:"bytes,1,opt,name=operation_id,json=operationId,proto3" json:"operation_id,omitempty"`
 	DesignId            string            `protobuf:"bytes,2,opt,name=design_id,json=designId,proto3" json:"design_id,omitempty"`
@@ -900,6 +901,13 @@ func (x *AgreeRequest) ProtoReflect() protoreflect.Message {
 // Deprecated: Use AgreeRequest.ProtoReflect.Descriptor instead.
 func (*AgreeRequest) Descriptor() ([]byte, []int) {
 	return file_vada_engine_v1_delivery_proto_rawDescGZIP(), []int{5}
+}
+
+func (x *AgreeRequest) GetDeliveryBounds() *DeliveryBounds {
+	if x != nil {
+		return x.DeliveryBounds
+	}
+	return nil
 }
 
 func (x *AgreeRequest) GetDirectorSession() string {
@@ -1388,6 +1396,9 @@ func (x *DesignPlacement) GetReason() string {
 
 type ControlRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
+	// Conversation only. Cite the latest verified message and the inspected Design version.
+	OwnerInstruction string `protobuf:"bytes,62,opt,name=owner_instruction,json=ownerInstruction,proto3" json:"owner_instruction,omitempty"`
+	ExpectedVersion  int64  `protobuf:"varint,63,opt,name=expected_version,json=expectedVersion,proto3" json:"expected_version,omitempty"`
 	// On explicit rebind, the owner has assessed this version's checks as still applicable.
 	PreserveChecksFrom string `protobuf:"bytes,43,opt,name=preserve_checks_from,json=preserveChecksFrom,proto3" json:"preserve_checks_from,omitempty"`
 	OperationId        string `protobuf:"bytes,1,opt,name=operation_id,json=operationId,proto3" json:"operation_id,omitempty"`
@@ -1447,6 +1458,20 @@ func (x *ControlRequest) ProtoReflect() protoreflect.Message {
 // Deprecated: Use ControlRequest.ProtoReflect.Descriptor instead.
 func (*ControlRequest) Descriptor() ([]byte, []int) {
 	return file_vada_engine_v1_delivery_proto_rawDescGZIP(), []int{11}
+}
+
+func (x *ControlRequest) GetOwnerInstruction() string {
+	if x != nil {
+		return x.OwnerInstruction
+	}
+	return ""
+}
+
+func (x *ControlRequest) GetExpectedVersion() int64 {
+	if x != nil {
+		return x.ExpectedVersion
+	}
+	return 0
 }
 
 func (x *ControlRequest) GetPreserveChecksFrom() string {
@@ -7759,6 +7784,10 @@ func (x *Design) GetIncidents() []*ReleaseIncident {
 // Controller-only persistence envelope. Never served as an Inspect response.
 type DeliveryRecord struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
+	// Local Git registration of an absolute-path draft, independent of the active agreement.
+	DraftCheckoutId string `protobuf:"bytes,44,opt,name=draft_checkout_id,json=draftCheckoutId,proto3" json:"draft_checkout_id,omitempty"`
+	// Original local Git registration for an absolute-path agreement.
+	AgreementCheckoutId string `protobuf:"bytes,45,opt,name=agreement_checkout_id,json=agreementCheckoutId,proto3" json:"agreement_checkout_id,omitempty"`
 	// Substantive state covered by the latest mandatory Director notice.
 	DirectorNoticeDigest []byte `protobuf:"bytes,43,opt,name=director_notice_digest,json=directorNoticeDigest,proto3" json:"director_notice_digest,omitempty"`
 	// Retired historical Candidate command obligations without changing the agreement.
@@ -7822,6 +7851,20 @@ func (x *DeliveryRecord) ProtoReflect() protoreflect.Message {
 // Deprecated: Use DeliveryRecord.ProtoReflect.Descriptor instead.
 func (*DeliveryRecord) Descriptor() ([]byte, []int) {
 	return file_vada_engine_v1_delivery_proto_rawDescGZIP(), []int{63}
+}
+
+func (x *DeliveryRecord) GetDraftCheckoutId() string {
+	if x != nil {
+		return x.DraftCheckoutId
+	}
+	return ""
+}
+
+func (x *DeliveryRecord) GetAgreementCheckoutId() string {
+	if x != nil {
+		return x.AgreementCheckoutId
+	}
+	return ""
 }
 
 func (x *DeliveryRecord) GetDirectorNoticeDigest() []byte {
@@ -8087,23 +8130,25 @@ func (x *OperationReceipt) GetResponse() []byte {
 }
 
 type DesignSubmission struct {
-	state              protoimpl.MessageState `protogen:"open.v1"`
-	Review             *DesignReviewRequest   `protobuf:"bytes,13,opt,name=review,proto3" json:"review,omitempty"`
-	Synthesis          *DesignSynthesis       `protobuf:"bytes,14,opt,name=synthesis,proto3" json:"synthesis,omitempty"`
-	OperationId        string                 `protobuf:"bytes,1,opt,name=operation_id,json=operationId,proto3" json:"operation_id,omitempty"`
-	DesignId           string                 `protobuf:"bytes,2,opt,name=design_id,json=designId,proto3" json:"design_id,omitempty"`
-	Decision           DesignDecision         `protobuf:"varint,3,opt,name=decision,proto3,enum=vada.engine.v1.DesignDecision" json:"decision,omitempty"`
-	Intent             string                 `protobuf:"bytes,4,opt,name=intent,proto3" json:"intent,omitempty"`
-	Repository         string                 `protobuf:"bytes,5,opt,name=repository,proto3" json:"repository,omitempty"`
-	Base               string                 `protobuf:"bytes,6,opt,name=base,proto3" json:"base,omitempty"`
-	Blueprints         []*Blueprint           `protobuf:"bytes,7,rep,name=blueprints,proto3" json:"blueprints,omitempty"`
-	Constraints        string                 `protobuf:"bytes,8,opt,name=constraints,proto3" json:"constraints,omitempty"`
-	Checks             []string               `protobuf:"bytes,9,rep,name=checks,proto3" json:"checks,omitempty"`
-	ExpectedGeneration int64                  `protobuf:"varint,10,opt,name=expected_generation,json=expectedGeneration,proto3" json:"expected_generation,omitempty"`
-	ExpectedDraft      string                 `protobuf:"bytes,11,opt,name=expected_draft,json=expectedDraft,proto3" json:"expected_draft,omitempty"`
-	OwnerInstruction   string                 `protobuf:"bytes,12,opt,name=owner_instruction,json=ownerInstruction,proto3" json:"owner_instruction,omitempty"`
-	Publication        Publication            `protobuf:"varint,100,opt,name=publication,proto3,enum=vada.engine.v1.Publication" json:"publication,omitempty"`
-	Audience           string                 `protobuf:"bytes,101,opt,name=audience,proto3" json:"audience,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Concrete routes named by the owner to replace this Design's destination limit.
+	Destinations       []string             `protobuf:"bytes,102,rep,name=destinations,proto3" json:"destinations,omitempty"`
+	Review             *DesignReviewRequest `protobuf:"bytes,13,opt,name=review,proto3" json:"review,omitempty"`
+	Synthesis          *DesignSynthesis     `protobuf:"bytes,14,opt,name=synthesis,proto3" json:"synthesis,omitempty"`
+	OperationId        string               `protobuf:"bytes,1,opt,name=operation_id,json=operationId,proto3" json:"operation_id,omitempty"`
+	DesignId           string               `protobuf:"bytes,2,opt,name=design_id,json=designId,proto3" json:"design_id,omitempty"`
+	Decision           DesignDecision       `protobuf:"varint,3,opt,name=decision,proto3,enum=vada.engine.v1.DesignDecision" json:"decision,omitempty"`
+	Intent             string               `protobuf:"bytes,4,opt,name=intent,proto3" json:"intent,omitempty"`
+	Repository         string               `protobuf:"bytes,5,opt,name=repository,proto3" json:"repository,omitempty"`
+	Base               string               `protobuf:"bytes,6,opt,name=base,proto3" json:"base,omitempty"`
+	Blueprints         []*Blueprint         `protobuf:"bytes,7,rep,name=blueprints,proto3" json:"blueprints,omitempty"`
+	Constraints        string               `protobuf:"bytes,8,opt,name=constraints,proto3" json:"constraints,omitempty"`
+	Checks             []string             `protobuf:"bytes,9,rep,name=checks,proto3" json:"checks,omitempty"`
+	ExpectedGeneration int64                `protobuf:"varint,10,opt,name=expected_generation,json=expectedGeneration,proto3" json:"expected_generation,omitempty"`
+	ExpectedDraft      string               `protobuf:"bytes,11,opt,name=expected_draft,json=expectedDraft,proto3" json:"expected_draft,omitempty"`
+	OwnerInstruction   string               `protobuf:"bytes,12,opt,name=owner_instruction,json=ownerInstruction,proto3" json:"owner_instruction,omitempty"`
+	Publication        Publication          `protobuf:"varint,100,opt,name=publication,proto3,enum=vada.engine.v1.Publication" json:"publication,omitempty"`
+	Audience           string               `protobuf:"bytes,101,opt,name=audience,proto3" json:"audience,omitempty"`
 	unknownFields      protoimpl.UnknownFields
 	sizeCache          protoimpl.SizeCache
 }
@@ -8136,6 +8181,13 @@ func (x *DesignSubmission) ProtoReflect() protoreflect.Message {
 // Deprecated: Use DesignSubmission.ProtoReflect.Descriptor instead.
 func (*DesignSubmission) Descriptor() ([]byte, []int) {
 	return file_vada_engine_v1_delivery_proto_rawDescGZIP(), []int{66}
+}
+
+func (x *DesignSubmission) GetDestinations() []string {
+	if x != nil {
+		return x.Destinations
+	}
+	return nil
 }
 
 func (x *DesignSubmission) GetReview() *DesignReviewRequest {
@@ -8295,13 +8347,17 @@ func (x *SubmitDesignsRequest) GetDesigns() []*DesignSubmission {
 }
 
 type DesignReceipt struct {
-	state       protoimpl.MessageState `protogen:"open.v1"`
-	DesignId    string                 `protobuf:"bytes,1,opt,name=design_id,json=designId,proto3" json:"design_id,omitempty"`
-	OperationId string                 `protobuf:"bytes,2,opt,name=operation_id,json=operationId,proto3" json:"operation_id,omitempty"`
-	Decision    DesignDecision         `protobuf:"varint,3,opt,name=decision,proto3,enum=vada.engine.v1.DesignDecision" json:"decision,omitempty"`
-	Generation  int64                  `protobuf:"varint,4,opt,name=generation,proto3" json:"generation,omitempty"`
-	Execution   ExecutionIntent        `protobuf:"varint,5,opt,name=execution,proto3,enum=vada.engine.v1.ExecutionIntent" json:"execution,omitempty"`
-	Refusal     string                 `protobuf:"bytes,6,opt,name=refusal,proto3" json:"refusal,omitempty"`
+	state    protoimpl.MessageState `protogen:"open.v1"`
+	Audience string                 `protobuf:"bytes,101,opt,name=audience,proto3" json:"audience,omitempty"`
+	// Instruction ID at commit. Read current shipping records before acting.
+	Mandate        string          `protobuf:"bytes,102,opt,name=mandate,proto3" json:"mandate,omitempty"`
+	DeliveryBounds *DeliveryBounds `protobuf:"bytes,103,opt,name=delivery_bounds,json=deliveryBounds,proto3" json:"delivery_bounds,omitempty"`
+	DesignId       string          `protobuf:"bytes,1,opt,name=design_id,json=designId,proto3" json:"design_id,omitempty"`
+	OperationId    string          `protobuf:"bytes,2,opt,name=operation_id,json=operationId,proto3" json:"operation_id,omitempty"`
+	Decision       DesignDecision  `protobuf:"varint,3,opt,name=decision,proto3,enum=vada.engine.v1.DesignDecision" json:"decision,omitempty"`
+	Generation     int64           `protobuf:"varint,4,opt,name=generation,proto3" json:"generation,omitempty"`
+	Execution      ExecutionIntent `protobuf:"varint,5,opt,name=execution,proto3,enum=vada.engine.v1.ExecutionIntent" json:"execution,omitempty"`
+	Refusal        string          `protobuf:"bytes,6,opt,name=refusal,proto3" json:"refusal,omitempty"`
 	// The decision in force, also when it was not stated.
 	Publication   Publication `protobuf:"varint,100,opt,name=publication,proto3,enum=vada.engine.v1.Publication" json:"publication,omitempty"`
 	unknownFields protoimpl.UnknownFields
@@ -8336,6 +8392,27 @@ func (x *DesignReceipt) ProtoReflect() protoreflect.Message {
 // Deprecated: Use DesignReceipt.ProtoReflect.Descriptor instead.
 func (*DesignReceipt) Descriptor() ([]byte, []int) {
 	return file_vada_engine_v1_delivery_proto_rawDescGZIP(), []int{68}
+}
+
+func (x *DesignReceipt) GetAudience() string {
+	if x != nil {
+		return x.Audience
+	}
+	return ""
+}
+
+func (x *DesignReceipt) GetMandate() string {
+	if x != nil {
+		return x.Mandate
+	}
+	return ""
+}
+
+func (x *DesignReceipt) GetDeliveryBounds() *DeliveryBounds {
+	if x != nil {
+		return x.DeliveryBounds
+	}
+	return nil
 }
 
 func (x *DesignReceipt) GetDesignId() string {
@@ -15484,6 +15561,77 @@ func (x *ProjectCheckout) GetRepository() string {
 	return ""
 }
 
+// Limits at agreement, separate from private file grants. Later repository
+// decisions can narrow these, never expand the agreed scope by themselves.
+type DeliveryBounds struct {
+	state        protoimpl.MessageState `protogen:"open.v1"`
+	Destinations []string               `protobuf:"bytes,1,rep,name=destinations,proto3" json:"destinations,omitempty"`
+	Exclusions   []string               `protobuf:"bytes,2,rep,name=exclusions,proto3" json:"exclusions,omitempty"`
+	Provenance   string                 `protobuf:"bytes,3,opt,name=provenance,proto3" json:"provenance,omitempty"`
+	// The destinations themselves name the agreed recipients. None can be silently dropped.
+	DestinationsAreAudience bool `protobuf:"varint,4,opt,name=destinations_are_audience,json=destinationsAreAudience,proto3" json:"destinations_are_audience,omitempty"`
+	unknownFields           protoimpl.UnknownFields
+	sizeCache               protoimpl.SizeCache
+}
+
+func (x *DeliveryBounds) Reset() {
+	*x = DeliveryBounds{}
+	mi := &file_vada_engine_v1_delivery_proto_msgTypes[143]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DeliveryBounds) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DeliveryBounds) ProtoMessage() {}
+
+func (x *DeliveryBounds) ProtoReflect() protoreflect.Message {
+	mi := &file_vada_engine_v1_delivery_proto_msgTypes[143]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DeliveryBounds.ProtoReflect.Descriptor instead.
+func (*DeliveryBounds) Descriptor() ([]byte, []int) {
+	return file_vada_engine_v1_delivery_proto_rawDescGZIP(), []int{143}
+}
+
+func (x *DeliveryBounds) GetDestinations() []string {
+	if x != nil {
+		return x.Destinations
+	}
+	return nil
+}
+
+func (x *DeliveryBounds) GetExclusions() []string {
+	if x != nil {
+		return x.Exclusions
+	}
+	return nil
+}
+
+func (x *DeliveryBounds) GetProvenance() string {
+	if x != nil {
+		return x.Provenance
+	}
+	return ""
+}
+
+func (x *DeliveryBounds) GetDestinationsAreAudience() bool {
+	if x != nil {
+		return x.DestinationsAreAudience
+	}
+	return false
+}
+
 var File_vada_engine_v1_delivery_proto protoreflect.FileDescriptor
 
 const file_vada_engine_v1_delivery_proto_rawDesc = "" +
@@ -15529,8 +15677,9 @@ const file_vada_engine_v1_delivery_proto_rawDesc = "" +
 	"\x06member\x18\x01 \x01(\v2\x1e.vada.engine.v1.AudienceMemberR\x06member\x12\x1c\n" +
 	"\tconfirmed\x18\x02 \x01(\bR\tconfirmed\x12\x16\n" +
 	"\x06health\x18\x03 \x01(\tR\x06health\x12\x16\n" +
-	"\x06awaits\x18\x04 \x03(\tR\x06awaits\"\xff\x06\n" +
-	"\fAgreeRequest\x12)\n" +
+	"\x06awaits\x18\x04 \x03(\tR\x06awaits\"\xc8\a\n" +
+	"\fAgreeRequest\x12G\n" +
+	"\x0fdelivery_bounds\x18h \x01(\v2\x1e.vada.engine.v1.DeliveryBoundsR\x0edeliveryBounds\x12)\n" +
 	"\x10director_session\x18g \x01(\tR\x0fdirectorSession\x12+\n" +
 	"\x11delegate_delivery\x18f \x01(\bR\x10delegateDelivery\x12!\n" +
 	"\foperation_id\x18\x01 \x01(\tR\voperationId\x12\x1b\n" +
@@ -15586,8 +15735,10 @@ const file_vada_engine_v1_delivery_proto_rawDesc = "" +
 	"\x04host\x18\x01 \x01(\tR\x04host\x12#\n" +
 	"\robserved_host\x18\x02 \x01(\tR\fobservedHost\x12\x16\n" +
 	"\x06status\x18\x03 \x01(\tR\x06status\x12\x16\n" +
-	"\x06reason\x18\x04 \x01(\tR\x06reason\"\xf5\b\n" +
-	"\x0eControlRequest\x120\n" +
+	"\x06reason\x18\x04 \x01(\tR\x06reason\"\xcd\t\n" +
+	"\x0eControlRequest\x12+\n" +
+	"\x11owner_instruction\x18> \x01(\tR\x10ownerInstruction\x12)\n" +
+	"\x10expected_version\x18? \x01(\x03R\x0fexpectedVersion\x120\n" +
 	"\x14preserve_checks_from\x18+ \x01(\tR\x12preserveChecksFrom\x12!\n" +
 	"\foperation_id\x18\x01 \x01(\tR\voperationId\x12\x1b\n" +
 	"\tdesign_id\x18\x02 \x01(\tR\bdesignId\x12\x1e\n" +
@@ -16248,8 +16399,10 @@ const file_vada_engine_v1_delivery_proto_rawDesc = "" +
 	"\asources\x18\x17 \x03(\v2\x1e.vada.engine.v1.ShippingMemberR\asources\x12<\n" +
 	"\baudience\x18d \x03(\v2 .vada.engine.v1.AudienceDecisionR\baudience\x121\n" +
 	"\x05scope\x18e \x01(\v2\x1b.vada.engine.v1.DesignScopeR\x05scope\x12>\n" +
-	"\tincidents\x18\xb4\x01 \x03(\v2\x1f.vada.engine.v1.ReleaseIncidentR\tincidentsJ\x04\b\x11\x10\x12\"\xc3\r\n" +
-	"\x0eDeliveryRecord\x124\n" +
+	"\tincidents\x18\xb4\x01 \x03(\v2\x1f.vada.engine.v1.ReleaseIncidentR\tincidentsJ\x04\b\x11\x10\x12\"\xa3\x0e\n" +
+	"\x0eDeliveryRecord\x12*\n" +
+	"\x11draft_checkout_id\x18, \x01(\tR\x0fdraftCheckoutId\x122\n" +
+	"\x15agreement_checkout_id\x18- \x01(\tR\x13agreementCheckoutId\x124\n" +
 	"\x16director_notice_digest\x18+ \x01(\fR\x14directorNoticeDigest\x12%\n" +
 	"\x0echecks_retired\x18* \x01(\bR\rchecksRetired\x12K\n" +
 	"\tconsumers\x18( \x03(\v2-.vada.engine.v1.DeliveryRecord.ConsumersEntryR\tconsumers\x12W\n" +
@@ -16306,8 +16459,9 @@ const file_vada_engine_v1_delivery_proto_rawDesc = "" +
 	"\x05since\x18\x05 \x01(\x03R\x05since\"P\n" +
 	"\x10OperationReceipt\x12 \n" +
 	"\vfingerprint\x18\x01 \x01(\fR\vfingerprint\x12\x1a\n" +
-	"\bresponse\x18\x02 \x01(\fR\bresponse\"\xab\x05\n" +
-	"\x10DesignSubmission\x12;\n" +
+	"\bresponse\x18\x02 \x01(\fR\bresponse\"\xcf\x05\n" +
+	"\x10DesignSubmission\x12\"\n" +
+	"\fdestinations\x18f \x03(\tR\fdestinations\x12;\n" +
 	"\x06review\x18\r \x01(\v2#.vada.engine.v1.DesignReviewRequestR\x06review\x12=\n" +
 	"\tsynthesis\x18\x0e \x01(\v2\x1f.vada.engine.v1.DesignSynthesisR\tsynthesis\x12!\n" +
 	"\foperation_id\x18\x01 \x01(\tR\voperationId\x12\x1b\n" +
@@ -16330,8 +16484,11 @@ const file_vada_engine_v1_delivery_proto_rawDesc = "" +
 	"\vpublication\x18d \x01(\x0e2\x1b.vada.engine.v1.PublicationR\vpublication\x12\x1a\n" +
 	"\baudience\x18e \x01(\tR\baudience\"R\n" +
 	"\x14SubmitDesignsRequest\x12:\n" +
-	"\adesigns\x18\x01 \x03(\v2 .vada.engine.v1.DesignSubmissionR\adesigns\"\xc3\x02\n" +
-	"\rDesignReceipt\x12\x1b\n" +
+	"\adesigns\x18\x01 \x03(\v2 .vada.engine.v1.DesignSubmissionR\adesigns\"\xc2\x03\n" +
+	"\rDesignReceipt\x12\x1a\n" +
+	"\baudience\x18e \x01(\tR\baudience\x12\x18\n" +
+	"\amandate\x18f \x01(\tR\amandate\x12G\n" +
+	"\x0fdelivery_bounds\x18g \x01(\v2\x1e.vada.engine.v1.DeliveryBoundsR\x0edeliveryBounds\x12\x1b\n" +
 	"\tdesign_id\x18\x01 \x01(\tR\bdesignId\x12!\n" +
 	"\foperation_id\x18\x02 \x01(\tR\voperationId\x12:\n" +
 	"\bdecision\x18\x03 \x01(\x0e2\x1e.vada.engine.v1.DesignDecisionR\bdecision\x12\x1e\n" +
@@ -17055,7 +17212,16 @@ const file_vada_engine_v1_delivery_proto_rawDesc = "" +
 	"\tdirectory\x18\x02 \x01(\tR\tdirectory\x12\x1e\n" +
 	"\n" +
 	"repository\x18\x03 \x01(\tR\n" +
-	"repository*e\n" +
+	"repository\"\xb0\x01\n" +
+	"\x0eDeliveryBounds\x12\"\n" +
+	"\fdestinations\x18\x01 \x03(\tR\fdestinations\x12\x1e\n" +
+	"\n" +
+	"exclusions\x18\x02 \x03(\tR\n" +
+	"exclusions\x12\x1e\n" +
+	"\n" +
+	"provenance\x18\x03 \x01(\tR\n" +
+	"provenance\x12:\n" +
+	"\x19destinations_are_audience\x18\x04 \x01(\bR\x17destinationsAreAudience*e\n" +
 	"\vPublication\x12\x1b\n" +
 	"\x17PUBLICATION_UNSPECIFIED\x10\x00\x12\x18\n" +
 	"\x14PUBLICATION_REQUIRED\x10\x01\x12\x1f\n" +
@@ -17120,7 +17286,7 @@ func file_vada_engine_v1_delivery_proto_rawDescGZIP() []byte {
 }
 
 var file_vada_engine_v1_delivery_proto_enumTypes = make([]protoimpl.EnumInfo, 7)
-var file_vada_engine_v1_delivery_proto_msgTypes = make([]protoimpl.MessageInfo, 160)
+var file_vada_engine_v1_delivery_proto_msgTypes = make([]protoimpl.MessageInfo, 161)
 var file_vada_engine_v1_delivery_proto_goTypes = []any{
 	(Publication)(0),              // 0: vada.engine.v1.Publication
 	(AudienceState)(0),            // 1: vada.engine.v1.AudienceState
@@ -17272,23 +17438,24 @@ var file_vada_engine_v1_delivery_proto_goTypes = []any{
 	(*FleetRequest)(nil),          // 147: vada.engine.v1.FleetRequest
 	(*FleetResponse)(nil),         // 148: vada.engine.v1.FleetResponse
 	(*ProjectCheckout)(nil),       // 149: vada.engine.v1.ProjectCheckout
-	nil,                           // 150: vada.engine.v1.AgreeRequest.ProfilesEntry
-	nil,                           // 151: vada.engine.v1.Candidate.ConstituentsEntry
-	nil,                           // 152: vada.engine.v1.Review.CarriedEntry
-	nil,                           // 153: vada.engine.v1.DeliveryRecord.ConsumersEntry
-	nil,                           // 154: vada.engine.v1.DeliveryRecord.PrerequisitesEntry
-	nil,                           // 155: vada.engine.v1.DeliveryRecord.OperationsEntry
-	nil,                           // 156: vada.engine.v1.DeliveryRecord.OutputsEntry
-	nil,                           // 157: vada.engine.v1.DeliveryRecord.RolloutsEntry
-	nil,                           // 158: vada.engine.v1.DeliveryRecord.LedgersEntry
-	nil,                           // 159: vada.engine.v1.DeliveryRecord.ClaimsEntry
-	nil,                           // 160: vada.engine.v1.DeliveryRecord.WithdrawnEntry
-	nil,                           // 161: vada.engine.v1.ProjectRecipe.BindingsEntry
-	nil,                           // 162: vada.engine.v1.RetryBatch.RevisionsEntry
-	nil,                           // 163: vada.engine.v1.RetryBatch.CountsEntry
-	nil,                           // 164: vada.engine.v1.InputManifest.InputsEntry
-	nil,                           // 165: vada.engine.v1.ShippingBatch.HoldingEntry
-	nil,                           // 166: vada.engine.v1.ShippingLane.SelectionsEntry
+	(*DeliveryBounds)(nil),        // 150: vada.engine.v1.DeliveryBounds
+	nil,                           // 151: vada.engine.v1.AgreeRequest.ProfilesEntry
+	nil,                           // 152: vada.engine.v1.Candidate.ConstituentsEntry
+	nil,                           // 153: vada.engine.v1.Review.CarriedEntry
+	nil,                           // 154: vada.engine.v1.DeliveryRecord.ConsumersEntry
+	nil,                           // 155: vada.engine.v1.DeliveryRecord.PrerequisitesEntry
+	nil,                           // 156: vada.engine.v1.DeliveryRecord.OperationsEntry
+	nil,                           // 157: vada.engine.v1.DeliveryRecord.OutputsEntry
+	nil,                           // 158: vada.engine.v1.DeliveryRecord.RolloutsEntry
+	nil,                           // 159: vada.engine.v1.DeliveryRecord.LedgersEntry
+	nil,                           // 160: vada.engine.v1.DeliveryRecord.ClaimsEntry
+	nil,                           // 161: vada.engine.v1.DeliveryRecord.WithdrawnEntry
+	nil,                           // 162: vada.engine.v1.ProjectRecipe.BindingsEntry
+	nil,                           // 163: vada.engine.v1.RetryBatch.RevisionsEntry
+	nil,                           // 164: vada.engine.v1.RetryBatch.CountsEntry
+	nil,                           // 165: vada.engine.v1.InputManifest.InputsEntry
+	nil,                           // 166: vada.engine.v1.ShippingBatch.HoldingEntry
+	nil,                           // 167: vada.engine.v1.ShippingLane.SelectionsEntry
 }
 var file_vada_engine_v1_delivery_proto_depIdxs = []int32{
 	1,   // 0: vada.engine.v1.AudienceMember.state:type_name -> vada.engine.v1.AudienceState
@@ -17296,289 +17463,291 @@ var file_vada_engine_v1_delivery_proto_depIdxs = []int32{
 	0,   // 2: vada.engine.v1.DesignScope.publication:type_name -> vada.engine.v1.Publication
 	11,  // 3: vada.engine.v1.DesignScope.members:type_name -> vada.engine.v1.ScopeMember
 	8,   // 4: vada.engine.v1.ScopeMember.member:type_name -> vada.engine.v1.AudienceMember
-	7,   // 5: vada.engine.v1.AgreeRequest.blueprints:type_name -> vada.engine.v1.Blueprint
-	150, // 6: vada.engine.v1.AgreeRequest.profiles:type_name -> vada.engine.v1.AgreeRequest.ProfilesEntry
-	90,  // 7: vada.engine.v1.AgreeRequest.review_limits:type_name -> vada.engine.v1.ReviewLimits
-	0,   // 8: vada.engine.v1.AgreeRequest.publication:type_name -> vada.engine.v1.Publication
-	0,   // 9: vada.engine.v1.AgreeResponse.publication:type_name -> vada.engine.v1.Publication
-	2,   // 10: vada.engine.v1.ControlRequest.execution:type_name -> vada.engine.v1.ExecutionIntent
-	14,  // 11: vada.engine.v1.ControlRequest.signal:type_name -> vada.engine.v1.Signal
-	16,  // 12: vada.engine.v1.ControlRequest.grant:type_name -> vada.engine.v1.PublicationGrant
-	25,  // 13: vada.engine.v1.ControlRequest.observe:type_name -> vada.engine.v1.Evidence
-	84,  // 14: vada.engine.v1.ControlRequest.retry_checks:type_name -> vada.engine.v1.RetryChecks
-	79,  // 15: vada.engine.v1.ControlRequest.environment:type_name -> vada.engine.v1.ProjectRecipe
-	91,  // 16: vada.engine.v1.ControlRequest.discovery:type_name -> vada.engine.v1.DiscoveryGrant
-	100, // 17: vada.engine.v1.ControlRequest.shipping:type_name -> vada.engine.v1.ShippingInstruction
-	108, // 18: vada.engine.v1.ControlRequest.rollout:type_name -> vada.engine.v1.RolloutDecision
-	9,   // 19: vada.engine.v1.ControlRequest.audience:type_name -> vada.engine.v1.AudienceDecision
-	112, // 20: vada.engine.v1.ControlRequest.delivered_elsewhere:type_name -> vada.engine.v1.IndependentDelivery
-	17,  // 21: vada.engine.v1.ControlResponse.placement:type_name -> vada.engine.v1.DesignPlacement
-	85,  // 22: vada.engine.v1.ControlResponse.batch:type_name -> vada.engine.v1.RetryBatch
-	23,  // 23: vada.engine.v1.Submission.package:type_name -> vada.engine.v1.Package
-	3,   // 24: vada.engine.v1.Subject.kind:type_name -> vada.engine.v1.SubjectKind
-	24,  // 25: vada.engine.v1.Evidence.subject:type_name -> vada.engine.v1.Subject
-	24,  // 26: vada.engine.v1.Accounting.subject:type_name -> vada.engine.v1.Subject
-	27,  // 27: vada.engine.v1.Fulfillment.accounted:type_name -> vada.engine.v1.Accounting
-	143, // 28: vada.engine.v1.Capture.schedule:type_name -> vada.engine.v1.Schedule
-	20,  // 29: vada.engine.v1.ActRequest.commission:type_name -> vada.engine.v1.Commission
-	21,  // 30: vada.engine.v1.ActRequest.delegate:type_name -> vada.engine.v1.Delegate
-	22,  // 31: vada.engine.v1.ActRequest.submit:type_name -> vada.engine.v1.Submission
-	25,  // 32: vada.engine.v1.ActRequest.observe:type_name -> vada.engine.v1.Evidence
-	25,  // 33: vada.engine.v1.ActRequest.finding:type_name -> vada.engine.v1.Evidence
-	15,  // 34: vada.engine.v1.ActRequest.wait:type_name -> vada.engine.v1.WaitRequest
-	14,  // 35: vada.engine.v1.ActRequest.ask:type_name -> vada.engine.v1.Signal
-	26,  // 36: vada.engine.v1.ActRequest.resolve:type_name -> vada.engine.v1.Disposition
-	28,  // 37: vada.engine.v1.ActRequest.fulfill:type_name -> vada.engine.v1.Fulfillment
-	29,  // 38: vada.engine.v1.ActRequest.correct:type_name -> vada.engine.v1.Correction
-	30,  // 39: vada.engine.v1.ActRequest.capture:type_name -> vada.engine.v1.Capture
-	14,  // 40: vada.engine.v1.ActRequest.answer:type_name -> vada.engine.v1.Signal
-	31,  // 41: vada.engine.v1.ActRequest.assess:type_name -> vada.engine.v1.Assessment
-	27,  // 42: vada.engine.v1.ActRequest.retain:type_name -> vada.engine.v1.Accounting
-	84,  // 43: vada.engine.v1.ActRequest.retry_checks:type_name -> vada.engine.v1.RetryChecks
-	32,  // 44: vada.engine.v1.ActRequest.guide:type_name -> vada.engine.v1.Guidance
-	93,  // 45: vada.engine.v1.ActRequest.claim:type_name -> vada.engine.v1.Claim
-	94,  // 46: vada.engine.v1.ActRequest.verdict:type_name -> vada.engine.v1.Verdict
-	91,  // 47: vada.engine.v1.ActRequest.discovery:type_name -> vada.engine.v1.DiscoveryGrant
-	106, // 48: vada.engine.v1.ActRequest.relate:type_name -> vada.engine.v1.ShippingRelation
-	108, // 49: vada.engine.v1.ActRequest.rollout:type_name -> vada.engine.v1.RolloutDecision
-	54,  // 50: vada.engine.v1.ActRequest.refresh_guidance:type_name -> vada.engine.v1.GuidanceRefresh
-	58,  // 51: vada.engine.v1.ActRequest.plan:type_name -> vada.engine.v1.ReleasePlan
-	61,  // 52: vada.engine.v1.ActRequest.assure:type_name -> vada.engine.v1.ReleaseAssessment
-	9,   // 53: vada.engine.v1.ActRequest.audience:type_name -> vada.engine.v1.AudienceDecision
-	34,  // 54: vada.engine.v1.ActRequest.transition:type_name -> vada.engine.v1.TransitionProposal
-	48,  // 55: vada.engine.v1.ActRequest.confirm:type_name -> vada.engine.v1.Confirmation
-	36,  // 56: vada.engine.v1.TransitionProposal.changes:type_name -> vada.engine.v1.ProposedChange
-	35,  // 57: vada.engine.v1.TransitionProposal.apply:type_name -> vada.engine.v1.CommandUse
-	37,  // 58: vada.engine.v1.TransitionProposal.probes:type_name -> vada.engine.v1.ProposedProbe
-	38,  // 59: vada.engine.v1.TransitionProposal.recovery:type_name -> vada.engine.v1.ProposedRecovery
-	35,  // 60: vada.engine.v1.TransitionProposal.told:type_name -> vada.engine.v1.CommandUse
-	35,  // 61: vada.engine.v1.ProposedChange.read:type_name -> vada.engine.v1.CommandUse
-	35,  // 62: vada.engine.v1.ProposedProbe.run:type_name -> vada.engine.v1.CommandUse
-	37,  // 63: vada.engine.v1.ProposedRecovery.health:type_name -> vada.engine.v1.ProposedProbe
-	35,  // 64: vada.engine.v1.ProposedRecovery.restore:type_name -> vada.engine.v1.CommandUse
-	37,  // 65: vada.engine.v1.ProposedRecovery.compatible:type_name -> vada.engine.v1.ProposedProbe
-	85,  // 66: vada.engine.v1.ActResponse.batch:type_name -> vada.engine.v1.RetryBatch
-	87,  // 67: vada.engine.v1.ActResponse.attempt:type_name -> vada.engine.v1.CommandAttempt
-	64,  // 68: vada.engine.v1.ActResponse.observation:type_name -> vada.engine.v1.Observation
-	49,  // 69: vada.engine.v1.ActResponse.effect:type_name -> vada.engine.v1.Effect
-	14,  // 70: vada.engine.v1.ActResponse.answer:type_name -> vada.engine.v1.Signal
-	51,  // 71: vada.engine.v1.ActResponse.guidance:type_name -> vada.engine.v1.ReleaseGuidance
-	129, // 72: vada.engine.v1.InspectResponse.assurance:type_name -> vada.engine.v1.AssuranceView
-	117, // 73: vada.engine.v1.InspectResponse.shipping:type_name -> vada.engine.v1.ShippingView
-	127, // 74: vada.engine.v1.InspectResponse.acceptance:type_name -> vada.engine.v1.AcceptanceView
-	85,  // 75: vada.engine.v1.InspectResponse.batch:type_name -> vada.engine.v1.RetryBatch
-	87,  // 76: vada.engine.v1.InspectResponse.attempt:type_name -> vada.engine.v1.CommandAttempt
-	64,  // 77: vada.engine.v1.InspectResponse.observation:type_name -> vada.engine.v1.Observation
-	83,  // 78: vada.engine.v1.InspectResponse.environment:type_name -> vada.engine.v1.ProjectEnvironment
-	69,  // 79: vada.engine.v1.InspectResponse.design:type_name -> vada.engine.v1.Design
-	51,  // 80: vada.engine.v1.InspectResponse.guidance:type_name -> vada.engine.v1.ReleaseGuidance
-	24,  // 81: vada.engine.v1.HistoryEntry.subject:type_name -> vada.engine.v1.Subject
-	20,  // 82: vada.engine.v1.HistoryEntry.commission:type_name -> vada.engine.v1.Commission
-	31,  // 83: vada.engine.v1.HistoryEntry.assessment:type_name -> vada.engine.v1.Assessment
-	12,  // 84: vada.engine.v1.HistoryEntry.proposal:type_name -> vada.engine.v1.AgreeRequest
-	20,  // 85: vada.engine.v1.Change.commission:type_name -> vada.engine.v1.Commission
-	44,  // 86: vada.engine.v1.Change.conditions:type_name -> vada.engine.v1.Condition
-	24,  // 87: vada.engine.v1.Condition.subject:type_name -> vada.engine.v1.Subject
-	21,  // 88: vada.engine.v1.Assignment.brief:type_name -> vada.engine.v1.Delegate
-	4,   // 89: vada.engine.v1.Assignment.outcome:type_name -> vada.engine.v1.AssignmentOutcome
-	22,  // 90: vada.engine.v1.Candidate.submission:type_name -> vada.engine.v1.Submission
-	151, // 91: vada.engine.v1.Candidate.constituents:type_name -> vada.engine.v1.Candidate.ConstituentsEntry
-	113, // 92: vada.engine.v1.Candidate.sources:type_name -> vada.engine.v1.ShippingMember
-	5,   // 93: vada.engine.v1.Review.conclusion:type_name -> vada.engine.v1.Conclusion
-	96,  // 94: vada.engine.v1.Review.plan:type_name -> vada.engine.v1.ReviewPlan
-	96,  // 95: vada.engine.v1.Review.delta:type_name -> vada.engine.v1.ReviewPlan
-	152, // 96: vada.engine.v1.Review.carried:type_name -> vada.engine.v1.Review.CarriedEntry
-	48,  // 97: vada.engine.v1.Effect.confirmation:type_name -> vada.engine.v1.Confirmation
-	48,  // 98: vada.engine.v1.Release.source_evidence:type_name -> vada.engine.v1.Confirmation
-	49,  // 99: vada.engine.v1.Release.attempts:type_name -> vada.engine.v1.Effect
-	51,  // 100: vada.engine.v1.Release.guidance:type_name -> vada.engine.v1.ReleaseGuidance
-	62,  // 101: vada.engine.v1.Release.transitions:type_name -> vada.engine.v1.ReleaseTransition
-	58,  // 102: vada.engine.v1.Release.plans:type_name -> vada.engine.v1.ReleasePlan
-	61,  // 103: vada.engine.v1.Release.assessments:type_name -> vada.engine.v1.ReleaseAssessment
-	52,  // 104: vada.engine.v1.ReleaseGuidance.documents:type_name -> vada.engine.v1.GuidanceDocument
-	53,  // 105: vada.engine.v1.GuidanceDocument.effective:type_name -> vada.engine.v1.GuidanceText
-	53,  // 106: vada.engine.v1.GuidanceDocument.main:type_name -> vada.engine.v1.GuidanceText
-	53,  // 107: vada.engine.v1.GuidanceDocument.branch:type_name -> vada.engine.v1.GuidanceText
-	51,  // 108: vada.engine.v1.GuideResponse.guidance:type_name -> vada.engine.v1.ReleaseGuidance
-	57,  // 109: vada.engine.v1.GuideResponse.proposal:type_name -> vada.engine.v1.GuideProposal
-	59,  // 110: vada.engine.v1.ReleasePlan.steps:type_name -> vada.engine.v1.PlanStep
-	60,  // 111: vada.engine.v1.ReleasePlan.claims:type_name -> vada.engine.v1.ReleaseClaim
-	63,  // 112: vada.engine.v1.ReleaseTransition.changes:type_name -> vada.engine.v1.ReleaseChange
-	25,  // 113: vada.engine.v1.Observation.evidence:type_name -> vada.engine.v1.Evidence
-	25,  // 114: vada.engine.v1.Finding.evidence:type_name -> vada.engine.v1.Evidence
-	26,  // 115: vada.engine.v1.Finding.dispositions:type_name -> vada.engine.v1.Disposition
-	93,  // 116: vada.engine.v1.Finding.claim:type_name -> vada.engine.v1.Claim
-	24,  // 117: vada.engine.v1.Invocation.subject:type_name -> vada.engine.v1.Subject
-	95,  // 118: vada.engine.v1.Invocation.review_task:type_name -> vada.engine.v1.ReviewTask
-	14,  // 119: vada.engine.v1.Dependency.reason:type_name -> vada.engine.v1.Signal
-	14,  // 120: vada.engine.v1.Notice.forwarded:type_name -> vada.engine.v1.Signal
-	149, // 121: vada.engine.v1.Design.checkout:type_name -> vada.engine.v1.ProjectCheckout
-	138, // 122: vada.engine.v1.Design.deliberations:type_name -> vada.engine.v1.Deliberation
-	17,  // 123: vada.engine.v1.Design.placement:type_name -> vada.engine.v1.DesignPlacement
-	83,  // 124: vada.engine.v1.Design.environment:type_name -> vada.engine.v1.ProjectEnvironment
-	87,  // 125: vada.engine.v1.Design.attempts:type_name -> vada.engine.v1.CommandAttempt
-	85,  // 126: vada.engine.v1.Design.batches:type_name -> vada.engine.v1.RetryBatch
-	12,  // 127: vada.engine.v1.Design.agreements:type_name -> vada.engine.v1.AgreeRequest
-	2,   // 128: vada.engine.v1.Design.execution:type_name -> vada.engine.v1.ExecutionIntent
-	43,  // 129: vada.engine.v1.Design.changes:type_name -> vada.engine.v1.Change
-	45,  // 130: vada.engine.v1.Design.assignments:type_name -> vada.engine.v1.Assignment
-	46,  // 131: vada.engine.v1.Design.candidates:type_name -> vada.engine.v1.Candidate
-	47,  // 132: vada.engine.v1.Design.reviews:type_name -> vada.engine.v1.Review
-	50,  // 133: vada.engine.v1.Design.releases:type_name -> vada.engine.v1.Release
-	64,  // 134: vada.engine.v1.Design.observations:type_name -> vada.engine.v1.Observation
-	65,  // 135: vada.engine.v1.Design.findings:type_name -> vada.engine.v1.Finding
-	66,  // 136: vada.engine.v1.Design.invocations:type_name -> vada.engine.v1.Invocation
-	42,  // 137: vada.engine.v1.Design.history:type_name -> vada.engine.v1.HistoryEntry
-	67,  // 138: vada.engine.v1.Design.waits:type_name -> vada.engine.v1.Dependency
-	14,  // 139: vada.engine.v1.Design.signals:type_name -> vada.engine.v1.Signal
-	68,  // 140: vada.engine.v1.Design.notices:type_name -> vada.engine.v1.Notice
-	28,  // 141: vada.engine.v1.Design.delivered:type_name -> vada.engine.v1.Fulfillment
-	12,  // 142: vada.engine.v1.Design.draft:type_name -> vada.engine.v1.AgreeRequest
-	106, // 143: vada.engine.v1.Design.relations:type_name -> vada.engine.v1.ShippingRelation
-	100, // 144: vada.engine.v1.Design.instructions:type_name -> vada.engine.v1.ShippingInstruction
-	107, // 145: vada.engine.v1.Design.grants:type_name -> vada.engine.v1.GrantRecord
-	113, // 146: vada.engine.v1.Design.sources:type_name -> vada.engine.v1.ShippingMember
-	9,   // 147: vada.engine.v1.Design.audience:type_name -> vada.engine.v1.AudienceDecision
-	10,  // 148: vada.engine.v1.Design.scope:type_name -> vada.engine.v1.DesignScope
-	109, // 149: vada.engine.v1.Design.incidents:type_name -> vada.engine.v1.ReleaseIncident
-	153, // 150: vada.engine.v1.DeliveryRecord.consumers:type_name -> vada.engine.v1.DeliveryRecord.ConsumersEntry
-	154, // 151: vada.engine.v1.DeliveryRecord.prerequisites:type_name -> vada.engine.v1.DeliveryRecord.PrerequisitesEntry
-	69,  // 152: vada.engine.v1.DeliveryRecord.design:type_name -> vada.engine.v1.Design
-	155, // 153: vada.engine.v1.DeliveryRecord.operations:type_name -> vada.engine.v1.DeliveryRecord.OperationsEntry
-	156, // 154: vada.engine.v1.DeliveryRecord.outputs:type_name -> vada.engine.v1.DeliveryRecord.OutputsEntry
-	115, // 155: vada.engine.v1.DeliveryRecord.lane:type_name -> vada.engine.v1.ShippingLane
-	157, // 156: vada.engine.v1.DeliveryRecord.rollouts:type_name -> vada.engine.v1.DeliveryRecord.RolloutsEntry
-	116, // 157: vada.engine.v1.DeliveryRecord.artifact:type_name -> vada.engine.v1.ArtifactRecord
-	114, // 158: vada.engine.v1.DeliveryRecord.combination:type_name -> vada.engine.v1.ShippingBatch
-	158, // 159: vada.engine.v1.DeliveryRecord.ledgers:type_name -> vada.engine.v1.DeliveryRecord.LedgersEntry
-	159, // 160: vada.engine.v1.DeliveryRecord.claims:type_name -> vada.engine.v1.DeliveryRecord.ClaimsEntry
-	160, // 161: vada.engine.v1.DeliveryRecord.withdrawn:type_name -> vada.engine.v1.DeliveryRecord.WithdrawnEntry
-	134, // 162: vada.engine.v1.DesignSubmission.review:type_name -> vada.engine.v1.DesignReviewRequest
-	137, // 163: vada.engine.v1.DesignSubmission.synthesis:type_name -> vada.engine.v1.DesignSynthesis
-	6,   // 164: vada.engine.v1.DesignSubmission.decision:type_name -> vada.engine.v1.DesignDecision
-	7,   // 165: vada.engine.v1.DesignSubmission.blueprints:type_name -> vada.engine.v1.Blueprint
-	0,   // 166: vada.engine.v1.DesignSubmission.publication:type_name -> vada.engine.v1.Publication
-	73,  // 167: vada.engine.v1.SubmitDesignsRequest.designs:type_name -> vada.engine.v1.DesignSubmission
-	6,   // 168: vada.engine.v1.DesignReceipt.decision:type_name -> vada.engine.v1.DesignDecision
-	2,   // 169: vada.engine.v1.DesignReceipt.execution:type_name -> vada.engine.v1.ExecutionIntent
-	0,   // 170: vada.engine.v1.DesignReceipt.publication:type_name -> vada.engine.v1.Publication
-	75,  // 171: vada.engine.v1.SubmitDesignsResponse.results:type_name -> vada.engine.v1.DesignReceipt
-	55,  // 172: vada.engine.v1.ReadDesignRequest.guidance:type_name -> vada.engine.v1.GuideRequest
-	69,  // 173: vada.engine.v1.ReadDesignResponse.design:type_name -> vada.engine.v1.Design
-	51,  // 174: vada.engine.v1.ReadDesignResponse.guidance:type_name -> vada.engine.v1.ReleaseGuidance
-	56,  // 175: vada.engine.v1.ReadDesignResponse.reading:type_name -> vada.engine.v1.GuideResponse
-	139, // 176: vada.engine.v1.ProjectRecipe.scheduling:type_name -> vada.engine.v1.SchedulingPolicy
-	80,  // 177: vada.engine.v1.ProjectRecipe.files:type_name -> vada.engine.v1.ProjectFile
-	81,  // 178: vada.engine.v1.ProjectRecipe.dependencies:type_name -> vada.engine.v1.ProjectDependency
-	161, // 179: vada.engine.v1.ProjectRecipe.bindings:type_name -> vada.engine.v1.ProjectRecipe.BindingsEntry
-	44,  // 180: vada.engine.v1.ExecutionStatus.condition:type_name -> vada.engine.v1.Condition
-	79,  // 181: vada.engine.v1.ProjectEnvironment.recipe:type_name -> vada.engine.v1.ProjectRecipe
-	82,  // 182: vada.engine.v1.ProjectEnvironment.status:type_name -> vada.engine.v1.ExecutionStatus
-	162, // 183: vada.engine.v1.RetryBatch.revisions:type_name -> vada.engine.v1.RetryBatch.RevisionsEntry
-	82,  // 184: vada.engine.v1.RetryBatch.status:type_name -> vada.engine.v1.ExecutionStatus
-	163, // 185: vada.engine.v1.RetryBatch.counts:type_name -> vada.engine.v1.RetryBatch.CountsEntry
-	164, // 186: vada.engine.v1.InputManifest.inputs:type_name -> vada.engine.v1.InputManifest.InputsEntry
-	89,  // 187: vada.engine.v1.InputManifest.recovery:type_name -> vada.engine.v1.HostRecovery
-	143, // 188: vada.engine.v1.CommandAttempt.schedule:type_name -> vada.engine.v1.Schedule
-	144, // 189: vada.engine.v1.CommandAttempt.placement:type_name -> vada.engine.v1.ProcessPlacement
-	82,  // 190: vada.engine.v1.CommandAttempt.status:type_name -> vada.engine.v1.ExecutionStatus
-	86,  // 191: vada.engine.v1.CommandAttempt.manifest:type_name -> vada.engine.v1.InputManifest
-	24,  // 192: vada.engine.v1.CommandAttempt.subject:type_name -> vada.engine.v1.Subject
-	88,  // 193: vada.engine.v1.CommandAttempt.guard:type_name -> vada.engine.v1.CommandGuard
-	92,  // 194: vada.engine.v1.Claim.rating:type_name -> vada.engine.v1.ReviewRating
-	92,  // 195: vada.engine.v1.Verdict.rating:type_name -> vada.engine.v1.ReviewRating
-	94,  // 196: vada.engine.v1.ReviewTask.verdicts:type_name -> vada.engine.v1.Verdict
-	29,  // 197: vada.engine.v1.ReviewTask.routes:type_name -> vada.engine.v1.Correction
-	91,  // 198: vada.engine.v1.ReviewTask.reopen:type_name -> vada.engine.v1.DiscoveryGrant
-	97,  // 199: vada.engine.v1.ReviewPlan.groups:type_name -> vada.engine.v1.ReviewGroup
-	99,  // 200: vada.engine.v1.ReviewPlan.pairs:type_name -> vada.engine.v1.ReviewPair
-	98,  // 201: vada.engine.v1.ReviewGroup.primary:type_name -> vada.engine.v1.SourceRange
-	98,  // 202: vada.engine.v1.ReviewGroup.shared:type_name -> vada.engine.v1.SourceRange
-	105, // 203: vada.engine.v1.ShippingInstruction.windows:type_name -> vada.engine.v1.ShippingWindow
-	101, // 204: vada.engine.v1.ShippingInstruction.effects:type_name -> vada.engine.v1.EffectGrant
-	102, // 205: vada.engine.v1.ShippingInstruction.binding:type_name -> vada.engine.v1.CommandBinding
-	104, // 206: vada.engine.v1.CommandBinding.writes:type_name -> vada.engine.v1.EffectReach
-	103, // 207: vada.engine.v1.EffectReach.exposes:type_name -> vada.engine.v1.EffectExposure
-	16,  // 208: vada.engine.v1.GrantRecord.grant:type_name -> vada.engine.v1.PublicationGrant
-	110, // 209: vada.engine.v1.ReleaseIncident.exposures:type_name -> vada.engine.v1.ReleaseExposure
-	111, // 210: vada.engine.v1.ReleaseIncident.actions:type_name -> vada.engine.v1.IncidentAction
-	113, // 211: vada.engine.v1.ReleaseIncident.designs:type_name -> vada.engine.v1.ShippingMember
-	112, // 212: vada.engine.v1.ReleaseIncident.elsewhere:type_name -> vada.engine.v1.IndependentDelivery
-	108, // 213: vada.engine.v1.IncidentAction.rollout:type_name -> vada.engine.v1.RolloutDecision
-	16,  // 214: vada.engine.v1.IncidentAction.grant:type_name -> vada.engine.v1.PublicationGrant
-	100, // 215: vada.engine.v1.IncidentAction.shipping:type_name -> vada.engine.v1.ShippingInstruction
-	113, // 216: vada.engine.v1.ShippingBatch.members:type_name -> vada.engine.v1.ShippingMember
-	165, // 217: vada.engine.v1.ShippingBatch.holding:type_name -> vada.engine.v1.ShippingBatch.HoldingEntry
-	166, // 218: vada.engine.v1.ShippingLane.selections:type_name -> vada.engine.v1.ShippingLane.SelectionsEntry
-	100, // 219: vada.engine.v1.ShippingLane.instructions:type_name -> vada.engine.v1.ShippingInstruction
-	114, // 220: vada.engine.v1.ShippingLane.batches:type_name -> vada.engine.v1.ShippingBatch
-	118, // 221: vada.engine.v1.ShippingView.targets:type_name -> vada.engine.v1.ShippingTarget
-	125, // 222: vada.engine.v1.ShippingView.batches:type_name -> vada.engine.v1.ShippingBatchView
-	124, // 223: vada.engine.v1.ShippingView.obligations:type_name -> vada.engine.v1.ShippingObligation
-	100, // 224: vada.engine.v1.ShippingView.instructions:type_name -> vada.engine.v1.ShippingInstruction
-	126, // 225: vada.engine.v1.ShippingView.hosted:type_name -> vada.engine.v1.HostedResult
-	10,  // 226: vada.engine.v1.ShippingView.scopes:type_name -> vada.engine.v1.DesignScope
-	119, // 227: vada.engine.v1.ShippingTarget.ready:type_name -> vada.engine.v1.ShippingEntry
-	119, // 228: vada.engine.v1.ShippingTarget.coming:type_name -> vada.engine.v1.ShippingEntry
-	122, // 229: vada.engine.v1.ShippingTarget.rules:type_name -> vada.engine.v1.ShippingRule
-	123, // 230: vada.engine.v1.ShippingTarget.companions:type_name -> vada.engine.v1.ShippingCompanion
-	113, // 231: vada.engine.v1.ShippingEntry.covers:type_name -> vada.engine.v1.ShippingMember
-	120, // 232: vada.engine.v1.ShippingEntry.dependencies:type_name -> vada.engine.v1.ShippingDependency
-	121, // 233: vada.engine.v1.ShippingEntry.blockers:type_name -> vada.engine.v1.ShippingBlocker
-	106, // 234: vada.engine.v1.ShippingCompanion.relation:type_name -> vada.engine.v1.ShippingRelation
-	114, // 235: vada.engine.v1.ShippingBatchView.batch:type_name -> vada.engine.v1.ShippingBatch
-	49,  // 236: vada.engine.v1.ShippingBatchView.receipts:type_name -> vada.engine.v1.Effect
-	68,  // 237: vada.engine.v1.ShippingBatchView.notices:type_name -> vada.engine.v1.Notice
-	109, // 238: vada.engine.v1.ShippingBatchView.incidents:type_name -> vada.engine.v1.ReleaseIncident
-	113, // 239: vada.engine.v1.AcceptanceView.sources:type_name -> vada.engine.v1.ShippingMember
-	128, // 240: vada.engine.v1.AcceptanceView.items:type_name -> vada.engine.v1.AcceptanceItem
-	58,  // 241: vada.engine.v1.AssuranceView.plan:type_name -> vada.engine.v1.ReleasePlan
-	130, // 242: vada.engine.v1.AssuranceView.claims:type_name -> vada.engine.v1.ClaimView
-	131, // 243: vada.engine.v1.AssuranceView.steps:type_name -> vada.engine.v1.StepView
-	132, // 244: vada.engine.v1.AssuranceView.resources:type_name -> vada.engine.v1.ResourceView
-	67,  // 245: vada.engine.v1.AssuranceView.waits:type_name -> vada.engine.v1.Dependency
-	64,  // 246: vada.engine.v1.AssuranceView.observations:type_name -> vada.engine.v1.Observation
-	133, // 247: vada.engine.v1.AssuranceView.prior:type_name -> vada.engine.v1.PriorReleaseSummary
-	102, // 248: vada.engine.v1.AssuranceView.bindings:type_name -> vada.engine.v1.CommandBinding
-	60,  // 249: vada.engine.v1.ClaimView.claim:type_name -> vada.engine.v1.ReleaseClaim
-	61,  // 250: vada.engine.v1.ClaimView.assessment:type_name -> vada.engine.v1.ReleaseAssessment
-	61,  // 251: vada.engine.v1.ClaimView.contrary:type_name -> vada.engine.v1.ReleaseAssessment
-	135, // 252: vada.engine.v1.DesignReviewRequest.project_facts:type_name -> vada.engine.v1.ProjectExcerpt
-	136, // 253: vada.engine.v1.DesignSynthesis.resolutions:type_name -> vada.engine.v1.DesignResolution
-	134, // 254: vada.engine.v1.Deliberation.request:type_name -> vada.engine.v1.DesignReviewRequest
-	65,  // 255: vada.engine.v1.Deliberation.findings:type_name -> vada.engine.v1.Finding
-	137, // 256: vada.engine.v1.Deliberation.synthesis:type_name -> vada.engine.v1.DesignSynthesis
-	142, // 257: vada.engine.v1.SchedulingPolicy.outputs:type_name -> vada.engine.v1.CommandOutputs
-	140, // 258: vada.engine.v1.SchedulingPolicy.hosts:type_name -> vada.engine.v1.HostGrant
-	141, // 259: vada.engine.v1.SchedulingPolicy.reusable:type_name -> vada.engine.v1.ReusableCommand
-	145, // 260: vada.engine.v1.FleetRequest.enroll:type_name -> vada.engine.v1.FleetHost
-	146, // 261: vada.engine.v1.FleetRequest.enable:type_name -> vada.engine.v1.FleetSwitch
-	145, // 262: vada.engine.v1.FleetResponse.hosts:type_name -> vada.engine.v1.FleetHost
-	146, // 263: vada.engine.v1.FleetResponse.enabled:type_name -> vada.engine.v1.FleetSwitch
-	72,  // 264: vada.engine.v1.DeliveryRecord.OperationsEntry.value:type_name -> vada.engine.v1.OperationReceipt
-	71,  // 265: vada.engine.v1.DeliveryRecord.ClaimsEntry.value:type_name -> vada.engine.v1.ResourceClaim
-	50,  // 266: vada.engine.v1.DeliveryRecord.WithdrawnEntry.value:type_name -> vada.engine.v1.Release
-	147, // 267: vada.engine.v1.Delivery.Fleet:input_type -> vada.engine.v1.FleetRequest
-	12,  // 268: vada.engine.v1.Delivery.Agree:input_type -> vada.engine.v1.AgreeRequest
-	18,  // 269: vada.engine.v1.Delivery.Control:input_type -> vada.engine.v1.ControlRequest
-	33,  // 270: vada.engine.v1.Delivery.Act:input_type -> vada.engine.v1.ActRequest
-	40,  // 271: vada.engine.v1.Delivery.Inspect:input_type -> vada.engine.v1.InspectRequest
-	55,  // 272: vada.engine.v1.Delivery.Guide:input_type -> vada.engine.v1.GuideRequest
-	74,  // 273: vada.engine.v1.Designs.SubmitDesigns:input_type -> vada.engine.v1.SubmitDesignsRequest
-	77,  // 274: vada.engine.v1.Designs.ReadDesign:input_type -> vada.engine.v1.ReadDesignRequest
-	148, // 275: vada.engine.v1.Delivery.Fleet:output_type -> vada.engine.v1.FleetResponse
-	13,  // 276: vada.engine.v1.Delivery.Agree:output_type -> vada.engine.v1.AgreeResponse
-	19,  // 277: vada.engine.v1.Delivery.Control:output_type -> vada.engine.v1.ControlResponse
-	39,  // 278: vada.engine.v1.Delivery.Act:output_type -> vada.engine.v1.ActResponse
-	41,  // 279: vada.engine.v1.Delivery.Inspect:output_type -> vada.engine.v1.InspectResponse
-	56,  // 280: vada.engine.v1.Delivery.Guide:output_type -> vada.engine.v1.GuideResponse
-	76,  // 281: vada.engine.v1.Designs.SubmitDesigns:output_type -> vada.engine.v1.SubmitDesignsResponse
-	78,  // 282: vada.engine.v1.Designs.ReadDesign:output_type -> vada.engine.v1.ReadDesignResponse
-	275, // [275:283] is the sub-list for method output_type
-	267, // [267:275] is the sub-list for method input_type
-	267, // [267:267] is the sub-list for extension type_name
-	267, // [267:267] is the sub-list for extension extendee
-	0,   // [0:267] is the sub-list for field type_name
+	150, // 5: vada.engine.v1.AgreeRequest.delivery_bounds:type_name -> vada.engine.v1.DeliveryBounds
+	7,   // 6: vada.engine.v1.AgreeRequest.blueprints:type_name -> vada.engine.v1.Blueprint
+	151, // 7: vada.engine.v1.AgreeRequest.profiles:type_name -> vada.engine.v1.AgreeRequest.ProfilesEntry
+	90,  // 8: vada.engine.v1.AgreeRequest.review_limits:type_name -> vada.engine.v1.ReviewLimits
+	0,   // 9: vada.engine.v1.AgreeRequest.publication:type_name -> vada.engine.v1.Publication
+	0,   // 10: vada.engine.v1.AgreeResponse.publication:type_name -> vada.engine.v1.Publication
+	2,   // 11: vada.engine.v1.ControlRequest.execution:type_name -> vada.engine.v1.ExecutionIntent
+	14,  // 12: vada.engine.v1.ControlRequest.signal:type_name -> vada.engine.v1.Signal
+	16,  // 13: vada.engine.v1.ControlRequest.grant:type_name -> vada.engine.v1.PublicationGrant
+	25,  // 14: vada.engine.v1.ControlRequest.observe:type_name -> vada.engine.v1.Evidence
+	84,  // 15: vada.engine.v1.ControlRequest.retry_checks:type_name -> vada.engine.v1.RetryChecks
+	79,  // 16: vada.engine.v1.ControlRequest.environment:type_name -> vada.engine.v1.ProjectRecipe
+	91,  // 17: vada.engine.v1.ControlRequest.discovery:type_name -> vada.engine.v1.DiscoveryGrant
+	100, // 18: vada.engine.v1.ControlRequest.shipping:type_name -> vada.engine.v1.ShippingInstruction
+	108, // 19: vada.engine.v1.ControlRequest.rollout:type_name -> vada.engine.v1.RolloutDecision
+	9,   // 20: vada.engine.v1.ControlRequest.audience:type_name -> vada.engine.v1.AudienceDecision
+	112, // 21: vada.engine.v1.ControlRequest.delivered_elsewhere:type_name -> vada.engine.v1.IndependentDelivery
+	17,  // 22: vada.engine.v1.ControlResponse.placement:type_name -> vada.engine.v1.DesignPlacement
+	85,  // 23: vada.engine.v1.ControlResponse.batch:type_name -> vada.engine.v1.RetryBatch
+	23,  // 24: vada.engine.v1.Submission.package:type_name -> vada.engine.v1.Package
+	3,   // 25: vada.engine.v1.Subject.kind:type_name -> vada.engine.v1.SubjectKind
+	24,  // 26: vada.engine.v1.Evidence.subject:type_name -> vada.engine.v1.Subject
+	24,  // 27: vada.engine.v1.Accounting.subject:type_name -> vada.engine.v1.Subject
+	27,  // 28: vada.engine.v1.Fulfillment.accounted:type_name -> vada.engine.v1.Accounting
+	143, // 29: vada.engine.v1.Capture.schedule:type_name -> vada.engine.v1.Schedule
+	20,  // 30: vada.engine.v1.ActRequest.commission:type_name -> vada.engine.v1.Commission
+	21,  // 31: vada.engine.v1.ActRequest.delegate:type_name -> vada.engine.v1.Delegate
+	22,  // 32: vada.engine.v1.ActRequest.submit:type_name -> vada.engine.v1.Submission
+	25,  // 33: vada.engine.v1.ActRequest.observe:type_name -> vada.engine.v1.Evidence
+	25,  // 34: vada.engine.v1.ActRequest.finding:type_name -> vada.engine.v1.Evidence
+	15,  // 35: vada.engine.v1.ActRequest.wait:type_name -> vada.engine.v1.WaitRequest
+	14,  // 36: vada.engine.v1.ActRequest.ask:type_name -> vada.engine.v1.Signal
+	26,  // 37: vada.engine.v1.ActRequest.resolve:type_name -> vada.engine.v1.Disposition
+	28,  // 38: vada.engine.v1.ActRequest.fulfill:type_name -> vada.engine.v1.Fulfillment
+	29,  // 39: vada.engine.v1.ActRequest.correct:type_name -> vada.engine.v1.Correction
+	30,  // 40: vada.engine.v1.ActRequest.capture:type_name -> vada.engine.v1.Capture
+	14,  // 41: vada.engine.v1.ActRequest.answer:type_name -> vada.engine.v1.Signal
+	31,  // 42: vada.engine.v1.ActRequest.assess:type_name -> vada.engine.v1.Assessment
+	27,  // 43: vada.engine.v1.ActRequest.retain:type_name -> vada.engine.v1.Accounting
+	84,  // 44: vada.engine.v1.ActRequest.retry_checks:type_name -> vada.engine.v1.RetryChecks
+	32,  // 45: vada.engine.v1.ActRequest.guide:type_name -> vada.engine.v1.Guidance
+	93,  // 46: vada.engine.v1.ActRequest.claim:type_name -> vada.engine.v1.Claim
+	94,  // 47: vada.engine.v1.ActRequest.verdict:type_name -> vada.engine.v1.Verdict
+	91,  // 48: vada.engine.v1.ActRequest.discovery:type_name -> vada.engine.v1.DiscoveryGrant
+	106, // 49: vada.engine.v1.ActRequest.relate:type_name -> vada.engine.v1.ShippingRelation
+	108, // 50: vada.engine.v1.ActRequest.rollout:type_name -> vada.engine.v1.RolloutDecision
+	54,  // 51: vada.engine.v1.ActRequest.refresh_guidance:type_name -> vada.engine.v1.GuidanceRefresh
+	58,  // 52: vada.engine.v1.ActRequest.plan:type_name -> vada.engine.v1.ReleasePlan
+	61,  // 53: vada.engine.v1.ActRequest.assure:type_name -> vada.engine.v1.ReleaseAssessment
+	9,   // 54: vada.engine.v1.ActRequest.audience:type_name -> vada.engine.v1.AudienceDecision
+	34,  // 55: vada.engine.v1.ActRequest.transition:type_name -> vada.engine.v1.TransitionProposal
+	48,  // 56: vada.engine.v1.ActRequest.confirm:type_name -> vada.engine.v1.Confirmation
+	36,  // 57: vada.engine.v1.TransitionProposal.changes:type_name -> vada.engine.v1.ProposedChange
+	35,  // 58: vada.engine.v1.TransitionProposal.apply:type_name -> vada.engine.v1.CommandUse
+	37,  // 59: vada.engine.v1.TransitionProposal.probes:type_name -> vada.engine.v1.ProposedProbe
+	38,  // 60: vada.engine.v1.TransitionProposal.recovery:type_name -> vada.engine.v1.ProposedRecovery
+	35,  // 61: vada.engine.v1.TransitionProposal.told:type_name -> vada.engine.v1.CommandUse
+	35,  // 62: vada.engine.v1.ProposedChange.read:type_name -> vada.engine.v1.CommandUse
+	35,  // 63: vada.engine.v1.ProposedProbe.run:type_name -> vada.engine.v1.CommandUse
+	37,  // 64: vada.engine.v1.ProposedRecovery.health:type_name -> vada.engine.v1.ProposedProbe
+	35,  // 65: vada.engine.v1.ProposedRecovery.restore:type_name -> vada.engine.v1.CommandUse
+	37,  // 66: vada.engine.v1.ProposedRecovery.compatible:type_name -> vada.engine.v1.ProposedProbe
+	85,  // 67: vada.engine.v1.ActResponse.batch:type_name -> vada.engine.v1.RetryBatch
+	87,  // 68: vada.engine.v1.ActResponse.attempt:type_name -> vada.engine.v1.CommandAttempt
+	64,  // 69: vada.engine.v1.ActResponse.observation:type_name -> vada.engine.v1.Observation
+	49,  // 70: vada.engine.v1.ActResponse.effect:type_name -> vada.engine.v1.Effect
+	14,  // 71: vada.engine.v1.ActResponse.answer:type_name -> vada.engine.v1.Signal
+	51,  // 72: vada.engine.v1.ActResponse.guidance:type_name -> vada.engine.v1.ReleaseGuidance
+	129, // 73: vada.engine.v1.InspectResponse.assurance:type_name -> vada.engine.v1.AssuranceView
+	117, // 74: vada.engine.v1.InspectResponse.shipping:type_name -> vada.engine.v1.ShippingView
+	127, // 75: vada.engine.v1.InspectResponse.acceptance:type_name -> vada.engine.v1.AcceptanceView
+	85,  // 76: vada.engine.v1.InspectResponse.batch:type_name -> vada.engine.v1.RetryBatch
+	87,  // 77: vada.engine.v1.InspectResponse.attempt:type_name -> vada.engine.v1.CommandAttempt
+	64,  // 78: vada.engine.v1.InspectResponse.observation:type_name -> vada.engine.v1.Observation
+	83,  // 79: vada.engine.v1.InspectResponse.environment:type_name -> vada.engine.v1.ProjectEnvironment
+	69,  // 80: vada.engine.v1.InspectResponse.design:type_name -> vada.engine.v1.Design
+	51,  // 81: vada.engine.v1.InspectResponse.guidance:type_name -> vada.engine.v1.ReleaseGuidance
+	24,  // 82: vada.engine.v1.HistoryEntry.subject:type_name -> vada.engine.v1.Subject
+	20,  // 83: vada.engine.v1.HistoryEntry.commission:type_name -> vada.engine.v1.Commission
+	31,  // 84: vada.engine.v1.HistoryEntry.assessment:type_name -> vada.engine.v1.Assessment
+	12,  // 85: vada.engine.v1.HistoryEntry.proposal:type_name -> vada.engine.v1.AgreeRequest
+	20,  // 86: vada.engine.v1.Change.commission:type_name -> vada.engine.v1.Commission
+	44,  // 87: vada.engine.v1.Change.conditions:type_name -> vada.engine.v1.Condition
+	24,  // 88: vada.engine.v1.Condition.subject:type_name -> vada.engine.v1.Subject
+	21,  // 89: vada.engine.v1.Assignment.brief:type_name -> vada.engine.v1.Delegate
+	4,   // 90: vada.engine.v1.Assignment.outcome:type_name -> vada.engine.v1.AssignmentOutcome
+	22,  // 91: vada.engine.v1.Candidate.submission:type_name -> vada.engine.v1.Submission
+	152, // 92: vada.engine.v1.Candidate.constituents:type_name -> vada.engine.v1.Candidate.ConstituentsEntry
+	113, // 93: vada.engine.v1.Candidate.sources:type_name -> vada.engine.v1.ShippingMember
+	5,   // 94: vada.engine.v1.Review.conclusion:type_name -> vada.engine.v1.Conclusion
+	96,  // 95: vada.engine.v1.Review.plan:type_name -> vada.engine.v1.ReviewPlan
+	96,  // 96: vada.engine.v1.Review.delta:type_name -> vada.engine.v1.ReviewPlan
+	153, // 97: vada.engine.v1.Review.carried:type_name -> vada.engine.v1.Review.CarriedEntry
+	48,  // 98: vada.engine.v1.Effect.confirmation:type_name -> vada.engine.v1.Confirmation
+	48,  // 99: vada.engine.v1.Release.source_evidence:type_name -> vada.engine.v1.Confirmation
+	49,  // 100: vada.engine.v1.Release.attempts:type_name -> vada.engine.v1.Effect
+	51,  // 101: vada.engine.v1.Release.guidance:type_name -> vada.engine.v1.ReleaseGuidance
+	62,  // 102: vada.engine.v1.Release.transitions:type_name -> vada.engine.v1.ReleaseTransition
+	58,  // 103: vada.engine.v1.Release.plans:type_name -> vada.engine.v1.ReleasePlan
+	61,  // 104: vada.engine.v1.Release.assessments:type_name -> vada.engine.v1.ReleaseAssessment
+	52,  // 105: vada.engine.v1.ReleaseGuidance.documents:type_name -> vada.engine.v1.GuidanceDocument
+	53,  // 106: vada.engine.v1.GuidanceDocument.effective:type_name -> vada.engine.v1.GuidanceText
+	53,  // 107: vada.engine.v1.GuidanceDocument.main:type_name -> vada.engine.v1.GuidanceText
+	53,  // 108: vada.engine.v1.GuidanceDocument.branch:type_name -> vada.engine.v1.GuidanceText
+	51,  // 109: vada.engine.v1.GuideResponse.guidance:type_name -> vada.engine.v1.ReleaseGuidance
+	57,  // 110: vada.engine.v1.GuideResponse.proposal:type_name -> vada.engine.v1.GuideProposal
+	59,  // 111: vada.engine.v1.ReleasePlan.steps:type_name -> vada.engine.v1.PlanStep
+	60,  // 112: vada.engine.v1.ReleasePlan.claims:type_name -> vada.engine.v1.ReleaseClaim
+	63,  // 113: vada.engine.v1.ReleaseTransition.changes:type_name -> vada.engine.v1.ReleaseChange
+	25,  // 114: vada.engine.v1.Observation.evidence:type_name -> vada.engine.v1.Evidence
+	25,  // 115: vada.engine.v1.Finding.evidence:type_name -> vada.engine.v1.Evidence
+	26,  // 116: vada.engine.v1.Finding.dispositions:type_name -> vada.engine.v1.Disposition
+	93,  // 117: vada.engine.v1.Finding.claim:type_name -> vada.engine.v1.Claim
+	24,  // 118: vada.engine.v1.Invocation.subject:type_name -> vada.engine.v1.Subject
+	95,  // 119: vada.engine.v1.Invocation.review_task:type_name -> vada.engine.v1.ReviewTask
+	14,  // 120: vada.engine.v1.Dependency.reason:type_name -> vada.engine.v1.Signal
+	14,  // 121: vada.engine.v1.Notice.forwarded:type_name -> vada.engine.v1.Signal
+	149, // 122: vada.engine.v1.Design.checkout:type_name -> vada.engine.v1.ProjectCheckout
+	138, // 123: vada.engine.v1.Design.deliberations:type_name -> vada.engine.v1.Deliberation
+	17,  // 124: vada.engine.v1.Design.placement:type_name -> vada.engine.v1.DesignPlacement
+	83,  // 125: vada.engine.v1.Design.environment:type_name -> vada.engine.v1.ProjectEnvironment
+	87,  // 126: vada.engine.v1.Design.attempts:type_name -> vada.engine.v1.CommandAttempt
+	85,  // 127: vada.engine.v1.Design.batches:type_name -> vada.engine.v1.RetryBatch
+	12,  // 128: vada.engine.v1.Design.agreements:type_name -> vada.engine.v1.AgreeRequest
+	2,   // 129: vada.engine.v1.Design.execution:type_name -> vada.engine.v1.ExecutionIntent
+	43,  // 130: vada.engine.v1.Design.changes:type_name -> vada.engine.v1.Change
+	45,  // 131: vada.engine.v1.Design.assignments:type_name -> vada.engine.v1.Assignment
+	46,  // 132: vada.engine.v1.Design.candidates:type_name -> vada.engine.v1.Candidate
+	47,  // 133: vada.engine.v1.Design.reviews:type_name -> vada.engine.v1.Review
+	50,  // 134: vada.engine.v1.Design.releases:type_name -> vada.engine.v1.Release
+	64,  // 135: vada.engine.v1.Design.observations:type_name -> vada.engine.v1.Observation
+	65,  // 136: vada.engine.v1.Design.findings:type_name -> vada.engine.v1.Finding
+	66,  // 137: vada.engine.v1.Design.invocations:type_name -> vada.engine.v1.Invocation
+	42,  // 138: vada.engine.v1.Design.history:type_name -> vada.engine.v1.HistoryEntry
+	67,  // 139: vada.engine.v1.Design.waits:type_name -> vada.engine.v1.Dependency
+	14,  // 140: vada.engine.v1.Design.signals:type_name -> vada.engine.v1.Signal
+	68,  // 141: vada.engine.v1.Design.notices:type_name -> vada.engine.v1.Notice
+	28,  // 142: vada.engine.v1.Design.delivered:type_name -> vada.engine.v1.Fulfillment
+	12,  // 143: vada.engine.v1.Design.draft:type_name -> vada.engine.v1.AgreeRequest
+	106, // 144: vada.engine.v1.Design.relations:type_name -> vada.engine.v1.ShippingRelation
+	100, // 145: vada.engine.v1.Design.instructions:type_name -> vada.engine.v1.ShippingInstruction
+	107, // 146: vada.engine.v1.Design.grants:type_name -> vada.engine.v1.GrantRecord
+	113, // 147: vada.engine.v1.Design.sources:type_name -> vada.engine.v1.ShippingMember
+	9,   // 148: vada.engine.v1.Design.audience:type_name -> vada.engine.v1.AudienceDecision
+	10,  // 149: vada.engine.v1.Design.scope:type_name -> vada.engine.v1.DesignScope
+	109, // 150: vada.engine.v1.Design.incidents:type_name -> vada.engine.v1.ReleaseIncident
+	154, // 151: vada.engine.v1.DeliveryRecord.consumers:type_name -> vada.engine.v1.DeliveryRecord.ConsumersEntry
+	155, // 152: vada.engine.v1.DeliveryRecord.prerequisites:type_name -> vada.engine.v1.DeliveryRecord.PrerequisitesEntry
+	69,  // 153: vada.engine.v1.DeliveryRecord.design:type_name -> vada.engine.v1.Design
+	156, // 154: vada.engine.v1.DeliveryRecord.operations:type_name -> vada.engine.v1.DeliveryRecord.OperationsEntry
+	157, // 155: vada.engine.v1.DeliveryRecord.outputs:type_name -> vada.engine.v1.DeliveryRecord.OutputsEntry
+	115, // 156: vada.engine.v1.DeliveryRecord.lane:type_name -> vada.engine.v1.ShippingLane
+	158, // 157: vada.engine.v1.DeliveryRecord.rollouts:type_name -> vada.engine.v1.DeliveryRecord.RolloutsEntry
+	116, // 158: vada.engine.v1.DeliveryRecord.artifact:type_name -> vada.engine.v1.ArtifactRecord
+	114, // 159: vada.engine.v1.DeliveryRecord.combination:type_name -> vada.engine.v1.ShippingBatch
+	159, // 160: vada.engine.v1.DeliveryRecord.ledgers:type_name -> vada.engine.v1.DeliveryRecord.LedgersEntry
+	160, // 161: vada.engine.v1.DeliveryRecord.claims:type_name -> vada.engine.v1.DeliveryRecord.ClaimsEntry
+	161, // 162: vada.engine.v1.DeliveryRecord.withdrawn:type_name -> vada.engine.v1.DeliveryRecord.WithdrawnEntry
+	134, // 163: vada.engine.v1.DesignSubmission.review:type_name -> vada.engine.v1.DesignReviewRequest
+	137, // 164: vada.engine.v1.DesignSubmission.synthesis:type_name -> vada.engine.v1.DesignSynthesis
+	6,   // 165: vada.engine.v1.DesignSubmission.decision:type_name -> vada.engine.v1.DesignDecision
+	7,   // 166: vada.engine.v1.DesignSubmission.blueprints:type_name -> vada.engine.v1.Blueprint
+	0,   // 167: vada.engine.v1.DesignSubmission.publication:type_name -> vada.engine.v1.Publication
+	73,  // 168: vada.engine.v1.SubmitDesignsRequest.designs:type_name -> vada.engine.v1.DesignSubmission
+	150, // 169: vada.engine.v1.DesignReceipt.delivery_bounds:type_name -> vada.engine.v1.DeliveryBounds
+	6,   // 170: vada.engine.v1.DesignReceipt.decision:type_name -> vada.engine.v1.DesignDecision
+	2,   // 171: vada.engine.v1.DesignReceipt.execution:type_name -> vada.engine.v1.ExecutionIntent
+	0,   // 172: vada.engine.v1.DesignReceipt.publication:type_name -> vada.engine.v1.Publication
+	75,  // 173: vada.engine.v1.SubmitDesignsResponse.results:type_name -> vada.engine.v1.DesignReceipt
+	55,  // 174: vada.engine.v1.ReadDesignRequest.guidance:type_name -> vada.engine.v1.GuideRequest
+	69,  // 175: vada.engine.v1.ReadDesignResponse.design:type_name -> vada.engine.v1.Design
+	51,  // 176: vada.engine.v1.ReadDesignResponse.guidance:type_name -> vada.engine.v1.ReleaseGuidance
+	56,  // 177: vada.engine.v1.ReadDesignResponse.reading:type_name -> vada.engine.v1.GuideResponse
+	139, // 178: vada.engine.v1.ProjectRecipe.scheduling:type_name -> vada.engine.v1.SchedulingPolicy
+	80,  // 179: vada.engine.v1.ProjectRecipe.files:type_name -> vada.engine.v1.ProjectFile
+	81,  // 180: vada.engine.v1.ProjectRecipe.dependencies:type_name -> vada.engine.v1.ProjectDependency
+	162, // 181: vada.engine.v1.ProjectRecipe.bindings:type_name -> vada.engine.v1.ProjectRecipe.BindingsEntry
+	44,  // 182: vada.engine.v1.ExecutionStatus.condition:type_name -> vada.engine.v1.Condition
+	79,  // 183: vada.engine.v1.ProjectEnvironment.recipe:type_name -> vada.engine.v1.ProjectRecipe
+	82,  // 184: vada.engine.v1.ProjectEnvironment.status:type_name -> vada.engine.v1.ExecutionStatus
+	163, // 185: vada.engine.v1.RetryBatch.revisions:type_name -> vada.engine.v1.RetryBatch.RevisionsEntry
+	82,  // 186: vada.engine.v1.RetryBatch.status:type_name -> vada.engine.v1.ExecutionStatus
+	164, // 187: vada.engine.v1.RetryBatch.counts:type_name -> vada.engine.v1.RetryBatch.CountsEntry
+	165, // 188: vada.engine.v1.InputManifest.inputs:type_name -> vada.engine.v1.InputManifest.InputsEntry
+	89,  // 189: vada.engine.v1.InputManifest.recovery:type_name -> vada.engine.v1.HostRecovery
+	143, // 190: vada.engine.v1.CommandAttempt.schedule:type_name -> vada.engine.v1.Schedule
+	144, // 191: vada.engine.v1.CommandAttempt.placement:type_name -> vada.engine.v1.ProcessPlacement
+	82,  // 192: vada.engine.v1.CommandAttempt.status:type_name -> vada.engine.v1.ExecutionStatus
+	86,  // 193: vada.engine.v1.CommandAttempt.manifest:type_name -> vada.engine.v1.InputManifest
+	24,  // 194: vada.engine.v1.CommandAttempt.subject:type_name -> vada.engine.v1.Subject
+	88,  // 195: vada.engine.v1.CommandAttempt.guard:type_name -> vada.engine.v1.CommandGuard
+	92,  // 196: vada.engine.v1.Claim.rating:type_name -> vada.engine.v1.ReviewRating
+	92,  // 197: vada.engine.v1.Verdict.rating:type_name -> vada.engine.v1.ReviewRating
+	94,  // 198: vada.engine.v1.ReviewTask.verdicts:type_name -> vada.engine.v1.Verdict
+	29,  // 199: vada.engine.v1.ReviewTask.routes:type_name -> vada.engine.v1.Correction
+	91,  // 200: vada.engine.v1.ReviewTask.reopen:type_name -> vada.engine.v1.DiscoveryGrant
+	97,  // 201: vada.engine.v1.ReviewPlan.groups:type_name -> vada.engine.v1.ReviewGroup
+	99,  // 202: vada.engine.v1.ReviewPlan.pairs:type_name -> vada.engine.v1.ReviewPair
+	98,  // 203: vada.engine.v1.ReviewGroup.primary:type_name -> vada.engine.v1.SourceRange
+	98,  // 204: vada.engine.v1.ReviewGroup.shared:type_name -> vada.engine.v1.SourceRange
+	105, // 205: vada.engine.v1.ShippingInstruction.windows:type_name -> vada.engine.v1.ShippingWindow
+	101, // 206: vada.engine.v1.ShippingInstruction.effects:type_name -> vada.engine.v1.EffectGrant
+	102, // 207: vada.engine.v1.ShippingInstruction.binding:type_name -> vada.engine.v1.CommandBinding
+	104, // 208: vada.engine.v1.CommandBinding.writes:type_name -> vada.engine.v1.EffectReach
+	103, // 209: vada.engine.v1.EffectReach.exposes:type_name -> vada.engine.v1.EffectExposure
+	16,  // 210: vada.engine.v1.GrantRecord.grant:type_name -> vada.engine.v1.PublicationGrant
+	110, // 211: vada.engine.v1.ReleaseIncident.exposures:type_name -> vada.engine.v1.ReleaseExposure
+	111, // 212: vada.engine.v1.ReleaseIncident.actions:type_name -> vada.engine.v1.IncidentAction
+	113, // 213: vada.engine.v1.ReleaseIncident.designs:type_name -> vada.engine.v1.ShippingMember
+	112, // 214: vada.engine.v1.ReleaseIncident.elsewhere:type_name -> vada.engine.v1.IndependentDelivery
+	108, // 215: vada.engine.v1.IncidentAction.rollout:type_name -> vada.engine.v1.RolloutDecision
+	16,  // 216: vada.engine.v1.IncidentAction.grant:type_name -> vada.engine.v1.PublicationGrant
+	100, // 217: vada.engine.v1.IncidentAction.shipping:type_name -> vada.engine.v1.ShippingInstruction
+	113, // 218: vada.engine.v1.ShippingBatch.members:type_name -> vada.engine.v1.ShippingMember
+	166, // 219: vada.engine.v1.ShippingBatch.holding:type_name -> vada.engine.v1.ShippingBatch.HoldingEntry
+	167, // 220: vada.engine.v1.ShippingLane.selections:type_name -> vada.engine.v1.ShippingLane.SelectionsEntry
+	100, // 221: vada.engine.v1.ShippingLane.instructions:type_name -> vada.engine.v1.ShippingInstruction
+	114, // 222: vada.engine.v1.ShippingLane.batches:type_name -> vada.engine.v1.ShippingBatch
+	118, // 223: vada.engine.v1.ShippingView.targets:type_name -> vada.engine.v1.ShippingTarget
+	125, // 224: vada.engine.v1.ShippingView.batches:type_name -> vada.engine.v1.ShippingBatchView
+	124, // 225: vada.engine.v1.ShippingView.obligations:type_name -> vada.engine.v1.ShippingObligation
+	100, // 226: vada.engine.v1.ShippingView.instructions:type_name -> vada.engine.v1.ShippingInstruction
+	126, // 227: vada.engine.v1.ShippingView.hosted:type_name -> vada.engine.v1.HostedResult
+	10,  // 228: vada.engine.v1.ShippingView.scopes:type_name -> vada.engine.v1.DesignScope
+	119, // 229: vada.engine.v1.ShippingTarget.ready:type_name -> vada.engine.v1.ShippingEntry
+	119, // 230: vada.engine.v1.ShippingTarget.coming:type_name -> vada.engine.v1.ShippingEntry
+	122, // 231: vada.engine.v1.ShippingTarget.rules:type_name -> vada.engine.v1.ShippingRule
+	123, // 232: vada.engine.v1.ShippingTarget.companions:type_name -> vada.engine.v1.ShippingCompanion
+	113, // 233: vada.engine.v1.ShippingEntry.covers:type_name -> vada.engine.v1.ShippingMember
+	120, // 234: vada.engine.v1.ShippingEntry.dependencies:type_name -> vada.engine.v1.ShippingDependency
+	121, // 235: vada.engine.v1.ShippingEntry.blockers:type_name -> vada.engine.v1.ShippingBlocker
+	106, // 236: vada.engine.v1.ShippingCompanion.relation:type_name -> vada.engine.v1.ShippingRelation
+	114, // 237: vada.engine.v1.ShippingBatchView.batch:type_name -> vada.engine.v1.ShippingBatch
+	49,  // 238: vada.engine.v1.ShippingBatchView.receipts:type_name -> vada.engine.v1.Effect
+	68,  // 239: vada.engine.v1.ShippingBatchView.notices:type_name -> vada.engine.v1.Notice
+	109, // 240: vada.engine.v1.ShippingBatchView.incidents:type_name -> vada.engine.v1.ReleaseIncident
+	113, // 241: vada.engine.v1.AcceptanceView.sources:type_name -> vada.engine.v1.ShippingMember
+	128, // 242: vada.engine.v1.AcceptanceView.items:type_name -> vada.engine.v1.AcceptanceItem
+	58,  // 243: vada.engine.v1.AssuranceView.plan:type_name -> vada.engine.v1.ReleasePlan
+	130, // 244: vada.engine.v1.AssuranceView.claims:type_name -> vada.engine.v1.ClaimView
+	131, // 245: vada.engine.v1.AssuranceView.steps:type_name -> vada.engine.v1.StepView
+	132, // 246: vada.engine.v1.AssuranceView.resources:type_name -> vada.engine.v1.ResourceView
+	67,  // 247: vada.engine.v1.AssuranceView.waits:type_name -> vada.engine.v1.Dependency
+	64,  // 248: vada.engine.v1.AssuranceView.observations:type_name -> vada.engine.v1.Observation
+	133, // 249: vada.engine.v1.AssuranceView.prior:type_name -> vada.engine.v1.PriorReleaseSummary
+	102, // 250: vada.engine.v1.AssuranceView.bindings:type_name -> vada.engine.v1.CommandBinding
+	60,  // 251: vada.engine.v1.ClaimView.claim:type_name -> vada.engine.v1.ReleaseClaim
+	61,  // 252: vada.engine.v1.ClaimView.assessment:type_name -> vada.engine.v1.ReleaseAssessment
+	61,  // 253: vada.engine.v1.ClaimView.contrary:type_name -> vada.engine.v1.ReleaseAssessment
+	135, // 254: vada.engine.v1.DesignReviewRequest.project_facts:type_name -> vada.engine.v1.ProjectExcerpt
+	136, // 255: vada.engine.v1.DesignSynthesis.resolutions:type_name -> vada.engine.v1.DesignResolution
+	134, // 256: vada.engine.v1.Deliberation.request:type_name -> vada.engine.v1.DesignReviewRequest
+	65,  // 257: vada.engine.v1.Deliberation.findings:type_name -> vada.engine.v1.Finding
+	137, // 258: vada.engine.v1.Deliberation.synthesis:type_name -> vada.engine.v1.DesignSynthesis
+	142, // 259: vada.engine.v1.SchedulingPolicy.outputs:type_name -> vada.engine.v1.CommandOutputs
+	140, // 260: vada.engine.v1.SchedulingPolicy.hosts:type_name -> vada.engine.v1.HostGrant
+	141, // 261: vada.engine.v1.SchedulingPolicy.reusable:type_name -> vada.engine.v1.ReusableCommand
+	145, // 262: vada.engine.v1.FleetRequest.enroll:type_name -> vada.engine.v1.FleetHost
+	146, // 263: vada.engine.v1.FleetRequest.enable:type_name -> vada.engine.v1.FleetSwitch
+	145, // 264: vada.engine.v1.FleetResponse.hosts:type_name -> vada.engine.v1.FleetHost
+	146, // 265: vada.engine.v1.FleetResponse.enabled:type_name -> vada.engine.v1.FleetSwitch
+	72,  // 266: vada.engine.v1.DeliveryRecord.OperationsEntry.value:type_name -> vada.engine.v1.OperationReceipt
+	71,  // 267: vada.engine.v1.DeliveryRecord.ClaimsEntry.value:type_name -> vada.engine.v1.ResourceClaim
+	50,  // 268: vada.engine.v1.DeliveryRecord.WithdrawnEntry.value:type_name -> vada.engine.v1.Release
+	147, // 269: vada.engine.v1.Delivery.Fleet:input_type -> vada.engine.v1.FleetRequest
+	12,  // 270: vada.engine.v1.Delivery.Agree:input_type -> vada.engine.v1.AgreeRequest
+	18,  // 271: vada.engine.v1.Delivery.Control:input_type -> vada.engine.v1.ControlRequest
+	33,  // 272: vada.engine.v1.Delivery.Act:input_type -> vada.engine.v1.ActRequest
+	40,  // 273: vada.engine.v1.Delivery.Inspect:input_type -> vada.engine.v1.InspectRequest
+	55,  // 274: vada.engine.v1.Delivery.Guide:input_type -> vada.engine.v1.GuideRequest
+	74,  // 275: vada.engine.v1.Designs.SubmitDesigns:input_type -> vada.engine.v1.SubmitDesignsRequest
+	77,  // 276: vada.engine.v1.Designs.ReadDesign:input_type -> vada.engine.v1.ReadDesignRequest
+	148, // 277: vada.engine.v1.Delivery.Fleet:output_type -> vada.engine.v1.FleetResponse
+	13,  // 278: vada.engine.v1.Delivery.Agree:output_type -> vada.engine.v1.AgreeResponse
+	19,  // 279: vada.engine.v1.Delivery.Control:output_type -> vada.engine.v1.ControlResponse
+	39,  // 280: vada.engine.v1.Delivery.Act:output_type -> vada.engine.v1.ActResponse
+	41,  // 281: vada.engine.v1.Delivery.Inspect:output_type -> vada.engine.v1.InspectResponse
+	56,  // 282: vada.engine.v1.Delivery.Guide:output_type -> vada.engine.v1.GuideResponse
+	76,  // 283: vada.engine.v1.Designs.SubmitDesigns:output_type -> vada.engine.v1.SubmitDesignsResponse
+	78,  // 284: vada.engine.v1.Designs.ReadDesign:output_type -> vada.engine.v1.ReadDesignResponse
+	277, // [277:285] is the sub-list for method output_type
+	269, // [269:277] is the sub-list for method input_type
+	269, // [269:269] is the sub-list for extension type_name
+	269, // [269:269] is the sub-list for extension extendee
+	0,   // [0:269] is the sub-list for field type_name
 }
 
 func init() { file_vada_engine_v1_delivery_proto_init() }
@@ -17671,7 +17840,7 @@ func file_vada_engine_v1_delivery_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_vada_engine_v1_delivery_proto_rawDesc), len(file_vada_engine_v1_delivery_proto_rawDesc)),
 			NumEnums:      7,
-			NumMessages:   160,
+			NumMessages:   161,
 			NumExtensions: 0,
 			NumServices:   2,
 		},

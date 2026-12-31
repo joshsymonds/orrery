@@ -16,6 +16,19 @@ def count(file):
     with open(os.path.join(os.path.dirname(sys.argv[1]), file), "a", encoding="utf-8") as log:
         print(os.environ.get("VADA_SESSION", "unattributed"), file=log)
 
+def relay(procedure, payload):
+    """Exercise the session relay directly, including requests outside the tool schema."""
+    import http.client
+
+    with contextlib.closing(http.client.HTTPConnection("localhost")) as client:
+        client.sock = socket.socket(socket.AF_UNIX)
+        client.sock.connect(os.path.join(os.path.dirname(os.environ["VADA_SOCKET"]), "sessions.sock"))
+        client.request("POST", procedure, json.dumps(payload), {
+            "Content-Type": "application/json", "Connect-Protocol-Version": "1",
+            "Vada-Session": os.environ["VADA_SESSION"],
+        })
+        return client.getresponse().read().decode()
+
 def together(config, calls, sessions, control):
     """Hold all three client requests inside the peer until each is in flight."""
     import concurrent.futures
@@ -187,6 +200,9 @@ for line in sys.stdin:
                 break
             if "die" in call:
                 sys.exit(3)
+            if "relay" in call:
+                reply(dict(code=0, output=relay(call["relay"], call["input"])))
+                continue
             if "parallel" in call:
                 results = together(config, call["parallel"], call["sessions"], sock)
                 reply(dict(code=int(any(r["code"] for r in results)), output=json.dumps(results)))

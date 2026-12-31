@@ -173,5 +173,5 @@ func plainRole(e *v1.ProjectEnvironment) bool {
 	r := e.Recipe
 	return r.Activate == hostTools && len(r.Files) == 0 && len(r.Dependencies) == 0 && len(r.Inputs) == 0 &&
 		r.Recipe == "" && len(r.Export) == 0 &&
-		(e.Provenance == "source approval" || e.Provenance == defaultHostProvenance)
+		(e.Provenance == sourceApproval || e.Provenance == defaultHostProvenance)
 }

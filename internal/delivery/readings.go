@@ -1,12 +1,26 @@
 package delivery
 
-import "context"
+import (
+	"context"
+
+	v1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
+)
 
 // readings keeps what one request read of the queue and of the Designs of a
 // repository, so that every part of its answer comes from the same records.
 type readings struct {
-	lanes   map[string]laneReading
-	designs map[string][]*state
+	lanes    map[string]laneReading
+	designs  map[string][]*state
+	defaults map[defaultsKey]defaultsReading
+}
+
+type defaultsKey struct {
+	repository, host, checkout, origin, directory string
+}
+
+type defaultsReading struct {
+	policy repositoryPolicy
+	err    error
 }
 
 type laneReading struct {
@@ -21,7 +35,9 @@ type readingsKey struct{}
 // many gates it asks. Whatever writes reads for itself.
 func readOnce(ctx context.Context) context.Context {
 	return context.WithValue(ctx, readingsKey{}, &readings{
-		lanes: map[string]laneReading{}, designs: map[string][]*state{},
+		lanes:    map[string]laneReading{},
+		designs:  map[string][]*state{},
+		defaults: map[defaultsKey]defaultsReading{},
 	})
 }
 
@@ -53,11 +69,33 @@ func (c *Controller) designs(ctx context.Context, l *lane) ([]*state, error) {
 		return c.readDesigns(ctx, l)
 	}
 	if all, found := held.designs[l.Repository]; found {
-		return all, nil
+		return all, c.readRepositoryTiming(ctx, l, all)
 	}
 	all, err := c.readDesigns(ctx, l)
 	if err == nil {
 		held.designs[l.Repository] = all
 	}
 	return all, err
+}
+
+// Only assurance installs readOnce. Reuse the identity lookup and its policy
+// across gates there, while each publication check reads the current terms.
+func (c *Controller) submissionDefaults(
+	ctx context.Context, repository string, checkout *v1.ProjectCheckout,
+) (repositoryPolicy, error) {
+	held := readingsOf(ctx)
+	if held == nil {
+		return c.readDefaults(ctx, repository, checkout)
+	}
+	key := defaultsKey{repository: repository}
+	if checkout != nil && checkout.Repository == repository {
+		key.host, key.checkout = checkout.Host, checkout.CheckoutId
+		key.origin, key.directory = checkout.OriginVersion, checkout.Directory
+	}
+	one, found := held.defaults[key]
+	if !found {
+		one.policy, one.err = c.readDefaults(ctx, repository, checkout)
+		held.defaults[key] = one
+	}
+	return one.policy, one.err
 }

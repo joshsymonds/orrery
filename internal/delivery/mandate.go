@@ -89,15 +89,7 @@ func deliveryAttempt(a *v1.CommandAttempt) bool {
 }
 
 func (s *state) deliveryTargets(k *v1.Candidate) []string {
-	var out []string
-	for _, m := range obligation.Members(s.Design) {
-		for _, d := range obligation.Destinations(m) {
-			if obligation.Owes(s.Design, k.Submission.Id, d) && !slices.Contains(out, d) {
-				out = append(out, d)
-			}
-		}
-	}
-	return out
+	return obligation.Targets(s.Design, k.Submission.Id)
 }
 
 func (s *state) resumeDelivery(ctx context.Context) {
@@ -183,7 +175,7 @@ func (c *Controller) authorizeDelivery(ctx context.Context, s *state, cmd *v1.Co
 	if err != nil {
 		return err
 	}
-	if failure := c.deliveryTerms(s, r, k, a, cmd, confirming); failure != nil {
+	if failure := c.deliveryTerms(ctx, s, r, k, a, cmd, confirming); failure != nil {
 		return failure
 	}
 	return c.checkAdmission(ctx, s, r, k, a, cmd)
@@ -216,6 +208,9 @@ func (c *Controller) checkAdmission(
 		c.startHosted(s, r, k, a.policy)
 	}
 	if cmd.Origin == deliveryCommand {
+		if err := s.checkRetests(k); err != nil {
+			return err
+		}
 		if r.Released {
 			return denied("publication already confirmed; inspect the observed outcome")
 		}
@@ -244,6 +239,7 @@ func (s *state) finishedDelivery(m *v1.ShippingMember, batch string) bool {
 }
 
 func (c *Controller) deliveryTerms(
+	ctx context.Context,
 	s *state,
 	r *v1.Release,
 	k *v1.Candidate,
@@ -259,6 +255,9 @@ func (c *Controller) deliveryTerms(
 		d := find(a.designs, m.Design)
 		if d.finishedDelivery(m, r.Batch) {
 			// Its confirmed effects stand. A closed Design grants no further work.
+			if err := d.combinedBounds(r); err != nil {
+				return err
+			}
 			continue
 		}
 		grant, failure := d.deliveryGrant(m, now)
@@ -270,10 +269,8 @@ func (c *Controller) deliveryTerms(
 		}
 		covered = covered || servesDestination(m, confirming)
 		grants = append(grants, grant.Id)
-		if until := grant.Until; until != 0 && (cmd.Guard == nil || until < cmd.Guard.StartBy) {
-			cmd.Guard = &v1.CommandGuard{StartBy: until}
-		}
-		if err := d.checkDestinations(a, m, r, now); err != nil {
+		guardMandate(cmd, grant.Until)
+		if err := d.checkDestinations(ctx, a, m, r, now); err != nil {
 			return err
 		}
 	}
@@ -287,7 +284,36 @@ func (c *Controller) deliveryTerms(
 	return nil
 }
 
-func (s *state) checkDestinations(a *approvals, m *v1.ShippingMember, r *v1.Release, now time.Time) error {
+func guardMandate(cmd *v1.CommandAttempt, until int64) {
+	if until != 0 && (cmd.Guard == nil || until < cmd.Guard.StartBy) {
+		cmd.Guard = &v1.CommandGuard{StartBy: until}
+	}
+}
+
+func (s *state) allowedDestinations(candidate string) map[string]bool {
+	if s.owesPublication() && s.closed() {
+		return nil
+	}
+	needed := obligation.RequiredDestinations(obligation.Members(s.Design))
+	allowed := make(map[string]bool)
+	for _, dest := range s.authority(s.candidate(candidate)) {
+		if needed == nil || needed[dest] {
+			allowed[dest] = true
+		}
+	}
+	return allowed
+}
+
+func (s *state) checkDestinations(
+	ctx context.Context,
+	a *approvals,
+	m *v1.ShippingMember,
+	r *v1.Release,
+	now time.Time,
+) error {
+	if err := s.dispatchPublication(ctx, a.lane, m, r); err != nil {
+		return err
+	}
 	// Nothing can mechanically infer an arbitrary command's indirect effects.
 	// Respect even a narrow hold on this job before starting the process.
 	for _, i := range a.standing {
@@ -299,11 +325,15 @@ func (s *state) checkDestinations(a *approvals, m *v1.ShippingMember, r *v1.Rele
 	if len(targets) == 0 {
 		targets = []string{"discovery"}
 	}
+	var allowed map[string]bool
+	if !r.Discovery {
+		allowed = s.allowedDestinations(m.Candidate)
+	}
 	for _, dest := range targets {
 		if !servesDestination(m, dest) || slices.Contains(r.Dropped, dest) {
 			continue
 		}
-		if !r.Discovery && (!s.needs(dest) || !slices.Contains(s.authority(s.candidate(m.Candidate)), dest)) {
+		if !r.Discovery && !allowed[dest] {
 			return denied(s.id + " no longer authorizes delivery to " + dest)
 		}
 		in := a.lane.terms(a.policy, a.designs, dest, now)
@@ -356,6 +386,9 @@ func (c *Controller) confirmDelivery(
 	current := proto.CloneOf(a)
 	current.Actor = i.Id
 	if err := c.authorizeDelivery(ctx, s, current, proof.Destination); err != nil {
+		return err
+	}
+	if err := s.checkRetests(s.candidate(r.Candidate)); err != nil {
 		return err
 	}
 	proof.Explanation, _ = capture.Prose(proof.Explanation)

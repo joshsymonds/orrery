@@ -50,6 +50,9 @@ func (l *Ledger) SetHost(ctx context.Context, h Host) error {
 			if m.Host.Capacity.Storage != h.Capacity.Storage && !m.SeenAt.IsZero() {
 				m.Unmanaged.Storage = h.Capacity.Storage
 			}
+			if m.Host.Membership != h.Membership {
+				m.Owner.Revision = s.Epoch + 1
+			}
 			m.Host = h
 			s.Epoch++
 		}
@@ -60,13 +63,21 @@ func (l *Ledger) SetHost(ctx context.Context, h Host) error {
 // RemoveHost ends a membership. It is refused with ErrBusy while the host holds reservations: drain it, or report its
 // loss with Interrupt. Removing an unknown host does nothing.
 func (l *Ledger) RemoveHost(ctx context.Context, id string) error {
+	return l.RemoveHosts(ctx, []string{id})
+}
+
+// RemoveHosts ends a machine type in one transaction, including when
+// a racing admission prevents removal of the last instance.
+func (l *Ledger) RemoveHosts(ctx context.Context, ids []string) error {
 	return l.apply(ctx, func(s *state, _ time.Time) error {
-		if n := len(s.liveOn(id)); n > 0 {
-			return fmt.Errorf("%w: %s holds %d", ErrBusy, id, n)
-		}
-		if s.Hosts[id] != nil {
-			delete(s.Hosts, id)
-			s.Epoch++
+		for _, id := range ids {
+			if n := len(s.liveOn(id)); n > 0 {
+				return fmt.Errorf("%w: %s holds %d", ErrBusy, id, n)
+			}
+			if s.Hosts[id] != nil {
+				delete(s.Hosts, id)
+				s.Epoch++
+			}
 		}
 		return nil
 	})

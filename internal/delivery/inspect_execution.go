@@ -14,7 +14,11 @@ import (
 	v1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
 )
 
-const attemptPart = "attempt"
+const (
+	attemptPart  = "attempt"
+	batchPart    = "batch"
+	pressurePart = "pressure"
+)
 
 var errAwait = errors.New("await command change")
 
@@ -38,7 +42,7 @@ func (c *Controller) executionView(
 	case environmentPart:
 		out.Environment = s.Environment
 		st = out.Environment.GetStatus()
-	case "batch":
+	case batchPart:
 		b := s.batch(r.Id)
 		if !canReadBatch(i, b) {
 			return nil, denied("select an accessible retry batch")

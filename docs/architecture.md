@@ -7,8 +7,9 @@ Wire formats, option values, file modes and exit codes live in [the reference](r
 ## Software delivery
 
 The [delivery responsibilities](delivery/state.md) can span sessions. The controller serves the
-[private operations](delivery/operator.md) alongside the [steps](#steps) it uses for execution. Only the
-local session listener mounts Delivery. The Unix peer and holder records identify the caller. The controller
+[private operations](delivery/operator.md) alongside the [steps](#steps) it uses for execution. The local
+session listener uses the Unix peer and holder records to identify the caller. The fleet relay exposes
+Delivery actions and inspection for roles, and requires a node-verified session for Control. The controller
 checks the current generation, execution intent and responsible invocation before accepting a decision.
 
 The separate `Designs` service accepts conversational submissions and scoped reads on the session socket
@@ -18,6 +19,14 @@ The controller records owner provenance at prompt intake. A conversational Direc
 when choosing draft, agreement or implementation for each Design. An appointed Director instead
 references the latest owner message on its assigned Design. New agreements use the same generation,
 Git retention and scheduling rules as the private owner command.
+
+The [project Shipper](delivery/shipping.md#before-the-first-design) and
+[Scheduler](delivery/fleet-scheduling.md) share the verified Git project identity. For one message
+covering both, the Shipper records the project, words and requested changes before applying them.
+The Scheduler records its own decision against the same message and project. Each can recover a
+committed decision after interruption. A conversational START with publication owed records the
+resolved audience, limits and a generation-specific delivery mandate. The controller checks current
+repository limits again for each source before delegated dispatch and confirmation.
 
 [Design Review](delivery/operator.md#optional-design-review) reserves six parallel Review tasks on the
 draft operation. The controller verifies owner excerpts against the conversation and project quotations

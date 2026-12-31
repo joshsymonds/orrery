@@ -466,6 +466,7 @@ func (c *Controller) applyAgreement(ctx context.Context, s *state, a *v1.AgreeRe
 	}
 	maskAgreement(a)
 	s.Draft = nil
+	s.record.DraftCheckoutId = ""
 	cause := agreementCause
 	if s.Generation > 0 {
 		if a.SingleReviewer && !s.agreement().SingleReviewer {
@@ -510,6 +511,11 @@ func (c *Controller) recordAgreement(s *state, a *v1.AgreeRequest, cause string)
 	s.Agreements = append(s.Agreements, a)
 	s.beginDirectorGeneration()
 	s.Execution = paused
+	if !a.AuthorizeWork && s.Environment == nil && s.Checkout == nil && s.agreementPath == "" {
+		// Agreement alone records identity independently of any draft,
+		// without activating a profile or changing execution permissions.
+		s.record.AgreementCheckoutId = workspace.CheckoutID(a.Repository)
+	}
 	sub := subject(designKind, s.id)
 	if a.AuthorizeWork {
 		if !keepPaused {
@@ -583,11 +589,16 @@ func (c *Controller) Control(
 	ctx context.Context,
 	r *connect.Request[v1.ControlRequest],
 ) (*connect.Response[v1.ControlResponse], error) {
-	if err := c.authorize(ctx, ""); err != nil {
+	actor := owner
+	conversation := r.Header().Get(protocol.HeaderSession) != ""
+	if conversation {
+		id, err := c.conversation(ctx, r.Header())
+		if err != nil {
+			return nil, err
+		}
+		actor = id
+	} else if err := c.authorize(ctx, ""); err != nil {
 		return nil, err
-	}
-	if r.Header().Get(protocol.HeaderSession) != "" {
-		return nil, denied("only the owner can control execution")
 	}
 	m := r.Msg
 	if m.GetEnvironment() != nil {
@@ -595,22 +606,27 @@ func (c *Controller) Control(
 		defer c.profileMu.Unlock()
 	}
 	out := new(v1.ControlResponse)
-	err := c.write(ctx, owner, m, out, func(s *state) error {
+	err := c.write(ctx, actor, m, out, func(s *state) error {
 		draftControl := s.Draft != nil &&
 			(m.GetMoveHost() != "" || m.GetExecution() == withdrawn || s.invocation(m.GetStop()).GetReviewTask().GetDraft() != "")
 		if s.Generation != m.Generation || s.Generation == 0 && !draftControl {
 			return stale("unknown Design revision")
 		}
-		if err := c.control(ctx, s, m, out); err != nil {
+		decision := proto.CloneOf(m)
+		if conversation {
+			if err := c.conversationControl(ctx, s, actor, decision, out); err != nil {
+				return err
+			}
+		} else if err := c.control(ctx, s, decision, out); err != nil {
 			return err
 		}
 		out.Version = s.version + 1
 		c.history(
 			s,
-			owner,
+			actor,
 			m.OperationId,
-			actionName(m),
-			controlDetail(m),
+			actionName(decision),
+			controlDetail(decision),
 			subject(designKind, s.id),
 		)
 		return nil
@@ -630,6 +646,14 @@ func (c *Controller) control(ctx context.Context, s *state, m *v1.ControlRequest
 	case *v1.ControlRequest_Discovery:
 		return s.authorizeDiscovery(a.Discovery, c.now())
 	case *v1.ControlRequest_Message:
+		// Bind this private instruction to the conversation's current position.
+		if s.DirectorSession != "" {
+			seq, _, err := c.db.DesignInstruction(ctx, s.DirectorSession)
+			if err != nil {
+				return fmt.Errorf("check conversation before owner message: %w", err)
+			}
+			s.record.InstructionSeq = seq
+		}
 		return s.message(m.OperationId, a.Message)
 	case *v1.ControlRequest_Observe:
 		if err := knowledge.OwnerObservation(s.Design, m, c.now()); err != nil {

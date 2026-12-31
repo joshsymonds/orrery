@@ -137,7 +137,9 @@ func (f sessionForwarder) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	session, pane := r.Header.Get(protocol.HeaderSession), r.Header.Get(protocol.HeaderTmuxPane)
 	switch r.URL.Path {
 	case enginev1connect.DeliveryActProcedure,
+		enginev1connect.DeliveryControlProcedure,
 		enginev1connect.DeliveryInspectProcedure,
+		enginev1connect.SessionPlacementMoveProcedure,
 		enginev1connect.DesignsSubmitDesignsProcedure,
 		enginev1connect.CommandsRunCommandProcedure,
 		enginev1connect.DesignsReadDesignProcedure,

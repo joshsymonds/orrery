@@ -27,6 +27,12 @@ func (c *Controller) resolveSubmission(
 		if err := c.selectCheckout(ctx, s, actor, a); err != nil {
 			return err
 		}
+		if s.Generation > 0 && a.Repository != s.agreement().Repository {
+			return invalid("a different checkout needs a new Design")
+		}
+	}
+	if err := c.checkSubmissionCheckout(ctx, s, m, a); err != nil {
+		return err
 	}
 	if m.Decision != draftDecision && s.GetCheckout().GetBranch() != "" && a.Repository == s.Checkout.Repository &&
 		(m.Repository == "." || s.Draft != nil) {
@@ -36,6 +42,55 @@ func (c *Controller) resolveSubmission(
 		s.Checkout = nil
 	}
 	return nil
+}
+
+func (c *Controller) checkSubmissionCheckout(
+	ctx context.Context, s *state, m *v1.DesignSubmission, a *v1.AgreeRequest,
+) error {
+	// Draft terms belong to the original checkout, even when another
+	// checkout has the same path and HEAD. Compare only resolved identities.
+	if prior := s.Draft.GetRepository(); prior != "" && prior != a.Repository {
+		a.Publication, a.Audience = m.Publication, m.Audience
+	}
+	if !filepath.IsAbs(a.Repository) || a.Repository == s.GetCheckout().GetRepository() {
+		return nil
+	}
+	id := workspace.CheckoutID(a.Repository)
+	if s.Generation > 0 && a.Repository == s.agreement().Repository && !c.agreedCheckout(ctx, s, id) {
+		return stale("restore the agreed checkout or use a new Design for a different repository")
+	}
+	if s.Draft.GetRepository() == a.Repository && (id == "" || id != s.record.DraftCheckoutId) {
+		if m.Repository == "" {
+			return stale("draft checkout changed or unverified; submit complete content and publication terms")
+		}
+		a.Publication, a.Audience = m.Publication, m.Audience
+	}
+	if m.Decision == draftDecision {
+		s.record.DraftCheckoutId = id
+	} else {
+		if id == "" {
+			return stale("verify the local Git checkout before agreement")
+		}
+		s.agreementPath = a.Repository
+		s.record.AgreementCheckoutId = id
+	}
+	return nil
+}
+
+func (c *Controller) agreedCheckout(ctx context.Context, s *state, id string) bool {
+	if id == "" {
+		return false
+	}
+	if prior := s.record.AgreementCheckoutId; prior != "" {
+		return prior == id
+	}
+	// Before registration was recorded, the saved source profile
+	// can still establish that this is the agreed checkout.
+	if s.Environment == nil {
+		return false
+	}
+	_, err := c.currentProfile(ctx, s)
+	return err == nil
 }
 
 // A Design needs reachable Git history for assembly, Review and Release.
@@ -130,7 +185,14 @@ func (c *Controller) configureCheckout(ctx context.Context, s *state, previous s
 	}
 	recipe := config.recipe()
 	recipe.ApprovedRevision = a.Base
-	if prior := c.sourceProfile(sourceKey(s.Environment)); prior != nil && prior.FromCheckout {
+	// The checkout supplies activation and scheduling. Direct command and
+	// binding destinations are owner decisions independent of that file.
+	prior := c.sourceProfile(sourceKey(s.Environment))
+	if prior != nil && (prior.FromCheckout || prior.FromHost) {
+		recipe.CommandHosts = prior.Public.Recipe.CommandHosts
+		recipe.BindingHosts = prior.Public.Recipe.BindingHosts
+	}
+	if prior != nil && prior.FromCheckout {
 		var next profile
 		if failure := next.pinInputs(ctx, a.Repository, recipe); failure != nil {
 			return failure

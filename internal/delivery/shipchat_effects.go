@@ -1,6 +1,7 @@
 package delivery
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -37,7 +38,7 @@ func (f *shipFacts) resolve(choice shipChoice, words, history string) (shipTarge
 		return none, false
 	}
 	t, ok := lastShipTarget(history, choice.Action)
-	return t, ok && (choice.Target == "" || choice.Target == t.ID) && slices.Contains(f.targets, t)
+	return t, ok && !t.Compound && (choice.Target == "" || choice.Target == t.ID) && slices.Contains(f.targets, t)
 }
 
 // An explicit address takes precedence over a conversational reference.
@@ -93,28 +94,11 @@ func lastShipTarget(history, action string) (shipTarget, bool) {
 }
 
 type shipDecision struct {
-	Repository string     `json:"repository"`
-	Words      string     `json:"words"`
-	Target     shipTarget `json:"target"`
-}
-
-// The operation ledger is per Design. Pin its address before the first write
-// so retrying after a lost reply cannot select another Design, even if the
-// original has since been Delivered and disappeared from the open index.
-func (c *Controller) commitShipDecision(
-	ctx context.Context,
-	key, repository, messageID, words string,
-	t shipTarget,
-) (string, string, error) {
-	data, err := json.Marshal(shipDecision{repository, words, t})
-	if err != nil {
-		return "", "", fmt.Errorf("encode Shipper decision: %w", err)
-	}
-	row := store.DeliveryRecord{ID: key, Version: 1, Closed: true, Data: data}
-	if err = c.db.SaveDeliveryVersion(ctx, row, nil, nil); err != nil {
-		return "", "", fmt.Errorf("save Shipper decision: %w", err)
-	}
-	return c.applyShipDecision(ctx, row, repository, messageID, words)
+	Keep       *v1.ShippingInstruction `json:"keep,omitempty"`
+	Plan       *repositoryDecision     `json:"plan,omitempty"`
+	Repository string                  `json:"repository"`
+	Words      string                  `json:"words"`
+	Target     shipTarget              `json:"target"`
 }
 
 func (c *Controller) applyShipDecision(
@@ -129,12 +113,25 @@ func (c *Controller) applyShipDecision(
 	if d.Repository != repository || d.Words != words {
 		return "", "", invalid("Shipper message identity was reused")
 	}
+	if d.Plan != nil {
+		return c.applyRepository(ctx, d, messageID)
+	}
+	return c.applyShipTarget(ctx, d, messageID)
+}
+
+func (c *Controller) applyShipTarget(ctx context.Context, d shipDecision, messageID string) (string, string, error) {
+	words, repository := d.Words, d.Repository
 	t := d.Target
 	m := &v1.ControlRequest{DesignId: t.Design, Generation: t.Generation, OperationId: "shipchat-" + messageID}
 	var reply string
 	switch t.Action {
 	case shipLift:
-		m.Action = &v1.ControlRequest_Shipping{Shipping: &v1.ShippingInstruction{Text: words, Withdraw: t.ID}}
+		next := d.Keep
+		if next == nil {
+			next = new(v1.ShippingInstruction)
+		}
+		next.Text, next.Withdraw = words, t.ID
+		m.Action = &v1.ControlRequest_Shipping{Shipping: next}
 		reply = "Lifted hold " + t.ID + ". Other holds and publication requirements still apply."
 	case shipRetry:
 		m.Action = &v1.ControlRequest_Retry{Retry: t.Execution}
@@ -206,4 +203,86 @@ func answerData(word string) bool {
 	}
 	u, err := url.Parse(word)
 	return err == nil && (u.Scheme == "https" || u.Scheme == "http") && u.Host != ""
+}
+
+// Withdrawing and replacing is one controller operation. Copy only terms
+// independent of the hold. Copying its effects would turn them into grants.
+func (f *shipFacts) offerLift(s *state, i *v1.ShippingInstruction, conflict bool) bool {
+	t := shipTarget{Action: shipLift, ID: i.Id, Design: s.id, Generation: s.Generation}
+	if !plainHold(i) {
+		if i.Binding != nil || i.Mandate || i.Dissolve != "" || conflict {
+			return false
+		}
+		t.Compound = true
+		if f.keep == nil {
+			f.keep = make(map[string]*v1.ShippingInstruction)
+		}
+		f.keep[i.Id] = &v1.ShippingInstruction{
+			Repository:    i.Repository,
+			Change:        i.Change,
+			Destination:   i.Destination,
+			From:          i.From,
+			Until:         i.Until,
+			WaitSeconds:   i.WaitSeconds,
+			Limit:         i.Limit,
+			Windows:       i.Windows,
+			IgnoreWindows: i.IgnoreWindows,
+			Approve:       i.Approve,
+		}
+	}
+	f.targets = append(f.targets, t)
+	return true
+}
+
+// A lift reissues each timing term with a fresh timestamp. Only decisions
+// still capable of applying during the hold's remaining lifetime can lose
+// precedence. Treat simultaneous decisions conservatively.
+func newerTerms(all []*v1.ShippingInstruction, withdrawn map[string]bool, now int64) map[string]bool {
+	type term struct{ design, change, destination, field string }
+	groups := make(map[term][]*v1.ShippingInstruction)
+	seen := make(map[string]bool)
+	for _, i := range all {
+		if withdrawn[i.Id] || seen[i.Id] || i.Until != 0 && i.Until <= now {
+			continue
+		}
+		seen[i.Id] = true
+		add := func(field string) {
+			key := term{i.Design, i.Change, i.Destination, field}
+			groups[key] = append(groups[key], i)
+		}
+		if i.WaitSeconds != nil {
+			add("wait")
+		}
+		if i.Limit != nil {
+			add("limit")
+		}
+		if i.IgnoreWindows || len(i.Windows) > 0 {
+			add("windows")
+		}
+	}
+	conflicts := make(map[string]bool)
+	for _, group := range groups {
+		if len(group) > 1 {
+			markConflicts(group, conflicts)
+		}
+	}
+	return conflicts
+}
+
+func markConflicts(group []*v1.ShippingInstruction, conflicts map[string]bool) {
+	// Newest first. Among ties the earliest start comes first, so
+	// looking one ahead also catches a tie with the first member.
+	slices.SortFunc(group, func(a, b *v1.ShippingInstruction) int {
+		return cmp.Or(cmp.Compare(b.Recorded, a.Recorded), cmp.Compare(a.From, b.From))
+	})
+	earliest := group[0].From
+	for n, i := range group {
+		if n > 0 && (i.Until == 0 || earliest < i.Until) {
+			conflicts[i.Id] = true
+		}
+		if n+1 < len(group) && group[n+1].Recorded == i.Recorded && (i.Until == 0 || group[n+1].From < i.Until) {
+			conflicts[i.Id] = true
+		}
+		earliest = min(earliest, i.From)
+	}
 }

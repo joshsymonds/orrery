@@ -33,6 +33,9 @@ func (c *Controller) carryEvidence(ctx context.Context, s, earlier *state) error
 	if earlier == nil {
 		return nil
 	}
+	if err := c.carryRetests(ctx, s, earlier); err != nil {
+		return err
+	}
 	return c.carryFrom(ctx, s, earlier, []string{combinationChange})
 }
 

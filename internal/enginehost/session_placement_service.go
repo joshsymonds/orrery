@@ -103,18 +103,25 @@ func (s placementService) Move(
 	ctx context.Context,
 	r *connect.Request[v1.MoveRequest],
 ) (*connect.Response[v1.MoveResponse], error) {
-	if s.owner == nil || !s.owner(ctx) {
-		return nil, errors.Join(
-			connect.NewError(
-				connect.CodePermissionDenied,
-				errors.New("request session moves from the owner's controller socket"),
-			),
-		)
-	}
 	a := r.Msg
+	var instruction string
+	if r.Header().Get(protocol.HeaderSession) != "" {
+		if err := s.verify(ctx, r.Header(), a.Id); err != nil {
+			return nil, errors.Join(connect.NewError(connect.CodePermissionDenied, err))
+		}
+		if a.OwnerInstruction == "" {
+			return nil, errors.Join(connect.NewError(connect.CodePermissionDenied,
+				errors.New("cite the current owner instruction to move this conversation")))
+		}
+		instruction = a.OwnerInstruction
+	} else if s.owner == nil || !s.owner(ctx) {
+		return nil, errors.Join(connect.NewError(connect.CodePermissionDenied,
+			errors.New("move from the owner conversation or the owner's controller socket")))
+	}
 	p, err := s.m.Move(
 		ctx,
 		MoveRequest{
+			instruction:        instruction,
 			ID:                 a.Id,
 			Host:               a.Host,
 			Harness:            a.Harness,
@@ -142,6 +149,10 @@ func (s placementService) verify(ctx context.Context, h http.Header, id string) 
 	}
 	if err := peer.Authorize(ctx, s.goals.StateDir, id); err != nil {
 		return fmt.Errorf("verify session: %w", err)
+	}
+	row, err := s.m.engineRow(ctx, id)
+	if err != nil || row.Host != s.m.hostName {
+		return errors.New("use the conversation on its current host")
 	}
 	return nil
 }

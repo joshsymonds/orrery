@@ -1231,6 +1231,9 @@ func (c *Controller) launchPrepared(
 		err = c.startReview(ctx, s, i, start)
 	} else if err == nil {
 		start.Prompt = brief.WithProject(s.Design, i, s.currentProjectMandate())
+		if i.Role == shipper {
+			start.Prompt += c.repositoryBrief(ctx, s)
+		}
 		_, err = c.steps.Start(ctx, *start)
 	}
 	return errors.Join(err)

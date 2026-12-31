@@ -33,7 +33,8 @@ automatic configuration. An explicit Delivery environment takes precedence and r
 owner control. When the policy names a branch under `refs/heads/` or `refs/remotes/`, Vada
 stages the branch tip on submission and advances the shared ref only upon agreement. A divergent branch requires reconciliation. The optional
 `.vada/shipping.json` still controls queue policy. Neither configuration file grants publication
-authority. Starting a Design and delegating publication retain their existing owner controls.
+authority. A verified [instruction to start](operator.md#from-a-conversation) delegates delivery
+for that generation when the agreement requires publication.
 
 ## Talking to the Shipper
 
@@ -56,14 +57,18 @@ the node checks admitted paths for deeper checkouts, so grouping can take
 two heartbeats after a start. These reports only group checkouts on that
 host. A recorded Delivery workspace can identify a
 controller queue even after its Design closes if that queue still exists.
-When separate live queues share a physical checkout, use owner controls
-to name the exact queue.
+When separate queues share a physical checkout, the Shipper lists each
+agreement path with a queue ID. Include one exact queue ID in each request
+while those paths share the conversation. A follow-up can refer to a hold
+in the last answer you saw when you name that same queue again. A stale ID
+cannot redirect your request to a remaining queue.
 
 The controller maps a local repository, its subdirectories and linked Git
 worktrees to one project. Independent clones have distinct queues, even with
 the same name. Delivery workspaces use their recorded host and repository.
-A remote checkout without a verified mapping shows an unconfigured Shipper
-and cannot change a queue. Clients group by the opaque repository ID and
+A remote checkout without a verified mapping cannot change a queue.
+A fresh inspection by its node can establish the project for defaults before
+the first Design. Clients group by the opaque repository ID and
 address the thread by its session ID. The displayed name, host and directory
 are context only. Start and Schedule retain the selected checkout’s host
 and directory even when the Shipper represents several checkouts.
@@ -80,7 +85,52 @@ address cannot change the queue. Reopen the listed Shipper before asking
 for a change. Conflicting workspace records leave the remote checkout
 unconfigured.
 
+### Before the first Design
+
+Ask the project Shipper “How should we schedule and deliver here?” It checks
+the committed scheduling configuration, shipping policy and delivery guide
+when present and asks the Scheduler for current capabilities and preferences.
+It can suggest terms. Opening a checkout, a suggestion or a project file
+grants nothing. No extra configuration file is required for this conversation.
+
+The Shipper can show a proposed set of changes. To accept the whole offer
+in the answer you just saw, say “Adopt those shipping defaults.” You can
+include a scheduling instruction in that reply. The offer applies only to
+that checkout and version of its defaults. Ask for a new offer if they change.
+
+One answer can address both services. For example, “Prefer builder for this
+project. Keep private inputs there. Deliver future Designs to west, exclude
+east, verify the smoke test and restore on failure.” The private input
+restriction narrows existing grants to that enrolled machine. A preference
+alone leaves access unchanged. The reply separates the shipping decision
+from the Scheduler result. Before asking either model, Vada saves which
+project defaults and scheduling policies the turn started with. If a restart
+interrupts the answer, a newer spending limit still wins. The shipping part
+can still succeed independently. Vada records both decisions before applying
+either and reuses them on retry. If an interrupted prompt predates this
+record and has no saved decision, Vada asks for a fresh instruction.
+If either result is uncertain, ask about current settings before trying again.
+
+Project defaults follow the original Git project across linked worktrees
+and retained submissions. Another clone has separate terms. The owner can
+ask for the current terms, set a project hold, change batching or release
+windows, add or remove destinations and exclusions, change the verification
+or recovery requirements, or revoke project delivery. Revocation prevents a
+new automatic grant and stops pending publication, including file installs.
+Rollback still needs its own approvals and respects holds. Ask to restore
+the configured wait or batch limit to remove a timing override. Setting zero
+instead requests no wait or an unlimited batch. Removing a preference leaves
+unrelated limits in place.
+A standing default is separate from authority for the current Design.
+The Shipper receives the current constraints on starting a Release.
+
+### Operating the queue
+
 Ask “Why is publication held?” to see current instructions and next actions.
+For a large audience, ask about an exact member by name for the current
+decision, its source and destinations. If a member and a Design share a
+name, distinguish them explicitly, as in “For Design list require audience
+target west.”
 After a single eligible hold, “lift that one” refers to the hold in that
 reply, even after reconnecting. If several holds were shown, name the exact
 ID from the reply. A stale reference cannot withdraw a replacement hold.
@@ -92,7 +142,23 @@ If another reply has intervened or the sender saw none, the owner needs
 to identify the target explicitly. A duplicate send returns its original
 receipt. The model sees the preceding exchange and fresh queue facts.
 Clients can still read earlier turns from the transcript.
-Use owner controls for an instruction that also changes authority or timing.
+For a compound instruction, name its exact ID. “Lift just the hold on
+list/demo” keeps the batching, windows and approvals of that instruction.
+If replacing the timing would override a later decision, specify the new
+terms explicitly. Withdrawing it in full removes all its terms. A simple
+implicit lift never withdraws a compound instruction.
+
+Name the Design when granting a mandate, holding a Change, changing batch
+size or wait, setting windows, approving an effect or command binding, or
+dissolving an unfinished batch. Specify the exact command and its effects
+for a binding. Put the command last and quote each argument containing
+spaces, as in “For list bind inspect to git status -- ‘release notes.md’”.
+A binding alone grants no writes. For a publication grant,
+revocation or stopped rollout, name the Design/Candidate pair and the exact
+destinations involved. For example, “Revoke list/list-candidate at /srv/app.”
+A changed audience records what is owed. Existing checks and grants still
+apply. The Shipper records the operation and generation or explains the
+conflict. A changed Design may require a fresh request.
 The conversation can also answer an outstanding owner question or retry a
 blocked delegated Shipper under its existing mandate. Questions for a
 Director stay with that Director.
@@ -115,6 +181,10 @@ An agreement can state `publication` and, in the owner's words, the `audience` t
 | Not stated | As in older agreements. Each Change's target decides, and without a target its artifact or destinations do. |
 
 An amendment that does not mention them keeps both. The view gives the decision in force under `scope`.
+For a new conversational agreement, omission selects the approved project default or ends at acceptance.
+If the owner approved concrete destinations alone, those names supply the default audience.
+Check the agreement's bounds and the current project limits. A later expansion of project permissions
+does not expand an existing agreement.
 
 The Director or the Shipper resolves the audience once with the action `audience`: its members, what established them
 and when they were observed. The owner can use the same control. **That freezes the membership.** A host that joins later

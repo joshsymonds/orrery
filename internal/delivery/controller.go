@@ -115,9 +115,10 @@ type Controller struct {
 type lock struct {
 	// At most one conversation wake per Design is in flight. It never holds
 	// the gate while waiting for a remote session to resume.
-	notifying context.CancelFunc
-	noticeID  string
-	stopTimer func() bool
+	notifying     context.CancelFunc
+	noticeID      string
+	noticeSession string
+	stopTimer     func() bool
 	sync.Mutex
 	watchMu        sync.Mutex
 	changed        chan struct{}
@@ -165,6 +166,8 @@ type state struct {
 	savedNotice    *v1.Notice // last notice addressed to the Director at load or commit
 	retiring       []string   // shelved ledgers whose claims must end before this save
 	operation      string
+	ownerPrompt    *store.DeliveryInstruction
+	agreementPath  string // recheck this local submission after policy and profile discovery
 	observedSource *v1.ProjectEnvironment
 	publishProfile *profile
 	publishBranch  *v1.ProjectCheckout
@@ -325,6 +328,9 @@ func (c *Controller) commitSnapshot(
 	record *v1.DeliveryRecord,
 	digest []byte,
 ) (result error) {
+	if s.agreementPath != "" && workspace.CheckoutID(s.agreementPath) != s.agreementIdentity() {
+		return stale("checkout changed before commit; restore the agreed checkout and retry")
+	}
 	if b := s.publishBranch; b != nil {
 		if err := c.stageBranch(ctx, s, row, history); err != nil {
 			return err
@@ -342,7 +348,7 @@ func (c *Controller) commitSnapshot(
 			return fmt.Errorf("stage approved source: %w", err)
 		}
 	}
-	if err := c.db.SaveDeliveryVersion(ctx, row, history, outputs); err != nil {
+	if err := c.db.SaveDeliveryDecision(ctx, row, history, outputs, s.ownerPrompt); err != nil {
 		if s.publishProfile != nil {
 			err = errors.Join(err, c.recoverSource(context.WithoutCancel(ctx), s.publishProfile.Source))
 		}
@@ -357,6 +363,8 @@ func (c *Controller) commitSnapshot(
 	s.savedNotice = latestDirectorNotice(s.Design)
 	s.record.Outputs = record.Outputs
 	s.version++
+	s.ownerPrompt = nil
+	s.agreementPath = ""
 	s.observedSource = nil
 	s.rowClosed = row.Closed
 	c.indexDirector(s)
@@ -764,7 +772,7 @@ func (c *Controller) inspect(
 	actor string,
 	req *v1.InspectRequest,
 ) (*connect.Response[v1.InspectResponse], error) {
-	if req.Part == "pressure" {
+	if req.Part == pressurePart {
 		return c.pressureView(ctx, actor, req)
 	}
 	l := c.gate(req.DesignId)
@@ -778,7 +786,7 @@ func (c *Controller) inspect(
 		if s.version == 0 {
 			return nil, refuse(connect.CodeNotFound, "unknown Design")
 		}
-		if req.Await || req.Part == attemptPart || req.Part == "batch" || req.Part == environmentPart {
+		if req.Await || req.Part == attemptPart || req.Part == batchPart || req.Part == environmentPart {
 			read := c.executionView
 			if req.Part == deliberationPart {
 				read = c.view

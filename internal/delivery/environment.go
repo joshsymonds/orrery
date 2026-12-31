@@ -185,8 +185,8 @@ func (c *Controller) prerequisite(s *state, reason string) {
 }
 
 func (c *Controller) configure(ctx context.Context, s *state, r *v1.ProjectRecipe, preserve string) error {
-	if preserve != "" {
-		return invalid("preserveChecksFrom is retired")
+	if preserve != "" && (preserve != s.Environment.GetVersion() || r.Activate == reuseRelease) {
+		return invalid("preserve checks only from the current environment on explicit reconfiguration")
 	}
 	if r.Activate == reuseRelease {
 		return c.reuseRelease(ctx, s, r)
@@ -222,7 +222,7 @@ func (c *Controller) configureProfile(ctx context.Context, s *state, r *v1.Proje
 		Files:  map[string][]byte{},
 		Source: sourceKey(env),
 	}
-	env.Provenance = "source approval"
+	env.Provenance = sourceApproval
 	if p.FromHost {
 		env.Provenance = defaultHostProvenance
 		suggestEnvironment(env, repo)
@@ -542,6 +542,7 @@ const (
 	installedCapture      = "installation"
 	environmentPart       = "environment"
 	defaultHostProvenance = "default host tools"
+	sourceApproval        = "source approval"
 	reuseRelease          = "reuse-release"
 )
 

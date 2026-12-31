@@ -1665,13 +1665,15 @@ func (*PaneSendsRecordResponse) Descriptor() ([]byte, []int) {
 }
 
 type MoveRequest struct {
-	state              protoimpl.MessageState `protogen:"open.v1"`
-	Id                 string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
-	Host               string                 `protobuf:"bytes,2,opt,name=host,proto3" json:"host,omitempty"`
-	Harness            string                 `protobuf:"bytes,3,opt,name=harness,proto3" json:"harness,omitempty"`
-	Model              string                 `protobuf:"bytes,4,opt,name=model,proto3" json:"model,omitempty"`
-	Operation          string                 `protobuf:"bytes,5,opt,name=operation,proto3" json:"operation,omitempty"`
-	ExpectedGeneration int64                  `protobuf:"varint,6,opt,name=expected_generation,json=expectedGeneration,proto3" json:"expected_generation,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Conversation only. Cite the latest verified owner message to move this session.
+	OwnerInstruction   string `protobuf:"bytes,100,opt,name=owner_instruction,json=ownerInstruction,proto3" json:"owner_instruction,omitempty"`
+	Id                 string `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Host               string `protobuf:"bytes,2,opt,name=host,proto3" json:"host,omitempty"`
+	Harness            string `protobuf:"bytes,3,opt,name=harness,proto3" json:"harness,omitempty"`
+	Model              string `protobuf:"bytes,4,opt,name=model,proto3" json:"model,omitempty"`
+	Operation          string `protobuf:"bytes,5,opt,name=operation,proto3" json:"operation,omitempty"`
+	ExpectedGeneration int64  `protobuf:"varint,6,opt,name=expected_generation,json=expectedGeneration,proto3" json:"expected_generation,omitempty"`
 	unknownFields      protoimpl.UnknownFields
 	sizeCache          protoimpl.SizeCache
 }
@@ -1704,6 +1706,13 @@ func (x *MoveRequest) ProtoReflect() protoreflect.Message {
 // Deprecated: Use MoveRequest.ProtoReflect.Descriptor instead.
 func (*MoveRequest) Descriptor() ([]byte, []int) {
 	return file_vada_engine_v1_engine_proto_rawDescGZIP(), []int{30}
+}
+
+func (x *MoveRequest) GetOwnerInstruction() string {
+	if x != nil {
+		return x.OwnerInstruction
+	}
+	return ""
 }
 
 func (x *MoveRequest) GetId() string {
@@ -2370,8 +2379,9 @@ const file_vada_engine_v1_engine_proto_rawDesc = "" +
 	"\x04text\x18\x02 \x01(\tR\x04text\x12\x16\n" +
 	"\x06client\x18\x03 \x01(\tR\x06client\x12\x12\n" +
 	"\x04host\x18\x04 \x01(\tR\x04host\"\x19\n" +
-	"\x17PaneSendsRecordResponse\"\xb0\x01\n" +
-	"\vMoveRequest\x12\x0e\n" +
+	"\x17PaneSendsRecordResponse\"\xdd\x01\n" +
+	"\vMoveRequest\x12+\n" +
+	"\x11owner_instruction\x18d \x01(\tR\x10ownerInstruction\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04host\x18\x02 \x01(\tR\x04host\x12\x18\n" +
 	"\aharness\x18\x03 \x01(\tR\aharness\x12\x14\n" +

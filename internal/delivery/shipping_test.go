@@ -171,6 +171,19 @@ func (y *yard) design(id, revision string, edit func(*v1.Design)) {
 		},
 	}
 	y.discover(y.t.Context(), s)
+	y.proposeSource(s, id, revision)
+	if edit != nil {
+		edit(s.Design)
+	}
+	s.record.Conversation = s.DirectorSession
+	if err := y.save(y.t.Context(), s); err != nil {
+		y.t.Fatal(err)
+	}
+	y.acceptSource(id)
+}
+
+// proposeSource adds one reviewable Candidate to a first agreement.
+func (y *yard) proposeSource(s *state, id, revision string) {
 	s.Invocations = []*v1.Invocation{{
 		Id: id + "-engineer", Role: engineer, State: ended, Generation: 1, Subject: subject(changeKind, id+"-change"),
 	}}
@@ -183,14 +196,6 @@ func (y *yard) design(id, revision string, edit func(*v1.Design)) {
 		Revision:   revision, Generation: 1, Assembler: id + "-change",
 		Constituents: map[string]string{id + "-change": revision},
 	}}
-	if edit != nil {
-		edit(s.Design)
-	}
-	s.record.Conversation = s.DirectorSession
-	if err := y.save(y.t.Context(), s); err != nil {
-		y.t.Fatal(err)
-	}
-	y.acceptSource(id)
 }
 
 func (y *yard) state(id string) *state {

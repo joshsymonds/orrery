@@ -96,9 +96,10 @@ message ScopeMember {
 }
 
 message AgreeRequest {
+  DeliveryBounds delivery_bounds = 104;
   // Private owner only. Bind the initial agreement to an existing owner conversation.
   string director_session = 103;
-  // Private owner only. Delegate delivery of this agreement under its intent and constraints.
+  // Private owner decision or derived by the controller on verified conversational START.
   bool delegate_delivery = 102;
   string operation_id = 1;
   string design_id = 2;
@@ -169,6 +170,9 @@ message DesignPlacement {
 }
 
 message ControlRequest {
+  // Conversation only. Cite the latest verified message and the inspected Design version.
+  string owner_instruction = 62;
+  int64 expected_version = 63;
   // On explicit rebind, the owner has assessed this version's checks as still applicable.
   string preserve_checks_from = 43;
   string operation_id = 1;
@@ -947,6 +951,10 @@ message Design {
 
 // Controller-only persistence envelope. Never served as an Inspect response.
 message DeliveryRecord {
+  // Local Git registration of an absolute-path draft, independent of the active agreement.
+  string draft_checkout_id = 44;
+  // Original local Git registration for an absolute-path agreement.
+  string agreement_checkout_id = 45;
   // Substantive state covered by the latest mandatory Director notice.
   bytes director_notice_digest = 43;
   // Retired historical Candidate command obligations without changing the agreement.
@@ -1009,6 +1017,8 @@ enum DesignDecision {
 }
 
 message DesignSubmission {
+  // Concrete routes named by the owner to replace this Design's destination limit.
+  repeated string destinations = 102;
   DesignReviewRequest review = 13;
   DesignSynthesis synthesis = 14;
   string operation_id = 1;
@@ -1032,6 +1042,10 @@ message SubmitDesignsRequest {
 }
 
 message DesignReceipt {
+  string audience = 101;
+  // Instruction ID at commit. Read current shipping records before acting.
+  string mandate = 102;
+  DeliveryBounds delivery_bounds = 103;
   string design_id = 1;
   string operation_id = 2;
   DesignDecision decision = 3;
@@ -1938,4 +1952,14 @@ message ProjectCheckout {
   string host = 1;
   string directory = 2;
   string repository = 3;
+}
+
+// Limits at agreement, separate from private file grants. Later repository
+// decisions can narrow these, never expand the agreed scope by themselves.
+message DeliveryBounds {
+  repeated string destinations = 1;
+  repeated string exclusions = 2;
+  string provenance = 3;
+  // The destinations themselves name the agreed recipients. None can be silently dropped.
+  bool destinations_are_audience = 4;
 }

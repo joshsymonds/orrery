@@ -75,7 +75,10 @@ func (l ledgerStorage) SaveFleetParts(ctx context.Context, version int64, active
 
 // roster is what the owner enrolled and enabled. The ledger holds capacity, and this holds how to reach each host.
 type roster struct {
-	Hosts map[string]enrolled `json:"hosts"`
+	Machines          map[string]machineRule `json:"machines,omitempty"`
+	LastOwnerRevision int64                  `json:"lastOwnerRevision,omitempty"`
+	FleetRevision     int64                  `json:"fleetRevision,omitempty"`
+	Hosts             map[string]enrolled    `json:"hosts"`
 	// Reuse permits sharing across eligible requests that opt in.
 	Reuse bool `json:"reuse"`
 	// Operations holds the fingerprint of each completed or pending owner operation.
@@ -92,18 +95,22 @@ type roster struct {
 }
 
 type enrolled struct {
-	Target transport.Target `json:"target"`
-	Host   json.RawMessage  `json:"host"`
+	Instance string           `json:"instance,omitempty"`
+	Rule     string           `json:"rule,omitempty"`
+	Identity string           `json:"identity,omitempty"`
+	Target   transport.Target `json:"target"`
+	Host     json.RawMessage  `json:"host"`
 }
 
 type fleetChange struct {
-	ID        string    `json:"id"`
-	Enroll    *enrolled `json:"enroll,omitempty"`
-	Remove    bool      `json:"remove,omitempty"`
-	Drain     string    `json:"drain,omitempty"`
-	Resume    string    `json:"resume,omitempty"`
-	Placement *bool     `json:"placement,omitempty"`
-	Reuse     *bool     `json:"reuse,omitempty"`
+	Edit      *machineEdit `json:"edit,omitempty"`
+	ID        string       `json:"id"`
+	Enroll    *enrolled    `json:"enroll,omitempty"`
+	Remove    bool         `json:"remove,omitempty"`
+	Drain     string       `json:"drain,omitempty"`
+	Resume    string       `json:"resume,omitempty"`
+	Placement *bool        `json:"placement,omitempty"`
+	Reuse     *bool        `json:"reuse,omitempty"`
 }
 
 // Recover before serving readers too. A restart may have left a ledger host
@@ -238,7 +245,15 @@ func (c *Controller) changeFleet(ctx context.Context, m *v1.FleetRequest) error 
 		if err = c.interruptHost(ctx, action.Interrupt, m.OperationId, sum[:]); err != nil {
 			return fleetRefusal(err)
 		}
-		return c.writeOwner(ctx, func(r *roster) error { delete(r.Interrupts, m.OperationId); return nil })
+		return c.writeOwner(
+			ctx,
+			func(r *roster) error {
+				delete(r.Interrupts, m.OperationId)
+				r.FleetRevision++
+				r.LastOwnerRevision = r.FleetRevision
+				return nil
+			},
+		)
 	}
 	pending := &fleetChange{ID: m.OperationId}
 	switch action := m.Action.(type) {
@@ -269,20 +284,11 @@ func (c *Controller) changeFleet(ctx context.Context, m *v1.FleetRequest) error 
 // The owner lock orders operations. Finish the prepared change before any
 // later decision so a retry can only read its receipt.
 func (c *Controller) finishFleet(ctx context.Context, p *fleetChange) error {
-	var err error
-	switch {
-	case p.Enroll != nil:
-		err = c.installEnrollment(ctx, p)
-	case p.Drain != "":
-		err = c.ledger.Drain(ctx, p.Drain, time.Time{})
-	case p.Resume != "":
-		err = c.ledger.Resume(ctx, p.Resume)
-	case p.Placement != nil:
-		err = c.ledger.SetPlacement(ctx, *p.Placement)
-	}
+	err := c.applyFleet(ctx, p)
 	if err != nil {
 		// A definite refusal made no ledger change. A lost reply must retain the intent.
-		if errors.Is(err, fleet.ErrBusy) || errors.Is(err, fleet.ErrInvalid) || errors.Is(err, fleet.ErrUnknown) {
+		if errors.Is(err, fleet.ErrStale) || errors.Is(err, fleet.ErrBusy) || errors.Is(err, fleet.ErrInvalid) ||
+			errors.Is(err, fleet.ErrUnknown) {
 			if failure := c.writeOwner(ctx, func(r *roster) error {
 				delete(r.Operations, p.ID)
 				r.Pending = nil
@@ -290,6 +296,9 @@ func (c *Controller) finishFleet(ctx context.Context, p *fleetChange) error {
 			}); failure != nil {
 				return failure
 			}
+		}
+		if p.Edit != nil {
+			return err
 		}
 		return fleetRefusal(err)
 	}
@@ -301,6 +310,11 @@ func (c *Controller) finishFleet(ctx context.Context, p *fleetChange) error {
 			}
 			r.Hosts[name] = *p.Enroll
 		}
+		if p.Edit != nil {
+			r.commitMachine(p.Edit)
+		}
+		r.FleetRevision++
+		r.LastOwnerRevision = r.FleetRevision
 		if p.Reuse != nil {
 			r.Reuse = *p.Reuse
 		}
@@ -338,6 +352,9 @@ func (c *Controller) prepareEnrollment(ctx context.Context, r roster, h *v1.Flee
 		target.Expires = time.UnixMilli(h.Expires).UTC()
 	}
 	prior, known := r.Hosts[h.Name]
+	if prior.Rule != "" {
+		return invalid("remove the Scheduler membership before replacing its bounds")
+	}
 	p.Remove = known && prior.Target.Root != target.Root
 	data, err := protojson.Marshal(h)
 	if err != nil {
@@ -351,8 +368,13 @@ func (c *Controller) prepareEnrollment(ctx context.Context, r roster, h *v1.Flee
 	return nil
 }
 
+func (m enrolled) membership() string {
+	return digestOf([]string{m.Target.Root, m.Rule, m.Instance})
+}
+
 func (p *fleetChange) host(h *v1.FleetHost) fleet.Host {
 	host := ledgerHost(h, p.Enroll.Target)
+	host.Membership = p.Enroll.membership()
 	if h.StorageMib == 0 {
 		// Use the enrollment limit for setup. Each observation bounds it by current disk space.
 		host.SetupOnly = true
@@ -681,5 +703,23 @@ func (g grants) host(project, host string) (*v1.HostGrant, error) {
 // membership and hard project rules, independently of temporary occupancy.
 func (c *Controller) projectAllowed(ctx context.Context, host, project string) bool {
 	st, err := c.hostStatus(ctx, host)
-	return err == nil && st != nil && st.Owner.ProjectReason(project) == nil
+	return err == nil && st != nil && st.Owner.ProjectReason(project) == nil && !st.Host.Unavailable &&
+		(st.Host.ForProject == "" || st.Host.ForProject == project)
+}
+
+func (c *Controller) applyFleet(ctx context.Context, p *fleetChange) error {
+	var err error
+	switch {
+	case p.Enroll != nil:
+		err = c.installEnrollment(ctx, p)
+	case p.Drain != "":
+		err = c.ledger.Drain(ctx, p.Drain, time.Time{})
+	case p.Resume != "":
+		err = c.ledger.Resume(ctx, p.Resume)
+	case p.Placement != nil:
+		err = c.ledger.SetPlacement(ctx, *p.Placement)
+	case p.Edit != nil:
+		err = c.applyMachineLedger(ctx, p.Edit)
+	}
+	return err
 }

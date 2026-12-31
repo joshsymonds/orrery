@@ -415,3 +415,66 @@ func TestDesignInstructionRequiresOwner(t *testing.T) {
 		EnginePromptState{ID: id, WriteID: "last", State: PromptCancelled},
 	)
 }
+
+func TestSaveDeliveryDecisionSnapshots(t *testing.T) {
+	t.Parallel()
+	s := openSyncStore(t)
+	const session = "conversation"
+	const defaults = "repository/project"
+	write := func(ops ...EngineOp) {
+		t.Helper()
+		if err := s.ApplyEngine(t.Context(), ops, engineNowAt()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	save := func(name string, input DeliveryInstruction, accept bool) {
+		t.Helper()
+		record := DeliveryRecord{ID: name, Version: 1, Data: []byte("decision")}
+		err := s.SaveDeliveryDecision(t.Context(), record, nil, nil, &input)
+		if accept {
+			if err != nil {
+				t.Errorf("%s: %v", name, err)
+			}
+			checkDelivery(t, s, record)
+			return
+		}
+		if !errors.Is(err, ErrDeliveryConflict) {
+			t.Errorf("%s: got %v, want conflict", name, err)
+		}
+		if _, ok, readErr := s.Delivery(t.Context(), name); ok || readErr != nil {
+			t.Errorf("%s: stored %t after conflict, error %v", name, ok, readErr)
+		}
+	}
+	write(EngineAdd{ID: session, Dir: "/work", State: "working"})
+	input := DeliveryInstruction{Session: session, Repository: defaults}
+	save("ordinary start without prompt", input, false)
+	input.AllowAbsent = true
+	save("private message before first prompt", input, true)
+	write(EnginePrompt{ID: session, WriteID: "first", Text: "start", OwnerVerified: true})
+	save("late first prompt", input, false)
+	seq, _, err := s.DesignInstruction(t.Context(), session)
+	if err != nil || seq == 0 {
+		t.Fatal(seq, err)
+	}
+	input.Seq, input.AllowAbsent = seq, false
+	save("no defaults", input, true)
+	input.RepositoryVersion = 1
+	save("missing defaults", input, false)
+	saveDelivery(t, s, DeliveryRecord{ID: defaults, Version: 1})
+	save("unchanged defaults", input, true)
+	input.RepositoryVersion = 0
+	save("new defaults", input, false)
+	saveDelivery(t, s, DeliveryRecord{ID: defaults, Version: 2})
+	input.RepositoryVersion = 1
+	save("changed defaults", input, false)
+	input.RepositoryVersion = 2
+	input.AllowAbsent = true
+	write(EnginePromptState{ID: session, WriteID: "first", State: PromptCancelled})
+	save("withdrawn prompt", input, false)
+	input.Seq = 0
+	save("withdrawal is not absence", input, false)
+	write(EngineInterrupt{ID: session, Turning: true})
+	save("interrupt is not absence", input, false)
+	write(EnginePrompt{ID: session, WriteID: "other", Text: "start", Sender: PromptSenderOwner})
+	save("unverified is not absence", input, false)
+}
