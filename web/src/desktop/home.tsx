@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Field, placeSession, type Square } from "../field";
+import { Field, placeSession, type FieldLayouts, type Square } from "../field";
 import { checkout, fieldInventory, type Home, type Project } from "../fieldprojects";
 import { liveHosts } from "../hostreach";
 import type { HostStatusResponse } from "../gen/vada/v1/vada_pb";
@@ -170,7 +170,7 @@ export function useFields(app: AppInputs, scope: string, controls: Controls, wor
     }
   });
   for (const id of locations.keys()) if (!selected.has(id)) locations.delete(id);
-  function render(view:ViewContext,browse:()=>void) {
+  function render(view:ViewContext,browse:()=>void,layouts:FieldLayouts) {
     const pane = view.pane.id;
     const current = selected.get(pane)!;
     const {target} = current;
@@ -235,7 +235,7 @@ export function useFields(app: AppInputs, scope: string, controls: Controls, wor
       </div>}
       <div class="dt-board">
         <Field scope={scope} project={project} projects={ordered} chats={project.chats}
-          desktop={{active,cameraKey:locationKey(scope,pane)}} inert={!!overlay} pick={pick}
+          desktop={{active,layouts,cameraKey:locationKey(scope,pane)}} inert={!!overlay} pick={pick}
           onProject={id => { notify(""); choose(pane,projects.get(id)!); }}
           onOpen={chat => {
             const entry = project.chats.find(c => c.id === chat.id);
