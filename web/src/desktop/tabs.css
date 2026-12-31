@@ -202,3 +202,6 @@
   .dt-bar .dt-actions > button:disabled { display:none; }
   .dt-bar .dt-flow .dt-tab { max-width:100%; }
 }
+
+/* On short windows the first menu actions overlap the usage strip. */
+.dt-bar:has(.dt-popup) { z-index:7; }

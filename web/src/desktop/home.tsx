@@ -15,7 +15,11 @@ function load<T>(key: string): T | undefined {
 }
 
 function save(key: string, value: unknown) {
-  try { window.localStorage.setItem(key,JSON.stringify(value)); return true; }
+  try {
+    window.localStorage.setItem(key,JSON.stringify(value));
+    window.vadaDesktop?.flushStorage?.();
+    return true;
+  }
   catch { return false; }
 }
 

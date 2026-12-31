@@ -418,8 +418,6 @@ const scenario: Scenario = {
     if (await draft.inputValue() !== "Keep this draft" || await page.getByRole("tab").count() !== 6)
       throw Error("The original draft did not receive focus");
     await closeField();
-    // Middle clicking a different tab takes focus off the composer.
-    await page.keyboard.press("i");
     await draft.waitFor();
     if (await draft.inputValue() !== "Keep this draft" || await page.getByRole("tab").count() !== 5)
       throw Error("Inbox lost the original tab");

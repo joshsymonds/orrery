@@ -144,6 +144,12 @@ async function run() {
   ipcMain.on("vada:scope", event => {
     event.returnValue = trusted(event.senderFrame, event.sender) ? views.get(event.sender.id)?.scope ?? null : null;
   });
+  // Chromium batches DOM storage writes. Checkpoint completed gestures
+  // alongside native window edits so a restart sees the same preferences.
+  ipcMain.on("vada:flush-storage", event => {
+    const web = event.sender;
+    if (views.get(web.id)?.access.authorized && trusted(event.senderFrame, web)) ses.flushStorageData();
+  });
   ipcMain.on("vada:open-link", (event, href: unknown) => {
     const web = event.sender;
     if (!views.get(web.id)?.access.authorized || !trusted(event.senderFrame, web)) return;

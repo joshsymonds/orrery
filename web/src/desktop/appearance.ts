@@ -24,6 +24,7 @@ export function saveTint(id: string, tint: string) {
   try {
     if (!tint) window.localStorage.removeItem(key + "." + id);
     else window.localStorage.setItem(key + "." + id, tint);
+    window.vadaDesktop?.flushStorage?.();
     return true;
   } catch { return false; }
 }
@@ -42,6 +43,7 @@ export function defaultBackground(): Background & {tint: string} {
 export function saveBackground({source, opacity}: Background, tint: string) {
   try {
     window.localStorage.setItem(key, JSON.stringify({source, opacity, tint}));
+    window.vadaDesktop?.flushStorage?.();
     return true;
   } catch { return false; }
 }

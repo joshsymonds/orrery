@@ -462,6 +462,7 @@ export function DesktopTabs({ app, tabRows = app.rows, fieldTitles, window: w, c
       data-waiting={waiting || undefined} data-stopped={stopped && !waiting || undefined} data-unread={unread || undefined}
       style={tab.accent ? {"--tab-color": tab.accent} : undefined}
       title={(status ? status + " · " : "") + label + " — " + directory} onContextMenu={e => { e.preventDefault(); open(tab.id); }}
+      onMouseDown={e => { if (e.button === 1) e.preventDefault(); }}
       onAuxClick={e => { if (e.button === 1) { e.preventDefault(); close(tab.id); } }}
       onDragStart={e => {
         outsideWindow.current = false;

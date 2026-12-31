@@ -9,6 +9,7 @@ if (process.isMainFrame && /^https?:$/.test(location.protocol)) {
   if (scope && location.origin === scope.service) {
     const bridge: DesktopBridge = {
       scope,
+      flushStorage() { ipcRenderer.send("vada:flush-storage"); },
       async invoke(command) {
         const event = await ipcRenderer.invoke("vada:command", command);
         if (!validEvent(event, scope) || event.request !== command.request) throw new Error("Invalid host reply");

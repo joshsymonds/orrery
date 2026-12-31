@@ -148,6 +148,7 @@ export function validEvent(value: unknown, scope: Scope): value is HostEvent {
 
 export interface DesktopBridge {
   scope: Scope;
+  flushStorage?(): void;
   invoke(command: Command): Promise<HostEvent>;
   subscribe(listener: (event: HostEvent) => void): () => void;
 }
