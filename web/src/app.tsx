@@ -1860,7 +1860,10 @@ function LiveApp({
             more={rowMore(row)}
             onOpen={() => {
               if (desktop?.sidebar && (panesRef.current?.clientWidth ?? 0) < 760) desktop.toggleSidebar?.();
-              if (openNative(row)) return;
+              // A reader sidebar keeps its own Back/Forward history. A
+              // Field, a live opening or an existing reader needs a handoff.
+              if ((inboxHome || existing || !row.archiveId ||
+                  (desktop && !durableSession(desktop.pane.target))) && openNative(row)) return;
               selectItem(row);
               setRowOpened(true);
               setBoxOpened({ column: "cursor", key: row.key });

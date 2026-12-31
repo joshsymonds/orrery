@@ -10,7 +10,7 @@ export function readPreference(key: string): string | null {
 }
 
 export function writePreference(key: string, value: string): boolean {
-  const bridge = window.vadaDesktop;
+  const bridge = globalThis.window?.vadaDesktop;
   try {
     if (bridge?.writePreference && !bridge.writePreference(key, value)) return false;
   } catch { return false; }

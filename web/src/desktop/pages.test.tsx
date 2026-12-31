@@ -47,7 +47,9 @@ function pages(t: TestContext, width = 1100, noticeKey = "session:two") {
   };
   const visible = (selector: string) => root.querySelector<HTMLElement>(".dt-view:not([hidden]) " + selector);
   const click = async (selector: string) => {
-    const button = visible(selector) ?? root.querySelector<HTMLElement>(selector);
+    const button = selector === "Conversations"
+      ? [...root.querySelectorAll<HTMLButtonElement>(".dt-view:not([hidden]) .dt-tools button")].find(b=>b.textContent === selector)
+      : visible(selector) ?? root.querySelector<HTMLElement>(selector);
     assert.ok(button, selector);
     await act(async () => { button.click(); await turn(); });
     await act(turn);
@@ -61,7 +63,7 @@ test("Project opens the existing native reader and leaves no inline reader in Co
   reader.panes[0].draft = "kept";
   win().tabs.push(reader);
   await draw();
-  await click(".dt-tools button:nth-child(2)");
+  await click("Conversations");
   await click("button.proj");
   await click('.pc-row[data-key="session:two"]');
   assert.equal(win().selected, reader.id);
@@ -76,7 +78,7 @@ test("Project opens the existing native reader and leaves no inline reader in Co
 test("Wide Hosts lets Open Field return to the board", async t => {
   const { draw, click, visible } = pages(t);
   await draw();
-  await click(".dt-tools button:nth-child(2)");
+  await click("Conversations");
   await click('[aria-label="Hosts"]');
   assert.ok(visible(".hosts-read"));
   await click(".field-entry");
@@ -86,7 +88,7 @@ test("Wide Hosts lets Open Field return to the board", async t => {
 test("Narrow notice opens its native session and leaves the list usable", async t => {
   const { draw, click, visible, win, app } = pages(t, 650);
   await draw();
-  await click(".dt-tools button:nth-child(2)");
+  await click("Conversations");
   await click('[aria-label="Notices"]');
   await click(".ncentre .notice");
   assert.deepEqual(win().tabs.at(-1)?.panes[0].target, rowTarget(app.rows[1]));
@@ -102,7 +104,7 @@ test("Field refresh does not schedule invisible Inbox moves", async t => {
   app.rows = app.rows.map(row => ({ ...row, ended: true }));
   await draw();
   assert.ok(!delays.includes(280));
-  await click(".dt-tools button:nth-child(2)");
+  await click("Conversations");
   assert.ok(!visible("[data-moving]"));
   app.rows = app.rows.map(row => ({ ...row, ended: false }));
   await draw();
@@ -120,11 +122,26 @@ test("Opening a native reader while Field Find owns focus hands off to the edito
   assert.ok(document.activeElement === visible(".dock-input textarea"));
 });
 
-test("A sidebar opens a separate reader without replacing the source pane or draft", async t => {
+test("A reader sidebar navigates a new durable target in place and retains Back",async t => {
+  const {draw,click,win,app} = pages(t);
+  const source = newTab(rowTarget(app.rows[0]),[]);
+  win().tabs.push(source);
+  win().selected=source.id;
+  await draw();
+  await click(".dt-head button.more");
+  await menuItem("Show Inbox sidebar");
+  await click('.list [data-key="session:two"]');
+  assert.equal(win().selected,source.id);
+  assert.deepEqual(win().tabs[1].panes[0].target,rowTarget(app.rows[1]));
+  await click('[aria-label="Go back"]');
+  assert.deepEqual(win().tabs[1].panes[0].target,rowTarget(app.rows[0]));
+});
+
+test("A sidebar selects an existing reader without replacing the source pane or draft", async t => {
   const { draw, click, win, app } = pages(t);
   const source = newTab(rowTarget(app.rows[0]), []);
   source.panes[0].draft = "still editing";
-  win().tabs.push(source);
+  win().tabs.push(source,newTab(rowTarget(app.rows[1]),[source]));
   win().selected = source.id;
   await draw();
   await click(".dt-head button.more");
@@ -169,7 +186,7 @@ test("A notice matches the host and opens the current occupant without borrowing
   old.panes[0].draft = "private";
   win().tabs.push(old);
   await draw();
-  await click(".dt-tools button:nth-child(2)");
+  await click("Conversations");
   await click('[aria-label="Notices"]');
   await click(".ncentre .notice");
   const selected = win().tabs.find(tab => tab.id === win().selected)!;
