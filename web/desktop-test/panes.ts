@@ -195,7 +195,9 @@ async function prepareField(page: Page) {
   await button(page, "New tab").click();
   await field(page).nth(1).waitFor();
   await checkBackground(page, "rgb(36, 49, 72)", 0.5);
-  await page.getByLabel("Active checkout",{exact:true}).selectOption("1");
+  const checkout = page.locator(".dt-view:not([hidden])").getByLabel("Active checkout",{exact:true});
+  await checkout.selectOption("1");
+  await checkout.locator("option:checked").filter({hasText:"/other"}).waitFor({state:"attached"});
   await pan(page,64);
   const id = await page.locator(".dt-tab:has([aria-selected=true])").getAttribute("data-tab");
   await page.getByRole("tab", {selected:true}).click({button:"right"});
