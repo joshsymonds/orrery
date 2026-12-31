@@ -2,9 +2,8 @@ import type { ComponentChildren } from "preact";
 import { memo } from "preact/compat";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { App } from "./app";
-import { DesktopContext, type AppInputs, type DesktopSession } from "./desktop/context";
+import type { AppInputs, DesktopSession } from "./desktop/context";
 import { plainEscape, visible } from "./desktop/focus";
-import { selectedPane } from "./desktop/tabs";
 import { renderWorkspace } from "./desktop/workspace";
 import { Field, placeSession, useFieldPlaces, type FieldChat, type Square } from "./field";
 import { checkout, fieldInventory, rowCheckout, type Home } from "./fieldprojects";
@@ -12,7 +11,7 @@ import { subjects } from "./fieldsubjects";
 import { fieldReading } from "./fieldreading";
 import { resolveProject, useConversationModels } from "./fieldservices";
 import { FieldStarter, useFieldStarts, type FieldStart } from "./fieldstarter";
-import { FieldStrip, useFieldTabs, type FieldDesktop } from "./fieldtabs";
+import { FieldStrip, useFieldTabs } from "./fieldtabs";
 import type { HostStatusResponse } from "./gen/vada/v1/vada_pb";
 import { liveHosts } from "./hostreach";
 import { colors, icon, logo, seal } from "./field/field";
@@ -30,13 +29,14 @@ function remember(key: string, value: string) {
 }
 
 export function renderClient(app: AppInputs, session?: DesktopSession) {
-  return <Client app={app} session={session} />;
+  if (session) return renderWorkspace(app,session);
+  return <BrowserClient app={app} />;
 }
 
 // Keep the original Inbox mounted. Its cursor, open panels, scroll and
 // in-flight work belong to that page even when Field owns the keyboard.
-function Client({app,session}: {app: AppInputs; session?: DesktopSession}) {
-  const key = "vada.field.mode." + (session?.bridge.scope.window ?? "browser");
+function BrowserClient({app}: {app: AppInputs}) {
+  const key = "vada.field.mode.browser";
   const [enabled, enable] = useState(() => recall(key) === "field");
   const [source, setSource] = useState<Home>();
   const leave = () => { remember(key,"inbox"); enable(false); };
@@ -45,31 +45,17 @@ function Client({app,session}: {app: AppInputs; session?: DesktopSession}) {
     remember(key,"field");
     enable(true);
   }};
-  const draw = (desktop?: FieldDesktop) =>
-    <Access app={app} desktop={desktop} source={source} leave={leave} />;
-  if (session) return renderWorkspace(legacy, session, enabled ? draw : undefined);
-  return <><App {...legacy} />{enabled && draw()}</>;
+  return <><App {...legacy} />{enabled && <Access app={app} source={source} leave={leave} />}</>;
 }
 
 interface Inputs {
   app: AppInputs;
-  desktop?: FieldDesktop;
   source?: Home;
   leave(): void;
 }
 
 function Access(props: Inputs) {
-  const {app,leave,desktop} = props;
-  const [origin] = useState(desktop?.window.selected);
-  const returnToInbox = () => {
-    if (!desktop || !desktop.window.tabs.length) return leave();
-    const inboxes = desktop.window.tabs.filter(t => selectedPane(t).target.kind === "inbox");
-    const inbox = inboxes.find(t => t.id === origin) ?? inboxes[0];
-    if (!inbox) void desktop.controls.open({kind:"inbox"},"here").then(leave);
-    else void desktop.controls.edit(win => {
-      if (win.tabs.some(t => t.id === inbox.id)) win.selected = inbox.id;
-    }).then(leave);
-  };
+  const {app,leave} = props;
   const [status, setStatus] = useState<HostStatusResponse | null>();
   const [attempt,retry] = useState(0);
   // A failed ordinary poll must not undo a previously observed owner switch.
@@ -109,16 +95,16 @@ function Access(props: Inputs) {
     };
   }, []);
   const scope = status?.ownerScope && (owner === undefined || owner === status.ownerScope)
-    ? JSON.stringify([status.ownerScope, desktop?.window.id ? window.vadaDesktop?.scope.profile : null]) : "";
+    ? JSON.stringify([status.ownerScope, null]) : "";
   useLayoutEffect(() => {
     if (!scope) app.onViewing?.(viewingOf(null));
   }, [scope]);
   return <div class="field-workspace" ref={root}>
-    {scope && status ? <Workspace {...props} key={scope} scope={scope} status={status} returnToInbox={returnToInbox} refresh={() => retry(n => n+1)} /> :
+    {scope && status ? <Workspace {...props} key={scope} scope={scope} status={status} refresh={() => retry(n => n+1)} /> :
       <div class="fw-error" role="status">
         {status === undefined ? "Opening Field…" : <>Could not load Field for this account.
           <button onClick={() => retry(n => n+1)}>Retry</button></>}
-        <button onClick={returnToInbox}>Inbox</button>
+        <button onClick={leave}>Inbox</button>
       </div>}
   </div>;
 }
@@ -185,9 +171,8 @@ function HostCatalog({clients,host,publish}: {
 }
 
 type PickMode = { tab: string; project: string; session?: string };
-function Workspace({app,desktop,source,leave,scope,status,refresh,returnToInbox}: Inputs & {returnToInbox():void; scope: string; status: HostStatusResponse; refresh():void}) {
+function Workspace({app,source,leave,scope,status,refresh}: Inputs & {scope: string; status: HostStatusResponse; refresh():void}) {
   const [windowId] = useState(() => {
-    if (desktop) return desktop.window.id;
     const id = recall("vada.field.window") || crypto.randomUUID();
     remember("vada.field.window",id);
     return id;
@@ -228,8 +213,8 @@ function Workspace({app,desktop,source,leave,scope,status,refresh,returnToInbox}
     status.hosts.flatMap(host => host.checkouts.map(c => ({host:host.name,dir:c.dir,repositoryId:c.repositoryId}))),
     local.rows,homes,unlisted), [local.rows,status,homes,unlisted]);
   const {projects,sessions} = inventory;
-  const bindings = useMemo(() => subjects(scope,!!desktop),[scope,!!desktop]);
-  const tabs = useFieldTabs(localScope,local.rows,desktop,{onInbox:leave,blocked:overlay,onCopy:bindings.onCopy});
+  const bindings = useMemo(() => subjects(scope),[scope]);
+  const tabs = useFieldTabs(localScope,local.rows,{blocked:overlay,onCopy:bindings.onCopy});
   const [notice,notify] = useState("");
   const [pick,setPick] = useState<PickMode>();
   const [highlight,show] = useState<string>();
@@ -284,9 +269,9 @@ function Workspace({app,desktop,source,leave,scope,status,refresh,returnToInbox}
     app.onRetry?.();
   }
   const storage = useMemo(() => {
-    try { return desktop ? window.localStorage : window.sessionStorage; }
+    try { return window.sessionStorage; }
     catch { return null; }
-  }, [!!desktop]);
+  }, []);
   const starts = useFieldStarts(clients,localScope,confirmed,storage);
   useLayoutEffect(() => {
     starts.reconcile(app.rows.filter(r => r.kind === "session" && r.archiveKind === "headless").map(r => r.id));
@@ -367,7 +352,7 @@ function Workspace({app,desktop,source,leave,scope,status,refresh,returnToInbox}
   }, [thread?.row.key,chat?.id,browsing]);
   useLayoutEffect(() => {
     const key = (event: KeyboardEvent) => {
-      if (!plainEscape(event) || desktop?.active === false) return;
+      if (!plainEscape(event)) return;
       if (projectMenu) menu(false);
       else if (!selected || overlay()) return;
       else tabs.select(null);
@@ -394,7 +379,7 @@ function Workspace({app,desktop,source,leave,scope,status,refresh,returnToInbox}
   const withDraft = new Set<string>();
   if (!selected) {
     for (const [id,subject] of byTab) {
-      if (subject.sessionId && fieldReading(scope,subject.sessionId,copyKey(id,subject),false,!!desktop).pane.draft) {
+      if (subject.sessionId && fieldReading(scope,subject.sessionId,copyKey(id,subject),false).pane.draft) {
         withDraft.add(subject.id);
       }
     }
@@ -411,7 +396,7 @@ function Workspace({app,desktop,source,leave,scope,status,refresh,returnToInbox}
           [{id,title:d.prompt || "New conversation",square:d.off ? undefined : d.square}] : [])}
         onDraft={id => tabs.draft(id, project.name)} />}
       {!selected && <div class="fw-back">
-        <button type="button" onClick={returnToInbox}>Inbox</button>
+        <button type="button" onClick={leave}>Inbox</button>
         {(targets.length > 1 || (target && targetIndex < 0)) && <select aria-label="Active checkout" value={targetIndex}
           onChange={event => choose(targets[Number(event.currentTarget.value)])}>
           {targetIndex < 0 && <option value="-1" disabled>{target.host} · {target.dir} (project changed)</option>}
@@ -438,7 +423,7 @@ function Workspace({app,desktop,source,leave,scope,status,refresh,returnToInbox}
             const row = entry.row.kind === "pane" ? {...entry.row,expectedSession:session} : entry.row;
             const name = projects.get(home.id)!.name;
             const badge = badges.get(subject);
-            const reading = fieldReading(scope,session,copyKey(item.id,subject),active && desktop?.active !== false,!!desktop);
+            const reading = fieldReading(scope,session,copyKey(item.id,subject),active);
             reading.inputTime = () => activity.current?.inputTime();
             reading.director = subject.director;
             const by = subject.director ? "Director · "+subject.title : name;
@@ -455,7 +440,6 @@ function Workspace({app,desktop,source,leave,scope,status,refresh,returnToInbox}
             return <article class="fw-thread" hidden={!active}
                 data-session={session} style={{"--v-accent":badge === undefined ? "var(--v-four)" : colors[badge % colors.length]}}>
               <replyAuthor.Provider value={<span class="fw-author">{seal(32,badge)}{by}</span>}>
-                <DesktopContext.Provider value={null}>
                 <App rows={[row]} restoredRow={row} clients={clients} now={now} host={app.host}
                   fieldThread={reading}
                   onSeen={row => setSeen(previous => {
@@ -467,7 +451,6 @@ function Workspace({app,desktop,source,leave,scope,status,refresh,returnToInbox}
                     app.onRetry?.();
                   }} onViewing={app.onViewing} seenClock={app.seenClock}
                   seenWindow={app.seenWindow} onRetry={app.onRetry} />
-                </DesktopContext.Provider>
               </replyAuthor.Provider>
             </article>;
           }} />;
@@ -478,7 +461,7 @@ function Workspace({app,desktop,source,leave,scope,status,refresh,returnToInbox}
       </div>}
       {(!project || (selected && !chat && !draft)) && <div class="fw-error" role="status">
         {selected ? "Conversation unavailable" : "No project checkouts available."}
-        <button onClick={() => { refresh(); app.onRetry?.(); }}>Try again</button><button onClick={returnToInbox}>Inbox</button>
+        <button onClick={() => { refresh(); app.onRetry?.(); }}>Try again</button><button onClick={leave}>Inbox</button>
       </div>}
     </div>
     {notice && <div role="status" class="fw-notice">{notice}<button onClick={() => notify("")}>Dismiss</button></div>}
