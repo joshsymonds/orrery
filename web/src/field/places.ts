@@ -1,4 +1,5 @@
 import { useLayoutEffect, useState } from "preact/hooks";
+import { readPreference, writePreference } from "../desktop/preferences";
 import { pitch } from "./grid";
 import type { FieldTarget, Square } from "./types";
 
@@ -6,7 +7,7 @@ const cameraKey = (scope: string, project: string) => JSON.stringify(["vada.fiel
 
 export function readCamera(scope: string, project: string): Square {
   try {
-    const p = scope && project && JSON.parse(window.localStorage.getItem(cameraKey(scope, project)) ?? "null");
+    const p = scope && project && JSON.parse(readPreference(cameraKey(scope, project)) ?? "null");
     if (Math.abs(p?.x) <= Number.MAX_SAFE_INTEGER && Math.abs(p?.y) <= Number.MAX_SAFE_INTEGER &&
         Number.isFinite(p.x) && Number.isFinite(p.y)) return { x: p.x, y: p.y };
   } catch { /* A damaged or disabled profile starts at the origin. */ }
@@ -15,10 +16,7 @@ export function readCamera(scope: string, project: string): Square {
 
 export function saveCamera(scope: string, project: string, center: Square) {
   if (!scope || !project) return;
-  try {
-    window.localStorage.setItem(cameraKey(scope, project), JSON.stringify(center));
-    window.vadaDesktop?.flushStorage?.();
-  } catch { /* Panning remains usable when storage is disabled. */ }
+  writePreference(cameraKey(scope, project), JSON.stringify(center));
 }
 
 // Only opaque identity and position are persisted here. The workspace remains the
