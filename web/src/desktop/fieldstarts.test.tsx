@@ -457,3 +457,35 @@ test("Restart recovers orphaned v1 drafts and both confirmation journals once", 
   assert.equal(f.ui.starts.get("old")?.pending,undefined);
   assert.deepEqual(JSON.parse(storage.getItem(strip)!),{order:[closed,"missing"],confirmed:[]});
 });
+
+test("A failed orphan draft copy keeps its confirmation until the handoff can be saved", async t => {
+  const f = await setup(t);
+  const {key,id} = await submitPlaced(f);
+  const storage = window.localStorage;
+  const orphan = JSON.stringify([scope,"removed"]);
+  const target = "vada.field.starts.v2."+JSON.stringify(local)+"."+key;
+  const source = "vada.field.starts.v2."+JSON.stringify(orphan)+"."+key;
+  const receipt = "vada.field.confirmed."+orphan;
+  storage.setItem(source,storage.getItem(target)!);
+  storage.removeItem(target);
+  storage.setItem(receipt,JSON.stringify([id]));
+  const write = storage.setItem.bind(storage);
+  let full = true;
+  Object.defineProperty(storage,"setItem",{value(k:string,v:string) {
+    if (full && k === target) throw new Error("quota");
+    write(k,v);
+  }});
+  await f.reload();
+  assert.equal(storage.getItem(receipt),JSON.stringify([id]));
+  assert.equal(JSON.parse(storage.getItem(source)!).pending.id,id);
+  full = false;
+  await f.reload();
+  await act(turn);
+  await f.reload();
+  assert.equal(storage.getItem(receipt),null);
+  assert.equal(storage.getItem(source),null);
+  assert.equal(f.ui.starts.get(key),undefined);
+  assert.deepEqual(f.homes,[[id,home,square]]);
+  assert.deepEqual(f.opened,[id]);
+  assert.equal(f.calls.length,1);
+});

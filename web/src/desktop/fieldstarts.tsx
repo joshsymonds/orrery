@@ -7,6 +7,7 @@ import { liveHosts } from "../hostreach";
 import { startedSession } from "../started";
 import type { AppInputs } from "./context";
 import { durableSession, type Workspace } from "./contracts";
+import { orphanWindows } from "./orphans";
 import type { Controls } from "./tabs";
 
 interface Receipt { session: string; id?: string }
@@ -45,12 +46,25 @@ function journal(local: string, windowId: string) {
       return true;
     } catch { return false; }
   }
+  function accept(sessions: string[]) {
+    for (const session of sessions) pending.set(session,{session});
+    last = undefined;
+    return save();
+  }
   return {
+    accept,
+    transfer(workspace: Workspace, receive: typeof accept) {
+      if (!pending.size) return;
+      const tabs = workspace.windows.flatMap(w => [...w.tabs,...w.recent]);
+      const ids = new Set(tabs.map(tab => tab.id));
+      const missing = [...pending.values()].filter(item => !item.id || !ids.has(item.id));
+      if (missing.length && !receive(missing.map(item => item.session))) return;
+      pending.clear();
+      save();
+    },
     confirmed: () => pending.keys(),
     record(starts: FieldStart[]) {
-      for (const {id:session} of starts) pending.set(session,{session});
-      last = undefined;
-      return save();
+      return accept(starts.map(start => start.id));
     },
     recover(workspace: Workspace, controls: Controls, rows: AppInputs["rows"]) {
       if (!pending.size || (last === workspace && listing === rows)) return;
@@ -123,11 +137,22 @@ export function useDesktopStarts(app: AppInputs, scope: string, controls: Contro
       return saved;
     },
   });
+  const windows = JSON.stringify(workspace?.windows.map(w => w.id));
+  useLayoutEffect(() => {
+    if (!receipts || !workspace || workspace.windows[0]?.id !== bridge?.window) return;
+    for (const id of orphanWindows(scope,workspace.windows.map(w => w.id))) {
+      const source = JSON.stringify([scope,id]);
+      const previous = journal(source,id);
+      if (starts.adopt(source,new Set(previous.confirmed()))) {
+        previous.transfer(workspace,receipts.accept);
+      }
+    }
+  },[starts,receipts,windows]);
   useLayoutEffect(() => {
     if (!receipts || ![...starts.entries()].some(([,draft]) => draft.pending)) return;
     // A crash can leave both the receipt and its original pending draft.
     starts.reconcile([...receipts.confirmed(), ...sessionIds()]);
-  },[starts,receipts,app.rows]);
+  },[starts,receipts,app.rows,windows]);
   useLayoutEffect(() => {
     if (workspace) receipts?.recover(workspace,controls,app.rows);
   });

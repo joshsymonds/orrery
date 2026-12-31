@@ -84,6 +84,35 @@ export class FieldStarts {
     }
   }
 
+  adopt(scope: string, confirmed: Set<string>) {
+    if (!this.storage) return false;
+    // Reuse validation and v1 migration. A failed copy must leave the original
+    // intact, including proof that a submitted Start needs only local handoff.
+    const source = new FieldStarts(this.clients,scope,() => {},() => {},this.storage);
+    if (!source.storage) return false;
+    let complete = true;
+    for (const [key,draft] of source.entries()) {
+      if (draft.pending && confirmed.has(draft.pending.id)) draft.handoff = true;
+      const existing = this.get(key);
+      if (existing && JSON.stringify(existing) !== JSON.stringify(draft)) {
+        complete = false;
+        continue;
+      }
+      try {
+        this.storage.setItem(this.prefix + key,JSON.stringify(draft));
+        this.storage.removeItem(source.prefix + key);
+      } catch {
+        complete = false;
+        continue;
+      }
+      if (!existing) {
+        this.drafts.set(key,draft);
+        this.changed();
+      }
+    }
+    return complete;
+  }
+
   storageError(key: string) {
     if (!this.storage) return "Could not load saved starts. Check browser storage and reload before starting.";
     return this.unsaved.has(key) ? "Could not save this draft. Check browser storage before starting." : "";
