@@ -68,3 +68,31 @@ test("Offline desktop edits replay against the checkpoint without losing phone o
   assert.deepEqual(state.windows[0].tabs.map(tab => tab.id),reply.map(tab => tab.id));
   assert.deepEqual(errors,[]);
 });
+
+test("Phone ordering and label edits keep the native Field and its private home distinct", t => {
+  const dom = installTestDom();
+  t.after(() => removeTestDom(dom));
+  const {state} = fixture();
+  const win = state.windows[0];
+  const [home, field, reader] = win.tabs;
+  home.copy = "home:"+home.id;
+  home.panes[0].target = field.panes[0].target = {kind:"inbox"};
+  field.label = "Desk";
+  field.owner = "private";
+  const pane = field.panes[0];
+  pane.source = "desktop";
+  pane.opacity = 0.23;
+  const [inbox, other] = strip(win);
+  assert.equal(inbox.id,field.id);
+  assert.equal(inbox.label,"Desk");
+  assert.ok(inbox.targets[0].inbox);
+  assert.doesNotMatch(JSON.stringify(inbox),/private|opacity|0\.23/);
+  inbox.label = "Renamed on phone";
+  applyStrip(win,[other,inbox]);
+  assert.deepEqual(win.tabs.map(tab => tab.id),[home.id,reader.id,field.id]);
+  assert.equal(win.tabs[2].panes[0].id,pane.id);
+  assert.equal(win.tabs[2].panes[0].opacity,0.23);
+  assert.equal(win.tabs[2].label,inbox.label);
+  assert.deepEqual(strip(win).map(t => t.id),[reader.id,field.id]);
+  assert.ok(validWorkspace(state,state));
+});
