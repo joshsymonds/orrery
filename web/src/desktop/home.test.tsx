@@ -191,8 +191,8 @@ test("A private checkout survives restart in each Field, without changing Inbox 
   assert.match(checkout().selectedOptions[0].textContent!,/other/);
 });
 
-for (const commit of [true,false]) {
-  test("Empty destination waits for transfer before creating a home, commit="+commit,async t => {
+for (const replyFirst of [true,false]) for (const commit of [true,false]) {
+  test("Empty destination waits for transfer before creating a home, commit="+commit+", reply first="+replyFirst,async t => {
     const dom = installTestDom();
     const root = document.createElement("div");
     document.body.append(root);
@@ -210,11 +210,17 @@ for (const commit of [true,false]) {
     bridge.invoke = async cmd => {
       const envelope = {...event,request:cmd.request};
       if (cmd.kind === "hello") {
-        emit({...event,kind:"snapshot",state:structuredClone(state)});
-        await turn();
-        emit({...event,kind:"activated"});
-        emit({...event,kind:"offer",transfer:"incoming",source:"right",tab:tab.id});
-        return {...envelope,kind:"welcome",capabilities:cmd.requested};
+        const welcome = {...envelope,kind:"welcome" as const,capabilities:cmd.requested};
+        const deliver = async () => {
+          emit({...event,kind:"snapshot",state:structuredClone(state)});
+          await turn();
+          emit({...event,kind:"activated"});
+          emit({...event,kind:"offer",transfer:"incoming",source:"right",tab:tab.id});
+          emit(welcome);
+        };
+        if (replyFirst) void turn().then(deliver);
+        else await deliver();
+        return welcome;
       }
       if (cmd.kind === "ack") {
         ackRevision = state.revision;
@@ -233,7 +239,9 @@ for (const commit of [true,false]) {
     await turn();
     await turn();
     await turn();
+    await turn();
     assert.equal(ackRevision,revision);
+    if (commit) assert.ok(!root.querySelector("[role=alert]"));
     assert.deepEqual(state.windows[0].tabs.map(t => t.panes[0].target),[commit ? tab.panes[0].target : {kind:"inbox"}]);
     assert.deepEqual(source.pins,commit ? [] : [tab.id]);
     assert.deepEqual(state.windows[0].pins,commit ? [tab.id] : []);

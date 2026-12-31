@@ -114,7 +114,7 @@ for (const disconnect of [false, true]) test("Live reader retires on " + (discon
   pane.draft = saved;
   app.rows = [{ ...live }];
   await draw();
-  assert.equal(root.querySelector(".dock-input"), null);
+  assert.ok(!root.querySelector(".dock-input"));
   assert.equal(root.querySelector("textarea")?.value, "mine");
   assert.doesNotMatch(root.textContent!, /wrong/);
   assert.deepEqual(watches.map(signal => signal.aborted), [true]);

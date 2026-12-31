@@ -73,6 +73,7 @@ async function observe(c: Capture, win: InstalledWindow) {
 
 async function sample(c: Capture, win: InstalledWindow, move: Move, band: 0 | 1) {
   const page = win.page;
+  if (await page.locator(".dt-workspace > [role=alert]").count()) throw Error("Workspace warning");
   await move(band);
   await paint(page);
   const { bounds, png } = await observe(c, win);
@@ -291,6 +292,7 @@ export const panes: Scenario = {
     const page = win.page;
     await page.getByRole("tab", {name:/^Field · .*study/i, selected:true}).waitFor();
     await marker(page).waitFor();
+    if (await page.locator(".dt-workspace > [role=alert]").count()) throw Error("Workspace warning after restart");
     await checkBackground(page, "rgb(88, 48, 68)", 0.5);
     c.assert("Field restored", await page.getByRole("tab").count() === 1);
     await button(page, "Conversations").click();
