@@ -24,6 +24,7 @@ export async function service(trace:(name:string,data:unknown)=>void) {
   }
   const api:SyntheticService={
     origin,
+    discovery:(ownerScope,checkouts)=>control("discovery",{ownerScope,checkouts}),
     seed:rows=>control("seed",{rows}),
     authorize:(key,enabled)=>control("authorize",{key,enabled}),
     online:enabled=>control("online",{enabled}),
