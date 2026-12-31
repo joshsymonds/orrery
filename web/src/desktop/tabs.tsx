@@ -113,6 +113,7 @@ export function connectTabs(bridge: DesktopBridge, draw: (state: Workspace) => v
   report: (message: string) => void, focus: (active: boolean) => void, owner = "") {
   let state: Workspace;
   let full: Workspace;
+  let welcomed = false;
   // A profile can reconnect to the same service as another owner. Keep
   // parked tabs in the host file, outside the renderer and phone projection.
   const mine = (tab:Tab) => !tab.owner || tab.owner === owner;
@@ -132,7 +133,7 @@ export function connectTabs(bridge: DesktopBridge, draw: (state: Workspace) => v
   function receiveState(next: Workspace) {
     full = next;
     state = {...next,windows:next.windows.map(project)};
-    if (own()) draw(state);
+    if (welcomed && own()) draw(state);
   }
   function combine(next: WindowState, original: WindowState): WindowState {
     const parked = original.tabs.filter(t => !mine(t));
@@ -246,6 +247,10 @@ export function connectTabs(bridge: DesktopBridge, draw: (state: Workspace) => v
       const unsubscribe = bridge.subscribe(receive);
       void enqueue(async () => {
         await hello();
+        // The host delivers the snapshot before any initial transfer offers.
+        // Queue those acknowledgements before rendering can enqueue a home.
+        welcomed = true;
+        if (own()) draw(state);
         // Adopt pre-upgrade tabs, including a window with only readers.
         if (owner && own()) await update(() => {});
       });
