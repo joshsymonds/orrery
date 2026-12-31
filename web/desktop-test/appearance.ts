@@ -132,7 +132,11 @@ const scenario: Scenario = {
     await page.locator(".u-strip .u-metric").nth(1).waitFor();
     await page.locator(".dt-head:visible .ctx").waitFor();
     await closeField();
-    await page.locator(".dt-undo").waitFor({state:"hidden"});
+    // Opening the menu clears Undo close without waiting for its timer.
+    await button("Window menu").click();
+    await page.keyboard.press("Escape");
+    await page.locator(".dt-popup, .dt-undo").waitFor({state:"hidden"});
+    await page.locator(".dock-input textarea:visible").focus();
     await shot("conversation");
     // A live call remains visible with its clock while it runs. Only
     // the work summary remains after the final reply. Reveal the exact result.
