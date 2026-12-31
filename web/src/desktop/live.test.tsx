@@ -88,8 +88,12 @@ for (const disconnect of [false, true]) test("Live reader retires on " + (discon
     yield create(WatchConversationResponseSchema, { transcript: "a", seq: 1n, state: { pane: source },
       items: [{ kind: "reply", text: "original reply" }] });
     await next;
-    if (!disconnect) yield create(WatchConversationResponseSchema, { transcript: "a", seq: 2n,
+    if (disconnect) return;
+    yield create(WatchConversationResponseSchema, { transcript: "a", seq: 2n,
       state: { pane: { ...source, claudeSession: "new" } }, items: [{ kind: "reply", text: "wrong" }] });
+    // EOF would retire even a reader that accepted the replacement.
+    const signal = options!.signal!;
+    if (!signal.aborted) await new Promise<void>(resolve => signal.addEventListener("abort", () => resolve()));
   };
   const draw = async () => {
     await act(() => render(<DesktopContext.Provider value={view}><App {...app} /></DesktopContext.Provider>, root));
