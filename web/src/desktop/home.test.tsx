@@ -1,0 +1,138 @@
+import assert from "node:assert/strict";
+import { test, type TestContext } from "node:test";
+import { create } from "@bufbuild/protobuf";
+import { render } from "preact";
+import { act } from "preact/test-utils";
+import { installTestDom, removeTestDom } from "../testdom";
+import { turn } from "../testwait";
+import { HostStatusResponseSchema } from "../gen/vada/v1/vada_pb";
+import { startedSession } from "../started";
+import { renderClient } from "../fieldworkspace";
+import { fixture } from "./fixture";
+import { newTab } from "./tabs";
+import { strip } from "./sync";
+import { rowTarget } from "./contracts";
+
+function home(t: TestContext) {
+  const dom = installTestDom();
+  const root = document.createElement("div");
+  document.body.append(root);
+  t.after(async () => {
+    await act(() => render(null,root));
+    await removeTestDom(dom);
+  });
+  const {app,state,bridge} = fixture();
+  const win = () => state.windows[0];
+  Object.assign(win(), {tabs:[],selected:null});
+  const host = create(HostStatusResponseSchema,{ownerScope:"owner",host:"local",hosts:[{name:"local",reachable:true}]});
+  const views: unknown[] = [];
+  const seen: unknown[] = [];
+  const write = app.clients.control.seen;
+  app.clients.control.seen = (req,opts) => { seen.push(req.id); return write(req,opts); };
+  const row = (id:string, project="/a/code", repositoryId="a") => ({
+    ...startedSession(id,1),label:id,host:"local",project,repositoryId,unseen:true,
+  });
+  const draw = async () => {
+    await act(async () => {
+      render(renderClient({...app,host,answered:true,onViewing:v => views.push(v.value)}, {bridge}),root);
+      await turn();
+    });
+    await act(turn);
+  };
+  const visible = (selector:string) => root.querySelector<HTMLElement>(".dt-view:not([hidden]) "+selector);
+  const click = async (selector:string) => {
+    const button = root.querySelector<HTMLElement>(selector);
+    assert.ok(button, selector);
+    await act(async () => { button.click(); await turn(); });
+    await act(turn);
+  };
+  app.clients.host.status = async () => host;
+  return {root,app,win,host,row,draw,click,visible,seen,views};
+}
+
+test("Empty Electron home persists a private Field and opens the native reader before checkout discovery", async t => {
+  const {root,app,win,row,draw,click,visible,views,seen} = home(t);
+  let discovery = 0;
+  app.clients.host.status = () => { discovery++; return new Promise(() => {}); };
+  app.rows = [row("Older chat"), {...row("Hidden"),archived:true}];
+  await draw();
+  assert.ok(visible(".desktop-content .fp-board"));
+  assert.equal(root.querySelectorAll(".dt-bar").length,1);
+  assert.ok(!root.querySelector(".ft-bar, .field-entry, .fw-thread"));
+  assert.equal(win().tabs.length,1);
+  assert.deepEqual(strip(win()),[]);
+  const initial = win().selected;
+  assert.match(root.querySelector(".dt-bar [role=tab]")!.textContent!,/Field.*code/);
+  assert.deepEqual(views.at(-1),undefined);
+  await click(".fp-chats");
+  assert.match(visible(".fp-panel")!.textContent!,/Older chat/);
+  assert.doesNotMatch(visible(".fp-panel")!.textContent!,/Hidden/);
+  assert.deepEqual(seen,[]);
+  await click(".fp-panel .fp-row");
+  assert.ok(visible(".reader"));
+  assert.deepEqual(win().tabs.map(tab => tab.panes[0].target),[{kind:"inbox"},rowTarget(app.rows[0])]);
+  await click("[data-home] [role=tab]");
+  assert.equal(win().selected,initial);
+  assert.equal(views.at(-1),undefined);
+  await click('[aria-label="New tab"]');
+  assert.ok(visible(".fp-board"));
+  assert.equal(discovery,1);
+});
+
+test("A marker reselects a moved conversation in the other side of an existing split", async t => {
+  const {app,win,row,draw,click,visible} = home(t);
+  const left = row("Moved");
+  const right = row("Peer");
+  app.rows = [left,right];
+  const tab = newTab({kind:"pane",host:"former",pane:"%2",session:left.id},[]);
+  tab.panes[0].draft = "unsent";
+  tab.panes.push(newTab(rowTarget(right),[]).panes[0]);
+  tab.selectedPane = tab.panes[1].id;
+  const field = newTab({kind:"inbox"},[tab]);
+  win().tabs = [tab,field];
+  win().selected = field.id;
+  await draw();
+  await click(".fp-chats");
+  const item = [...visible(".fp-panel")!.querySelectorAll<HTMLElement>(".fp-row")].find(el=>el.textContent?.includes(left.id));
+  assert.ok(item);
+  await act(async () => { item.click(); await turn(); });
+  assert.equal(win().tabs.length,2);
+  assert.equal(win().selected,tab.id);
+  assert.equal(win().tabs[0].selectedPane,tab.panes[0].id);
+  assert.equal(visible(".dock-input textarea")?.getAttribute("placeholder") !== undefined,true);
+  assert.equal((visible(".dock-input textarea") as HTMLTextAreaElement).value,"unsent");
+});
+
+test("Direct fleet and repository actions use unique role identities, including an unconfigured Shipper", async t => {
+  const {app,win,row,draw,click,visible} = home(t);
+  const ship = {...row("a-shipper"),serviceRole:"shipper",roleStatus:"Unconfigured"};
+  const other = {...row("b-shipper","/b/code","b"),serviceRole:"shipper"};
+  const fleet = {...row("fleet","",""),serviceRole:"scheduler"};
+  app.rows = [ship,other,fleet];
+  await draw();
+  await click("[data-role=shipper]");
+  assert.deepEqual(win().tabs.at(-1)?.panes[0].target,rowTarget(ship));
+  await click("[data-home] [role=tab]");
+  app.rows = [ship,{...row("copy"),serviceRole:"shipper"},row("Shipper"),fleet];
+  await draw();
+  await click("[data-role=shipper]");
+  assert.match(visible("[role=status]")!.textContent!,/multiple|ambiguous/i);
+  assert.equal(win().tabs.length,2);
+  app.rows = [row("Shipper"),fleet];
+  await draw();
+  await click("[data-role=shipper]");
+  assert.match(visible("[role=status]")!.textContent!,/no shipper/i);
+  await click("[data-role=scheduler]");
+  assert.deepEqual(win().tabs.at(-1)?.panes[0].target,rowTarget(fleet));
+});
+
+test("Projectless chats and Scheduler remain available with no checkouts", async t => {
+  const {app,win,row,draw,click,visible} = home(t);
+  const fleet = {...row("fleet","",""),serviceRole:"scheduler"};
+  app.rows = [row("Detached","",""),fleet];
+  await draw();
+  await click(".fp-chats");
+  assert.match(visible(".fp-panel")!.textContent!,/Detached/);
+  await click("[data-role=scheduler]");
+  assert.deepEqual(win().tabs.at(-1)?.panes[0].target,rowTarget(fleet));
+});
