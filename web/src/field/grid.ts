@@ -148,19 +148,6 @@ export function desktopMarkers(
     for (const chat of active) previous.entries.get(chat.id)!.chat = chat;
     return previous;
   }
-  const used = new Set<string>();
-  const blocked = new Set<string>();
-  for (const { x, y } of places.values()) {
-    used.add(x + "," + y);
-    // Exclude nearby slots too, so an automatic label won't cover a saved seal.
-    const col = (x + inset) / columnWidth;
-    const row = y / rowHeight;
-    for (const i of [Math.floor(col), Math.ceil(col)]) {
-      for (const j of [Math.floor(row), Math.ceil(row)]) {
-        blocked.add((i * columnWidth - inset) + "," + j * rowHeight);
-      }
-    }
-  }
   active.sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
   const assigned = new Map<string, Square>();
   // Several Designs can share one session. Keep the binding that was
@@ -169,6 +156,20 @@ export function desktopMarkers(
   for (const { id, sessionId } of active) {
     if (!sessionId || !places.has(sessionId)) continue;
     if (!bindings.has(sessionId) || previous?.bindings.get(sessionId) === id) bindings.set(sessionId, id);
+  }
+  const used = new Set<string>();
+  const blocked = new Set<string>();
+  for (const [session, { x, y }] of places) {
+    used.add(x + "," + y);
+    // An absent owner reserves its exact cell but has no seal to protect.
+    if (!bindings.has(session)) continue;
+    const col = (x + inset) / columnWidth;
+    const row = y / rowHeight;
+    for (const i of [Math.floor(col), Math.ceil(col)]) {
+      for (const j of [Math.floor(row), Math.ceil(row)]) {
+        blocked.add((i * columnWidth - inset) + "," + j * rowHeight);
+      }
+    }
   }
   // Claim surviving slots before filling holes, even when a new entry
   // sorts first. Only a competing reservation can evict a survivor.

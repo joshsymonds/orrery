@@ -37,3 +37,21 @@ test("adding a Director binding cannot take the existing binding's saved square"
   assert.deepEqual(after.entries.get(first.id)?.square, saved);
   assert.notDeepEqual(after.entries.get(other.id)?.square, saved);
 });
+
+test("absent reservations leave room for a centered conversation on a 540 × 360 Field", () => {
+  const places = new Map([
+    ["north", { x: 210, y: -90 }],
+    ["south", { x: 210, y: 90 }],
+  ]);
+  const chat = chats[0];
+  const alone = desktopMarkers([chat], places);
+  for (const square of places.values()) assert.ok(alone.occupied(square));
+  const center = { x: -90, y: 0 };
+  assert.deepEqual(alone.entries.get(chat.id)?.square, center);
+
+  // Once an owner returns, leave clearance for the saved marker again.
+  const owner = { ...chat, id: "owner", sessionId: "north" };
+  const together = desktopMarkers([chat, owner], places, alone);
+  assert.deepEqual(together.entries.get(owner.id)?.square, places.get("north"));
+  assert.notDeepEqual(together.entries.get(chat.id)?.square, center);
+});
