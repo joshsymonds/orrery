@@ -269,6 +269,7 @@ func (c *Controller) launch(ctx context.Context, s *state, i *v1.Invocation) err
 	if err != nil {
 		return c.placementFailure(ctx, s, err)
 	}
+	defer s.gate.beginLaunch(i.Id)()
 	err = c.launchPrepared(ctx, s, i, &start)
 	if ctx.Err() != nil {
 		return fmt.Errorf("launch interrupted: %w", ctx.Err())

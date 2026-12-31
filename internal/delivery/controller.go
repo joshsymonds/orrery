@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/joshsymonds/vada/internal/delivery/scheduling/fleet"
@@ -120,6 +121,7 @@ type lock struct {
 	noticeSession string
 	stopTimer     func() bool
 	sync.Mutex
+	launching      atomic.Pointer[roleLaunch]
 	watchMu        sync.Mutex
 	changed        chan struct{}
 	wakeDigest     []byte               // last committed input to optional Director waits
@@ -127,6 +129,37 @@ type lock struct {
 
 	// Protected by Controller.mu so a slow reconciliation cannot hold up dispatch.
 	scanning, pending bool
+}
+
+// The Design gate serializes launches after workspace transfer. A provider
+// can inspect before Start returns, while its durable invocation is queued.
+type roleLaunch struct {
+	actor string
+	done  chan struct{}
+}
+
+func (l *lock) beginLaunch(actor string) func() {
+	start := &roleLaunch{actor: actor, done: make(chan struct{})}
+	l.launching.Store(start)
+	return func() {
+		l.launching.Store(nil)
+		close(start.done)
+	}
+}
+
+// Only the starting role waits. Read and authorize from the committed
+// snapshot afterwards, including when the launch or its save failed.
+func (l *lock) waitForLaunch(ctx context.Context, actor string) error {
+	start := l.launching.Load()
+	if start == nil || start.actor != actor {
+		return nil
+	}
+	select {
+	case <-start.done:
+		return nil
+	case <-ctx.Done():
+		return fmt.Errorf("wait for role launch: %w", ctx.Err())
+	}
 }
 
 // Subscribe before reading the committed snapshot. A concurrent commit is
@@ -771,15 +804,22 @@ func (c *Controller) awaitResponse(ctx context.Context, s *state, m mutation, ou
 	return nil
 }
 
+func executionRequest(req *v1.InspectRequest) bool {
+	return req.Await || req.Part == attemptPart || req.Part == batchPart || req.Part == environmentPart
+}
+
 func (c *Controller) inspect(
 	ctx context.Context,
 	actor string,
 	req *v1.InspectRequest,
 ) (*connect.Response[v1.InspectResponse], error) {
+	l := c.gate(req.DesignId)
+	if err := l.waitForLaunch(ctx, actor); err != nil {
+		return nil, err
+	}
 	if req.Part == pressurePart {
 		return c.pressureView(ctx, actor, req)
 	}
-	l := c.gate(req.DesignId)
 	for {
 		// History is bounded by the version of the committed snapshot.
 		changed := l.watch()
@@ -790,7 +830,7 @@ func (c *Controller) inspect(
 		if s.version == 0 {
 			return nil, refuse(connect.CodeNotFound, "unknown Design")
 		}
-		if req.Await || req.Part == attemptPart || req.Part == batchPart || req.Part == environmentPart {
+		if executionRequest(req) {
 			read := c.executionView
 			if req.Part == deliberationPart {
 				read = c.view

@@ -327,7 +327,14 @@ func deliberate(t *testing.T, selected string, remoteDirector bool) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s := p.inspect(t, 0).Design
+	// The provider can report its checkout before the controller commits
+	// the launch. Wait for that transition before comparing placements.
+	s := p.until(t, func(d *v1.Design) bool {
+		return !slices.ContainsFunc(d.Invocations, func(i *v1.Invocation) bool {
+			_, witnessed := launches[i.Id]
+			return witnessed && i.State == "queued"
+		})
+	})
 	if s.DirectorSession != d.Session {
 		t.Fatalf("Director changed from %s to %s", d.Session, s.DirectorSession)
 	}
