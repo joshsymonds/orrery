@@ -73,6 +73,6 @@ cat >"$root/bus.conf" <<'EOF'
   <policy context="default"><allow send_destination="*"/><allow receive_sender="*"/><allow own="*"/></policy>
 </busconfig>
 EOF
-setsid "${xvfb[0]}" -a -s '-screen 0 1280x800x24 -nolisten tcp' dbus-run-session --config-file="$root/bus.conf" -- node "$root/run.cjs" "$1" &
+setsid "${xvfb[0]}" -d -s '-screen 0 1280x800x24 -nolisten tcp' dbus-run-session --config-file="$root/bus.conf" -- node "$root/run.cjs" "$1" &
 group=$!
 wait "$group"
