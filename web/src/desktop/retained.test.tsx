@@ -6,7 +6,7 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { App } from "../app";
 import { createClients } from "../client";
-import { PaneSchema, WatchConversationResponseSchema } from "../gen/vada/v1/vada_pb";
+import { MarkSeenResponseSchema, PaneSchema, WatchConversationResponseSchema } from "../gen/vada/v1/vada_pb";
 import { rowsFrom } from "../rows";
 import { mockTimers } from "../testclock";
 import { installTestDom, removeTestDom } from "../testdom";
@@ -95,6 +95,24 @@ test("Only the selected live binding can relax the seen guard", t => {
   assert.equal(seenTarget({ ...view, owner: null }, guarded), guarded);
   const reused = { ...guarded, liveIdentity: "other" };
   assert.equal(seenTarget(view, reused), reused);
+});
+
+test("A live bare reader marks seen only after input and dwell", async t => {
+  const { app, draw, root } = setup(t);
+  const seen: unknown[] = [];
+  app.clients.panes.markSeen = async request => {
+    seen.push([request.host, request.pane, request.expectedSession]);
+    return create(MarkSeenResponseSchema);
+  };
+  await draw();
+  t.mock.timers.tick(1001);
+  assert.deepEqual(seen, []);
+  document.dispatchEvent(new Event("pointerdown"));
+  t.mock.timers.tick(999);
+  assert.deepEqual(seen, []);
+  await act(async () => { t.mock.timers.tick(1); await turn(); });
+  assert.deepEqual(seen, [["box", "%3", undefined]]);
+  assert.doesNotMatch(root.textContent!, /could not mark seen/);
 });
 
 for (const field of ["draft", "anchor"]) test("Hidden durable move keeps the newer " + field, async t => {
