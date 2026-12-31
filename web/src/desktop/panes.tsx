@@ -1,7 +1,6 @@
 import type { ComponentChildren } from "preact";
-import { useLayoutEffect, useRef, useState } from "preact/hooks";
-import type { ViewContext } from "./context";
-import { appId, validEvent, version, type Pane, type Tab, type Workspace } from "./contracts";
+import { useRef, useState } from "preact/hooks";
+import type { Pane, Tab } from "./contracts";
 import { defaultBackground, paneTint, saveBackground, saveTint, validTint } from "./appearance";
 
 function sources(alpha: boolean): Pane["source"][] {
@@ -45,10 +44,22 @@ export function renderSurface(props: PaneProps) {
 
 function Surface({alpha, tab, pane, retained, change}: PaneProps) {
   const [tint, setTint] = useState(() => paneTint(pane.id));
+  const currentTint = useRef(tint);
   const [message, setMessage] = useState("");
   function changeTint(color: string) {
+    currentTint.current = color;
     setTint(color);
     setMessage(saveTint(pane.id, color) ? "" : "Tint could not be saved");
+  }
+  function saveDefault() {
+    // Read the pane in the same queue as its edits. The rendered snapshot
+    // can still precede the last source or opacity gesture.
+    const color = currentTint.current;
+    change(tab => {
+      const latest = tab.panes.find(p => p.id === pane.id);
+      setMessage(latest && saveBackground(latest,color) ? "Saved for new tabs" : "Unable to save the default");
+      return tab;
+    });
   }
   const choices = sources(alpha);
   const source = choices.includes(pane.source) ? pane.source : "solid";
@@ -81,7 +92,7 @@ function Surface({alpha, tab, pane, retained, change}: PaneProps) {
             update(background);
             changeTint(tint);
           }}>Use default</button>
-          <button onClick={() => setMessage(saveBackground(pane, tint) ? "Saved for new tabs" : "Unable to save the default")}>
+          <button onClick={saveDefault}>
             Set as default for new tabs
           </button>
           {message && <small role="status">{message}</small>}
@@ -96,65 +107,4 @@ function Surface({alpha, tab, pane, retained, change}: PaneProps) {
       </div>
     </section>
   );
-}
-
-// A workspace may be writing a draft or moving this tab concurrently.
-// Reapply just the gesture to the newest acknowledged snapshot on conflict.
-interface ContentProps {
-  view: ViewContext;
-  retained: ComponentChildren;
-}
-
-function ConnectedPane({ view, retained }: ContentProps) {
-  const { bridge, tab, pane } = view;
-  const [alpha, setAlpha] = useState(false);
-  const [error, report] = useState("");
-  const latest = useRef<Workspace>();
-  const pending = useRef(Promise.resolve());
-  const envelope = () => ({ ...bridge.scope, version, appId, request: crypto.randomUUID() } as const);
-  useLayoutEffect(() => {
-    let mounted = true;
-    const unsubscribe = bridge.subscribe(event => {
-      if (validEvent(event, bridge.scope) && event.kind === "snapshot" &&
-          (!latest.current || event.state.revision >= latest.current.revision)) latest.current = event.state;
-    });
-    pending.current = bridge.invoke({ ...envelope(), kind: "hello", requested: ["alpha", "state"] })
-      .then(reply => {
-        if (!mounted) return;
-        if (!validEvent(reply, bridge.scope) || reply.kind !== "welcome") throw Error("No capabilities");
-        setAlpha(reply.capabilities.includes("alpha"));
-      }).catch(() => { if (mounted) report("Pane settings unavailable"); });
-    return () => {
-      mounted = false;
-      unsubscribe();
-    };
-  }, [bridge]);
-
-  const change: PaneProps["change"] = edit => {
-    pending.current = pending.current.then(async () => {
-      for (;;) {
-        const state = latest.current;
-        const own = state?.windows.find(w => w.id === bridge.scope.window);
-        if (!state || !own) throw Error("Missing workspace");
-        const current = own.tabs.find(t => t.id === tab.id);
-        if (!current?.panes.some(p => p.id === pane.id)) return;
-        const next = { ...own, tabs: own.tabs.map(t => t === current ? edit(t) : t) };
-        const reply = await bridge.invoke({ ...envelope(), kind: "update", revision: state.revision, next });
-        if (!validEvent(reply, bridge.scope)) throw Error("Invalid response");
-        if (reply.kind === "ok") {
-          report("");
-          return;
-        }
-        if (reply.kind !== "conflict" || latest.current?.revision === state.revision) throw Error("Update refused");
-      }
-    }).catch(() => report("Could not save pane settings. Try again."));
-  };
-  return <>
-    {error && <div role="alert">{error}</div>}
-    {renderSurface({ pane, tab, retained, alpha, change })}
-  </>;
-}
-
-export function renderPaneContent(props: ContentProps) {
-  return <ConnectedPane {...props} />;
 }
