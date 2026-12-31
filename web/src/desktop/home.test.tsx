@@ -389,6 +389,12 @@ test("A remapped checkout cannot reopen the old Shipper from the selected Field"
   const ship = {...row("alpha"),serviceRole:"shipper"};
   app.rows=[ship];
   await draw();
+  const status = app.clients.host.status;
+  app.clients.host.status = async () => { throw Error("offline"); };
+  await click("[data-role=shipper]");
+  assert.equal(win().tabs.length,1);
+  assert.match(visible(".dt-field-note")!.textContent!,/discovery failed/i);
+  app.clients.host.status = status;
   repositoryId = "b";
   app.rows=[{...ship,project:"/retired/code"},{...row("beta","/other/code","b"),serviceRole:"shipper"}];
   await draw();

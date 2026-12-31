@@ -31,7 +31,8 @@ const homeKey = (scope: string, id: string) => "vada.field.home."+JSON.stringify
 // A single lookup serves every pane. Listed conversations and fleet services
 // can be used while the host is still resolving its checkout inventory.
 function useDiscovery(app: AppInputs, scope: string, needed: boolean) {
-  const [status, set] = useState<HostStatusResponse | null>();
+  const [status, set] = useState<HostStatusResponse>();
+  const [failed, setFailed] = useState(false);
   const [attempt, retry] = useState(0);
   const refresh = () => retry(n => n+1);
   const reachable = JSON.stringify(liveHosts(app.host ?? null,app.now).sort());
@@ -44,19 +45,21 @@ function useDiscovery(app: AppInputs, scope: string, needed: boolean) {
       const next = await app.clients.host.status({includeFolders:true,includeCheckouts:true},{signal});
       if (signal.aborted) return;
       if (next.ownerScope !== app.host?.ownerScope) {
-        set(null);
+        set(undefined);
         app.onOwnerChange?.(next);
         return;
       }
+      setFailed(false);
       set(next);
       return next;
     } catch {
-      if (!signal.aborted) set(null);
+      // A failed recheck must not turn an established checkout into a
+      // repository-only service and let a retry skip verification.
+      if (!signal.aborted) setFailed(true);
     }
   };
   useEffect(() => {
     if (!needed || !scope) return;
-    set(undefined);
     window.addEventListener("online",refresh);
     void lookup();
     return () => {
@@ -64,12 +67,12 @@ function useDiscovery(app: AppInputs, scope: string, needed: boolean) {
       window.removeEventListener("online",refresh);
     };
   }, [app.clients,scope,attempt,reachable,needed]);
-  return {status,refresh,lookup};
+  return {status,failed,refresh,lookup};
 }
 
 export function useFields(app: AppInputs, scope: string, controls: Controls, workspace?:Workspace, win?: WindowState) {
   const panes = win?.tabs.flatMap(t => t.panes.filter(p => p.target.kind === "inbox")) ?? [];
-  const {status,refresh,lookup} = useDiscovery(app,scope,!!panes.length);
+  const {status,failed,refresh,lookup} = useDiscovery(app,scope,!!panes.length);
   const [notice,notify] = useState("");
   const [,redraw] = useState(0);
   const update = () => redraw(n => n+1);
@@ -114,7 +117,8 @@ export function useFields(app: AppInputs, scope: string, controls: Controls, wor
     invalidate(n => n+1);
     return true;
   }
-  useEffect(() => {
+  // Enqueue recovery before a ready board can accept another placement.
+  useLayoutEffect(() => {
     let active = true;
     for (const [id,square] of claims) {
       const home = homes.get(id)!;
@@ -217,7 +221,7 @@ export function useFields(app: AppInputs, scope: string, controls: Controls, wor
             {project.targets.map((t,i) => <option key={JSON.stringify([t.host,t.dir])} selected={i === index} value={String(i)}>{t.host} · {t.dir}</option>)}
           </select>}
       </div>
-      {(notice || status === null) && <div role="status" class="dt-field-note">
+      {(notice || failed) && <div role="status" class="dt-field-note">
         {notice || "Checkout discovery failed."}
         <button onClick={() => { notify(""); refresh(); app.onRetry?.(); }}>Refresh</button>
       </div>}
