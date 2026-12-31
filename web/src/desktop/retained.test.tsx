@@ -115,7 +115,10 @@ const liveRequest = { host: "box", live: { pane: "%3", claudeSession: "first", c
 
 for (const failure of ["refused", "queued"]) test("A " + failure + " live read stays unread", async t => {
   const { app, draw, local, root } = setup(t);
-  app.clients.panes.markSeen = async () => {
+  const calls: unknown[] = [];
+  app.clients.panes.markSeen = async request => {
+    calls.push(request);
+    if (calls.length > 1) return create(MarkSeenResponseSchema);
     if (failure === "refused") throw new Error("changed");
     return create(MarkSeenResponseSchema, { queued: true });
   };
@@ -124,6 +127,10 @@ for (const failure of ["refused", "queued"]) test("A " + failure + " live read s
   await act(async () => { t.mock.timers.tick(1001); await turn(); });
   assert.deepEqual(local, []);
   assert.match(root.textContent!, /could not mark seen/);
+  await act(async () => { root.querySelector<HTMLButtonElement>('[role=alert] button')!.click(); await turn(); });
+  assert.deepEqual(calls, [liveRequest, liveRequest]);
+  assert.deepEqual(local, ["first"]);
+  assert.doesNotMatch(root.textContent!, /could not mark seen/);
 });
 
 for (const session of ["", "durable"]) test("Input and dwell mark a pane seen " +

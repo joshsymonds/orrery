@@ -582,11 +582,11 @@ function LiveApp({
   const flyoutProject = collapsed && flyout !== null ? railTree.find((project) => project.key === flyout.key) : undefined;
   const flyoutModel = flyoutProject === undefined ? null : flyoutOf(flyoutProject);
   // The row the seen watch rests on: none while the accounts page or the hosts view covers the conversation.
-  // A bare pane has no server-side identity guard. Start its dwell only
-  // after the retained watch has verified the occupant in its snapshot.
+  // Wait for the retained watch to verify both the occupant and the listed activity.
   const bare = desktop && cursorRow?.kind === "pane" && !cursorRow.archiveId;
   const waitingForPane = bare && (!cursorRow.liveIdentity || stream?.key !== cursorKey ||
-    stream.conversation.state?.pane?.claudeSession !== cursorRow.liveIdentity);
+    stream.conversation.state?.pane?.claudeSession !== cursorRow.liveIdentity ||
+    Number(stream.conversation.state.pane.changed) !== cursorRow.changed);
   const watchedRow = accountsOpen || hostsOpen || waitingForPane ? null : cursorRow;
   // The middle conversation's session totals, the one read the title row's readout and the Usage panel both draw. The
   // panel shows only while the read holds some totals.
@@ -788,8 +788,18 @@ function LiveApp({
 
   // writeSeen marks a row seen through actions.markSeen. A success reads the row as seen; a failure leaves it unseen
   // and shows a fixed line.
-  const writeSeen = (row: Row) =>
-    seenWrite(
+  const writeSeen = (row: Row) => {
+    if (desktop && row.kind === "pane" && !row.archiveId) {
+      if (!activeView || watchedRow !== row || !row.liveIdentity || !readyReader(desktop, row)) return;
+      const live = { pane: row.id, claudeSession: row.liveIdentity, changed: BigInt(row.changed) };
+      // Only the workspace tracks these reads. The reader's timestamp cache
+      // cannot distinguish two occupants of the same pane.
+      return seenWrite(async () => {
+        const result = await clients.panes.markSeen({ host: row.host, live });
+        if (result.queued) throw new Error("Live read not confirmed");
+      }, () => onSeen?.(row));
+    }
+    return seenWrite(
       () => actions.markSeen(clients, row),
       () => {
         if (row.serviceRole && (!row.unseen || !latestRows.current.includes(row))) return;
@@ -798,6 +808,7 @@ function LiveApp({
         setSeenWritten((previous) => new Map(previous).set(row.key, mark));
       },
     );
+  };
 
   // Only a successful local archive closes a reader. Check the live selection
   // when the reply arrives: the owner may already be reading another row.
@@ -926,15 +937,7 @@ function LiveApp({
       seenWatch.current?.rest("", false);
       return;
     }
-    restedSeen.current = () => {
-      if (bare) {
-        // Never send an address-only MarkSeen or cache it by address in
-        // this reader. The workspace keys reads by occupant and activity.
-        if (readyReader(desktop, watchedRow)) onSeen?.(watchedRow);
-      } else {
-        void writeSeen(watchedRow);
-      }
-    };
+    restedSeen.current = () => void writeSeen(watchedRow);
     seenWatch.current?.rest(
       JSON.stringify([watchedRow.key, watchedRow.liveIdentity, watchedRow.changed]), watchedRow.unseen,
     );
@@ -2170,14 +2173,17 @@ function LiveApp({
         void escapeRow({ row, column: "cursor", state: headState(row, cursorConversation) })
       }
       interrupt={interruptRow}
-      activity={
+      activity={<>
+        {bare && watchedRow?.unseen && seenError && <p role="alert" class="inote error">
+          {seenError} <button onClick={() => void writeSeen(watchedRow)}>Retry</button>
+        </p>}
         <ActivityLines
           lines={activityLines}
           now={now}
           open={runningThing === null ? null : runningId}
           onOpen={openActivity}
         />
-      }
+      </>}
       held={deskCards}
       holds={heldThing !== null}
       sheet={sheetCards}

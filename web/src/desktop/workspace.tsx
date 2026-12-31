@@ -114,9 +114,8 @@ export function DesktopWorkspace({app,session}: {app: AppInputs; session: Sessio
   return <WorkspaceWindow key={scope} source={app} session={session} scope={scope} />;
 }
 
-// Bare panes have no guarded server write. Keep one verified read per
-// address in this Electron profile, including the occupant and activity.
-const liveSeenPrefix = "vada.desktop.liveSeen.";
+// Share confirmed reads while inventory catches up. Ignore older local-only receipts.
+const liveSeenPrefix = "vada.desktop.liveSeen.v2.";
 function liveRead(scope: string, service: string, row: Row) {
   if (!scope || row.kind !== "pane" || row.archiveId || !row.liveIdentity) return;
   return {
