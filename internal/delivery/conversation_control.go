@@ -35,7 +35,7 @@ func (c *Controller) conversationControl(
 	if !directInstruction(clause, clause, s.id) {
 		return denied("use a direct owner instruction, excluding questions, examples and quotations")
 	}
-	if _, err := c.sessionInstruction(ctx, s, actor, words, false, false); err != nil {
+	if _, err := c.sessionInstruction(ctx, s, actor, words, nil, false); err != nil {
 		return err
 	}
 	// Refer back to the original message without copying possibly sensitive

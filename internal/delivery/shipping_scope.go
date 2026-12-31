@@ -83,7 +83,7 @@ func (c *Controller) decideAudience(
 		if i.Id != s.DirectorSession {
 			return denied("ask the owner conversation to confirm the audience")
 		}
-		if _, err := c.instruction(ctx, s, i.Id, e.OwnerInstruction, false); err != nil {
+		if _, err := c.instruction(ctx, s, i.Id, e.OwnerInstruction, nil); err != nil {
 			return err
 		}
 	}

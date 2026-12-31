@@ -189,14 +189,21 @@ func TestConversationDirector(t *testing.T) {
 	if code, b := p.request(t, "Agree", a); code != 200 {
 		t.Fatal(b)
 	}
-	const text = "Start work on this Design now."
+	const text = "Prepare the draft and start work on this Design now."
 	p.control(t, "ask", "message", text)
 	d := p.next(t, "Director", "owner message")
+	if got := submitDesigns(t, d, fields{
+		"operationId": "draft", "designId": "list", "decision": "DESIGN_DECISION_DRAFT",
+		"ownerInstruction": text, "expectedGeneration": 1,
+	}); strings.Contains(got, "refusal") {
+		t.Fatal(got)
+	}
 	request := fields{
 		"operationId":        "start",
 		"designId":           "list",
 		"decision":           "DESIGN_DECISION_START",
 		"ownerInstruction":   text,
+		"expectedDraft":      "draft",
 		"expectedGeneration": 1,
 	}
 	if got := submitDesigns(t, d, request); !strings.Contains(got, "EXECUTION_INTENT_ACTIVE") {

@@ -59,7 +59,10 @@ func deliberate(t *testing.T, selected string, remoteDirector bool) {
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	const request = "I want to go to bed and wake up to a deployed list command."
 	const fact = "Installation is per host."
-	const permission = "Steelman the draft, no implementation."
+	permission := "Steelman the draft, no implementation."
+	if !fleet {
+		permission = "Steelman the draft and start work on the revised Design."
+	}
 	const extra = "operator primes each release"
 	const positive = "Sleep through two successful releases"
 	const negative = "Every release needs manual operator preparation"
@@ -279,8 +282,11 @@ func deliberate(t *testing.T, selected string, remoteDirector bool) {
 	if s := p.inspect(t, 0).Design; s.Generation != 0 || len(s.Invocations) != len(peers)+1 || len(s.Agreements) != 0 {
 		t.Fatal(s)
 	}
-	const start = "First installation is fine. Agree and start this revision."
-	say(start)
+	start := permission
+	if fleet {
+		start = "First installation is fine. Agree and start this revision."
+		say(start)
+	}
 	if got = submitDesigns(
 		t,
 		d,

@@ -136,7 +136,7 @@ func deliveryNotes() map[protoreflect.FullName]string {
 		proposal + "review":              "One parallel Discovery. ownerWords quotes only the original request and decisions verbatim, excluding review permission, proposed solutions and tests. Supply repository and exact base. Optional projectFacts quote relevant existing behavior from tracked paths. Exclude proposal, implementation, tests and other findings.",
 		proposal + "synthesis":           "Resolve every Finding by ID. Use adopt with revised blueprint ID and acceptance, unacceptable or optional reuse guidance, or explain a different adoption. Use reject with reason, defer with boundary in explanation, or open. Give brief summary and extras for unrequested differences, especially manual work. Optional closure checks only adopted/open IDs and revision risks. Await deliberation again.",
 		proposal + "operation_id":        "Stable within the Design. Repeat unchanged to recover a receipt.",
-		proposal + "owner_instruction":   "Full latest owner message verbatim. One decision per Design per message.",
+		proposal + "owner_instruction":   "Full latest owner message verbatim. Reuse it through drafting, review and the agreement or START it explicitly authorizes.",
 		proposal + "expected_generation": "Current agreed generation, zero for a new Design.",
 		proposal + "expected_draft":      "Current draft operation ID. Omit content to adopt this draft or the current agreement.",
 		proposal + "repository":          "Use . for this conversation’s .vada.toml checkout or an absolute controller path. Supply the full base commit, intent and Blueprints.",

@@ -101,9 +101,10 @@ complete replacement. The default role profiles below apply to new agreements.
 
 Read every entry of `results`. A successful entry gives the decision, generation and execution state at
 that commit. A refusal affects only that item. An identical retry with the same operation ID returns the
-original receipt, including after restart. Inspect current state before amending. An owner message supports
-one decision per Design. A later message can authorize another decision. Quote the latest full message in
-`ownerInstruction`. A message predating support for verified prompts cannot be used for a new submission.
+original receipt, including after restart. Inspect current state before amending. Quote the latest full owner message in
+`ownerInstruction` for each step. The Director can prepare, review and revise a draft and then carry
+out the agreement or START requested in that same message. Drafting alone grants no work or delivery.
+A newer owner message supersedes the earlier instruction. A message predating support for verified prompts cannot be used for a new submission.
 
 The conversation that submits the first agreement directs that Design until an explicit handoff.
 The binding survives restarts, harness changes and host moves. Read the index to check `directorSession`.
@@ -201,8 +202,10 @@ real choices. Keep the detailed record available without asking for approval per
 With `closure:true`, await the same part again. One Reviewer checks adopted and open IDs and
 material problems introduced by the revision. Residual issues return to the Director or owner.
 Neither a revision nor an unsuccessful Closure renews Discovery. A new agreed generation can have
-its own deliberation. To agree the revised draft on a subsequent owner decision, name its operation
-in `expectedDraft` and omit replacement content. A complete replacement supersedes the draft.
+its own deliberation. For “review and start”, submit START after synthesis with the revised operation
+in `expectedDraft`, the same current owner instruction and a fresh operation ID. Omit replacement
+content to adopt that revision. For review alone, leave the result as a draft. For agreement without
+implementation, submit AGREE. A later change to an agreed decision needs a new owner instruction.
 
 Read the compact summary in `index`. For detail use `deliberation` with the original review operation
 as `id` (default latest), or `history` with a specific draft operation. Outside a session use

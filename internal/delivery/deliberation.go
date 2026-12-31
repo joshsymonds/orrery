@@ -107,7 +107,8 @@ func (c *Controller) verifyWords(ctx context.Context, s *state, actor string, r 
 			}
 		}
 	} else {
-		words, err := c.db.DesignOwnerWords(ctx, actor, s.record.InstructionSeq)
+		// The verified prompt for this draft can be newer than the last applied decision.
+		words, err := c.db.DesignOwnerWords(ctx, actor, s.ownerPrompt.Seq)
 		if err != nil {
 			return fmt.Errorf("verify owner words: %w", err)
 		}

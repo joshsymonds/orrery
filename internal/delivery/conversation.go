@@ -99,7 +99,7 @@ func (c *Controller) submit(
 	if err := s.validateSubmission(m); err != nil {
 		return err
 	}
-	source, err := c.instruction(ctx, s, actor, m.OwnerInstruction, m.Synthesis != nil)
+	source, err := c.instruction(ctx, s, actor, m.OwnerInstruction, m)
 	if err != nil {
 		return err
 	}
@@ -295,7 +295,9 @@ func (c *Controller) conversationPart(
 
 // The Director judges what the owner requested. Bind its decision to the
 // actual message, never to provider text, a tool return or a step brief.
-func (c *Controller) instruction(ctx context.Context, s *state, actor, words string, synthesis bool) (string, error) {
+func (c *Controller) instruction(
+	ctx context.Context, s *state, actor, words string, submission *v1.DesignSubmission,
+) (string, error) {
 	words = strings.TrimSpace(words)
 	if words == "" {
 		return "", invalid("cite the owner's instruction")
@@ -303,23 +305,24 @@ func (c *Controller) instruction(ctx context.Context, s *state, actor, words str
 	if s.version != 0 && s.record.Conversation != actor {
 		return "", denied("choose a new Design ID or use the originating conversation")
 	}
-	return c.sessionInstruction(ctx, s, actor, words, synthesis, true)
+	return c.sessionInstruction(ctx, s, actor, words, submission, true)
 }
 
 func (c *Controller) sessionInstruction(
 	ctx context.Context,
 	s *state,
 	actor, words string,
-	synthesis, allowPrivate bool,
+	submission *v1.DesignSubmission, allowPrivate bool,
 ) (string, error) {
 	seq, text, err := c.db.DesignInstruction(ctx, actor)
 	if err != nil {
 		return "", fmt.Errorf("check owner instruction: %w", err)
 	}
+	draft := submission.GetDecision() == draftDecision
 	// A private Director message can authorize a decision only while the
 	// conversation has no later owner instruction.
 	if allowPrivate && actor == s.DirectorSession && actor != "" && seq == s.record.InstructionSeq {
-		if source, failure := s.directorInstruction(actor, words); failure == nil {
+		if source, failure := s.directorInstruction(actor, words, draft); failure == nil {
 			s.ownerPrompt = &store.DeliveryInstruction{Session: actor, Seq: seq, AllowAbsent: seq == 0}
 			return source, nil
 		}
@@ -327,25 +330,29 @@ func (c *Controller) sessionInstruction(
 	if strings.TrimSpace(text) != words {
 		return "", denied("cite the latest owner message in full and verbatim")
 	}
-	// A synthesis is a continuation of review, never a second owner decision.
-	if synthesis && seq == s.record.InstructionSeq {
-		return "Director synthesis", nil
-	}
-	if seq <= s.record.InstructionSeq {
+	// A review already in flight at upgrade recorded its prompt on Discovery.
+	// It can finish synthesis without reviving authority for a later decision.
+	legacySynthesis := seq == s.record.InstructionSeq && submission.GetSynthesis() != nil
+	if seq <= s.record.InstructionSeq && !legacySynthesis {
 		return "", stale("owner message already recorded for this Design")
 	}
 	// Recheck the same owner turn in the transaction that commits the
 	// decision, including after checkout retention or policy discovery.
 	s.ownerPrompt = &store.DeliveryInstruction{Session: actor, Seq: seq}
-	s.record.InstructionSeq = seq
-	// Don't uncover an older private message once this prompt is consumed.
+	// Preparing the draft, including Review and synthesis, does not spend
+	// the instruction. Advance the replay boundary only for a decision
+	// that takes effect. Every preparation still has its own receipt.
+	if !draft {
+		s.record.InstructionSeq = seq
+	}
+	// A newer prompt supersedes older private messages even while drafting.
 	if h := s.lastOwnerAction(); h.GetCause() == ownerMessageCause {
 		s.record.DirectorMessage = h.OperationId
 	}
 	return fmt.Sprintf("owner message %d: %s", seq, capture.Summary(words)), nil
 }
 
-func (s *state) directorInstruction(actor, words string) (string, error) {
+func (s *state) directorInstruction(actor, words string, draft bool) (string, error) {
 	i := s.invocation(actor)
 	if i == nil || i.Role != director || i.State != running || !s.authorized(i) {
 		return "", denied("submit as the active Director of this Design")
@@ -358,7 +365,9 @@ func (s *state) directorInstruction(actor, words string) (string, error) {
 	if h.OperationId == s.record.DirectorMessage {
 		return "", stale("owner message already recorded for this Design")
 	}
-	s.record.DirectorMessage = h.OperationId
+	if !draft {
+		s.record.DirectorMessage = h.OperationId
+	}
 	return "owner message " + h.OperationId, nil
 }
 
