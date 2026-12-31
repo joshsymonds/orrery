@@ -18,6 +18,8 @@ function journal(local: string, windowId: string) {
   const legacy = "vada.field.tabs."+JSON.stringify([local,windowId]);
   const pending = new Map<string,Receipt>();
   const opening = new Set<string>();
+  let last: Workspace | undefined;
+  let listing: AppInputs["rows"] | undefined;
   let previous: {order:string[]; confirmed?:Receipt[]} | null = null;
   try {
     previous = JSON.parse(window.localStorage.getItem(legacy) ?? "null");
@@ -40,26 +42,35 @@ function journal(local: string, windowId: string) {
         previous.confirmed = previous.confirmed.filter((item) => pending.has(item.session));
         window.localStorage.setItem(legacy,JSON.stringify(previous));
       }
-    } catch { /* Keep the live handoff even if storage becomes unavailable. */ }
+      return true;
+    } catch { return false; }
   }
   return {
     confirmed: () => pending.keys(),
-    record(session: string) {
-      pending.set(session,{session});
-      save();
+    record(starts: FieldStart[]) {
+      for (const {id:session} of starts) pending.set(session,{session});
+      last = undefined;
+      return save();
     },
-    recover(workspace: Workspace, controls: Controls) {
-      if (!pending.size) return;
+    recover(workspace: Workspace, controls: Controls, rows: AppInputs["rows"]) {
+      if (!pending.size || (last === workspace && listing === rows)) return;
+      listing = rows;
+      last = workspace;
       const tabs = workspace.windows.flatMap(w => [...w.tabs,...w.recent]);
+      const tabIds = new Set(tabs.map(tab => tab.id));
+      const sessions = new Set(tabs.flatMap(tab => tab.panes.map(p => durableSession(p.target))));
       let changed = false;
       for (const [session,{id}] of pending) {
-        if (tabs.some(tab => tab.id === id || tab.panes.some(p => durableSession(p.target) === session))) {
+        if ((id && tabIds.has(id)) || sessions.has(session)) {
           pending.delete(session);
           opening.delete(session);
           changed = true;
         } else if (!opening.has(session)) {
           opening.add(session);
-          void controls.open({kind:"session",session},"select");
+          // The native queue reports send failures. Only a snapshot proves
+          // completion, so a later snapshot or listing can retry the open.
+          const settled = () => opening.delete(session);
+          void controls.open({kind:"session",session},"select").then(settled,settled);
         }
       }
       if (changed) save();
@@ -77,7 +88,7 @@ function repository(start: FieldStart) {
 }
 
 export function useDesktopStarts(app: AppInputs, scope: string, controls: Controls, workspace: Workspace | undefined,
-  saveHome: (session:string, home:Home, square?:Square) => void) {
+  saveHome: (session:string, home:Home, square?:Square) => boolean) {
   const bridge = controls.scope;
   const owner = app.host?.ownerScope;
   const local = owner && bridge && scope === JSON.stringify([owner,bridge.profile])
@@ -86,29 +97,39 @@ export function useDesktopStarts(app: AppInputs, scope: string, controls: Contro
   const hosts = liveHosts(app.host ?? null,app.now);
   const [active,setForm] = useState<{local:string; key:string; picking:boolean}>();
   const form = active?.local === local ? active : undefined;
+  let listed: Set<string> | undefined;
+  const sessionIds = () => listed ??= new Set(app.rows
+    .filter(row => row.kind === "session" && row.archiveKind === "headless").map(row => row.id));
   const starts = useFieldStarts(app.clients,local,original => {
-    const {id,key,host,dir,harness,model} = original;
-    setForm(current => current?.key === key ? undefined : current);
-    if (!app.rows.some(row => row.id === id)) {
-      app.onSessionStarted?.({...startedSession(id,app.now),host,project:dir,harness,model,repositoryId:repository(original)});
-    }
-    app.onRetry?.();
+    setForm(current => current?.key === original.key ? undefined : current);
   },local ? undefined : null,{
     reachable: host => !!local && hosts.includes(host),
-    record(original) {
-      const {id,host,dir,square} = original;
-      saveHome(id,checkout({host,dir,repositoryId:repository(original)}),square);
-      receipts?.record(id);
+    record(originals) {
+      const durable = receipts?.record(originals);
+      const saved = new Set<string>();
+      const known = sessionIds();
+      let refresh = false;
+      for (const original of originals) {
+        const {id,host,dir,square,harness,model} = original;
+        const repositoryId = repository(original);
+        if (!saveHome(id,checkout({host,dir,repositoryId}),square) || !durable) continue;
+        saved.add(id);
+        if (!known.has(id)) {
+          app.onSessionStarted?.({...startedSession(id,app.now),host,project:dir,harness,model,repositoryId});
+          refresh = true;
+        }
+      }
+      if (refresh) app.onRetry?.();
+      return saved;
     },
   });
   useLayoutEffect(() => {
     if (!receipts || ![...starts.entries()].some(([,draft]) => draft.pending)) return;
     // A crash can leave both the receipt and its original pending draft.
-    const listed = app.rows.filter(row => row.kind === "session" && row.archiveKind === "headless");
-    starts.reconcile([...receipts.confirmed(), ...listed.map(row => row.id)]);
+    starts.reconcile([...receipts.confirmed(), ...sessionIds()]);
   },[starts,receipts,app.rows]);
   useLayoutEffect(() => {
-    if (workspace) receipts?.recover(workspace,controls);
+    if (workspace) receipts?.recover(workspace,controls,app.rows);
   });
   function resume(key: string) {
     if (local && starts.get(key)) setForm({local,key,picking:false});
@@ -130,7 +151,9 @@ export function useDesktopStarts(app: AppInputs, scope: string, controls: Contro
     clients={app.clients} hosts={hosts} sheet={false} useCatalog={useConversationModels}
     resolve={async (host,dir,signal) => {
       const home = checkout({host,...await resolveProject(app.clients,host,dir,signal)});
-      return {...home,project:home.id};
-    }} onClose={() => setForm(undefined)} onPick={() => setForm({...form,picking:true})}/>;
+      const target = {...home,project:home.id};
+      if (!signal.aborted) starts.bindSquare(form.key,target);
+      return target;
+    }} onClose={() => { starts.dismiss(form.key); setForm(undefined); }} onPick={() => setForm({...form,picking:true})}/>;
   return {starts,start,resume,overlay,pick};
 }

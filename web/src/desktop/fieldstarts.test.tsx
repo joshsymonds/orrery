@@ -46,13 +46,14 @@ async function setup(t: TestContext) {
   const controls = connectTabs(bridge,next => { snapshot = next; draw(); },assert.fail,()=>{});
   const opened: string[] = [];
   let hold = false;
+  let writable = true;
   const open = controls.open;
   controls.open = (target,where) => {
     opened.push(durableSession(target)!);
     return hold ? Promise.resolve() : open(target,where);
   };
   function Root() {
-    ui = useDesktopStarts(app,scope,controls,snapshot,(...args) => homes.push(args));
+    ui = useDesktopStarts(app,scope,controls,snapshot,(...args) => { homes.push(args); return writable; });
     return <>{ui.overlay}</>;
   }
   function draw() { render(<Root/>,root); }
@@ -63,6 +64,7 @@ async function setup(t: TestContext) {
   const wait = (check: () => boolean) => until(t.signal,check,"starter update",{step:()=>act(turn)});
   const publish = () => act(() => emit({...event,kind:"snapshot",state:structuredClone(state)}));
   return {publish,get ui(){ return ui; },root,app,calls,homes,opened,state,reload,draw,wait,
+    writable(value:boolean){ writable = value; },
     hold(value:boolean){ hold = value; }, reply(id:string){ reply(id); }};
 }
 
@@ -109,7 +111,11 @@ test("Listing wins over late reply, keeps edits and places the submitted square"
   const {id} = f.calls[0];
   act(() => f.ui.starts.edit(key,{prompt:"later",off:true}));
   f.app.rows = [startedSession(id,1)];
-  await act(async () => { f.draw(); f.reply(id); await turn(); });
+  await act(async () => { f.draw(); await turn(); });
+  assert.deepEqual(f.homes,[[id,home,square]]);
+  assert.deepEqual(f.opened,[id]);
+  assert.equal(f.ui.starts.get(key)?.pending,undefined);
+  await act(async () => { f.reply(id); await turn(); });
   await f.reload();
   assert.deepEqual(f.homes,[[id,home,square]]);
   assert.deepEqual(f.opened,[id]);
@@ -193,4 +199,150 @@ test("A crash between journaling confirmation and releasing the draft cannot off
   assert.equal(f.ui.starts.get(key)?.pending,undefined);
   assert.deepEqual(f.opened,[id]);
   assert.equal(f.calls.length,1);
+});
+
+async function submitPlaced(f: Awaited<ReturnType<typeof setup>>) {
+  const before = f.calls.length;
+  act(() => f.ui.start(home,square));
+  const [key] = [...f.ui.starts.entries()].at(-1)!;
+  act(() => f.ui.starts.edit(key,{prompt:"first"}));
+  act(() => f.ui.starts.submit(key,f.ui.starts.get(key)!,{...home,project:home.id}));
+  await f.wait(() => f.calls.length > before);
+  return {key,id:f.calls.at(-1)!.id};
+}
+
+test("A failed native open can recover on a fresh snapshot without reloading", async t => {
+  const f = await setup(t);
+  const {id} = await submitPlaced(f);
+  f.hold(true);
+  f.reply(id);
+  await f.wait(() => !!f.opened.length);
+  await act(turn);
+  f.hold(false);
+  f.state.revision++;
+  f.publish();
+  await act(turn);
+  assert.deepEqual(f.opened,[id,id]);
+  await f.reload();
+  assert.deepEqual(f.opened,[id,id]);
+});
+
+test("A failed home write preserves the submitted square and later edits through reload", async t => {
+  const f = await setup(t);
+  const {id,key} = await submitPlaced(f);
+  act(() => f.ui.starts.edit(key,{prompt:"later",off:true}));
+  f.writable(false);
+  f.reply(id);
+  await f.wait(() => !!f.homes.length);
+  f.writable(true);
+  f.app.rows = [startedSession(id,1)];
+  await f.reload();
+  await act(turn);
+  assert.deepEqual(f.homes,[[id,home,square],[id,home,square]]);
+  assert.deepEqual(f.opened,[id]);
+  assert.equal(f.ui.starts.get(key)?.prompt,"later");
+  assert.equal(f.ui.starts.get(key)?.pending,undefined);
+  assert.equal(f.calls.length,1);
+});
+
+test("Receipt quota cannot lose the pending identity before native save", async t => {
+  const f = await setup(t);
+  const {id,key} = await submitPlaced(f);
+  const storage = window.localStorage;
+  const write = storage.setItem.bind(storage);
+  let full = true;
+  Object.defineProperty(storage,"setItem",{value(k:string,v:string) {
+    if (full) throw new Error("quota");
+    write(k,v);
+  }});
+  f.hold(true);
+  f.reply(id);
+  await f.wait(() => !!f.homes.length);
+  full = false;
+  assert.equal(JSON.parse(storage.getItem("vada.field.starts.v2."+JSON.stringify(local)+"."+key)!).pending.id,id);
+  f.app.rows = [startedSession(id,1)];
+  f.hold(false);
+  await f.reload();
+  await act(turn);
+  assert.ok(f.state.windows[0].tabs.some(tab => durableSession(tab.panes[0].target) === id));
+  assert.equal(f.calls.length,1);
+});
+
+test("Closing untouched New forms leaves no unsent starts, while an edited draft survives", async t => {
+  const f = await setup(t);
+  function close() {
+    act(() => f.root.querySelector<HTMLButtonElement>('[aria-label="Close"]')!.click());
+  }
+  for (const target of [home,undefined,home]) {
+    act(() => f.ui.start(target));
+    close();
+  }
+  act(() => f.ui.start(home));
+  const [key] = [...f.ui.starts.entries()].at(-1)!;
+  act(() => f.ui.starts.edit(key,{prompt:"saved"}));
+  close();
+  await f.reload();
+  assert.deepEqual([...f.ui.starts.entries()].map(([,draft]) => draft.prompt),["saved"]);
+});
+
+test("A listing confirms a batch without a refresh request per start", async t => {
+  const f = await setup(t);
+  let refreshes = 0;
+  Object.assign(f.app,{onRetry:() => refreshes++});
+  const ids = [];
+  for (let i = 0; i < 5; i++) {
+    ids.push((await submitPlaced(f)).id);
+  }
+  f.app.rows = ids.map(id => startedSession(id,1));
+  act(f.draw);
+  await act(turn);
+  assert.deepEqual(f.opened,ids);
+  assert.equal(refreshes,0);
+});
+
+test("A square chosen before a checkout is known follows the first resolved project", async t => {
+  const f = await setup(t);
+  act(() => f.ui.start(undefined,square));
+  const [key] = [...f.ui.starts.entries()][0];
+  act(() => f.ui.starts.edit(key,{dir:"/work",prompt:"first"}));
+  const button = () => f.root.querySelector<HTMLButtonElement>(".primary")!;
+  await f.wait(() => !button().disabled);
+  assert.match(f.root.textContent!,/On this square/);
+  act(() => button().click());
+  await f.wait(() => !!f.calls.length);
+  const {id} = f.calls[0];
+  f.reply(id);
+  await f.wait(() => !!f.homes.length);
+  assert.deepEqual(f.homes,[[id,home,square]]);
+});
+
+test("A fresh listing retries a failed reader open when the workspace has not changed", async t => {
+  const f = await setup(t);
+  const {id} = await submitPlaced(f);
+  f.hold(true);
+  f.reply(id);
+  await f.wait(() => !!f.opened.length);
+  await act(turn);
+  act(f.draw);
+  assert.deepEqual(f.opened,[id]);
+  f.hold(false);
+  f.app.rows = [startedSession(id,1)];
+  act(f.draw);
+  await act(turn);
+  assert.deepEqual(f.opened,[id,id]);
+  assert.equal(f.calls.length,1);
+});
+
+test("Retry after a failed home write only repeats local work", async t => {
+  const f = await setup(t);
+  const {id,key} = await submitPlaced(f);
+  f.writable(false);
+  f.reply(id);
+  await f.wait(() => !!f.homes.length);
+  f.writable(true);
+  act(() => f.ui.starts.retry(key));
+  await act(turn);
+  assert.equal(f.ui.starts.get(key),undefined);
+  assert.equal(f.calls.length,1);
+  assert.deepEqual(f.opened,[id]);
 });

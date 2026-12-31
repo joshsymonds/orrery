@@ -21,7 +21,7 @@ export function canRetry(start: FieldStart) {
 }
 interface NativeStarts {
   reachable(host: string): boolean;
-  record(start: FieldStart): void;
+  record(starts: FieldStart[]): Set<string>;
 }
 export type Confirmed = (original: FieldStart, edited: boolean) => void;
 export type FieldDraft = Project & Setup & {
@@ -32,6 +32,7 @@ export type FieldDraft = Project & Setup & {
   acceptedProject?: string;
   selection?: [number,number];
   pending?: FieldStart;
+  handoff?: boolean;
   edited?: boolean;
   error?: string;
 };
@@ -123,6 +124,23 @@ export class FieldStarts {
     return draft;
   }
 
+  bindSquare(key: string, target: Checkout) {
+    const draft = this.get(key);
+    if (!draft?.square || draft.project || draft.pending || draft.acceptedProject) return;
+    // Pin a square from an empty Field to its first resolved repository.
+    // Later repository changes still require an explicit off-Field decision.
+    this.drafts.set(key, { ...draft, project: target.project, name: target.name, origin: target });
+    this.save(key);
+  }
+
+  dismiss(key: string) {
+    const draft = this.get(key);
+    if (!draft || draft.pending || draft.prompt || draft.model || draft.harness || draft.native ||
+        draft.dir !== draft.origin.dir || draft.host !== draft.origin.host || draft.acceptedProject) return;
+    this.drafts.delete(key);
+    this.save(key);
+  }
+
   edit(key: string, patch: DraftEdit) {
     const draft = this.get(key);
     if (!draft) return;
@@ -177,7 +195,9 @@ export class FieldStarts {
   }
 
   retry(key: string) {
-    const original = this.get(key)?.pending;
+    const draft = this.get(key);
+    const original = draft?.pending;
+    if (original && draft.handoff) return this.finish([original]);
     if (!this.active || !original || !canRetry(original) || this.busy(original.id)) return;
     const { id, host, dir, prompt, harness, model, expectedRepositoryId, exactModel } = original;
     if (!this.reachable(host)) return;
@@ -186,7 +206,7 @@ export class FieldStarts {
     this.changed();
     void start(this.clients, dir, prompt, id, host, overrides).then(reply => {
       this.sending.delete(id);
-      if (reply === id) this.finish(original);
+      if (reply === id) this.finish([original]);
       else this.failed(original, new Error("Unexpected start id"));
     }, error => {
       this.sending.delete(id);
@@ -196,7 +216,7 @@ export class FieldStarts {
 
   private failed(original: FieldStart, error: unknown) {
     const draft = this.get(original.key);
-    if (!this.active || draft?.pending !== original) return;
+    if (!this.active || draft?.pending !== original || draft.handoff) return;
     const result = outcomeOf(error);
     if (result.outcome === "refused") {
       this.drafts.set(original.key, {
@@ -212,20 +232,37 @@ export class FieldStarts {
 
   reconcile(sessionIds: Iterable<string>) {
     const ids = new Set(sessionIds);
-    for (const { pending } of this.drafts.values()) {
-      if (pending && ids.has(pending.id)) this.finish(pending);
+    const matched: FieldStart[] = [];
+    for (const { pending, handoff } of this.drafts.values()) {
+      if (pending && (handoff || ids.has(pending.id))) matched.push(pending);
     }
+    if (matched.length) this.finish(matched);
   }
 
-  private finish(original: FieldStart) {
-    const draft = this.get(original.key);
-    if (!this.active || draft?.pending !== original) return;
-    // Persist the native handoff before releasing the only copy of the submitted id.
-    this.native?.().record(original);
-    if (draft.edited) this.drafts.set(original.key, { ...draft, pending: undefined, edited: false });
-    else this.drafts.delete(original.key);
-    this.save(original.key);
-    this.confirmed(original, !!draft.edited);
+  private finish(originals: FieldStart[]) {
+    if (!this.active) return;
+    const current = originals.filter(start => this.get(start.key)?.pending === start);
+    if (!current.length) return;
+    const saved = this.native?.().record(current);
+    for (const original of current) {
+      const draft = this.get(original.key)!;
+      if (saved && !saved.has(original.id)) {
+        // Retain the submitted snapshot even if writing this flag also fails.
+        // A retry in this window only repeats the local handoff.
+        if (!draft.handoff) {
+          draft.handoff = true;
+          draft.error = "Session started. Could not save it on this device. Retry to save without resending.";
+          this.save(original.key);
+        }
+        continue;
+      }
+      if (draft.edited) this.drafts.set(original.key, {
+        ...draft, pending: undefined, handoff: undefined, error: undefined, edited: false,
+      });
+      else this.drafts.delete(original.key);
+      this.save(original.key);
+      this.confirmed(original, !!draft.edited);
+    }
   }
 
   attach() {
