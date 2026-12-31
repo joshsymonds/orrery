@@ -328,7 +328,7 @@ for (const desktop of [false, true]) {
       await untilTurn(t.signal, () => dialogNamed(container, "Start a session") === null, "the start closes the Starter");
 
       const [start] = server.callsTo(startPath);
-      assert.ok(start, "Control.Start is called once");
+      assert.ok(start, "Control.Start is called");
       assert.equal(start.body.dir, webDir, "the folder is sent");
       assert.equal(start.body.host, "dock", "the host is sent");
       assert.equal(start.body.prompt, "build the web page", "the prompt is sent");
@@ -351,6 +351,7 @@ for (const desktop of [false, true]) {
         seen: 500,
       });
       await show([...apiRows(), started]);
+      assert.equal(server.callsTo(startPath).length, 1, "Control.Start is called once through the list handoff");
       assert.equal(watches().length, 1, "the list handoff keeps the reader");
       if (desktop) {
         await untilTurn(t.signal, () => !!container.querySelector('.dt-view:not([hidden]) [data-desktop-list="hidden"]'),
