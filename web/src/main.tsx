@@ -150,6 +150,8 @@ export function start(
   let stopped = false;
   let hostLoading = false;
   let owner: string | undefined;
+  let beginRows = desktop && desktopRowReads();
+  const awaitingOwner = () => !!desktop && owner === undefined;
   let eventTimer: ReturnType<typeof setTimeout> | undefined;
   let stream: AbortController | null = null;
   // The panes of the last full rows load, which a conversations load rebuilds the rows from.
@@ -163,29 +165,43 @@ export function start(
   let holding: Held | null = null;
   let rowsAnswered = false;
   let rowsComplete = false;
+  let panesComplete = false;
 
   const hidden = () => win.document.visibilityState === "hidden";
   // usage is the latest usage the reads have landed, which App draws in the inbox's band.
   let usage: UsageData = noUsage;
   // usageReads keeps that usage current on the ticks the page makes. Each read that lands draws the page, unless the page
   // has stopped.
-  const usageReads = createUsageReads({
+  const newUsageReads = (scope = beginRows) => createUsageReads({
     clients,
     hidden,
     now: () => Math.floor(Date.now() / 1000),
     onChange: (data) => {
-      if (stopped) {
+      if (stopped || scope !== beginRows) {
         return;
       }
       usage = data;
       draw();
     },
   });
+  let usageReads = newUsageReads();
   // The phone header's hidden setting, kept in the page's local storage.
   const headStore = localHeadStore(pageStorage());
   const build = watchPageBuild(page.build, hidden, () => holdsUnsentText(root), page.reload);
   const onInput = () => build.check();
   const isStopped = () => stopped;
+
+  // Keep the discovery callback stable across draws, but expire it on a
+  // switch even if the same account subsequently signs back in.
+  const ownerCallbacks = (scope = beginRows) => ({
+    onOwnerChange(status: HostStatusResponse) {
+      if (!stopped && scope === beginRows && status.ownerScope !== owner) acceptStatus(status);
+    },
+    onAlertsSeen(ids: string[], leave: boolean) {
+      if (!stopped && scope === beginRows) onAlertsSeen(ids, leave);
+    },
+  });
+  let callbacks = desktop && ownerCallbacks();
 
   // Sample on every draw (including the first answer). While a snapshot is
   // visible its ages and reset boundaries also move between polls, even if a
@@ -201,7 +217,7 @@ export function start(
     render(
       renderClient({
         rows: loaded.rows,
-        ...(desktop && { rowsComplete }),
+        ...(desktop && { rowsComplete, panesComplete, onOwnerChange: callbacks?.onOwnerChange }),
         answered: rowsAnswered,
         listFailed: loaded.error !== "",
         onRetry: reloadRows,
@@ -210,7 +226,7 @@ export function start(
         clients,
         alerts: book,
         alertsFailed,
-        onAlertsSeen,
+        onAlertsSeen: callbacks?.onAlertsSeen ?? onAlertsSeen,
         seenWindow: win,
         host,
         onViewing,
@@ -304,45 +320,50 @@ export function start(
     draw();
   };
 
-  // loadHostStatus reads Host.Status. A refused or failed read hands App null and reports nothing. A read that lands
-  // while the last one is in flight is left to the next tick. A landed read moves the page's clock to now, so each host's
-  // heard is judged against the time it was read at, not the tick's time before the read.
-  const loadHostStatus = async () => {
-    if (hostLoading) {
-      return;
-    }
-    hostLoading = true;
-    try {
-      const status = await clients.host.status({}).catch(() => null);
-      if (stopped) {
-        return;
-      }
-      // A failed poll cannot erase a known principal. On a switch, drop
-      // cached and in-flight lists before drawing the new principal even once.
-      if (desktop && status && owner === undefined) owner = status.ownerScope;
-      if (desktop && status && status.ownerScope !== owner) {
-        owner = status.ownerScope;
-        resetLivePanes(clients);
-        closeStreams();
-        beginRows = desktopRowReads();
-        loaded = { rows: [], error: "" };
-        lastPanes = null;
-        rowsAnswered = rowsComplete = false;
-        book = emptyBook;
-        clearTimeout(alertsRetry);
-        readAlerts();
-        onViewing({ case: undefined });
-        render(null, root);
-        reloadRows();
-      }
-      host = status;
-      draw();
-      if (status !== null) {
-        build.served(status.pageBuild);
-      }
-    } finally {
+  // Ordinary polls and checkout discovery can both reveal a new account.
+  // Start desktop reads only once the first status identifies their owner.
+  const acceptStatus = (status: HostStatusResponse | null) => {
+    host = status;
+    if (desktop && status && owner !== status.ownerScope) {
+      owner = status.ownerScope;
+      beginRows = desktopRowReads();
+      callbacks = ownerCallbacks();
       hostLoading = false;
+      resetLivePanes(clients);
+      closeStreams();
+      clearTimeout(eventTimer);
+      eventTimer = undefined;
+      loaded = { rows: [], error: "" };
+      lastPanes = null;
+      rowsAnswered = rowsComplete = panesComplete = false;
+      clearTimeout(quotaTimer);
+      quotaTimer = undefined;
+      usage = noUsage;
+      usageReads = newUsageReads();
+      reader?.stop();
+      clearTimeout(alertsRetry);
+      book = emptyBook;
+      alertsFailed = false;
+      onViewing({ case: undefined });
+      render(null, root);
+      clients.places.landed(clients.places.take());
+      reader = openInbox();
+      readAlerts();
+      usageReads.tick();
+      if (!hidden()) reloadRows();
     }
+    draw();
+    if (status) build.served(status.pageBuild);
+  };
+
+  const loadHostStatus = async () => {
+    if (hostLoading) return;
+    hostLoading = true;
+    const scope = beginRows;
+    const status = await clients.host.status({}).catch(() => null);
+    if (stopped || scope !== beginRows) return;
+    hostLoading = false;
+    acceptStatus(status);
   };
 
   const labels = desktop && connectLabels(desktop.bridge, () => loaded.rows, rows => {
@@ -352,8 +373,8 @@ export function start(
 
   // A desktop retry or reconnect can overtake a held response. The generation
   // fences the old snapshot even for services that return no sequence.
-  let beginRows = desktop && desktopRowReads();
   const readRows = async () => {
+    if (awaitingOwner()) return;
     const scope = beginRows;
     const current = scope?.();
     const generation = labels?.generation();
@@ -366,7 +387,9 @@ export function start(
     // A partial list during a restart must not move the cursor, erase a deep link or
     // replace a pane's start time with zero. Keep polling the full lists until they recover.
     rowsComplete = next.complete;
-    if (!rowsComplete) {
+    // loadRows reports an error only when Panes.List itself failed.
+    panesComplete = next.error === "";
+    if (!rowsComplete && (!desktop || !panesComplete)) {
       if (lastPanes === null) {
         loaded = { ...loaded, error: next.error || "sessions unavailable" };
       }
@@ -380,6 +403,15 @@ export function start(
         row.expectedSession = row.archiveId;
         if (!row.archiveId) row.liveIdentity = identities.get(row.key);
       }
+    }
+    if (!rowsComplete) {
+      // Refresh live identities without declaring missing conversations gone.
+      const live = next.rows.filter(row => row.kind === "pane" && !row.archiveId);
+      const replaced = new Set(live.map(row => row.key));
+      const retained = loaded.rows.filter(row => row.kind !== "pane" || (row.archiveId && !replaced.has(row.key)));
+      loaded = { rows: [...live, ...retained], error: lastPanes ? "" : "sessions unavailable" };
+      draw();
+      return;
     }
     labels?.refreshTitle(next.rows);
     loaded = { ...loaded, rows: next.rows, error: next.error };
@@ -501,7 +533,7 @@ export function start(
       book = endHere(book, ids);
     }
     draw();
-    reader.seen(ids, BigInt(Math.floor(Date.now() / 1000)));
+    reader?.seen(ids, BigInt(Math.floor(Date.now() / 1000)));
   };
 
   // readAlerts reads Inbox.List. A read that fails sets the notice centre's failed note, and is read again after retryMs,
@@ -531,16 +563,26 @@ export function start(
   // reader is the page's one inbox reader. Each alert or cleared item it takes is applied to the book and drawn, and its
   // seen acks go out through onAlertsSeen. The outbox takes each receipt, and the reader's Acks carry the places of the
   // conversations the page follows.
-  const device = desktop ? {
-    locks: navigator.locks,
-    channel: new BroadcastChannel("vada.device.inbox"),
-  } : undefined;
-  if (device) clients.outbox.coordinate(device.locks);
-  const reader = watchInbox(clients.inbox, pageStorage(), clients.places, (response) => {
-    clients.outbox.take(response);
-    book = takeItem(book, response.item);
-    draw();
-  }, undefined, device);
+  if (desktop) clients.outbox.coordinate(navigator.locks);
+  const openInbox = () => {
+    const storage = pageStorage();
+    // A window still on the previous account can keep broadcasting and advancing its cursor.
+    const prefix = JSON.stringify(["vada.device.inbox", owner]);
+    const device = desktop ? {
+      locks: navigator.locks,
+      channel: new BroadcastChannel(prefix),
+    } : undefined;
+    const cursor = desktop && storage ? {
+      getItem: (key: string) => storage.getItem(prefix + key),
+      setItem: (key: string, value: string) => storage.setItem(prefix + key, value),
+    } : storage;
+    return watchInbox(clients.inbox, cursor, clients.places, (response) => {
+      clients.outbox.take(response);
+      book = takeItem(book, response.item);
+      draw();
+    }, undefined, device);
+  };
+  let reader = desktop ? undefined : openInbox();
 
   // onVisibility closes the streams of a page that is hidden and marks it stale, and reloads a stale page as it becomes
   // visible: the host and the rows, which reopen Events.Watch.
@@ -557,7 +599,7 @@ export function start(
       return;
     }
     draw();
-    usageReads.tick();
+    if (!awaitingOwner()) usageReads.tick();
     if (!stale) {
       return;
     }
@@ -577,11 +619,13 @@ export function start(
   if (hidden()) {
     stale = true;
   } else {
-    reloadRows();
+    if (!desktop) reloadRows();
     void loadHostStatus();
   }
-  usageReads.tick();
-  readAlerts();
+  if (!desktop) {
+    usageReads.tick();
+    readAlerts();
+  }
   const timer = setInterval(() => {
     build.check();
     if (hidden()) {
@@ -589,7 +633,7 @@ export function start(
       return;
     }
     void loadHostStatus();
-    usageReads.tick();
+    if (!awaitingOwner()) usageReads.tick();
     // Installed titles include pane labels, absent from the conversations-only poll.
     if (desktop || stream === null || !rowsComplete) {
       pollRows();
@@ -612,7 +656,7 @@ export function start(
     clearTimeout(eventTimer);
     clearTimeout(alertsRetry);
     closeStreams();
-    reader.stop();
+    reader?.stop();
     render(null, root);
   };
 }

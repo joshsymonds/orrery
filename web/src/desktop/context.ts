@@ -3,13 +3,17 @@ import type { Tabs } from "../gen/vada/v1/tabs_pb";
 import { createContext, type ComponentChildren } from "preact";
 import type { WriteOutcome } from "../accountswrite";
 import type { SendOutcome } from "../actions";
+import type { HostStatusResponse } from "../gen/vada/v1/vada_pb";
 import type { App } from "../app";
 import type { Row } from "../rows";
 import type { DesktopBridge, Pane, Tab, WindowState } from "./contracts";
 import type { RestoreConversation } from "./restore";
 import type { ComposerOwner } from "./focus";
 
-export type AppInputs = Parameters<typeof App>[0];
+export type AppInputs = Parameters<typeof App>[0] & {
+  onOwnerChange?(status: HostStatusResponse): void;
+  panesComplete?: boolean;
+};
 export interface DesktopSession {
   tabs?: Client<typeof Tabs>;
   bridge: DesktopBridge;
