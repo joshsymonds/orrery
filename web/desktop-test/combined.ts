@@ -29,6 +29,7 @@ async function menu(p: Page, name: string) {
 
 async function run(c: Capture) {
   const { service, installed } = c;
+  await service.discovery("a".repeat(64), [{dir:primary.project, repositoryId:"atlas"}]);
   await service.seed([primary, other]);
   for (let i = 0; i < 48; i++) await service.stream(primary.id, "Entry " + i);
   const first = await installed.launch("combined");

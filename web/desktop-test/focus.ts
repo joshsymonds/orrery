@@ -388,10 +388,11 @@ export const focus: Scenario = {
     await panes.last().click();
     await other.activate();
     await page.locator('.dt-workspace[data-active=false]').waitFor();
+    const beforeInactive = (await service.calls(interruptMethod)).length;
     await panes.last().dispatchEvent("keydown", { key: "Escape", bubbles: true });
     if (!(await capture.compositor.observe(other)).focused) throw new Error("Detached window is in background");
     await typeImmediately(other.page, capture, "native window");
-    if ((await service.calls(interruptMethod)).length !== 2) throw Error("Inactive copy interrupted");
+    if ((await service.calls(interruptMethod)).length !== beforeInactive) throw Error("Inactive copy interrupted");
     await escape(other.page, capture, "window interrupt", first);
   },
 };
