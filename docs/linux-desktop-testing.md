@@ -51,6 +51,32 @@ the same conversation opened through Conversations and then reselected
 from its marker. The windowed and fullscreen checks use the original rule
 and flat colors.
 
+The `Inbox reference` assertion compares the marker result with measurements
+from the base Inbox. Both use session `sample` at 720×480 in the fresh
+profile's default theme, with Desktop tint `#243148` at 50%, reduced motion
+and controls dismissed. The Candidate keeps the Field tab throughout.
+Compare the two `reader.json` files for computed typography, spacing and
+boxes (x, y, width, height in CSS pixels), median red, four-pixel stripe
+contrast and sharp text edges. The raw sample precedes marker reselection.
+Compare the frosted `reader-inbox.png` with `reader-after.png` in the
+reader area. Tab strips differ between releases.
+
+To reproduce the Inbox reference, run this from the Candidate root on
+the same Linux worker. It copies only the test probe and striped backdrop
+into a disposable base worktree. The runner selects the Inbox probe by
+the exact base commit.
+
+```sh
+(
+  set -eu
+  base=$(mktemp -d)
+  git worktree add --detach "$base" 130480accc3dd44cf3a0726a65d7e8ad2691ab55
+  trap 'git worktree remove --force "$base"' EXIT
+  cp web/desktop-test/panes.ts web/desktop-test/backdrop.py "$base/web/desktop-test/"
+  (cd "$base" && scripts/in-devenv -c 'scripts/test-linux-desktop panes')
+)
+```
+
 The `focus` scenario sends tab shortcuts through the nested compositor to
 the installed client. Meta+Shift+[ and Ctrl+Shift+Tab select the previous
 tab. Meta+Shift+] and Ctrl+Tab select the next. Gnomon's keyd translates

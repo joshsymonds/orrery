@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 import { once } from "node:events";
 import { createInterface } from "node:readline";
 import { execFileSync, spawn } from "node:child_process";
@@ -259,6 +260,7 @@ function frost(enabled: boolean) {
 }
 
 async function readerLayout(page: Page) {
+  if (!await page.evaluate(() => innerWidth === 720 && innerHeight === 480)) throw Error("Unexpected reader viewport");
   await page.locator(".reader:visible").getByText("Synthetic conversation").first().waitFor();
   await checkBackground(page, "rgb(36, 49, 72)", 0.5);
   await paint(page);
@@ -268,7 +270,8 @@ async function readerLayout(page: Page) {
         [...pane.querySelectorAll(selector)].find(el => el.textContent?.includes("Synthetic conversation"))! :
         pane.querySelector(selector)!;
       const {font, color, padding, margin, lineHeight} = getComputedStyle(node);
-      return {selector, font, color, padding, margin, lineHeight, box:node.getBoundingClientRect().toJSON()};
+      const {x, y, width, height} = node.getBoundingClientRect();
+      return {selector, font, color, padding, margin, lineHeight, box:[x, y, width, height]};
     }));
 }
 
@@ -319,17 +322,93 @@ async function compare(c: Capture, win: InstalledWindow, move: Move) {
   const reopened = await capture("reader-after", 2);
   c.assert("Matched reader", JSON.stringify(before) === JSON.stringify(after) &&
     JSON.stringify(reader) === JSON.stringify(reopened) && await page.getByRole("tab").count() === 2);
+  checkReference(c, after, rawReader, reopened);
   frost(false);
   await page.emulateMedia({reducedMotion:"no-preference"});
 }
 
-export const panes: Scenario = {
-  assertions: ["Pinned niri and matched rule", "Field restored", "Independent locations", "Live conversation", "Background choices", "Field interior", "Frost", "Matched reader", "windowed", "fullscreen"],
+async function seedSample(c: Capture) {
+  await c.service.seed([{ kind: "session", repositoryId:"study", id: "sample", archiveId: "sample", key: "session:sample",
+    archiveKind: "headless", label: "Sample", project: "/study", host: "local", state: "idle", summary: "",
+    question: "", questionHash: "", tool: "", changed: 1, seen: 1, archived: false, putOff: false, unseen: false }]);
+}
+
+async function openSample(c: Capture, page: Page) {
+  const sample = page.locator('.list:visible [data-key="session:sample"] .title');
+  await sample.waitFor();
+  await Promise.all([
+    page.waitForRequest(request => request.url().endsWith("/WatchConversation")),
+    sample.click(),
+  ]);
+  await page.locator(visible).locator(".dock-input textarea:enabled").waitFor();
+  await c.service.stream("sample", "Synthetic conversation");
+  const reader = page.locator(visible).locator(".reader");
+  await reader.getByText("Synthetic conversation").first().waitFor();
+  c.assert("Live conversation", await reader.isVisible());
+  const choices = await page.locator(visible).locator(background).locator("option").allTextContents();
+  c.assert("Background choices", choices.join() === "Solid,Desktop");
+}
+
+type Interior = Awaited<ReturnType<typeof interior>>;
+
+function checkReference(c: Capture, layout: Awaited<ReturnType<typeof readerLayout>>, raw: Interior, glass: Interior) {
+  const measurement = JSON.stringify({layout, raw, glass});
+  writeFileSync(resolve(process.env.ARTIFACTS!, "reader.json"), measurement);
+  console.log("Reader", measurement);
+  // Measured on inboxBase. Keep these independent of the live Candidate styles.
+  const body = {font:"18px / 26px Inter, system-ui, sans-serif", color:"rgb(250, 248, 239)",
+    margin:"0px", lineHeight:"26px"};
+  const expected = [
+    {...body, selector:".dt-head", padding:"0px", box:[0, 98.140625, 720, 69.375]},
+    {selector:".dt-name", font:'900 18px / 25.2px "DM Sans", Inter, system-ui, sans-serif',
+      color:"rgb(251, 140, 170)", padding:"0px 38px 0px 0px", margin:"0px", lineHeight:"25.2px",
+      box:[12, 106.140625, 696, 25.1875]},
+    {...body, selector:".reader", padding:"20px 21.6px", box:[0, 175.515625, 720, 130.484375]},
+    {...body, selector:".t > .body", padding:"0px 0px 12px", box:[21.59375, 195.515625, 676.8125, 60]},
+    {...body, selector:".dock-input", padding:"9px 12px", box:[21.59375, 324, 676.8125, 70]},
+    {...body, selector:".dock-input textarea", padding:"12px 0px", box:[34.59375, 334, 610.8125, 50]},
+  ];
+  c.assert("Inbox reference", isDeepStrictEqual(layout, expected) &&
+    isDeepStrictEqual(raw, {red:136, contrast:109, edges:10490}) &&
+    isDeepStrictEqual(glass, {red:81, contrast:0, edges:753}));
+}
+
+// Run this same probe and backdrop.py against the pre-Field Inbox checkout.
+const inboxBase = "130480accc3dd44cf3a0726a65d7e8ad2691ab55";
+const baseline: Scenario = {
+  assertions: ["Pinned niri and matched rule", "Live conversation", "Background choices", "Inbox reference", "Inbox reader"],
+  async run(c) {
+    await seedSample(c);
+    const win = await c.installed.launch("panes");
+    verifyTarget(c, win);
+    const page = win.page;
+    await button(page, "New tab").click();
+    await page.getByRole("tab", {name:/Inbox/, selected:true}).waitFor();
+    await openSample(c, page);
+    await button(page, "Window menu").click();
+    await button(page, "Background").click();
+    const pane = page.locator(visible);
+    await pane.locator(background).selectOption("desktop");
+    await pane.locator(opacity).fill("50");
+    await pane.getByLabel("Tint hex").fill("#243148");
+    await button(page, "Dismiss background").click();
+    await page.emulateMedia({reducedMotion:"reduce"});
+    await movingSurface(async move => {
+      const layout = await readerLayout(page);
+      const raw = await interior(c, win, move, "reader-stripes", 2);
+      frost(true);
+      const glass = await interior(c, win, move, "reader-inbox", 2);
+      checkReference(c, layout, raw, glass);
+      c.assert("Inbox reader", raw.contrast > 100 && glass.contrast < 10 && glass.edges > 10);
+    });
+  },
+};
+
+export const panes: Scenario = process.env.REVISION === inboxBase ? baseline : {
+  assertions: ["Pinned niri and matched rule", "Field restored", "Independent locations", "Live conversation", "Background choices", "Field interior", "Frost", "Matched reader", "Inbox reference", "windowed", "fullscreen"],
   async run(c) {
     await c.service.discovery(owner,["/study","/other"].map(dir => ({dir,repositoryId:"study"})));
-    await c.service.seed([{ kind: "session", repositoryId:"study", id: "sample", archiveId: "sample", key: "session:sample",
-      archiveKind: "headless", label: "Sample", project: "/study", host: "local", state: "idle", summary: "",
-      question: "", questionHash: "", tool: "", changed: 1, seen: 1, archived: false, putOff: false, unseen: false }]);
+    await seedSample(c);
     const initial = await c.installed.launch("panes");
     verifyTarget(c, initial);
     const moved = await prepareField(initial.page);
@@ -351,19 +430,7 @@ export const panes: Scenario = {
     await checkBackground(page, "rgb(88, 48, 68)", 0.5);
     c.assert("Field restored", await page.getByRole("tab").count() === 1);
     await button(page, "Conversations").click();
-    const sample = page.locator('.list:visible [data-key="session:sample"] .title');
-    await sample.waitFor();
-    await Promise.all([
-      page.waitForRequest(request => request.url().endsWith("/WatchConversation")),
-      sample.click(),
-    ]);
-    await page.locator(visible).locator(".dock-input textarea:enabled").waitFor();
-    await c.service.stream("sample", "Synthetic conversation");
-    const reader = page.locator(visible).locator(".reader");
-    await reader.getByText("Synthetic conversation").first().waitFor();
-    c.assert("Live conversation", await reader.isVisible());
-    const choices = await page.locator(visible).locator(background).locator("option").allTextContents();
-    c.assert("Background choices", choices.join() === "Solid,Desktop");
+    await openSample(c, page);
     await movingSurface(async move => {
       await compare(c, win, move);
       await checkMode(c, win, "windowed", move);
