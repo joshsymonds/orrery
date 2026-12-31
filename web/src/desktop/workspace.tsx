@@ -146,7 +146,7 @@ function WorkspaceWindow({source,session,scope}: {source:AppInputs; session:Sess
   const [error, report] = useState("");
   const [active, focus] = useState(true);
   const bridge = session.bridge;
-  const controls = useMemo(() => connectTabs(bridge, draw, report, focus), [bridge]);
+  const controls = useMemo(() => connectTabs(bridge, draw, report, focus,scope), [bridge,scope]);
   useLayoutEffect(() => {
     const stop = controls.start();
     window.addEventListener("pagehide", controls.flush);

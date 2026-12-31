@@ -68,11 +68,13 @@ export function setPaneDraft(pane: Pane, text: string, observed?: string) {
   else delete pane.draftPromptId;
 }
 
-const tab = shape({
+const tabFields = {
   id, copy: id, label: nullableId, accent: nullableId, panes: array(pane),
   selectedPane: id, divider: fraction,
-});
-export type Tab = Value<typeof tab>;
+};
+const legacyTab = shape(tabFields);
+export type Tab = Value<typeof legacyTab> & { owner?: string };
+const tab: Guard<Tab> = either(legacyTab,shape({...tabFields,owner:id}));
 const windowState = shape({
   id, tabs: array(tab), pins: array(id), selected: nullableId, recent: array(tab),
 });

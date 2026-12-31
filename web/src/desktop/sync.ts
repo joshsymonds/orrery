@@ -59,12 +59,18 @@ export function applyStrip(win: WindowState, remote: SharedTab[]) {
 // never a close. Phone opens join the first window. The checkpoint survives
 // a restart offline, so edits are replayed against the last applied strip.
 export function syncTabs(client: Client<typeof Tabs>, id: string, controls: Controls, latest: () => Workspace | undefined) {
-  const key = "vada.tabs." + id;
+  const legacy = "vada.tabs." + id;
+  const key = controls.owner ? legacy + "." + controls.owner : legacy;
   let running = false, again = false, stopped = false;
   const abort = new AbortController();
   let previous: SharedTab[] | undefined;
   try {
-    const saved = window.localStorage.getItem(key);
+    const store = window.localStorage;
+    if (key !== legacy && store.getItem(legacy)) {
+      if (!store.getItem(key)) store.setItem(key,store.getItem(legacy)!);
+      store.removeItem(legacy);
+    }
+    const saved = store.getItem(key);
     if (saved) previous = fromJson(TabsSyncResponseSchema, JSON.parse(saved)).tabs;
   } catch { /* A missing checkpoint merges the open tabs on first contact. */ }
   function checkpoint(tabs: SharedTab[]) {

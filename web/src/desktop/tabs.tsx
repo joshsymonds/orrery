@@ -110,8 +110,37 @@ type Payload<C = Command> = C extends Command ? Omit<C, "appId" | "version" | "r
 // Serialize gestures with draft/anchor updates. A transfer never splices the
 // source here. Only the host's atomic snapshot can move ownership.
 export function connectTabs(bridge: DesktopBridge, draw: (state: Workspace) => void,
-  report: (message: string) => void, focus: (active: boolean) => void) {
+  report: (message: string) => void, focus: (active: boolean) => void, owner = "") {
   let state: Workspace;
+  let full: Workspace;
+  // A profile can reconnect to the same service as another owner. Keep
+  // parked tabs in the host file, outside the renderer and phone projection.
+  const mine = (tab:Tab) => !tab.owner || tab.owner === owner;
+  const selectionKey = JSON.stringify(["vada.desktop.selected",owner,bridge.scope.window]);
+  let selected: string | null = null;
+  try { if (owner) selected = window.localStorage.getItem(selectionKey); } catch { /* Use host selection. */ }
+  function project(win: WindowState): WindowState {
+    const tabs = win.tabs.filter(mine);
+    const has = (id:string | null) => tabs.some(t => t.id === id);
+    const active = has(win.selected) ? win.selected : has(selected) ? selected : tabs[0]?.id ?? null;
+    if (owner && win.id === bridge.scope.window && active && selected !== active) {
+      selected = active;
+      try { window.localStorage.setItem(selectionKey,active); } catch { /* Keep in memory. */ }
+    }
+    return {...win,tabs,recent:win.recent.filter(mine),pins:win.pins.filter(has),selected:active};
+  }
+  function receiveState(next: Workspace) {
+    full = next;
+    state = {...next,windows:next.windows.map(project)};
+    if (own()) draw(state);
+  }
+  function combine(next: WindowState, original: WindowState): WindowState {
+    const parked = original.tabs.filter(t => !mine(t));
+    const tabs = [...next.tabs,...parked];
+    return {...next,tabs,selected:next.selected ?? parked[0]?.id ?? null,
+      pins:[...next.pins,...original.pins.filter(id => parked.some(t => t.id === id))],
+      recent:[...next.recent,...original.recent.filter(t => !mine(t))]};
+  }
   let pending = Promise.resolve();
   const own = () => state.windows.find(w => w.id === bridge.scope.window)!;
   // Persist the first edit immediately. During a burst only the newest draft and
@@ -162,8 +191,7 @@ export function connectTabs(bridge: DesktopBridge, draw: (state: Workspace) => v
     switch (event.kind) {
       case "snapshot":
         if (state && state.revision > event.state.revision) return;
-        state = event.state;
-        if (own()) draw(state);
+        receiveState(event.state);
         break;
       case "offer":
         void enqueue(async () => {
@@ -187,12 +215,13 @@ export function connectTabs(bridge: DesktopBridge, draw: (state: Workspace) => v
       const revision = state.revision;
       const next = structuredClone(own());
       edit(next, state);
+      if (owner) for (const tab of [...next.tabs,...next.recent]) tab.owner = owner;
       if (JSON.stringify(next) === JSON.stringify(own())) return;
-      const reply = await send({ kind: "update", revision, next });
+      const complete = combine(next,full.windows.find(w => w.id === next.id)!);
+      const reply = await send({ kind: "update", revision, next:complete });
       if (reply.kind !== "conflict") {
         if (state.revision === revision) {
-          state = { ...state, revision: revision + 1, windows: state.windows.map(w => w.id === next.id ? next : w) };
-          draw(state);
+          receiveState({ ...full, revision: revision + 1, windows: full.windows.map(w => w.id === next.id ? complete : w) });
         }
         return;
       }
@@ -215,7 +244,11 @@ export function connectTabs(bridge: DesktopBridge, draw: (state: Workspace) => v
   return {
     start() {
       const unsubscribe = bridge.subscribe(receive);
-      void enqueue(async () => { await hello(); });
+      void enqueue(async () => {
+        await hello();
+        // Adopt pre-upgrade tabs, including a window with only readers.
+        if (owner && own()) await update(() => {});
+      });
       return () => {
         clearTimeout(timer);
         timer = undefined;
@@ -223,7 +256,7 @@ export function connectTabs(bridge: DesktopBridge, draw: (state: Workspace) => v
         unsubscribe();
       };
     },
-    scope: bridge.scope, save, flush,
+    scope: bridge.scope, owner, save, flush,
     edit: (edit: Edit) => enqueue(() => update(edit)),
     title: (title: string) => enqueue(async () => { await send({ kind: "title", title }); }),
     newWindow: () => enqueue(async () => { await createWindow(); }),
