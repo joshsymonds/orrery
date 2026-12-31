@@ -332,7 +332,9 @@ func (c *Controller) sessionInstruction(
 	}
 	// A review already in flight at upgrade recorded its prompt on Discovery.
 	// It can finish synthesis without reviving authority for a later decision.
-	legacySynthesis := seq == s.record.InstructionSeq && submission.GetSynthesis() != nil
+	last := s.lastOwnerAction()
+	pendingPrivate := last.GetCause() == ownerMessageCause && last.OperationId != s.record.DirectorMessage
+	legacySynthesis := !pendingPrivate && seq == s.record.InstructionSeq && submission.GetSynthesis() != nil
 	if seq <= s.record.InstructionSeq && !legacySynthesis {
 		return "", stale("owner message already recorded for this Design")
 	}
@@ -346,8 +348,8 @@ func (c *Controller) sessionInstruction(
 		s.record.InstructionSeq = seq
 	}
 	// A newer prompt supersedes older private messages even while drafting.
-	if h := s.lastOwnerAction(); h.GetCause() == ownerMessageCause {
-		s.record.DirectorMessage = h.OperationId
+	if pendingPrivate {
+		s.record.DirectorMessage = last.OperationId
 	}
 	return fmt.Sprintf("owner message %d: %s", seq, capture.Summary(words)), nil
 }

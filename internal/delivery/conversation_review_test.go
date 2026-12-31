@@ -89,3 +89,49 @@ func TestConversationReviewUpgrade(t *testing.T) {
 		t.Fatal("upgrade revived a previously consumed instruction")
 	}
 }
+
+func TestPrivateInstructionSupersedesDraftReview(t *testing.T) {
+	y := newYard(t)
+	y.policy = nil
+	y.agree()
+	m := y.publicationProposal()
+	m.Decision, m.Publication, m.Audience = agreeDecision, acceptanceOnly, ""
+	m.OwnerInstruction = "Agree without starting."
+	y.ownerDecision(m)
+	if _, err := y.recordDecision(m); err != nil {
+		t.Fatal(err)
+	}
+	m.Decision, m.OperationId, m.ExpectedGeneration = draftDecision, "review", 1
+	m.OwnerInstruction = "Review the list."
+	m.Review = &v1.DesignReviewRequest{OwnerWords: []string{"the list"}}
+	y.ownerDecision(m)
+	if _, err := y.recordDecision(m); err != nil {
+		t.Fatal(err)
+	}
+	const newer = "Start the revised list."
+	y.edit(m.DesignId, func(s *state) {
+		for _, id := range s.deliberation().Assignments {
+			s.invocation(id).State = ended
+		}
+		control := &v1.ControlRequest{OperationId: "new", Action: &v1.ControlRequest_Message{Message: newer}}
+		if err := y.Controller.control(t.Context(), s, control, new(v1.ControlResponse)); err != nil {
+			t.Fatal(err)
+		}
+		y.history(s, owner, control.OperationId, ownerMessageCause, newer, subject(designKind, s.id))
+	})
+	synthesis := &v1.DesignSubmission{
+		DesignId: m.DesignId, OperationId: "revision", ExpectedDraft: m.OperationId, ExpectedGeneration: 1,
+		Decision: draftDecision, OwnerInstruction: m.OwnerInstruction,
+		Synthesis: &v1.DesignSynthesis{Summary: "Ready to start."},
+	}
+	if _, err := y.recordDecision(synthesis); err == nil {
+		t.Error("synthesis used the superseded conversation prompt")
+	}
+	start := &v1.DesignSubmission{
+		DesignId: m.DesignId, OperationId: "start", ExpectedDraft: y.state(m.DesignId).Draft.OperationId,
+		ExpectedGeneration: 1, Decision: startDecision, OwnerInstruction: newer,
+	}
+	if _, err := y.recordDecision(start); err != nil {
+		t.Fatal(err)
+	}
+}
