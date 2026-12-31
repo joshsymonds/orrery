@@ -4,7 +4,7 @@ import { create } from "@bufbuild/protobuf";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { installTestDom, removeTestDom } from "../testdom";
-import { turn } from "../testwait";
+import { turn, until } from "../testwait";
 import { mockTimers } from "../testclock";
 import { HostStatusResponseSchema } from "../gen/vada/v1/vada_pb";
 import { startedSession } from "../started";
@@ -37,7 +37,7 @@ function home(t: TestContext) {
   });
   const draw = async () => {
     await act(async () => {
-      render(renderClient({...app,host,answered:true,onViewing:v => views.push(v.value)}, {bridge}),root);
+      render(renderClient({...app,host,answered:true,onViewing:v => views.push(v)}, {bridge}),root);
       await turn();
     });
     await act(turn);
@@ -66,7 +66,7 @@ test("Empty Electron home persists a private Field and opens the native reader b
   assert.deepEqual(strip(win()),[]);
   const initial = win().selected;
   assert.match(root.querySelector(".dt-bar [role=tab]")!.textContent!,/Field.*code/);
-  assert.deepEqual(views.at(-1),undefined);
+  assert.deepEqual(views.at(-1),{case:undefined});
   await click(".fp-chats");
   assert.match(visible(".fp-panel")!.textContent!,/Older chat/);
   assert.doesNotMatch(visible(".fp-panel")!.textContent!,/Hidden/);
@@ -76,9 +76,10 @@ test("Empty Electron home persists a private Field and opens the native reader b
   assert.ok(visible(".reader"));
   assert.deepEqual(win().tabs.map(tab => tab.panes[0].target),[{kind:"inbox"},rowTarget(app.rows[0])]);
   assert.equal(win().tabs[1].accent,assignmentOrder[0]);
+  assert.deepEqual(views.at(-1),{case:"viewingSession",value:"Older chat"});
   await click("[data-home] [role=tab]");
   assert.equal(win().selected,initial);
-  assert.equal(views.at(-1),undefined);
+  assert.deepEqual(views.at(-1),{case:undefined});
   await click('[aria-label="New tab"]');
   assert.ok(visible(".fp-board"));
   assert.equal(discovery,1);
@@ -239,10 +240,8 @@ for (const replyFirst of [true,false]) for (const commit of [true,false]) {
       return invoke(cmd);
     };
     render(renderWorkspace(app,{bridge,content:()=> <span/>}),root);
-    await turn();
-    await turn();
-    await turn();
-    await turn();
+    await until(t.signal,()=>ackRevision !== undefined && state.windows[0].tabs.length > 0 &&
+      !!root.querySelector("[role=tab]"),"transfer decision and visible destination",{step:turn});
     assert.equal(ackRevision,revision);
     if (commit) assert.ok(!root.querySelector("[role=alert]"));
     assert.deepEqual(state.windows[0].tabs.map(t => t.panes[0].target),[commit ? tab.panes[0].target : {kind:"inbox"}]);
@@ -283,19 +282,23 @@ test("Two Fields share discovery and home reads, and only the opened distant cha
       input.value = "Quiet 99";
       input.dispatchEvent(new Event("input",{bubbles:true}));
     });
-    return visible(".fp-panel .fp-row")!.textContent!;
+    const results = visible(".fp-panel")!.querySelectorAll(".fp-row");
+    assert.equal(results.length,1);
+    assert.match(results[0].textContent!,/Quiet 99/);
+    return results[0].textContent!;
   };
   assert.match(await find(),/Unread/);
   await dwell();
   assert.deepEqual(seen,[]);
-  assert.equal(views.at(-1),undefined);
+  assert.deepEqual(views.at(-1),{case:undefined});
   await click(active+".fp-panel .fp-row");
   await click(active+".fp-node[data-highlight=true]");
   await dwell();
   assert.deepEqual(seen,["Quiet 99"]);
+  assert.deepEqual(views.at(-1),{case:"viewingSession",value:"Quiet 99"});
   await click("[data-home] [role=tab]");
   assert.doesNotMatch(await find(),/Unread/);
-  app.rows = [{...app.rows[0],changed:12},...app.rows.slice(1)];
+  app.rows = app.rows.map(r=>r.id==="Quiet 99" ? {...r,changed:12} : r);
   await draw();
   assert.match(visible(".fp-panel .fp-row")!.textContent!,/Unread/);
   await dwell();
@@ -384,4 +387,44 @@ test("A remapped checkout cannot reopen the old Shipper from the selected Field"
   await click("[data-role=shipper]");
   assert.equal(win().tabs.length,1);
   assert.match(visible(".dt-field-note")!.textContent!,/changed/);
+});
+
+test("An unbound shell is not an actionable live conversation",async t => {
+  const {app,row,draw,visible} = home(t);
+  app.rows=[{...row("shell"),kind:"pane",archiveId:"",archiveKind:"none",unbound:true,state:""}];
+  await draw();
+  assert.ok(visible(".fp-board"));
+  assert.ok(!visible(".fp-node"));
+});
+
+test("An absent confirmed conversation replays its square before its list row arrives",async t => {
+  const {app,draw,host,row,click} = home(t);
+  const key = "vada.field.home."+JSON.stringify([JSON.stringify(["owner","fixture"]),"absent"]);
+  const saved = {host:"local",dir:"/a/code",repositoryId:"a",square:{x:60,y:30}};
+  window.localStorage.setItem(key,JSON.stringify(saved));
+  const attempted:string[] = [];
+  Object.defineProperty(window,"indexedDB",{configurable:true,value:{open:(name:string)=>{
+    attempted.push(name);
+    throw new Error("test storage offline");
+  }}});
+  app.clients.host.status = async () => create(HostStatusResponseSchema,{ownerScope:host.ownerScope,
+    hosts:[{name:"local",reachable:true,checkouts:[{dir:"/a/code",repositoryId:"a"}]}]});
+  app.rows=[row("other")];
+  await draw();
+  await click('[aria-label="New tab"]');
+  assert.match(document.querySelector(".dt-view:not([hidden]) .dt-field-note")?.textContent ?? "",/save the square/i);
+  assert.deepEqual(JSON.parse(window.localStorage.getItem(key)!),saved);
+  assert.ok(attempted.includes("vada.field"));
+});
+
+test("A clock redraw with the same inventory does not rebuild Field previews",async t => {
+  const {app,row,draw} = home(t);
+  let reads = 0;
+  app.rows = [ {...row("first"), get summary() { reads++; return "preview"; }} ];
+  await draw();
+  const before = reads;
+  assert.ok(before>0);
+  app.now++;
+  await draw();
+  assert.equal(reads,before);
 });
