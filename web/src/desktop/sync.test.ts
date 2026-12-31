@@ -96,3 +96,49 @@ test("Phone ordering and label edits keep the native Field and its private home 
   assert.deepEqual(strip(win).map(t => t.id),[reader.id,field.id]);
   assert.ok(validWorkspace(state,state));
 });
+
+test("An unnamed landing Field stays shared after unpin until closed", async t => {
+  const dom = installTestDom();
+  const {state, bridge} = fixture();
+  const win = state.windows[0];
+  const [home] = win.tabs;
+  win.tabs = [home];
+  home.copy = "home:"+home.id;
+  home.panes[0].target = {kind:"inbox"};
+  const controls = connectTabs(bridge, () => {}, message => assert.fail(message), () => {});
+  const stop = controls.start();
+  await controls.flush();
+  const requests: TabsSyncRequest[] = [];
+  let remote: SharedTab[] = [];
+  const client = createClient(Tabs, createRouterTransport(router => {
+    router.service(Tabs, {sync(request) {
+      requests.push(request);
+      if (request.after.length) remote = request.after;
+      else if (request.before.length) remote = remote.filter(tab => tab.pinned);
+      return {tabs:remote};
+    }});
+  }));
+  let active = syncTabs(client, win.id, controls, () => state);
+  t.after(() => {
+    active.stop();
+    stop();
+    removeTestDom(dom);
+  });
+  await active.changed();
+  assert.deepEqual(requests[0].after,[]);
+  await controls.edit(w => { w.pins = [home.id]; });
+  await active.changed();
+  assert.equal(remote[0].pinned,true);
+  active.stop();
+
+  await controls.edit(w => { w.pins = []; });
+  active = syncTabs(client, win.id, controls, () => state);
+  await active.changed();
+  assert.equal(requests[2].before[0].id,home.id);
+  assert.deepEqual(requests[2].after.map(tab => [tab.id,tab.pinned]),[[home.id,false]]);
+  assert.deepEqual(state.windows[0].pins,[]);
+  await controls.edit(w => closeTab(w,home.id));
+  await active.changed();
+  assert.equal(requests[3].before[0].id,home.id);
+  assert.deepEqual(remote,[]);
+});

@@ -8,10 +8,11 @@ import { closeTab, newTab, type Controls } from "./tabs";
 
 // Only the shared projection goes over Connect. The host remains authoritative
 // for pane identities, drafts, reading positions, focus and closed history.
-export function strip(win: WindowState): SharedTab[] {
-  // The initial landing surface is private. Its native copy identity stays
-  // local even when the phone changes the surrounding strip.
-  return win.tabs.filter(t => !t.copy.startsWith("home:") || !!t.label || win.pins.includes(t.id))
+export function strip(win: WindowState, published: SharedTab[] = []): SharedTab[] {
+  // A landing Field starts private. Once shared, clearing its label or pin
+  // edits the same tab. Only closing it should remove its ID.
+  return win.tabs.filter(t => !t.copy.startsWith("home:") || !!t.label || win.pins.includes(t.id) ||
+    published.some(tab => tab.id === t.id))
     .sort((a,b) => Number(win.pins.includes(b.id)) - Number(win.pins.includes(a.id)))
     .map(tab => create(SharedTabSchema, {
       id: tab.id, window: win.id, pinned: win.pins.includes(tab.id),
@@ -34,9 +35,9 @@ function encode(tabs: SharedTab[]) {
   return JSON.stringify(toJson(TabsSyncResponseSchema, create(TabsSyncResponseSchema,{tabs})));
 }
 
-export function applyStrip(win: WindowState, remote: SharedTab[]) {
+export function applyStrip(win: WindowState, remote: SharedTab[], sent = strip(win)) {
   const ids = new Set(remote.map(t => t.id));
-  for (const tab of strip(win)) if (!ids.has(tab.id)) closeTab(win, tab.id);
+  for (const tab of sent) if (!ids.has(tab.id)) closeTab(win, tab.id);
   const local = win.tabs.map((tab,index) => ({tab,index})).filter(({tab}) => !ids.has(tab.id));
   const restored = remote.map(item => {
     const existing = [...win.tabs, ...win.recent].find(t => t.id === item.id);
@@ -85,7 +86,7 @@ export function syncTabs(client: Client<typeof Tabs>, id: string, controls: Cont
     if (!state || !own) return;
     const moved = new Set(state.windows.filter(w => w.id !== id).flatMap(w => w.tabs.map(t => t.id)));
     const before = previous?.filter(t => !moved.has(t.id)) ?? [];
-    const after = strip(own);
+    const after = strip(own, before);
     const sent = encode(after);
     running = true;
     try {
@@ -99,11 +100,11 @@ export function syncTabs(client: Client<typeof Tabs>, id: string, controls: Cont
       await controls.edit((win, current) => {
         // A later gesture must win over an in-flight read, including on a
         // host revision conflict. Never hold the host queue during the RPC.
-        if (stopped || encode(strip(win)) !== sent || current.windows.length !== state.windows.length) return;
-        applyStrip(win, received);
+        if (stopped || encode(strip(win, after)) !== sent || current.windows.length !== state.windows.length) return;
+        applyStrip(win, received, after);
       });
       const applied = latest()?.windows.find(w => w.id === id);
-      if (applied && encode(strip(applied)) === encode(received.map(t => ({...t, window:id})))) {
+      if (applied && encode(strip(applied, received)) === encode(received.map(t => ({...t, window:id})))) {
         if (encode(previous ?? []) !== encode(received)) checkpoint(received);
       }
     } catch { /* Keep working locally while offline. Retry on the next tick or edit. */ }
