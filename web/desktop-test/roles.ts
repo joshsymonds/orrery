@@ -351,6 +351,10 @@ export async function fieldRoles(page: Page, api: SyntheticService) {
   await project.waitFor();
   await api.discovery(owner,[{dir:a.project,repositoryId:"two"},mapping[1]]);
   await api.seed([fleet,{...a,project:"/retired/legacy"},b]);
+  // No reload or selection change between remapping and this gesture.
+  await action("Shipper").click();
+  await view.getByText(/checkout changed/i).first().waitFor();
+  assert.equal(await selected.getAttribute("data-tab"),home);
   await reload();
   await tab(alpha).click();
   await reply("No configuration yet.").waitFor();

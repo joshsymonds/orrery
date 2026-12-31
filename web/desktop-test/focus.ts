@@ -180,7 +180,7 @@ async function delayed(page: Page, capture: Capture, mode: string) {
 
 export const focus: Scenario = {
   assertions: ["browser delayed loading", "installed delayed loading", ...["browser", "installed"].flatMap(mode => checks.map(c => mode + " " + c)),
-    "Field home", "status alignment", "single pane layout", "Field retained", "retained tab", "tab shortcuts", "mixed shortcuts", "split reselected", "paired left", "paired right", "native window", "window interrupt"],
+    "Field home", "status alignment", "single pane layout", "Field retained", "retained tab", "tab shortcuts", "mixed shortcuts", "Find to composer", "Find to interrupt", "split reselected", "paired left", "paired right", "native window", "window interrupt"],
   async run(capture) {
     const { service, installed } = capture;
     const seed = (moved = false) => service.seed(rowsFrom([], [], [first, second].map(id =>
@@ -266,6 +266,19 @@ export const focus: Scenario = {
         }
       }
     }
+    // Leave the outgoing Field's search editor focused. The selected
+    // reader must receive the very first keystroke without a focus click.
+    await all.nth(0).click();
+    await page.getByRole("button",{name:"Find",exact:true}).click();
+    const find = page.getByLabel("Find conversation",{exact:true}).and(page.locator("input:visible"));
+    await find.fill("focus");
+    input("+Control_L","+Tab","-Tab","-Control_L");
+    await all.nth(1).and(selected).waitFor();
+    await typeImmediately(page,capture,"Find to composer");
+    await escape(page,capture,"Find to interrupt",first);
+    await page.locator(composer).fill("");
+    await all.nth(3).click();
+    await page.locator(focused).waitFor();
     const accepted = page.waitForResponse("**/vada.v1.Inbox/Send");
     await page.keyboard.press("Enter");
     if (!(await accepted).ok()) throw Error("Shortcut send failed");

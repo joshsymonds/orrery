@@ -281,7 +281,9 @@ async function compare(c: Capture, win: InstalledWindow, move: Move) {
   frost(true);
   const reader = await capture("reader-before", 2);
   await field(page).click();
-  if (await page.locator(".list:visible").count()) await button(page, "Open Field").click();
+  await field(page).and(page.getByRole("tab",{selected:true})).waitFor();
+  await button(page,"Open Field").or(marker(page)).first().waitFor();
+  if (await button(page,"Open Field").isVisible()) await button(page,"Open Field").click();
   await marker(page).waitFor();
   await checkBackground(page, "rgb(88, 48, 68)", 0.5);
   const glass = await capture("field-frost", 2);
