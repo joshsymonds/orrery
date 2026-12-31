@@ -114,20 +114,52 @@ export function DesktopWorkspace({app,session}: {app: AppInputs; session: Sessio
   return <WorkspaceWindow key={scope} source={app} session={session} scope={scope} />;
 }
 
+// Bare panes have no guarded server write. Keep one verified read per
+// address in this Electron profile, including the occupant and activity.
+const liveSeenPrefix = "vada.desktop.liveSeen.";
+function liveRead(scope: string, service: string, row: Row) {
+  if (!scope || row.kind !== "pane" || row.archiveId || !row.liveIdentity) return;
+  return {
+    key: liveSeenPrefix + JSON.stringify([service,scope,row.host,row.id]),
+    value: JSON.stringify([row.liveIdentity,row.changed]),
+  };
+}
+
 function WorkspaceWindow({source,session,scope}: {source:AppInputs; session:Session; scope:string}) {
   const started = useStartedSessions(source.rows);
-  // Share successful dwell writes with the Field and other retained panes.
-  // A newly listed service reply can have the same timestamp as its predecessor.
+  const service = session.bridge.scope.service;
   const [seen,setSeen] = useState(() => new Map<string,Row>());
-  const rows = useMemo(() => !seen.size ? started.rows : started.rows.map(row => {
-    const previous = seen.get(row.key);
-    return row.unseen && previous && previous.changed === row.changed && previous.archiveId === row.archiveId &&
+  useLayoutEffect(() => {
+    const sync = (event: StorageEvent) => {
+      if (event.key === null || event.key.startsWith(liveSeenPrefix)) setSeen(previous => new Map(previous));
+    };
+    window.addEventListener("storage",sync);
+    return () => window.removeEventListener("storage",sync);
+  },[]);
+  const rows = useMemo(() => started.rows.map(row => {
+    if (!row.unseen) return row;
+    const read = liveRead(scope,service,row);
+    if (read) {
+      try {
+        if (window.localStorage.getItem(read.key) === read.value) return {...row,unseen:false};
+      } catch { /* Keep this window's dwell result when storage is disabled. */ }
+    }
+    // A newly listed service reply can have the same timestamp as its predecessor.
+    const previous = seen.get(read?.key ?? row.key);
+    return previous && previous.changed === row.changed && previous.archiveId === row.archiveId &&
       previous.liveIdentity === row.liveIdentity && (!row.serviceRole || previous === row)
       ? {...row,unseen:false} : row;
-  }),[started.rows,seen]);
+  }),[started.rows,seen,scope,service]);
   const app = {...source, rows, onSessionStarted: started.add, onSeen(row:Row) {
     source.onSeen?.(row);
-    setSeen(previous => new Map(previous).set(row.key,row));
+    const read = liveRead(scope,service,row);
+    if (read) {
+      try {
+        window.localStorage.setItem(read.key,read.value);
+        session.bridge.flushStorage?.();
+      } catch { /* The in-memory result still applies in this window. */ }
+    }
+    setSeen(previous => new Map(previous).set(read?.key ?? row.key,row));
   }};
   // The mounted composer and reader already show their own edits. Keep every
   // saved draft and scroll position for restore, without rendering all retained

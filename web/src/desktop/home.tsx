@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Field, placeSession, type FieldLayouts, type Square } from "../field";
 import { checkout, fieldInventory, type Home, type Project } from "../fieldprojects";
+import type { Row } from "../rows";
 import { liveHosts } from "../hostreach";
 import type { HostStatusResponse } from "../gen/vada/v1/vada_pb";
 import type { AppInputs, ViewContext } from "./context";
@@ -170,6 +171,10 @@ export function useFields(app: AppInputs, scope: string, controls: Controls, wor
     }
   });
   for (const id of locations.keys()) if (!selected.has(id)) locations.delete(id);
+  // A poll or a tab change can overtake a pending checkout lookup.
+  const activePane = win?.tabs.find(t => t.id === win.selected)?.selectedPane;
+  const latest = useRef({rows:app.rows,selected,activePane});
+  latest.current = {rows:app.rows,selected,activePane};
   function render(view:ViewContext,browse:()=>void,layouts:FieldLayouts) {
     const pane = view.pane.id;
     const current = selected.get(pane)!;
@@ -190,25 +195,38 @@ export function useFields(app: AppInputs, scope: string, controls: Controls, wor
     const index = project.targets.findIndex(t => t.host === target?.host && t.dir === target.dir);
     const open = async (role:"shipper"|"scheduler") => {
       if (role === "shipper" && changed) return reselect();
-      const rows = app.rows.filter(row => row.serviceRole === role && !row.archived &&
-        (role === "scheduler" || (!!project.repositoryId && row.repositoryId === project.repositoryId)));
-      const name = role === "shipper" ? "Shipper" : "Scheduler";
-      if (!rows.length) return notify("No "+name+" is listed for this "+(role === "shipper" ? "repository." : "fleet."));
-      if (rows.length !== 1) return notify("Multiple "+name+" conversations are listed. Refresh to check the binding.");
+      const service = () => {
+        const rows = latest.current.rows.filter(row => row.serviceRole === role && !row.archived &&
+          (role === "scheduler" || (!!project.repositoryId && row.repositoryId === project.repositoryId)));
+        const name = role === "shipper" ? "Shipper" : "Scheduler";
+        if (!rows.length) notify("No "+name+" is listed for this "+(role === "shipper" ? "repository." : "fleet."));
+        else if (rows.length !== 1) notify("Multiple "+name+" conversations are listed. Refresh to check the binding.");
+        else return rows[0];
+      };
+      let row = service();
+      if (!row) return;
       const mapped = target && targets.some(t => t.host === target.host && t.dir === target.dir);
       // A saved path may have moved while the Field was closed. Only a
       // current listing at that path can stand in for absent inventory.
-      const listed = target && rows[0].host === target.host && rows[0].project === target.dir;
-      const requiresBinding = mapped || !listed;
+      const listed = (entry:Row) => target && entry.host === target.host && entry.project === target.dir;
+      const requiresBinding = mapped || !listed(row);
       if (role === "shipper" && target && (requiresBinding || (location?.restored && !status))) {
         const fresh = await lookup();
-        if (!fresh || location !== locations.get(pane)) return;
+        if (!fresh || location !== locations.get(pane) || latest.current.activePane !== pane) return;
+        const choice = latest.current.selected.get(pane);
+        if (choice?.project.id !== project.id || choice.target?.host !== target.host ||
+            choice.target.dir !== target.dir) return reselect();
+        const original = row.archiveId;
+        row = service();
+        if (!row) return;
+        if (row.archiveId !== original) return reselect();
         const bindings = fresh.hosts.filter(h => h.name === target.host)
           .flatMap(h => h.checkouts.filter(c => c.dir === target.dir));
-        if ((requiresBinding && !bindings.length) || bindings.some(c => c.repositoryId !== project.repositoryId)) return reselect();
+        if ((!bindings.length && (requiresBinding || !listed(row))) ||
+            bindings.some(c => c.repositoryId !== project.repositoryId)) return reselect();
       }
       notify("");
-      view.openConversation!(rows[0]);
+      view.openConversation!(row);
     };
     return <div class="dt-field">
       <div class="dt-tools" inert={!!overlay || !!pick}>

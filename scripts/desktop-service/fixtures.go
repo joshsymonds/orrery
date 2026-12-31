@@ -235,6 +235,8 @@ func (r row) pane() *v1.Pane {
 		Host:          r.Host,
 		VadaId:        r.ArchiveID,
 		ClaudeSession: r.ID,
+		Changed:       r.Changed,
+		Seen:          r.Seen,
 	}
 }
 func (f *fixture) archive(msg *v1.ArchiveRequest) error {

@@ -20,7 +20,7 @@ function synthetic(id: string): Row {
     changed:1,seen:0,unseen:true,archived:false,putOff:false};
 }
 const assertions = ["new window","last close","explicit Field","today","new","pin","many","reading positions","windows","focus","native titles",
-  "closed","draft recovered","server session alive"] as const;
+  "closed","draft recovered","live read across windows and reload","server session alive"] as const;
 
 export const tabs: Scenario = {
   assertions,
@@ -185,7 +185,27 @@ export const tabs: Scenario = {
     await button("Undo close").click();
     await active(copy).waitFor();
     capture.assert("draft recovered",await draft.inputValue() === "Synthetic unsent note");
+
+    const live: Row = {...synthetic("%3"),kind:"pane",key:"pane:local:%3",archiveId:"",archiveKind:"none",
+      host:"local",project:"/work/atlas",repositoryId:"atlas",label:"Live pane",state:"waiting",changed:10};
+    await service.seed([...rows,live]);
+    await service.stream(live.id,"Live reply");
+    const marker = (p: Page) => p.locator('.fp-node[data-title="Live pane"]:visible');
+    await other.activate();
+    await chooseProject(other.page,"atlas");
+    await marker(other.page).filter({hasText:"Unread"}).waitFor();
+    await win.activate();
+    await button("New tab").click();
+    await chooseProject(page,"atlas");
+    await marker(page).filter({hasText:"Unread"}).click();
+    await page.locator(".reader:visible").getByText("Live reply",{exact:true}).click();
+    const read = marker(other.page).filter({hasNotText:"Unread"});
+    await read.waitFor();
+    await other.page.reload();
+    await read.waitFor();
+    capture.assert("live read across windows and reload",(await service.calls("Panes.MarkSeen")).length === 0);
     for (const current of await installed.windows()) await current.close();
+    await service.seed(rows);
     await service.stream("alpha","Still running after close");
     const browser = await capture.browser(service.origin);
     await browser.locator('[data-key="session:alpha"]').click();

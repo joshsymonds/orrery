@@ -179,7 +179,6 @@ test("A verified bare read reaches another open Field and survives reload in jus
   const host = create(HostStatusResponseSchema, { ownerScope:"owner", host:"box",
     hosts:[{name:"box",reachable:true}] });
   app.rows = [{...row,changed:10}];
-  app.clients.host.status = async () => host;
   peer = document.body.appendChild(document.createElement("div"));
   const mount = async (node: HTMLElement, scope = {}, ownerScope = host.ownerScope) => {
     const {bridge,state} = fixture({window:node === peer ? "right" : "left",
