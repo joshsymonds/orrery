@@ -445,7 +445,8 @@ export function Dock(props: {
         const version = revision.current;
         const saved = draft.current;
         const text = say.digest ? saved : say.text;
-        if (say.digest && ((observed.current !== undefined && observed.current !== reference) ||
+        // Legacy linked panes stored "" for the absence of a prompt.
+        if (say.digest && ((observed.current !== undefined && observed.current !== (reference ?? "")) ||
             (await draftDigest(text)) !== say.digest)) {
           session.says.forget(say.id);
           continue;

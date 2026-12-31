@@ -8,12 +8,15 @@ function parse(text: string) {
 export function legacyOwners(profile: string) {
   const owners = new Set<string>();
   const scopes = new Map<string,string | null>();
-  const record = (tab: unknown, scope: unknown) => {
+  // The old strip listed every native reader, even under another account.
+  // Use it only where no scoped journal identifies the tab.
+  const strips = new Map<string,string | null>();
+  const record = (index: Map<string,string | null>, tab: unknown, scope: unknown) => {
     if (typeof tab !== "string" || typeof scope !== "string") return;
     const value = parse(scope);
     if (!Array.isArray(value) || value[1] !== profile) return;
     owners.add(scope);
-    scopes.set(tab,!scopes.has(tab) || scopes.get(tab) === scope ? scope : null);
+    index.set(tab,!index.has(tab) || index.get(tab) === scope ? scope : null);
   };
   const read = "vada.field.read.";
   const strip = "vada.field.tabs.";
@@ -21,7 +24,7 @@ export function legacyOwners(profile: string) {
     const parts = parse(key.slice(read.length).replace(/\.(anchor|copy)$/, ""));
     if (!Array.isArray(parts) || typeof parts[2] !== "string") return;
     const copy = parse(parts[2]);
-    record(Array.isArray(copy) ? copy[0] : parts[2],parts[0]);
+    record(scopes,Array.isArray(copy) ? copy[0] : parts[2],parts[0]);
   };
   try {
     const storage = window.localStorage;
@@ -36,13 +39,14 @@ export function legacyOwners(profile: string) {
         const local = parse(key.slice(strip.length))?.[0];
         const scope = typeof local === "string" && parse(local)?.[0];
         const order = parse(storage.getItem(key) ?? "")?.order;
-        if (Array.isArray(order)) for (const tab of order) record(tab,scope);
+        if (Array.isArray(order)) for (const tab of order) record(strips,tab,scope);
       }
     }
   } catch {
     // The absence of readable storage is not evidence of an unscoped tab.
     return () => false;
   }
+  for (const [tab,scope] of strips) if (!scopes.has(tab)) scopes.set(tab,scope);
   return (id:string, owner:string) => scopes.has(id) ? scopes.get(id) === owner :
     !owners.size || (owners.size === 1 && owners.has(owner));
 }

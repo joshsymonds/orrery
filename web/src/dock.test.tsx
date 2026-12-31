@@ -1881,3 +1881,29 @@ test("a recovered settled failure keeps one copy of the unchanged native draft",
     assert.ok(errorLine(container));
   });
 });
+
+for (const linked of [true, false]) test(linked
+  ? "a restored linked pane retries its journal ID with an empty observed prompt"
+  : "a restored Shipper draft cannot retry a stale prompt reference", async t => {
+  const { desktop, session } = recoveredDock();
+  if (linked) desktop.pane.target = { kind: "pane", host: "local", pane: "1", session: session.id };
+  setPaneDraft(desktop.pane, "same", linked ? "" : "new");
+  desktop.pane.draftPendingId = "old";
+  const digest = await draftDigest("same");
+  session.says.list = () => [{ id: "old", pane: desktop.pane.id, session: session.id, text: "", digest,
+    seq: "9", composed: "11", accepted: false, observedPromptId: linked ? "" : "previous" }];
+  const sent: string[] = [];
+  await withDock({
+    desktop, session, visiblePrompt: linked ? undefined : () => "new",
+    newPromptId: () => "fresh",
+    send: async (_, id) => {
+      sent.push(id);
+      return { id, queued: false };
+    },
+  }, async box => {
+    assert.equal(box.value, "same");
+    await press(box, "Enter");
+    await until(t.signal, () => !!sent.length || !box.value, "restored retry", { step: settle });
+    assert.deepEqual(sent, [linked ? "old" : "fresh"]);
+  });
+});

@@ -36,10 +36,12 @@ function setup(t: TestContext) {
   const key = (copy = tab.id, owner = scope, session = "s") => "vada.field.read."+JSON.stringify([owner,session,copy]);
   const errors: string[] = [];
   async function launch(owner = scope) {
-    const controls = connectTabs(bridge,() => {},message => errors.push(message),() => {},owner);
+    let visible!: typeof state;
+    const controls = connectTabs(bridge,next => { visible = next; },message => errors.push(message),() => {},owner);
     const stop = controls.start();
+    await controls.flush();
     function Reader() {
-      return <span>{useRecovery(owner,state,controls) === true ? "ready" : "waiting"}</span>;
+      return <span>{useRecovery(owner,visible,controls) === true ? "ready" : "waiting"}</span>;
     }
     await act(async () => {
       render(<Reader/>,root);
@@ -49,9 +51,34 @@ function setup(t: TestContext) {
     render(null,root);
     stop();
     assert.ok(validWorkspace(state,bridge.scope));
+    return visible.windows[0];
   }
   return {emit,event,state,commands,tab,storage,says,key,launch,bridge,errors};
 }
+
+test("a prior strip listing cannot claim another owner's untagged journal reader", async t => {
+  const {tab,storage,says,key,launch,bridge} = setup(t);
+  delete tab.owner;
+  const other = JSON.stringify(["other",bridge.scope.profile]);
+  const local = JSON.stringify([other,bridge.scope.window]);
+  storage.setItem(key(),JSON.stringify({draft:"same",observed:"",pending:"old"}));
+  storage.setItem(key()+".anchor",JSON.stringify(anchor));
+  says.save({id:"old",pane:key(),session:"s",text:"",digest:await draftDigest("same"),
+    seq:"9",composed:"11",accepted:false,observedPromptId:""});
+  storage.setItem("vada.field.tabs."+JSON.stringify([local,bridge.scope.window]),JSON.stringify({order:[tab.id]}));
+  assert.deepEqual((await launch(other)).tabs,[]);
+  assert.equal(says.read("old")?.pane,key());
+  const win = await launch();
+  assert.equal(win.selected,tab.id);
+  assert.equal(win.tabs[0].owner,scope);
+  const pane = win.tabs[0].panes[0];
+  assert.equal(pane.draft,"same");
+  assert.equal(pane.draftPendingId,"old");
+  assert.deepEqual(pane.anchor,anchor);
+  assert.equal(says.read("old")?.pane,pane.id);
+  assert.deepEqual((await launch(other)).tabs,[]);
+  assert.deepEqual((await launch()).tabs,win.tabs);
+});
 
 test("only the right owner imports Field reply, retry sequence and anchor once", async t => {
   const {state,commands,tab,storage,says,key,launch} = setup(t);
