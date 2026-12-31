@@ -365,3 +365,29 @@ func TestHostTakesThroughFleetService(t *testing.T) {
 		t.Fatalf("after the Result, unsettled = %d items, want none", len(items))
 	}
 }
+
+type liveRouter struct {
+	fleetRouter
+	reads chan *vadav1.LivePaneRead
+}
+
+func (r *liveRouter) SeenLivePane(_ context.Context, key notice.Key, session string, changed int64) {
+	r.reads <- &vadav1.LivePaneRead{Pane: key.Host + key.Pane, ClaudeSession: session, Changed: changed}
+}
+
+func TestFleetServiceLivePaneSeen(t *testing.T) {
+	t.Parallel()
+	router := &liveRouter{reads: make(chan *vadav1.LivePaneRead, 1)}
+	client := fleetClient(t, &Fleet{Router: router})
+	req := connect.NewRequest(
+		&fleetv1.ReportSeenRequest{Live: &vadav1.LivePaneRead{Pane: "%3", ClaudeSession: "first", Changed: 10}},
+	)
+	req.Header().Set(protocol.HeaderHost, "b")
+	reply, err := client.ReportSeen(t.Context(), req)
+	if err != nil || !reply.Msg.LiveAccepted || len(router.reports()) != 0 || len(router.reads) != 1 {
+		t.Fatalf("live report: %v, %v", reply, err)
+	}
+	if got := <-router.reads; got.Pane != "b%3" || got.ClaudeSession != "first" || got.Changed != 10 {
+		t.Fatalf("wrong live target %v", got)
+	}
+}

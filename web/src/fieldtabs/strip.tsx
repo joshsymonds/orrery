@@ -97,9 +97,6 @@ export function FieldStrip({tabs, project, onNew, display}: FieldStripProps) {
       {item?.kind === "reader" && <>
         <button type="button" role="menuitem" onClick={() => tabs.pin(item.id)}>{item.pinned ? "Unpin" : "Pin"} tab</button>
         {item.row && <button type="button" role="menuitem" onClick={() => tabs.open(item.row!,true,item.id)}>Duplicate tab</button>}
-        {tabs.destinations.map((id,i) => <button type="button" role="menuitem" key={id}
-          onClick={() => tabs.move?.(item.id,id)}>Move to other window {i+1}</button>)}
-        {tabs.move && <button type="button" role="menuitem" onClick={() => tabs.move?.(item.id)}>Move to new window</button>}
       </>}
       <button type="button" role="menuitem" disabled={!tabs.canReopen} onClick={tabs.reopen}>Reopen closed tab</button>
       <button type="button" role="menuitem" onClick={tabs.newInbox}>New Inbox tab</button>

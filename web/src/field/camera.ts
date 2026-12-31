@@ -16,7 +16,7 @@ interface Gesture {
   released: boolean;
 }
 
-export function useCamera(scope: string, project: string, picking: boolean) {
+export function useCamera(scope: string, project: string, picking: boolean, inert = false) {
   const viewport = useRef<HTMLDivElement>(null);
   const gesture = useRef<Gesture>();
   const layout = useRef<{ width: number; height: number }>();
@@ -49,7 +49,7 @@ export function useCamera(scope: string, project: string, picking: boolean) {
       window.removeEventListener("blur", reset);
       window.removeEventListener("resize", reset);
     };
-  }, [picking]);
+  }, [picking, inert]);
 
   function center(point: Square) {
     reset();

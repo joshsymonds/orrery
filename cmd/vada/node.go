@@ -32,6 +32,7 @@ import (
 	"github.com/joshsymonds/vada/internal/fleetagent"
 	fleetv1 "github.com/joshsymonds/vada/internal/gen/vada/fleet/v1"
 	"github.com/joshsymonds/vada/internal/gen/vada/fleet/v1/fleetv1connect"
+	vadav1 "github.com/joshsymonds/vada/internal/gen/vada/v1"
 	"github.com/joshsymonds/vada/internal/holder"
 	"github.com/joshsymonds/vada/internal/holderhost"
 	"github.com/joshsymonds/vada/internal/hostexec"
@@ -486,6 +487,7 @@ func nodePanes(
 	}
 	var seen func(pane string, at int64)
 	var reportSeen func(pane string, at int64, expected string) error
+	var liveSeen func(*vadav1.LivePaneRead) error
 	var reportRead func(pane string, at int64)
 	if local.fleet != nil {
 		seen = func(pane string, at int64) {
@@ -494,6 +496,18 @@ func nodePanes(
 		}
 		reportSeen = func(pane string, at int64, expected string) error {
 			go local.reportSeen(ctx, pane, at, expected)
+			return nil
+		}
+		liveSeen = func(read *vadav1.LivePaneRead) error {
+			callCtx, cancel := context.WithTimeout(ctx, reportTimeout)
+			defer cancel()
+			reply, err := local.fleet.ReportSeen(callCtx, connect.NewRequest(&fleetv1.ReportSeenRequest{Live: read}))
+			if err != nil {
+				return fmt.Errorf("report live read: %w", err)
+			}
+			if !reply.Msg.LiveAccepted {
+				return errors.New("controller did not confirm live read")
+			}
 			return nil
 		}
 		reportRead = func(pane string, at int64) {
@@ -511,6 +525,7 @@ func nodePanes(
 		Seen:          seen,
 		Sends:         nodeSends(local.fleet),
 		ReportSeen:    reportSeen,
+		LiveSeen:      liveSeen,
 		ReportRead:    reportRead,
 		Now:           cfg.seams.now,
 		Logger:        logger,

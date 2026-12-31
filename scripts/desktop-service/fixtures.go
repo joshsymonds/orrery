@@ -43,6 +43,7 @@ type row struct {
 	Archived        bool                      `json:"archived"`
 }
 type command struct {
+	discovery
 	Op      string                 `json:"op"`
 	Method  string                 `json:"method"`
 	Key     string                 `json:"key"`
@@ -51,7 +52,13 @@ type command struct {
 	Rows    []row                  `json:"rows"`
 	Items   []*v1.ConversationItem `json:"items"`
 }
+type snapshot struct {
+	discovery
+	rows []row
+}
+
 type fixture struct {
+	discovery
 	delivered map[string]bool
 	sync.Mutex
 	db       *store.Store
@@ -68,14 +75,15 @@ type fixture struct {
 
 func newFixture(db *store.Store) *fixture {
 	return &fixture{
-		db:       db,
-		denied:   map[string]bool{},
-		calls:    map[string][]any{},
-		holds:    map[string]chan struct{}{},
-		pending:  map[string]chan struct{}{},
-		failures: map[string]string{},
-		messages: map[string][]*v1.ConversationItem{},
-		changed:  make(chan struct{}),
+		discovery: defaultDiscovery(),
+		db:        db,
+		denied:    map[string]bool{},
+		calls:     map[string][]any{},
+		holds:     map[string]chan struct{}{},
+		pending:   map[string]chan struct{}{},
+		failures:  map[string]string{},
+		messages:  map[string][]*v1.ConversationItem{},
+		changed:   make(chan struct{}),
 	}
 }
 func (f *fixture) Device(ctx context.Context, id string) (store.Device, error) {
@@ -96,7 +104,15 @@ func (f *fixture) control(cmd command) (any, bool) {
 	f.Lock()
 	defer f.Unlock()
 	switch cmd.Op {
+	case "discovery":
+		f.discovery = cmd.discovery
 	case "seed":
+		// Bind at seed time. Remapping a checkout must not move an existing session.
+		for i, r := range cmd.Rows {
+			if r.Host == localHost && r.RepositoryID == "" {
+				cmd.Rows[i].RepositoryID = f.repository(r.Project)
+			}
+		}
 		f.rows = cmd.Rows
 		f.notify()
 	case "authorize":
@@ -170,10 +186,10 @@ func (f *fixture) failure(name string) error {
 }
 
 // Snapshot before waiting. Releasing a second call first delivers a genuinely stale first list.
-func (f *fixture) begin(ctx context.Context, name string, request any) ([]row, error) {
+func (f *fixture) begin(ctx context.Context, name string, request any) (snapshot, error) {
 	f.Lock()
 	f.calls[name] = append(f.calls[name], request)
-	rows := append([]row(nil), f.rows...)
+	state := snapshot{discovery: f.discovery, rows: append([]row(nil), f.rows...)}
 	ch := f.holds[name]
 	delete(f.holds, name)
 	err := f.failure(name)
@@ -182,10 +198,10 @@ func (f *fixture) begin(ctx context.Context, name string, request any) ([]row, e
 		select {
 		case <-ch:
 		case <-ctx.Done():
-			return nil, fmt.Errorf("held: %w", ctx.Err())
+			return snapshot{}, fmt.Errorf("held: %w", ctx.Err())
 		}
 	}
-	return rows, err
+	return state, err
 }
 func (r row) session() *v1.HeadlessSession {
 	return &v1.HeadlessSession{
@@ -212,12 +228,15 @@ func (r row) pane() *v1.Pane {
 	return &v1.Pane{
 		Id:            r.ID,
 		Cwd:           r.Project,
+		RepositoryId:  r.RepositoryID,
 		Label:         r.Label,
 		State:         r.State,
 		Summary:       r.Summary,
 		Host:          r.Host,
 		VadaId:        r.ArchiveID,
 		ClaudeSession: r.ID,
+		Changed:       r.Changed,
+		Seen:          r.Seen,
 	}
 }
 func (f *fixture) archive(msg *v1.ArchiveRequest) error {
@@ -252,25 +271,32 @@ func (f *fixture) update(id, title, state string) error {
 
 func (f *fixture) WrapUnary(next connect.UnaryFunc) connect.UnaryFunc {
 	return func(ctx context.Context, req connect.AnyRequest) (connect.AnyResponse, error) {
-		rows, err := f.begin(ctx, method(req.Spec().Procedure), req.Any())
+		state, err := f.begin(ctx, method(req.Spec().Procedure), req.Any())
 		if err != nil {
 			return nil, err
 		}
-		return f.reply(rows, next)(ctx, req)
+		switch msg := req.Any().(type) {
+		case *v1.MarkSeenRequest:
+			if msg.Live != nil && msg.Pane == "" {
+				// Keep the listing stale to exercise cross-window sync and reload.
+				return connect.NewResponse(&v1.MarkSeenResponse{}), nil
+			}
+		case *v1.HostStatusRequest:
+			return connect.NewResponse(state.status(msg)), nil
+		case *v1.ResolveProjectRequest:
+			if msg.Host == localHost {
+				return connect.NewResponse(&v1.ResolveProjectResponse{
+					Dir: msg.Dir, RepositoryId: state.repository(msg.Dir),
+				}), nil
+			}
+		}
+		return f.reply(state.rows, next)(ctx, req)
 	}
 }
 
 func (f *fixture) reply(rows []row, next connect.UnaryFunc) connect.UnaryFunc {
 	return func(ctx context.Context, req connect.AnyRequest) (connect.AnyResponse, error) {
 		switch msg := req.Any().(type) {
-		case *v1.HostStatusRequest:
-			cpu, ram := 24.0, 29.0
-			stats := []*v1.HostStat{
-				{Label: "CPU", Value: "24%", Percent: &cpu, Level: "ok"},
-				{Label: "RAM", Value: "18.6 GB", Percent: &ram, Level: "ok"},
-			}
-			return connect.NewResponse(&v1.HostStatusResponse{Host: captureHost, Stats: stats,
-				Hosts: []*v1.HostEntry{{Name: captureHost, Reachable: true, Stats: stats}}}), nil
 		case *v1.DevicesRegisterRequest:
 			f.Lock()
 			defer f.Unlock()

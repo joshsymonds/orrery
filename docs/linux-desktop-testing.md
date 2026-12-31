@@ -9,7 +9,8 @@ scripts/in-devenv -c 'scripts/test-linux-desktop harness'
 Use a Linux worker with the repository development shell, Git objects for
 the reference studies, the project's web dependencies (including
 `playwright-core`), Chromium, Python 3, D-Bus and Nix with flakes enabled.
-The Gnomon x86_64 Nix store must contain xvfb-run, X11 libraries including
+The worker’s x86_64 Nix store must contain xvfb-run with `-d` for independent
+displays, X11 libraries including
 XTest, Mesa 26.1 EGL with software rendering and a matching niri build.
 The runner checks the executable SHA-256 and version against
 `nix/desktop-test.nix` for revision
@@ -27,12 +28,55 @@ PASS lines, the compositor revision and a sanitized report summary.
 
 ## Installed scenarios
 
-Replace `harness` with `package`, `tabs`, `labels`, `restore`, `panes`, `focus`
-or `combined`. Run each mode separately on the integrated revision. These
+Replace `harness` with `package`, `tabs`, `labels`, `restore`, `panes`, `focus`,
+`appearance` or `combined`. Run each mode separately on the integrated revision. These
 require the corresponding scenario module and the `vada-desktop` flake
 output. Each invocation builds from the checkout, installs into a private
 Nix profile and launches the installed desktop entry. The independent
-harness does not cover any of the six installed scenarios.
+harness does not cover the installed scenarios.
+
+Run `appearance` for the synthetic Conversations list, reader and strip at
+different sizes. Compare the conversation.png capture with the same fixture on the
+base revision. The scenario closes the retained Field before comparing
+reader-only tab counts, colors and widths.
+
+Run `panes` to check the Field background before opening a reader and
+after restarting the isolated client. The test moves flat colors and
+four-pixel stripes behind the window. It enables blur only in the private
+niri configuration and compares stripe contrast inside the board and
+reader, with Background dismissed. Inspect `field-stripes.png`,
+`field-frost.png`, `field-solid.png` and `field-default.png` for the grid
+and marker text. Compare `reader-before.png` and `reader-after.png` for
+the same conversation opened through Conversations and then reselected
+from its marker. The windowed and fullscreen checks use the original rule
+and flat colors.
+
+The `Inbox reference` assertion compares the marker result with measurements
+from the base Inbox. Both use session `sample` at 720×480 in the fresh
+profile's default theme with Desktop tint `#243148` at 50% and reduced motion.
+Both captures have controls dismissed and the composer focused. The Candidate
+keeps the Field tab throughout.
+Compare the two `reader.json` files for computed typography, spacing and
+boxes (x, y, width, height in CSS pixels), median red, four-pixel stripe
+contrast and sharp text edges. The raw sample precedes marker reselection.
+Compare the frosted `reader-inbox.png` with `reader-after.png` in the
+reader area. Tab strips differ between releases.
+
+To reproduce the Inbox reference, run this from the Candidate root on
+the same Linux worker. It copies only the test probe and striped backdrop
+into a disposable base worktree. The runner selects the Inbox probe by
+the exact base commit.
+
+```sh
+(
+  set -eu
+  base=$(mktemp -d)
+  git worktree add --detach "$base" 130480accc3dd44cf3a0726a65d7e8ad2691ab55
+  trap 'git worktree remove --force "$base"' EXIT
+  cp web/desktop-test/panes.ts web/desktop-test/backdrop.py "$base/web/desktop-test/"
+  (cd "$base" && scripts/in-devenv -c 'scripts/test-linux-desktop panes')
+)
+```
 
 The `focus` scenario sends tab shortcuts through the nested compositor to
 the installed client. Meta+Shift+[ and Ctrl+Shift+Tab select the previous
@@ -83,3 +127,26 @@ installed executable path accompany the compositor revision and sanitized
 report summary. Run the six individual modes separately for their matrices.
 
 The live client uses the conversation reader.
+
+## Paired upgrade and rollback
+
+Use matching desktop and service builds. The service supplies the renderer.
+The current preload advertises ordered startup after snapshot and pending
+transfer delivery. Opening this renderer on the previous host should show
+an update and relaunch message before tab writes or journal recovery.
+
+For rollback testing, preserve the complete isolated profile before upgrading,
+including local storage and the native window file. The older host cannot
+read the new tab owner and pending draft fields. Restore the matching older
+pair with a separate copy of its pre-upgrade profile. Retain the upgraded
+profile separately so newer unsent work remains available in the current pair.
+
+Version 1 native tabs have no account field. When a scoped Field journal,
+reading anchor or pending reply identifies the tab, first launch under a
+different account must leave it private. Check a Director copy as well as
+an ordinary reader. Conflicting evidence or unavailable storage leaves
+the tab parked. For native-only v1 data with no scoped evidence, the
+first verified account in that service and profile adopts the tab once.
+Close a secondary window while the other account has pinned and recently
+closed tabs there. Reopen the profile as the original owner and verify its
+drafts, reading positions, pins and closed tabs in the surviving window.

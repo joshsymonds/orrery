@@ -1,3 +1,4 @@
+import { chooseProject, conversations } from "./tabs";
 import { create } from "@bufbuild/protobuf";
 import type { Page } from "playwright-core";
 import { HeadlessSessionSchema } from "../src/gen/vada/v1/vada_pb";
@@ -108,7 +109,12 @@ async function readers(page: Page, capture: Capture, mode: string) {
   await input.blur();
   if (mode === "installed") {
     await page.keyboard.press("Control+1");
+    if (await tabs.count() !== count) throw Error("Control+1 changed tabs");
     await page.keyboard.press("Control+t");
+    await tabs.nth(count).and(page.getByRole("tab",{selected:true,name:/Field/})).waitFor();
+    await page.keyboard.press("Control+w");
+    await tabs.nth(count).waitFor({state:"detached"});
+    await page.locator(row(second) + '[aria-current="true"]').waitFor();
   }
   capture.assert(name("former shortcuts"), typed && await tabs.count() === count &&
     await page.locator(row(second) + '[aria-current="true"]').isVisible() &&
@@ -174,11 +180,11 @@ async function delayed(page: Page, capture: Capture, mode: string) {
 
 export const focus: Scenario = {
   assertions: ["browser delayed loading", "installed delayed loading", ...["browser", "installed"].flatMap(mode => checks.map(c => mode + " " + c)),
-    "inbox home", "status alignment", "single pane layout", "Inbox becomes reader", "retained tab", "tab shortcuts", "paired left", "paired right", "native window", "window interrupt"],
+    "Field home", "status alignment", "single pane layout", "Field retained", "retained tab", "tab shortcuts", "mixed shortcuts", "Find to composer", "Find to interrupt", "split reselected", "paired left", "paired right", "native window", "window interrupt"],
   async run(capture) {
     const { service, installed } = capture;
-    const seed = () => service.seed(rowsFrom([], [], [first, second].map(id =>
-      create(HeadlessSessionSchema, { id, dir: "/" + id, label: id, state: "working" }))));
+    const seed = (moved = false) => service.seed(rowsFrom([], [], [first, second].map(id =>
+      create(HeadlessSessionSchema, { id, host: "capture", dir: moved && id === second ? "/relocated" : "/" + id, label: id, state: "working" }))));
     await seed();
     const browser = await capture.browser(service.origin);
     await browser.goto(service.origin + "/#/inbox/session/" + first);
@@ -194,13 +200,33 @@ export const focus: Scenario = {
     // Check the wide layout in the floating window.
     ipc("action", "set-window-width", "--id", source.id, "1000");
     await page.waitForFunction(() => innerWidth >= 900);
-    const inbox = page.getByRole("tab", { name: /Inbox/, selected: true });
+    const strip = page.locator(".dt-bar");
+    const all = strip.getByRole("tab");
+    const field = strip.getByRole("tab",{name:/Field/,selected:true});
+    await field.waitFor();
+    const tabId = (index: number) => all.nth(index).locator("..").getAttribute("data-tab");
+    const surface = page.locator(".desktop-surface:visible");
+    const prepareField = async (index: number, project: string, dx: number) => {
+      await chooseProject(page, project);
+      const tab = await tabId(index);
+      const pane = await surface.getAttribute("data-surface");
+      if (!tab || !pane) throw Error("Missing Field identity");
+      const viewport = surface.locator(".fp-viewport");
+      await viewport.dragTo(viewport, {
+        sourcePosition: { x: 160, y: 160 }, targetPosition: { x: 160 + dx, y: 160 },
+      });
+      await page.getByRole("button", { name: "Recenter Field" }).waitFor();
+      return { tab, pane, project, dx };
+    };
+    await page.locator(".fp-board:visible .fp-node").first().waitFor();
+    const home = await prepareField(0, first, 60);
+    await conversations(page);
     const entry = page.locator(row(first) + " .title");
     await entry.waitFor();
-    capture.assert("inbox home", await page.locator(".list:visible").evaluate(el =>
+    capture.assert("Field home", await page.locator(".list:visible").evaluate(el =>
       el.getBoundingClientRect().width === innerWidth) &&
       await entry.evaluate(el => getComputedStyle(el).fontSize === "18px") &&
-      !await page.locator(".reader, [data-row][aria-current=true], [data-tab]").count());
+      !await page.locator(".reader, [data-row][aria-current=true]").count() && await all.count() === 1);
     await entry.click();
     await page.locator(focused).waitFor();
     capture.assert("single pane layout", await page.locator(".desktop-surface:visible").evaluate(el =>
@@ -214,27 +240,86 @@ export const focus: Scenario = {
         Math.abs(word.left - box.getBoundingClientRect().left) <= 1 &&
         Math.abs(word.top + word.height / 2 - bar.top - bar.height / 2) <= 1;
     }));
-    if (await page.getByRole("tab").count() !== 1) throw Error("Implicit Inbox persisted");
+    if (await all.count() !== 2 || await tabId(0) !== home.tab) throw Error("Lost first Field");
     await page.getByRole("button", {name:"New tab",exact:true}).click();
-    await inbox.waitFor();
-    const prior = await inbox.evaluateHandle(node => ({
-      tab:node.closest<HTMLElement>("[data-tab]")!,
-      surface:document.querySelector(".dt-view:not([hidden]) .desktop-surface"),
-      rect:node.getBoundingClientRect().toJSON(),
-      color:getComputedStyle(node.querySelector("b")!).color,
-    }));
-    // The first row would jump back to its existing tab.
+    await all.nth(2).and(field).waitFor();
+    const prior = await prepareField(2, second, -60);
+    await conversations(page);
     await page.locator(row(second) + " .title").click();
     await page.locator(focused).waitFor();
-    const converted = page.getByRole("tab",{selected:true,name:/focus-two/});
-    capture.assert("Inbox becomes reader", await page.getByRole("tab").count() === 2 &&
-      await converted.evaluate((node,old) => old.tab === node.closest("[data-tab]") &&
-        old.surface === document.querySelector(".dt-view:not([hidden]) .desktop-surface") &&
-        JSON.stringify(old.rect) === JSON.stringify(node.getBoundingClientRect().toJSON()) &&
-        old.color === getComputedStyle(node.querySelector("b")!).color,prior));
-    await prior.dispose();
-    await converted.click({button:"middle"});
-    await page.getByRole("tab").nth(1).waitFor({state:"detached"});
+    const selected = strip.getByRole("tab", {selected:true});
+    capture.assert("Field retained", await all.count() === 4 && home.tab !== prior.tab && home.pane !== prior.pane &&
+      await tabId(0) === home.tab && await tabId(2) === prior.tab &&
+      await all.nth(3).and(strip.getByRole("tab",{selected:true,name:/focus-two/})).isVisible());
+
+    const checkField = async (index: 0 | 2) => {
+      const expected = index === 0 ? home : prior;
+      await all.nth(index).and(field).waitFor();
+      await surface.locator(".fp-board:visible").waitFor();
+      if (await tabId(index) !== expected.tab || await surface.getAttribute("data-surface") !== expected.pane ||
+          await surface.locator(".fp-project").innerText() !== expected.project) {
+        throw Error("Lost Field for " + expected.project);
+      }
+      await page.waitForFunction(dx => {
+        const world = document.querySelector(".dt-view:not([hidden]) .fp-world");
+        if (!world) return false;
+        const viewport = world.parentElement!;
+        const origin = new DOMMatrix(getComputedStyle(world).transform);
+        return origin.m41 === viewport.clientWidth / 2 + dx && origin.m42 === viewport.clientHeight / 2;
+      }, expected.dx);
+      if (await page.locator(composer).count()) throw Error("Field exposed a composer");
+    };
+    for (const index of [0,2] as const) {
+      await all.nth(index).click();
+      await page.getByRole("button",{name:"Open Field",exact:true}).click();
+      await checkField(index);
+    }
+    await all.nth(3).click();
+    await page.locator(focused).waitFor();
+    // Visit every stop in both directions, including wraparound from the last reader.
+    await page.locator(focused).fill("second recipient");
+    for (const [keys, index] of [
+      [["Control_L","Tab"],0], [["Control_L","Tab"],1],
+      [["Super_L","Shift_L","bracketright"],2], [["Super_L","Shift_L","bracketright"],3],
+      [["Control_L","Shift_L","Tab"],2], [["Control_L","Shift_L","Tab"],1],
+      [["Super_L","Shift_L","bracketleft"],0], [["Super_L","Shift_L","bracketleft"],3],
+    ] as const) {
+      input(...keys.map(k => "+" + k), ...[...keys].reverse().map(k => "-" + k));
+      await all.nth(index).and(selected).waitFor();
+      if (index === 0 || index === 2) {
+        await checkField(index);
+      } else {
+        await page.locator(focused).waitFor();
+        if (await page.locator(focused).inputValue() !== (index === 3 ? "second recipient" : "")) {
+          throw Error("Wrong reader after cycling");
+        }
+      }
+    }
+    // Leave the outgoing Field's search editor focused. The selected
+    // reader must receive the very first keystroke without a focus click.
+    await all.nth(0).click();
+    await page.getByRole("button",{name:"Find",exact:true}).click();
+    const find = page.getByLabel("Find conversation",{exact:true}).and(page.locator("input:visible"));
+    await find.fill("focus");
+    input("+Control_L","+Tab","-Tab","-Control_L");
+    await all.nth(1).and(selected).waitFor();
+    await typeImmediately(page,capture,"Find to composer");
+    await escape(page,capture,"Find to interrupt",first);
+    await page.locator(composer).fill("");
+    await all.nth(3).click();
+    await page.locator(focused).waitFor();
+    const accepted = page.waitForResponse("**/vada.v1.Inbox/Send");
+    await page.keyboard.press("Enter");
+    if (!(await accepted).ok()) throw Error("Shortcut send failed");
+    const sent = await service.calls("Inbox.Delivery") as { Body: { Say: { id: string; text: string } } }[];
+    capture.assert("mixed shortcuts",sent.length === 1 && sent[0].Body.Say.id === second &&
+      sent[0].Body.Say.text === "second recipient");
+    for (const index of [3,2,0]) {
+      const closing = await all.nth(index).elementHandle();
+      await closing.click({button:"middle"});
+      await closing.waitForElementState("hidden");
+    }
+    await strip.getByRole("tab",{selected:true,name:/focus-one/}).waitFor();
     await delayed(page, capture, "installed");
     await page.getByRole("button", {name:"Window menu"}).click();
     await page.getByRole("button", {name:"Show Inbox sidebar"}).click();
@@ -309,12 +394,34 @@ export const focus: Scenario = {
       }
       await typeImmediately(page, capture, "paired " + side);
     }
+    await service.stream(second,Array.from({length:80},(_,i) => "History " + i).join("\n\n"));
+    const pair = page.locator(".desktop-surface:visible");
+    await pair.first().getByText("History 79",{exact:true}).waitFor();
+    const scroll = pair.first().locator(".reader");
+    await scroll.evaluate(el => el.scrollTop = 120);
+    const ids = () => pair.evaluateAll(nodes => nodes.map(el => el.getAttribute("data-surface")));
+    const before = await ids();
+    const drafts = await panes.evaluateAll(nodes => nodes.map(el => (el as HTMLTextAreaElement).value));
+    await panes.last().click();
+    await page.getByRole("button",{name:"New tab",exact:true}).click();
+    await field.waitFor();
+    await seed(true);
+    await chooseProject(page, "relocated");
+    await page.locator(".fp-board:visible .fp-node").filter({hasText:second}).click();
+    await panes.first().and(page.locator(focused)).waitFor();
+    await pair.first().locator('.dt-directory[title="/relocated"]').waitFor({state:"attached"});
+    capture.assert("split reselected", await all.count() === 2 && before.length === 2 &&
+      before.every(Boolean) && JSON.stringify(before) === JSON.stringify(await ids()) &&
+      await panes.first().inputValue() === drafts[0] && await panes.last().inputValue() === drafts[1] &&
+      await scroll.evaluate(el => el.scrollTop) === 120);
+    await panes.last().click();
     await other.activate();
     await page.locator('.dt-workspace[data-active=false]').waitFor();
+    const beforeInactive = (await service.calls(interruptMethod)).length;
     await panes.last().dispatchEvent("keydown", { key: "Escape", bubbles: true });
     if (!(await capture.compositor.observe(other)).focused) throw new Error("Detached window is in background");
     await typeImmediately(other.page, capture, "native window");
-    if ((await service.calls(interruptMethod)).length !== 2) throw Error("Inactive copy interrupted");
+    if ((await service.calls(interruptMethod)).length !== beforeInactive) throw Error("Inactive copy interrupted");
     await escape(other.page, capture, "window interrupt", first);
   },
 };

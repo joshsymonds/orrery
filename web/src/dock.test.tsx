@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { queryObjects } from "node:v8";
 import { test, type TestContext } from "node:test";
 
 import { create } from "@bufbuild/protobuf";
@@ -20,7 +21,11 @@ import {
   type QueuedMessage,
   type WaitingMessage,
 } from "./gen/vada/v1/vada_pb";
-import { pendingSays } from "./pendingsay";
+import type { ViewContext } from "./desktop/context";
+import { fixture } from "./desktop/fixture";
+import { setPaneDraft } from "./desktop/contracts";
+import { until } from "./testwait";
+import { draftDigest, pendingSays } from "./pendingsay";
 import { outcomeOf } from "./refusal";
 import type { SentText } from "./sending";
 import { clock } from "./reader";
@@ -1715,5 +1720,190 @@ test("Enter committing composition never sends even when isComposing is false", 
     assert.equal(sends, 0);
     await press(box, "Enter");
     assert.equal(sends, 1);
+  });
+});
+
+function recoveredDock(pending = "old") {
+  const { app, state, bridge } = fixture();
+  const window = state.windows[0];
+  const tab = window.tabs[0];
+  const pane = tab.panes[0];
+  setPaneDraft(pane, "recovered");
+  pane.draftPendingId = pending;
+  const desktop: ViewContext = {
+    app, bridge, window, tab, pane,
+    owner: { window: window.id, tab: tab.id, pane: pane.id, selection: 1 },
+    history: { back() {}, forward() {}, address: { view: "inbox", entry: null }, onAddress() {} },
+    onReading() {}, onRename() {},
+    onDelivery(event) {
+      if (event.phase === "failed" && pane.draftPendingId === event.promptId) delete pane.draftPendingId;
+    },
+    onDraft(text, observed) { setPaneDraft(pane, text, observed); },
+  };
+  return { desktop, session: { id: "session", says: pendingSays(null) } };
+}
+
+test("a recovered retry releases its receipt wait on edit or unmount", async () => {
+  for (const edit of [false, true]) {
+    const waits: (AbortSignal | undefined)[] = [];
+    await withDock({
+      ...recoveredDock(),
+      settled: (_id, signal) => {
+        waits.push(signal);
+        return new Promise(() => {});
+      },
+    }, async box => {
+      assert.equal(box.value, "recovered");
+      assert.equal(waits.length, 1);
+      if (edit) {
+        await type(box, "changed");
+        assert.ok(waits[0]?.aborted);
+      }
+    });
+    assert.ok(waits[0]?.aborted);
+  }
+});
+
+test("a recovered accepted message clears only its own pending draft and follows its receipt once", async () => {
+  for (const final of ["failed", "delivered", undefined] as const) {
+    const { desktop, session } = recoveredDock();
+    const pane = desktop.pane;
+    session.says.list = () => [{ id: "old", pane: pane.id, session: session.id, text: "recovered",
+      seq: "9", composed: "11", accepted: true, final }];
+    let waits = 0;
+    let fail!: () => void;
+    await withDock({
+      desktop, session,
+      send: async () => assert.fail("recovery cannot resend"),
+      settled: id => {
+        waits++;
+        return new Promise(resolve => {
+          fail = () => resolve(create(MessageReceiptSchema, { id, state: ReceiptState.FAILED }));
+        });
+      },
+    }, async (box, container) => {
+      assert.equal(box.value, final === "failed" ? "recovered" : "");
+      assert.equal(pane.draft, box.value);
+      assert.equal(pane.draftPendingId, undefined);
+      assert.equal(waits, final ? 0 : 1);
+      if (!final) {
+        await type(box, "later");
+        await act(async () => fail());
+        assert.equal(box.value, "later\n\nrecovered");
+      }
+      assert.equal(!!errorLine(container), final !== "delivered");
+    });
+  }
+});
+
+test("a confirmed recovered message clears its pending draft without following it again", async () => {
+  const { desktop, session } = recoveredDock();
+  session.says.list = () => [{ id: "old", pane: desktop.pane.id, session: session.id, text: "recovered",
+    seq: "9", composed: "11", accepted: true }];
+  await withDock({
+    desktop, session, items: [promptItem("recovered", "old")],
+    settled: () => assert.fail("already confirmed"),
+  }, async box => {
+    assert.equal(box.value, "");
+    assert.equal(desktop.pane.draftPendingId, undefined);
+  });
+});
+
+test("a recovered receipt does not retain an obsolete native workspace after unmount", async () => {
+  class WorkspaceMarker {}
+  const dom = installTestDom();
+  const root = document.createElement("div");
+  const { desktop, session } = recoveredDock();
+  const settled = desktop.app.clients.outbox.settled;
+  async function draw() {
+    const view = { ...desktop, marker: new WorkspaceMarker() };
+    await act(() => render(<Dock {...baseProps({ desktop: view, session, settled })} />, root));
+  }
+  try {
+    await draw();
+    assert.equal(queryObjects(WorkspaceMarker, { format: "count" }), 1);
+    act(() => render(null, root));
+    await settle();
+    assert.equal(queryObjects(WorkspaceMarker, { format: "count" }), 0);
+  } finally {
+    act(() => render(null, root));
+    await removeTestDom(dom);
+  }
+});
+
+test("a prompt arriving after recovery retires the accepted receipt wait", async () => {
+  const { desktop, session } = recoveredDock();
+  session.says.list = () => [{ id: "old", pane: desktop.pane.id, session: session.id, text: "recovered",
+    seq: "9", composed: "11", accepted: true }];
+  let owner: AbortSignal | undefined;
+  await withRerenderableDock({
+    desktop, session,
+    settled: (_, signal) => {
+      owner = signal;
+      return new Promise(() => {});
+    },
+  }, async (box, _, rerender) => {
+    await type(box, "later");
+    await rerender({ items: [promptItem("recovered", "old")] });
+    assert.ok(owner?.aborted);
+    assert.equal(box.value, "later");
+  });
+});
+
+test("only the retry linked to a recovered native draft may consume it", async t => {
+  const { desktop, session } = recoveredDock();
+  const digest = await draftDigest(desktop.pane.draft);
+  session.says.list = () => ["other", "old"].map((id, i) => ({
+    id, pane: desktop.pane.id, session: session.id, text: "", digest,
+    seq: String(i + 1), composed: "11", accepted: false,
+  }));
+  const ids: string[] = [];
+  await withDock({
+    desktop, session, items: [promptItem("recovered", "other")],
+    send: async (_, id) => {
+      ids.push(id);
+      return { id, queued: false };
+    },
+  }, async box => {
+    await press(box, "Enter");
+    await until(t.signal, () => !!ids.length || !box.value, "native retry", { step: settle });
+    assert.deepEqual(ids, ["old"]);
+  });
+});
+
+test("a recovered settled failure keeps one copy of the unchanged native draft", async () => {
+  const { desktop, session } = recoveredDock();
+  delete desktop.pane.draftPendingId;
+  session.says.list = () => [{ id: "old", pane: desktop.pane.id, session: session.id, text: "recovered",
+    seq: "9", composed: "11", accepted: true, final: "failed" }];
+  await withDock({ desktop, session }, async (box, container) => {
+    assert.equal(box.value, "recovered");
+    assert.ok(errorLine(container));
+  });
+});
+
+for (const linked of [true, false]) test(linked
+  ? "a restored linked pane retries its journal ID with an empty observed prompt"
+  : "a restored Shipper draft cannot retry a stale prompt reference", async t => {
+  const { desktop, session } = recoveredDock();
+  if (linked) desktop.pane.target = { kind: "pane", host: "local", pane: "1", session: session.id };
+  setPaneDraft(desktop.pane, "same", linked ? "" : "new");
+  desktop.pane.draftPendingId = "old";
+  const digest = await draftDigest("same");
+  session.says.list = () => [{ id: "old", pane: desktop.pane.id, session: session.id, text: "", digest,
+    seq: "9", composed: "11", accepted: false, observedPromptId: linked ? "" : "previous" }];
+  const sent: string[] = [];
+  await withDock({
+    desktop, session, visiblePrompt: linked ? undefined : () => "new",
+    newPromptId: () => "fresh",
+    send: async (_, id) => {
+      sent.push(id);
+      return { id, queued: false };
+    },
+  }, async box => {
+    assert.equal(box.value, "same");
+    await press(box, "Enter");
+    await until(t.signal, () => !!sent.length || !box.value, "restored retry", { step: settle });
+    assert.deepEqual(sent, [linked ? "old" : "fresh"]);
   });
 });

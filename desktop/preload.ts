@@ -8,7 +8,11 @@ if (process.isMainFrame && /^https?:$/.test(location.protocol)) {
   const scope: Scope | null = ipcRenderer.sendSync("vada:scope");
   if (scope && location.origin === scope.service) {
     const bridge: DesktopBridge = {
+      orderedStartup: true,
       scope,
+      readPreference(key) { return ipcRenderer.sendSync("vada:read-preference", key); },
+      writePreference(key, value) { return ipcRenderer.sendSync("vada:write-preference", key, value); },
+      flushStorage() { ipcRenderer.send("vada:flush-storage"); },
       async invoke(command) {
         const event = await ipcRenderer.invoke("vada:command", command);
         if (!validEvent(event, scope) || event.request !== command.request) throw new Error("Invalid host reply");

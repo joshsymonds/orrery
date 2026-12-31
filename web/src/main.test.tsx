@@ -1384,6 +1384,9 @@ test("Desktop live changes refresh after foregrounding over a stalled poll", t =
     const status = () => root.querySelector(".service-status")?.textContent;
     let release = () => {};
     try {
+      const conversations = () => [...root.querySelectorAll("button")].find(b => b.textContent === "Conversations");
+      await until(t.signal, () => !!conversations(), "Field mounted", {step:turn});
+      await act(() => conversations()!.click());
       await until(t.signal, () => server.watches.length === 1 && status() === "Idle", "initial desktop Shipper", { step: turn });
       release = holdLists(server);
       t.mock.timers.tick(5000);

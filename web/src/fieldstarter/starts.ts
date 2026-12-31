@@ -19,6 +19,10 @@ export function canRetry(start: FieldStart) {
   return !!start.expectedRepositoryId && start.dir.startsWith("/") &&
     (start.model ? !!start.harness && start.exactModel === true : start.exactModel === false);
 }
+interface NativeStarts {
+  reachable(host: string): boolean;
+  record(starts: FieldStart[]): Set<string>;
+}
 export type Confirmed = (original: FieldStart, edited: boolean) => void;
 export type FieldDraft = Project & Setup & {
   origin: Checkout;
@@ -28,6 +32,7 @@ export type FieldDraft = Project & Setup & {
   acceptedProject?: string;
   selection?: [number,number];
   pending?: FieldStart;
+  handoff?: boolean;
   edited?: boolean;
   error?: string;
 };
@@ -44,7 +49,7 @@ export class FieldStarts {
 
   constructor(
     private clients: Clients, scope: string, private confirmed: Confirmed, private changed: () => void,
-    storage?: Storage | null,
+    storage?: Storage | null, private native?: () => NativeStarts,
   ) {
     this.prefix = "vada.field.starts.v2." + JSON.stringify(scope) + ".";
     try {
@@ -77,6 +82,35 @@ export class FieldStarts {
     } catch {
       // Leave unreadable data intact, including any pending start identities.
     }
+  }
+
+  adopt(scope: string, confirmed: Set<string>) {
+    if (!this.storage) return false;
+    // Reuse validation and v1 migration. A failed copy must leave the original
+    // intact, including proof that a submitted Start needs only local handoff.
+    const source = new FieldStarts(this.clients,scope,() => {},() => {},this.storage);
+    if (!source.storage) return false;
+    let complete = true;
+    for (const [key,draft] of source.entries()) {
+      if (draft.pending && confirmed.has(draft.pending.id)) draft.handoff = true;
+      const existing = this.get(key);
+      if (existing && JSON.stringify(existing) !== JSON.stringify(draft)) {
+        complete = false;
+        continue;
+      }
+      try {
+        this.storage.setItem(this.prefix + key,JSON.stringify(draft));
+        this.storage.removeItem(source.prefix + key);
+      } catch {
+        complete = false;
+        continue;
+      }
+      if (!existing) {
+        this.drafts.set(key,draft);
+        this.changed();
+      }
+    }
+    return complete;
   }
 
   storageError(key: string) {
@@ -119,6 +153,23 @@ export class FieldStarts {
     return draft;
   }
 
+  bindSquare(key: string, target: Checkout) {
+    const draft = this.get(key);
+    if (!draft?.square || draft.project || draft.pending || draft.acceptedProject) return;
+    // Pin a square from an empty Field to its first resolved repository.
+    // Later repository changes still require an explicit off-Field decision.
+    this.drafts.set(key, { ...draft, project: target.project, name: target.name, origin: target });
+    this.save(key);
+  }
+
+  dismiss(key: string) {
+    const draft = this.get(key);
+    if (!draft || draft.pending || draft.prompt || draft.model || draft.harness || draft.native ||
+        draft.dir !== draft.origin.dir || draft.host !== draft.origin.host || draft.acceptedProject) return;
+    this.drafts.delete(key);
+    this.save(key);
+  }
+
   edit(key: string, patch: DraftEdit) {
     const draft = this.get(key);
     if (!draft) return;
@@ -150,6 +201,7 @@ export class FieldStarts {
     const { host, prompt, harness, project, off, square } = draft;
     const model = draft.model.trim();
     if (draft.native && !model) return;
+    if (!this.reachable(host)) return;
     if (destination.project !== project && destination.project !== draft.acceptedProject) return;
     const pending: FieldStart = {
       key, id: newStartId(), project: destination.project, name: destination.name,
@@ -167,16 +219,23 @@ export class FieldStarts {
     this.retry(key);
   }
 
+  reachable(host: string) {
+    return this.native?.().reachable(host) ?? true;
+  }
+
   retry(key: string) {
-    const original = this.get(key)?.pending;
+    const draft = this.get(key);
+    const original = draft?.pending;
+    if (original && draft.handoff) return this.finish([original]);
     if (!this.active || !original || !canRetry(original) || this.busy(original.id)) return;
     const { id, host, dir, prompt, harness, model, expectedRepositoryId, exactModel } = original;
+    if (!this.reachable(host)) return;
     const overrides = { harness, model, expectedRepositoryId, exactModel };
     this.sending.add(id);
     this.changed();
     void start(this.clients, dir, prompt, id, host, overrides).then(reply => {
       this.sending.delete(id);
-      if (reply === id) this.finish(original);
+      if (reply === id) this.finish([original]);
       else this.failed(original, new Error("Unexpected start id"));
     }, error => {
       this.sending.delete(id);
@@ -186,7 +245,7 @@ export class FieldStarts {
 
   private failed(original: FieldStart, error: unknown) {
     const draft = this.get(original.key);
-    if (!this.active || draft?.pending !== original) return;
+    if (!this.active || draft?.pending !== original || draft.handoff) return;
     const result = outcomeOf(error);
     if (result.outcome === "refused") {
       this.drafts.set(original.key, {
@@ -202,18 +261,37 @@ export class FieldStarts {
 
   reconcile(sessionIds: Iterable<string>) {
     const ids = new Set(sessionIds);
-    for (const { pending } of this.drafts.values()) {
-      if (pending && ids.has(pending.id)) this.finish(pending);
+    const matched: FieldStart[] = [];
+    for (const { pending, handoff } of this.drafts.values()) {
+      if (pending && (handoff || ids.has(pending.id))) matched.push(pending);
     }
+    if (matched.length) this.finish(matched);
   }
 
-  private finish(original: FieldStart) {
-    const draft = this.get(original.key);
-    if (!this.active || draft?.pending !== original) return;
-    if (draft.edited) this.drafts.set(original.key, { ...draft, pending: undefined, edited: false });
-    else this.drafts.delete(original.key);
-    this.save(original.key);
-    this.confirmed(original, !!draft.edited);
+  private finish(originals: FieldStart[]) {
+    if (!this.active) return;
+    const current = originals.filter(start => this.get(start.key)?.pending === start);
+    if (!current.length) return;
+    const saved = this.native?.().record(current);
+    for (const original of current) {
+      const draft = this.get(original.key)!;
+      if (saved && !saved.has(original.id)) {
+        // Retain the submitted snapshot even if writing this flag also fails.
+        // A retry in this window only repeats the local handoff.
+        if (!draft.handoff) {
+          draft.handoff = true;
+          draft.error = "Session started. Could not save it on this device. Retry to save without resending.";
+          this.save(original.key);
+        }
+        continue;
+      }
+      if (draft.edited) this.drafts.set(original.key, {
+        ...draft, pending: undefined, handoff: undefined, error: undefined, edited: false,
+      });
+      else this.drafts.delete(original.key);
+      this.save(original.key);
+      this.confirmed(original, !!draft.edited);
+    }
   }
 
   attach() {
@@ -234,12 +312,16 @@ function validDraft(key: string, draft: FieldDraft) {
 
 // Mount once above the tab switch. Scope must include the principal, server and
 // workspace window. A remount loads pending attempts without sending anything.
-export function useFieldStarts(clients: Clients, scope: string, onConfirmed: Confirmed, storage?: Storage | null): FieldStarts {
+export function useFieldStarts(clients: Clients, scope: string, onConfirmed: Confirmed,
+  storage?: Storage | null, native?: NativeStarts): FieldStarts {
+  const policy = useRef(native);
+  policy.current = native;
   const callback = useRef(onConfirmed);
   callback.current = onConfirmed;
   const [, redraw] = useState(0);
   const starts = useMemo(() => new FieldStarts(clients, scope,
-    (original, edited) => callback.current(original, edited), () => redraw(n => n + 1), storage), [clients, scope, storage]);
+    (original, edited) => callback.current(original, edited), () => redraw(n => n + 1), storage,
+    native && (() => policy.current!)), [clients, scope, storage, !!native]);
   useLayoutEffect(() => starts.attach(), [starts]);
   return starts;
 }

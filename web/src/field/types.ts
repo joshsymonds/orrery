@@ -1,3 +1,5 @@
+import type { DesktopLayout } from "./grid";
+
 // Opaque IDs supplied by the workspace. Coordinates are world pixels on a 30px pitch.
 export interface Square { x: number; y: number }
 export interface FieldProject { id: string; name: string }
@@ -17,7 +19,11 @@ export interface FieldChat {
   archived?: boolean;
 }
 
+// Keep geometry across navigation without retaining chat payloads.
+export type FieldLayouts = Map<string, DesktopLayout>;
+
 export interface FieldProps {
+  desktop?: { cameraKey: string; active: boolean; layouts?: FieldLayouts };
   inert?: boolean;
   scope: string;
   project: FieldProject;

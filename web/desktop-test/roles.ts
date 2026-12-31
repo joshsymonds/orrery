@@ -32,6 +32,12 @@ function rows(policy = "Available", release = "Held"): Row[] {
   ];
 }
 
+async function conversations(view: Locator) {
+  const list = view.locator(".inbox-rows");
+  if (!await list.isVisible()) await view.getByRole("button", {name:"Conversations",exact:true}).click();
+  await list.waitFor();
+}
+
 async function shot(page: Page, name: string, width: number) {
   await page.setViewportSize({width, height:785});
   await page.mouse.move(1,1);
@@ -92,6 +98,7 @@ async function restoreDraft(page: Page, view: Locator, api: SyntheticService) {
   // starts from B. Navigate away to flush the edit before a renderer restart.
   await box.fill("Check again");
   await page.locator("[data-home] [role=tab]").click();
+  await conversations(view);
   await view.locator('[data-key="session:release"]').click();
   await page.reload({waitUntil:"domcontentloaded"});
   assert.equal(await box.inputValue(), "Check again");
@@ -181,6 +188,7 @@ async function mappedProject(page: Page, view: Locator, api: SyntheticService) {
   await view.locator('[data-key="session:work"]').click();
   await view.locator(".dt-placement").filter({hasText:"dock · Configured default"}).waitFor();
   await page.getByRole("button", {name:"New tab", exact:true}).click();
+  await conversations(view);
   await view.locator('[data-key="session:older"]').click();
   await view.locator(".dt-directory").filter({hasText:older.dir}).click();
   await project.locator(".proj-head .path").filter({hasText:older.dir}).waitFor();
@@ -225,6 +233,144 @@ async function mappedProject(page: Page, view: Locator, api: SyntheticService) {
   console.log("Start project", {host, dir});
 }
 
+// The installed package exercises the routing matrix on a fresh Field.
+// Reload to exercise discovery without waiting on poll timers.
+export async function fieldRoles(page: Page, api: SyntheticService) {
+  const owner = "a".repeat(64);
+  const view = page.locator(".dt-view:not([hidden])");
+  const selected = page.locator('.dt-tab:has([role=tab][aria-selected=true])');
+  const tab = (id:string) => page.locator(`.dt-tab[data-tab="${id}"] [role=tab]`);
+  const action = (name:string) => view.getByRole("button",{name,exact:true});
+  const project = view.locator(".fp-project");
+  const box = view.locator(".dock-input textarea");
+  const reply = (text:string) => view.locator(".reader").getByText(text,{exact:true});
+  const reload = () => page.reload({waitUntil:"domcontentloaded"});
+  await action("Scheduler").waitFor();
+  const baseline = (await api.calls("Inbox.Delivery")).length;
+
+  const serviceRow = (id:string, repositoryId:string, project:string, roleStatus:string): Row => ({
+    ...rows()[3], id, key:"session:"+id, archiveId:id, host:"local", project, repositoryId, roleStatus,
+  });
+  const fleet = {...rows()[4], id:"policy", key:"session:policy", archiveId:"policy"};
+  const a = serviceRow("alpha","one","/work/manual","Unconfigured");
+  const b = serviceRow("beta","two","/other/manual","Ready");
+
+  // No project, no ordinary chat, no separate checkout discovery.
+  await api.discovery(owner, []);
+  await api.seed([fleet]);
+  await reload();
+  await action("Scheduler").waitFor();
+  const home = await selected.getAttribute("data-tab");
+  assert.ok(home);
+
+  async function choose(name:string) {
+    await project.click();
+    await view.locator('[data-menu="projects"] .fp-row').filter({hasText:name}).click();
+    await project.filter({hasText:name}).waitFor();
+  }
+  async function open(role:string) {
+    await action(role).click();
+    const service = role.toLowerCase();
+    await view.locator(`.dt-head svg[data-service="${service}"]`).waitFor();
+    await selected.locator(`svg[data-service="${service}"]`).waitFor();
+    const id = await selected.getAttribute("data-tab");
+    assert.ok(id && id !== home);
+    return id;
+  }
+  async function exchange(role:string, recipient:string, question:string, answer:string) {
+    const id = await open(role);
+    assert.equal(await box.inputValue(),"");
+    await box.fill(question);
+    const sent = page.waitForResponse("**/vada.v1.Inbox/Send");
+    await box.press("Enter");
+    const response = await sent;
+    assert.ok(response.ok());
+    const {message} = response.request().postDataJSON();
+    assert.ok(message.id);
+    assert.deepEqual(message.say,{id:recipient,text:question,promptId:message.id});
+    const time = Math.floor(Date.now()/1000);
+    await api.items(recipient,[
+      {kind:"prompt",time,text:question,prompt_id:message.id},
+      {kind:"reply",time,text:answer},
+    ]);
+    await reply(answer).waitFor();
+    await tab(home!).click();
+    assert.equal(await open(role),id);
+    await reply(answer).waitFor();
+    await tab(home!).click();
+    return id;
+  }
+  const scheduler = await exchange("Scheduler",fleet.id,"Any free hosts?","Dock is free.");
+  await api.seed([fleet,a]);
+  await reload();
+  await choose("manual");
+  const alpha = await exchange("Shipper",a.id,"Can I release?","No configuration yet.");
+
+  const mapping = [a,b].map(row => ({dir:row.project,repositoryId:row.repositoryId!}));
+  const namesake = {...rows()[0],label:"Shipper",host:"local",project:a.project,repositoryId:a.repositoryId};
+  await api.discovery(owner,mapping);
+  await api.seed([fleet,a,b,namesake]);
+  await reload();
+  await choose(a.project);
+  assert.equal(await open("Shipper"),alpha);
+  await reply("No configuration yet.").waitFor();
+  await view.locator(".dt-role-status").filter({hasText:"Unconfigured"}).waitFor();
+  await tab(home).click();
+  assert.equal(await open("Scheduler"),scheduler);
+  await reply("Dock is free.").waitFor();
+  await tab(home).click();
+  await choose(b.project);
+  const beta = await exchange("Shipper",b.id,"Release state?","Second manual ready.");
+  assert.notEqual(beta,alpha);
+  assert.equal(await open("Scheduler"),scheduler);
+  await reply("Dock is free.").waitFor();
+  await tab(home).click();
+
+  // A namesake is not a binding. Neither the other project nor the first
+  // matching service may be used to resolve a missing or duplicate role.
+  for (const [extra,reason] of [
+    [[],/missing|no shipper|not (?:available|listed|found)|unavailable/i],
+    [[a,serviceRow("extra","one",a.project,"Idle")],/multiple|more than one|ambiguous/i],
+  ] as const) {
+    await api.seed([fleet,b,namesake,...extra]);
+    await reload();
+    await choose(a.project);
+    const shipper = action("Shipper");
+    if (await shipper.isEnabled()) await shipper.click();
+    await view.getByText(reason).filter({hasText:/shipper/i}).first().waitFor();
+    assert.equal(await selected.getAttribute("data-tab"),home);
+  }
+
+  await api.seed([fleet,a,b,namesake]);
+  await reload();
+  await choose(a.project);
+  assert.equal(await open("Shipper"),alpha);
+  const draft = "Only for the first manual";
+  await box.fill(draft);
+  await tab(home).click();
+  await project.waitFor();
+  await api.discovery(owner,[{dir:a.project,repositoryId:"two"},mapping[1]]);
+  await api.seed([fleet,{...a,project:"/retired/legacy"},b]);
+  // No reload or selection change between remapping and this gesture.
+  await action("Shipper").click();
+  await view.locator(".dt-field-note").filter({hasText:/checkout changed/i}).waitFor();
+  assert.equal(await selected.getAttribute("data-tab"),home);
+  await reload();
+  await tab(alpha).click();
+  await reply("No configuration yet.").waitFor();
+  assert.equal(await box.inputValue(),draft);
+  await tab(home).click();
+  await choose("manual");
+  const checkout = view.getByLabel("Active checkout",{exact:true});
+  const option = checkout.locator("option").filter({hasText:a.project});
+  await checkout.selectOption({label:await option.textContent() ?? ""});
+  assert.ok((await checkout.locator("option:checked").innerText()).includes(a.project));
+  assert.equal(await open("Shipper"),beta);
+  await reply("Second manual ready.").waitFor();
+  assert.equal(await box.inputValue(),"");
+  assert.equal((await api.calls("Inbox.Delivery")).length,baseline+3);
+}
+
 async function run() {
   const local = await service(() => {});
   const {origin} = local.api;
@@ -237,8 +383,17 @@ async function run() {
     try {
       const page = await app.firstWindow();
       const view = page.locator(".dt-view:not([hidden])");
-      const inbox = page.locator("[data-home] [role=tab]");
+      async function returnToList() {
+        await page.locator("[data-home] [role=tab]").click();
+        await conversations(view);
+      }
       const scheduler = view.locator(".service-row[data-service=scheduler]");
+      // Exercise the synthetic launch's Field with the same fleet as the Inbox.
+      await view.locator(".fp-project").filter({hasText:/atlas|books|catalog/}).waitFor();
+      await view.getByRole("button",{name:"Shipper",exact:true}).waitFor();
+      await view.getByRole("button",{name:"Scheduler",exact:true}).click();
+      await view.locator(".dt-head svg[data-service=scheduler]").waitFor();
+      await returnToList();
       await scheduler.waitFor();
       assert.equal(await view.locator(".inbox-rows > :first-child").getAttribute("data-key"),"session:fleet");
       const first = view.locator('.dir-kids > :first-child[data-service="shipper"]');
@@ -252,7 +407,7 @@ async function run() {
       await shot(page,"project",360);
       await project.locator(".service-row").click();
       await view.locator(".dt-head svg[data-service=shipper]").waitFor();
-      await inbox.click();
+      await returnToList();
       await scheduler.waitFor();
       await shot(page,"compact",320);
       await page.setViewportSize({width:1170,height:785});
@@ -282,7 +437,7 @@ async function run() {
         ]);
         await local.api.seed(rows("Reserved",turn.role === "shipper" ? turn.status : "Held"));
         await view.locator(".reader").getByText(turn.reply, {exact:false}).first().waitFor();
-        await inbox.click();
+        await returnToList();
         await row.filter({hasText:turn.status}).waitFor();
         console.log("Verified send, reply and status",turn.role,turn.id,message.id);
       }
@@ -292,7 +447,7 @@ async function run() {
       await shot(page,"scheduler-compact",320);
       // Expiry changes a connected host without a new reply.
       await local.api.seed(rows("Available","In review"));
-      await inbox.click();
+      await returnToList();
       await scheduler.locator(".service-host").first().filter({hasText:"Available"}).waitFor();
       await view.locator('[data-key="session:release"]').click();
       await shot(page,"shipper",360);
@@ -316,9 +471,9 @@ async function run() {
       assert.equal(await view.locator(".dt-head svg[data-service=shipper]").count(),2);
       assert.equal((await local.api.calls("Inbox.Delivery")).length,demo.length + 3);
       await backscroll(page, view.locator(".dt-pane"), local.api);
-      await inbox.click();
+      await returnToList();
       await mappedProject(page, view, local.api);
     } finally { await app.close(); }
   } finally { await local.close(); }
 }
-run().catch(error => { console.error(error); process.exitCode = 1; });
+if (process.argv[2] === "synthetic") run().catch(error => { console.error(error); process.exitCode = 1; });

@@ -83,3 +83,16 @@ test("DesktopContract browser defaults", t => {
   assert.equal(page.type, App);
   assert.deepEqual(page.props, app);
 });
+
+test("pending retry identity is optional, closed and independent of the observed prompt", () => {
+  const next = structuredClone(state);
+  const [left,right] = next.windows[0].tabs[0].panes;
+  left.draftPendingId = "retry";
+  right.draftPromptId = "";
+  right.draftPendingId = "another";
+  assert.ok(validWorkspace(next,profile));
+  left.draftPendingId = "";
+  assert.ok(!validWorkspace(next,profile));
+  Object.assign(left,{draftPendingId:"id",extra:true});
+  assert.ok(!validWorkspace(next,profile));
+});

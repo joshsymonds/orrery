@@ -1,7 +1,34 @@
+import { createHash } from "node:crypto";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import type { Page, Request, Route } from "playwright-core";
 import type { Tab } from "../src/desktop/contracts";
 import type { Row } from "../src/rows";
 import type { Capture, Scenario } from "./api";
+
+// Freeze the on-disk v1 shape independently of today's constructors and
+// guards. Use the same isolated XDG_CONFIG_HOME as driver.launch("restore").
+function priorWindow(service: string, entry: string) {
+  const profile = "restore";
+  const appId = "io.github.joshsymonds.Vada";
+  const hash = (value: string) => createHash("sha256").update(value).digest("hex");
+  const dir = join(process.env.HOME!, "profiles", hash(profile), appId,
+    hash(JSON.stringify({ service, profile })), "workspaces");
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const state = {
+    version: 1, appId, service, profile, revision: 9,
+    windows: [{ id: "prior", selected: "reading", pins: [], recent: [], tabs: [
+      { id: "home", copy: "1:home", label: null, accent: null, selectedPane: "list", divider: 0.5,
+        panes: [{ id: "list", target: { kind: "inbox" }, availability: "ready", source: "solid",
+          opacity: 1, draft: "", anchor: null }] },
+      { id: "reading", copy: "1:reading", label: "Earlier", accent: null, selectedPane: "book", divider: 0.5,
+        panes: [{ id: "book", target: { kind: "session", session: "restore" }, availability: "ready",
+          source: "desktop", opacity: 0.37, draft: "prior draft", anchor: { entry, offset: -210 } }] },
+    ] }],
+  };
+  writeFileSync(join(dir, hash(JSON.stringify([service, profile])) + ".json"), JSON.stringify(state),
+    { flag: "wx", mode: 0o600 });
+}
 
 const target: Row = {
   key: "session:restore", kind: "session", id: "restore", archiveId: "restore", archiveKind: "headless",
@@ -54,7 +81,7 @@ async function received(capture: Capture, method: string, before: number) {
 const assertions = [
   "ordered views and selected copy after restart", "missing conversation and stale list", "draft and reading recovery",
   "warm paint without response", "one delivery across reconnect", "interrupt intended turn", "released views and streams",
-  "send follows latest only in the sending pane",
+  "send follows latest only in the sending pane", "prior reader and Inbox restore",
 ] as const;
 
 async function checkPaging(page: Page) {
@@ -98,19 +125,38 @@ async function checkPaging(page: Page) {
 async function run(capture: Capture) {
   const { service, installed } = capture;
   await service.seed([target]);
-  await service.stream(target.id, Array.from({ length: 150 }, (_, i) => "Reading position " + i).join("\n\n"));
+  const transcript = Array.from({ length: 150 }, (_, i) => "Reading position " + i).join("\n\n");
+  await service.stream(target.id, transcript);
   const browser = await capture.browser(service.origin);
   await browser.goto(service.origin + "/#/inbox/session/restore");
   await reader(browser).getByText(/Reading position 149/).waitFor();
   await box(browser).waitFor();
   await checkPaging(browser);
   if (await observe(capture, browser, "browser") <= 0) throw Error("Browser reader did not scroll");
+  // v1 keyed a reply by the content and default protobuf fields, in this order.
+  const entry = JSON.stringify(["reply", "0", transcript, "", "", "", false, "", "", "0"]);
+  priorWindow(service.origin, entry);
   await browser.close();
 
   await service.seed([target, other]);
   const first = (await installed.launch("restore")).page;
-  await first.locator('[data-row][data-key="session:restore"] .title').click();
   await reader(first).getByText(/Reading position 149/).waitFor();
+  await paint(first);
+  const offset = await reader(first).locator(":scope > [data-entry]").filter({hasText:"Reading position 149"})
+    .evaluate(el => el.getBoundingClientRect().top - el.parentElement!.getBoundingClientRect().top);
+  const selected = first.locator('[data-tab="reading"] [aria-selected=true]');
+  const restored = await first.getByRole("tab").count() === 2 && await selected.locator("b").innerText() === "Earlier" &&
+    await box(first).inputValue() === "prior draft" && Math.abs(offset + 210) <= 1 &&
+    await first.locator('[data-surface="book"][data-source="desktop"] .desktop-tint').evaluate(el =>
+      getComputedStyle(el).opacity === "0.37");
+  const home = first.locator('[data-tab="home"] [role=tab]');
+  await home.click();
+  await first.locator('[data-surface="list"][data-source="solid"] .fp-board:visible').waitFor();
+  capture.assert(assertions[8], restored && (await home.innerText()).includes("Field"));
+  // Leave the two-copy resource and stale-response checks isolated from Field polling.
+  await home.click({ button: "middle" });
+  await home.waitFor({state:"detached"});
+  await selected.waitFor();
   if (await first.getByRole("tab").count() !== 1) throw Error("Unexpected startup tab");
   // The driver kills the process on restart. Wait for the main process
   // to publish each durable edit, including the scroll event after input.
@@ -124,6 +170,9 @@ async function run(capture: Capture) {
     });
     return saved;
   });
+  // Page Up/Down checks start at the live end, after verifying the restored anchor.
+  await box(first).press("End");
+  await first.getByRole("button",{name:"Jump to latest"}).waitFor({state:"hidden"});
   await checkPaging(first);
   await box(first).fill("first copy");
   const position = await observe(capture, first, "launch");

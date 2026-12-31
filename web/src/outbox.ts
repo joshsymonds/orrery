@@ -43,8 +43,8 @@ export interface Outbox {
   coordinate(locks: LockManager): void;
   // send sends one message with body, under id when given. It resolves the id and the receipt Send answered.
   send(body: OutboxBody, id?: string, draft?: SayDraft): Promise<SendResult>;
-  // settled resolves the first delivered or failed receipt of id.
-  settled(id: string): Promise<MessageReceipt>;
+  // settled resolves the first delivered or failed receipt of id. Aborting detaches this waiter without resolving it.
+  settled(id: string, signal?: AbortSignal): Promise<MessageReceipt>;
   // deliver sends body and resolves on its delivered receipt, or rejects with the failure of its failed one.
   deliver(body: OutboxBody, options?: DeliverOptions): Promise<MessageReceipt>;
   // take settles the id of a receipt item the inbox takes, and tells each listener of the receipt.
@@ -109,7 +109,7 @@ export function createOutbox(inbox: OutboxInbox, storage: DeviceStorage | null, 
   const sent = new Map<string, Sent>();
   // finals is the first delivered or failed receipt of each id taken or answered.
   const finals = new Map<string, MessageReceipt>();
-  const waiting = new Map<string, ((receipt: MessageReceipt) => void)[]>();
+  const waiting = new Map<string, Set<(receipt: MessageReceipt) => void>>();
   const listeners = new Set<(receipt: MessageReceipt) => void>();
 
   // counter is the last device_seq the device took: the one storage keeps, or the one this outbox took when that is
@@ -164,8 +164,12 @@ export function createOutbox(inbox: OutboxInbox, storage: DeviceStorage | null, 
     if (existing) return existing;
     // A final receipt can arrive over Take while the Send response is stalled.
     const request = transmit(body, id, draft);
-    const result = draft ? Promise.race([request, settled(id).then((receipt) => ({ id, receipt }))]) : request;
-    const pending = result.finally(() => sending.delete(id));
+    const race = draft ? new AbortController() : undefined;
+    const result = race ? Promise.race([request, settled(id, race.signal).then((receipt) => ({ id, receipt }))]) : request;
+    const pending = result.finally(() => {
+      race?.abort();
+      sending.delete(id);
+    });
     sending.set(id, pending);
     return pending;
   }
@@ -173,7 +177,11 @@ export function createOutbox(inbox: OutboxInbox, storage: DeviceStorage | null, 
   async function transmit(body: OutboxBody, id?: string, draft?: SayDraft): Promise<SendResult> {
     // Retrying a message must retain the original reference, even if a
     // different reply is on screen now. Older pending sends saw no reference.
-    const saved = id && draft && body.case === "say" ? says.read(id) : undefined;
+    // Only a guarded pane send has a durable conversation to recover into.
+    const linked = body.case === "sendText" && body.value.expectedSession
+      ? { id: body.value.expectedSession, text: body.value.text, observedPromptId: undefined }
+      : undefined;
+    const saved = id && draft && (body.case === "say" || linked) ? says.read(id) : undefined;
     if (id && body.case === "say") {
       const observedPromptId = saved ? saved.observedPromptId ?? "" : sent.get(id)?.observedPromptId;
       if (observedPromptId !== undefined) body = { case:"say", value:{ ...body.value, observedPromptId } };
@@ -184,7 +192,7 @@ export function createOutbox(inbox: OutboxInbox, storage: DeviceStorage | null, 
       const repeat = [...sent].find(([, record]) => record.unanswered && record.body === key);
       messageId = repeat?.[0] ?? crypto.randomUUID();
     }
-    const say = draft && body.case === "say" ? body.value : undefined;
+    const say = draft ? (body.case === "say" ? body.value : linked) : undefined;
     if (
       saved &&
       (saved.session !== say?.id ||
@@ -247,13 +255,25 @@ export function createOutbox(inbox: OutboxInbox, storage: DeviceStorage | null, 
     }
   }
 
-  function settled(id: string): Promise<MessageReceipt> {
+  function settled(id: string, signal?: AbortSignal): Promise<MessageReceipt> {
     const final = finals.get(id);
     if (final !== undefined) {
       return Promise.resolve(final);
     }
     return new Promise((resolve) => {
-      waiting.set(id, [...(waiting.get(id) ?? []), resolve]);
+      if (signal?.aborted) return;
+      const waiters = waiting.get(id) ?? new Set();
+      const detach = () => {
+        waiters.delete(finish);
+        if (!waiters.size) waiting.delete(id);
+      };
+      const finish = (receipt: MessageReceipt) => {
+        signal?.removeEventListener("abort", detach);
+        resolve(receipt);
+      };
+      waiters.add(finish);
+      waiting.set(id, waiters);
+      signal?.addEventListener("abort", detach, { once: true });
     });
   }
 

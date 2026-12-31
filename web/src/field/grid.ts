@@ -93,3 +93,114 @@ function markerIndex(points: Marker[], used: Set<string>) {
   const occupied = (p: Square) => used.has(p.x + "," + p.y);
   return { entries, visible, occupied };
 }
+
+// Grow in rectangular rings, starting with a central column on narrow panes.
+// Leave room for a two-line label to the right of each seal.
+const columnWidth = 11 * pitch;
+const rowHeight = 4 * pitch;
+const inset = 3 * pitch;
+function* slots(): Generator<Square, never> {
+  yield { x: -inset, y: 0 };
+  for (let ring = 1; ; ring++) {
+    for (let row = ring * 2 - 1; row <= ring * 2; row++) {
+      for (let col = 1 - ring; col < ring; col++) {
+        const x = col * columnWidth - inset;
+        yield { x, y: -row * rowHeight };
+        yield { x, y: row * rowHeight };
+      }
+    }
+    for (let row = -ring * 2; row <= ring * 2; row++) {
+      const y = row * rowHeight;
+      yield { x: ring * columnWidth - inset, y };
+      yield { x: -ring * columnWidth - inset, y };
+    }
+  }
+}
+
+// Automatic slots are derived, never claimed. Both windows can see a new
+// session before the user's square commits. Always give the receipt priority.
+export interface DesktopLayout {
+  automatic: ReadonlyMap<string, Square>;
+  places: ReadonlyMap<string, Square>;
+  bindings: ReadonlyMap<string, string>;
+}
+type DesktopIndex = ReturnType<typeof markerIndex> & { layout: DesktopLayout };
+
+function samePlaces(a: ReadonlyMap<string, Square>, b: ReadonlyMap<string, Square>) {
+  if (a === b) return true;
+  if (a.size !== b.size) return false;
+  for (const [session, square] of a) {
+    const other = b.get(session);
+    if (other?.x !== square.x || other.y !== square.y) return false;
+  }
+  return true;
+}
+
+// Each mounted desktop board owns its index. Refresh the payloads in place
+// on a clock tick or status change, without sorting or rebuilding tiles.
+export function desktopMarkers(
+  chats: readonly FieldChat[], places: ReadonlyMap<string, Square>, previous?: DesktopIndex | DesktopLayout,
+): DesktopIndex {
+  const active = chats.filter(c => c.id && !c.archived && !c.unavailable);
+  if (previous && "entries" in previous && previous.entries.size === active.length && samePlaces(places, previous.layout.places) &&
+      active.every(chat => {
+        const old = previous.entries.get(chat.id)?.chat;
+        return old && old.sessionId === chat.sessionId && old.director === chat.director;
+      })) {
+    for (const chat of active) previous.entries.get(chat.id)!.chat = chat;
+    return previous;
+  }
+  const layout = previous && "layout" in previous ? previous.layout : previous;
+  active.sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+  // Several Designs can share one session. Keep the binding that was
+  // already using its saved square as long as that binding survives.
+  const bindings = new Map<string, string>();
+  for (const { id, sessionId } of active) {
+    if (!sessionId || !places.has(sessionId)) continue;
+    if (!bindings.has(sessionId) || layout?.bindings.get(sessionId) === id) bindings.set(sessionId, id);
+  }
+  const used = new Set<string>();
+  const blocked = new Set<string>();
+  for (const [session, { x, y }] of places) {
+    used.add(x + "," + y);
+    // An absent owner reserves its exact cell but has no seal to protect.
+    if (!bindings.has(session)) continue;
+    const col = (x + inset) / columnWidth;
+    const row = y / rowHeight;
+    for (const i of [Math.floor(col), Math.ceil(col)]) {
+      for (const j of [Math.floor(row), Math.ceil(row)]) {
+        blocked.add((i * columnWidth - inset) + "," + j * rowHeight);
+      }
+    }
+  }
+  // Claim surviving slots before filling holes, even when a new entry
+  // sorts first. Only a competing reservation can evict a survivor.
+  const automatic = new Map<string, Square>();
+  const saved = (chat: FieldChat) => chat.sessionId && bindings.get(chat.sessionId) === chat.id
+    ? places.get(chat.sessionId) : undefined;
+  for (const chat of active) {
+    if (saved(chat)) continue;
+    const old = layout?.automatic.get(chat.id);
+    if (!old) continue;
+    const key = old.x + "," + old.y;
+    if (blocked.has(key) || used.has(key)) continue;
+    automatic.set(chat.id, old);
+    used.add(key);
+  }
+  const free = slots();
+  let contact = 0;
+  const result = active.map(chat => {
+    let square = saved(chat) ?? automatic.get(chat.id);
+    if (!square) {
+      let key: string;
+      do {
+        square = free.next().value;
+        key = square.x + "," + square.y;
+      } while (blocked.has(key) || used.has(key));
+      used.add(key);
+      automatic.set(chat.id, square);
+    }
+    return { chat, square, badge: chat.director ? contact++ : undefined };
+  });
+  return { ...markerIndex(result, used), layout: { automatic, places, bindings } };
+}

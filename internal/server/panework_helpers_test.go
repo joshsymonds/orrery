@@ -45,12 +45,13 @@ func paneWorkHeard() time.Time {
 // connections that reach the fake agent of routingHost, which a controller holds no address of, so a test that counts
 // zero dials has sent no call to the agent.
 type paneWorkRig struct {
-	fleet  fleetv1connect.HostsClient
-	url    string
-	path   string
-	st     *store.Store
-	keeper *fleetctl.Keeper
-	dials  *atomic.Int64
+	liveSeen server.LiveSeenReporter
+	fleet    fleetv1connect.HostsClient
+	url      string
+	path     string
+	st       *store.Store
+	keeper   *fleetctl.Keeper
+	dials    *atomic.Int64
 	// watches counts the WatchConversation calls that the host's Panes serve, once startHostWith has run.
 	watches *watchCounter
 	// armed receives a signal each time the keeper arms a timer, which a call does only when it waits on a host.
@@ -145,7 +146,9 @@ func (r *paneWorkRig) startHostWith(
 	t *testing.T, tmux *tmuxctl.Client, newTimer func(time.Duration) (<-chan time.Time, func() bool),
 ) {
 	t.Helper()
-	_, handler := server.HostPanesHandler(server.HostPanesConfig{Tmux: tmux, Host: routingHost, NewTimer: newTimer})
+	_, handler := server.HostPanesHandler(server.HostPanesConfig{
+		Tmux: tmux, Host: routingHost, NewTimer: newTimer, LiveSeen: r.liveSeen,
+	})
 	r.watches = &watchCounter{handler: handler}
 	cfg := fleetagent.Config{
 		Host: routingHost,

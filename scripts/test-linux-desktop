@@ -39,7 +39,15 @@ for candidate in /nix/store/*-niri-*"${NIRI_REV:0:7}"/bin/niri; do
 done
 [[ -n $NIRI_BIN ]] || { echo "FAIL pinned Gnomon niri $NIRI_REV unavailable or hash mismatch"; exit 1; }
 echo "Verified Gnomon niri revision $NIRI_REV"
-xvfb=(/nix/store/*-xvfb-run-*/bin/xvfb-run)
+# Check option parsing without starting a display.
+xvfb=
+for candidate in /nix/store/*-xvfb-run-*/bin/xvfb-run; do
+    if [[ -x $candidate ]] && "$candidate" -d --help >/dev/null 2>&1; then
+        xvfb=$candidate
+        break
+    fi
+done
+[[ -n $xvfb ]] || { echo "FAIL xvfb-run with -d support unavailable in /nix/store" >&2; exit 1; }
 xtst=(/nix/store/*-libxtst-*/lib/libXtst.so.6)
 export XTST=${xtst[0]}
 for lib in xi xrandr xcursor x11 xinerama xfixes; do
@@ -51,7 +59,7 @@ for lib in xi xrandr xcursor x11 xinerama xfixes; do
 done
 export CHROMIUM
 CHROMIUM=$(command -v chromium)
-[[ -x ${xvfb[0]} && -f $XTST && -x $CHROMIUM ]] || { echo "FAIL nested display prerequisites"; exit 1; }
+[[ -f $XTST && -x $CHROMIUM ]] || { echo "FAIL nested display prerequisites"; exit 1; }
 scripts/build-web.sh "$root/page"
 vendors=(/nix/store/*-mesa-26.1.*/share/glvnd/egl_vendor.d/50_mesa.json)
 go build -o "$root/service" ./scripts/desktop-service
@@ -73,6 +81,6 @@ cat >"$root/bus.conf" <<'EOF'
   <policy context="default"><allow send_destination="*"/><allow receive_sender="*"/><allow own="*"/></policy>
 </busconfig>
 EOF
-setsid "${xvfb[0]}" -a -s '-screen 0 1280x800x24 -nolisten tcp' dbus-run-session --config-file="$root/bus.conf" -- node "$root/run.cjs" "$1" &
+setsid "$xvfb" -d -s '-screen 0 1280x800x24 -nolisten tcp' dbus-run-session --config-file="$root/bus.conf" -- node "$root/run.cjs" "$1" &
 group=$!
 wait "$group"

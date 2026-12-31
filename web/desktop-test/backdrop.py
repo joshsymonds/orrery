@@ -1,4 +1,4 @@
-"""Move one immutable two-band wl_shm buffer behind the private niri window.
+"""Move one immutable three-band wl_shm buffer behind the private niri window.
 
 Uses version 1 of wl_compositor, wl_shm and zwlr_layer_shell directly, so the
 capture needs only the standard library on the isolated test machine.
@@ -66,19 +66,23 @@ for index, interface in enumerate(("wl_compositor", "wl_shm", "zwlr_layer_shell_
 width, height = map(int, sys.argv[1:])
 send(4, 0, 7)  # create_surface
 send(6, 0, 8, 7, 0, 0, "vada-test-bands")  # background, default output
-send(8, 0, width * 2, height)
+send(8, 0, width * 3, height)
 send(8, 1, 5)  # anchor top left
 send(8, 2, -1)  # ignore exclusive zones
 send(7, 6)  # commit
 wait_for(8)
-row = words(0xed2140) * width + words(0x1235ed) * width
+# Keep the two flat controls. A third screen of four-pixel stripes
+# exposes the difference between alpha blending and compositor blur.
+red, blue = words(0xed2140), words(0x1235ed)
+texture = (red * 4 + blue * 4) * ((width + 7) // 8)
+row = red * width + blue * width + texture[:4 * width]
 with os.fdopen(os.memfd_create("bands"), "wb") as pixels:
     pixels.write(row * height)
     pixels.flush()
     send(5, 0, 9, pixels.tell(), fd=pixels.fileno())
-send(9, 0, 10, 0, width * 2, height, len(row), 1)  # XRGB8888
+send(9, 0, 10, 0, width * 3, height, len(row), 1)  # XRGB8888
 send(7, 1, 10, 0, 0)  # attach once
-send(7, 2, 0, 0, width * 2, height)
+send(7, 2, 0, 0, width * 3, height)
 for callback, line in enumerate(sys.stdin, 11):
     band = int(line)
     send(8, 3, 0, 0, 0, -width * band)  # move layer left by one output

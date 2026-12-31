@@ -6682,6 +6682,71 @@ func (x *SendKeysResponse) GetQueued() bool {
 	return false
 }
 
+// LivePaneRead identifies one observed activity on an unarchived pane.
+// Keep the address here alone so a peer ignoring this message has no pane to mark.
+type LivePaneRead struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The tmux pane ID.
+	Pane string `protobuf:"bytes,1,opt,name=pane,proto3" json:"pane,omitempty"`
+	// The nonempty Claude session seen on the live conversation watch.
+	ClaudeSession string `protobuf:"bytes,2,opt,name=claude_session,json=claudeSession,proto3" json:"claude_session,omitempty"`
+	// The observed pane change time in unix seconds, also the read bound.
+	Changed       int64 `protobuf:"varint,3,opt,name=changed,proto3" json:"changed,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *LivePaneRead) Reset() {
+	*x = LivePaneRead{}
+	mi := &file_vada_v1_vada_proto_msgTypes[84]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *LivePaneRead) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*LivePaneRead) ProtoMessage() {}
+
+func (x *LivePaneRead) ProtoReflect() protoreflect.Message {
+	mi := &file_vada_v1_vada_proto_msgTypes[84]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use LivePaneRead.ProtoReflect.Descriptor instead.
+func (*LivePaneRead) Descriptor() ([]byte, []int) {
+	return file_vada_v1_vada_proto_rawDescGZIP(), []int{84}
+}
+
+func (x *LivePaneRead) GetPane() string {
+	if x != nil {
+		return x.Pane
+	}
+	return ""
+}
+
+func (x *LivePaneRead) GetClaudeSession() string {
+	if x != nil {
+		return x.ClaudeSession
+	}
+	return ""
+}
+
+func (x *LivePaneRead) GetChanged() int64 {
+	if x != nil {
+		return x.Changed
+	}
+	return 0
+}
+
 // MarkSeenRequest asks for one pane to be marked seen. read_up_to absent means now; present must be 0 or more, else
 // invalid_argument.
 type MarkSeenRequest struct {
@@ -6696,13 +6761,15 @@ type MarkSeenRequest struct {
 	Host string `protobuf:"bytes,3,opt,name=host,proto3" json:"host,omitempty"`
 	// When set, act only if the pane still belongs to this Vada session.
 	ExpectedSession string `protobuf:"bytes,4,opt,name=expected_session,json=expectedSession,proto3" json:"expected_session,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	// For a live-only read, supply only host and live. Never set the legacy pane.
+	Live          *LivePaneRead `protobuf:"bytes,5,opt,name=live,proto3" json:"live,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *MarkSeenRequest) Reset() {
 	*x = MarkSeenRequest{}
-	mi := &file_vada_v1_vada_proto_msgTypes[84]
+	mi := &file_vada_v1_vada_proto_msgTypes[85]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6714,7 +6781,7 @@ func (x *MarkSeenRequest) String() string {
 func (*MarkSeenRequest) ProtoMessage() {}
 
 func (x *MarkSeenRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_vada_v1_vada_proto_msgTypes[84]
+	mi := &file_vada_v1_vada_proto_msgTypes[85]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6727,7 +6794,7 @@ func (x *MarkSeenRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MarkSeenRequest.ProtoReflect.Descriptor instead.
 func (*MarkSeenRequest) Descriptor() ([]byte, []int) {
-	return file_vada_v1_vada_proto_rawDescGZIP(), []int{84}
+	return file_vada_v1_vada_proto_rawDescGZIP(), []int{85}
 }
 
 func (x *MarkSeenRequest) GetPane() string {
@@ -6758,6 +6825,13 @@ func (x *MarkSeenRequest) GetExpectedSession() string {
 	return ""
 }
 
+func (x *MarkSeenRequest) GetLive() *LivePaneRead {
+	if x != nil {
+		return x.Live
+	}
+	return nil
+}
+
 // MarkSeenResponse is the reply to a MarkSeen.
 type MarkSeenResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -6770,7 +6844,7 @@ type MarkSeenResponse struct {
 
 func (x *MarkSeenResponse) Reset() {
 	*x = MarkSeenResponse{}
-	mi := &file_vada_v1_vada_proto_msgTypes[85]
+	mi := &file_vada_v1_vada_proto_msgTypes[86]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6782,7 +6856,7 @@ func (x *MarkSeenResponse) String() string {
 func (*MarkSeenResponse) ProtoMessage() {}
 
 func (x *MarkSeenResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_vada_v1_vada_proto_msgTypes[85]
+	mi := &file_vada_v1_vada_proto_msgTypes[86]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6795,7 +6869,7 @@ func (x *MarkSeenResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MarkSeenResponse.ProtoReflect.Descriptor instead.
 func (*MarkSeenResponse) Descriptor() ([]byte, []int) {
-	return file_vada_v1_vada_proto_rawDescGZIP(), []int{85}
+	return file_vada_v1_vada_proto_rawDescGZIP(), []int{86}
 }
 
 func (x *MarkSeenResponse) GetQueued() bool {
@@ -6822,7 +6896,7 @@ type PullQueuedRequest struct {
 
 func (x *PullQueuedRequest) Reset() {
 	*x = PullQueuedRequest{}
-	mi := &file_vada_v1_vada_proto_msgTypes[86]
+	mi := &file_vada_v1_vada_proto_msgTypes[87]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6834,7 +6908,7 @@ func (x *PullQueuedRequest) String() string {
 func (*PullQueuedRequest) ProtoMessage() {}
 
 func (x *PullQueuedRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_vada_v1_vada_proto_msgTypes[86]
+	mi := &file_vada_v1_vada_proto_msgTypes[87]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6847,7 +6921,7 @@ func (x *PullQueuedRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PullQueuedRequest.ProtoReflect.Descriptor instead.
 func (*PullQueuedRequest) Descriptor() ([]byte, []int) {
-	return file_vada_v1_vada_proto_rawDescGZIP(), []int{86}
+	return file_vada_v1_vada_proto_rawDescGZIP(), []int{87}
 }
 
 func (x *PullQueuedRequest) GetPane() string {
@@ -6882,7 +6956,7 @@ type PullQueuedResponse struct {
 
 func (x *PullQueuedResponse) Reset() {
 	*x = PullQueuedResponse{}
-	mi := &file_vada_v1_vada_proto_msgTypes[87]
+	mi := &file_vada_v1_vada_proto_msgTypes[88]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6894,7 +6968,7 @@ func (x *PullQueuedResponse) String() string {
 func (*PullQueuedResponse) ProtoMessage() {}
 
 func (x *PullQueuedResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_vada_v1_vada_proto_msgTypes[87]
+	mi := &file_vada_v1_vada_proto_msgTypes[88]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6907,7 +6981,7 @@ func (x *PullQueuedResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PullQueuedResponse.ProtoReflect.Descriptor instead.
 func (*PullQueuedResponse) Descriptor() ([]byte, []int) {
-	return file_vada_v1_vada_proto_rawDescGZIP(), []int{87}
+	return file_vada_v1_vada_proto_rawDescGZIP(), []int{88}
 }
 
 func (x *PullQueuedResponse) GetText() string {
@@ -6926,7 +7000,7 @@ type ConversationModelsRequest struct {
 
 func (x *ConversationModelsRequest) Reset() {
 	*x = ConversationModelsRequest{}
-	mi := &file_vada_v1_vada_proto_msgTypes[88]
+	mi := &file_vada_v1_vada_proto_msgTypes[89]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6938,7 +7012,7 @@ func (x *ConversationModelsRequest) String() string {
 func (*ConversationModelsRequest) ProtoMessage() {}
 
 func (x *ConversationModelsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_vada_v1_vada_proto_msgTypes[88]
+	mi := &file_vada_v1_vada_proto_msgTypes[89]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6951,7 +7025,7 @@ func (x *ConversationModelsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConversationModelsRequest.ProtoReflect.Descriptor instead.
 func (*ConversationModelsRequest) Descriptor() ([]byte, []int) {
-	return file_vada_v1_vada_proto_rawDescGZIP(), []int{88}
+	return file_vada_v1_vada_proto_rawDescGZIP(), []int{89}
 }
 
 func (x *ConversationModelsRequest) GetHost() string {
@@ -6970,7 +7044,7 @@ type ConversationModelsResponse struct {
 
 func (x *ConversationModelsResponse) Reset() {
 	*x = ConversationModelsResponse{}
-	mi := &file_vada_v1_vada_proto_msgTypes[89]
+	mi := &file_vada_v1_vada_proto_msgTypes[90]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6982,7 +7056,7 @@ func (x *ConversationModelsResponse) String() string {
 func (*ConversationModelsResponse) ProtoMessage() {}
 
 func (x *ConversationModelsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_vada_v1_vada_proto_msgTypes[89]
+	mi := &file_vada_v1_vada_proto_msgTypes[90]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6995,7 +7069,7 @@ func (x *ConversationModelsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConversationModelsResponse.ProtoReflect.Descriptor instead.
 func (*ConversationModelsResponse) Descriptor() ([]byte, []int) {
-	return file_vada_v1_vada_proto_rawDescGZIP(), []int{89}
+	return file_vada_v1_vada_proto_rawDescGZIP(), []int{90}
 }
 
 func (x *ConversationModelsResponse) GetGroups() []*ConversationModelGroup {
@@ -7016,7 +7090,7 @@ type ConversationModelGroup struct {
 
 func (x *ConversationModelGroup) Reset() {
 	*x = ConversationModelGroup{}
-	mi := &file_vada_v1_vada_proto_msgTypes[90]
+	mi := &file_vada_v1_vada_proto_msgTypes[91]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7028,7 +7102,7 @@ func (x *ConversationModelGroup) String() string {
 func (*ConversationModelGroup) ProtoMessage() {}
 
 func (x *ConversationModelGroup) ProtoReflect() protoreflect.Message {
-	mi := &file_vada_v1_vada_proto_msgTypes[90]
+	mi := &file_vada_v1_vada_proto_msgTypes[91]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7041,7 +7115,7 @@ func (x *ConversationModelGroup) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConversationModelGroup.ProtoReflect.Descriptor instead.
 func (*ConversationModelGroup) Descriptor() ([]byte, []int) {
-	return file_vada_v1_vada_proto_rawDescGZIP(), []int{90}
+	return file_vada_v1_vada_proto_rawDescGZIP(), []int{91}
 }
 
 func (x *ConversationModelGroup) GetHarness() string {
@@ -7077,7 +7151,7 @@ type ConversationModel struct {
 
 func (x *ConversationModel) Reset() {
 	*x = ConversationModel{}
-	mi := &file_vada_v1_vada_proto_msgTypes[91]
+	mi := &file_vada_v1_vada_proto_msgTypes[92]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7089,7 +7163,7 @@ func (x *ConversationModel) String() string {
 func (*ConversationModel) ProtoMessage() {}
 
 func (x *ConversationModel) ProtoReflect() protoreflect.Message {
-	mi := &file_vada_v1_vada_proto_msgTypes[91]
+	mi := &file_vada_v1_vada_proto_msgTypes[92]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7102,7 +7176,7 @@ func (x *ConversationModel) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConversationModel.ProtoReflect.Descriptor instead.
 func (*ConversationModel) Descriptor() ([]byte, []int) {
-	return file_vada_v1_vada_proto_rawDescGZIP(), []int{91}
+	return file_vada_v1_vada_proto_rawDescGZIP(), []int{92}
 }
 
 func (x *ConversationModel) GetId() string {
@@ -7136,7 +7210,7 @@ type ResolveProjectRequest struct {
 
 func (x *ResolveProjectRequest) Reset() {
 	*x = ResolveProjectRequest{}
-	mi := &file_vada_v1_vada_proto_msgTypes[92]
+	mi := &file_vada_v1_vada_proto_msgTypes[93]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7148,7 +7222,7 @@ func (x *ResolveProjectRequest) String() string {
 func (*ResolveProjectRequest) ProtoMessage() {}
 
 func (x *ResolveProjectRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_vada_v1_vada_proto_msgTypes[92]
+	mi := &file_vada_v1_vada_proto_msgTypes[93]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7161,7 +7235,7 @@ func (x *ResolveProjectRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ResolveProjectRequest.ProtoReflect.Descriptor instead.
 func (*ResolveProjectRequest) Descriptor() ([]byte, []int) {
-	return file_vada_v1_vada_proto_rawDescGZIP(), []int{92}
+	return file_vada_v1_vada_proto_rawDescGZIP(), []int{93}
 }
 
 func (x *ResolveProjectRequest) GetHost() string {
@@ -7188,7 +7262,7 @@ type ResolveProjectResponse struct {
 
 func (x *ResolveProjectResponse) Reset() {
 	*x = ResolveProjectResponse{}
-	mi := &file_vada_v1_vada_proto_msgTypes[93]
+	mi := &file_vada_v1_vada_proto_msgTypes[94]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7200,7 +7274,7 @@ func (x *ResolveProjectResponse) String() string {
 func (*ResolveProjectResponse) ProtoMessage() {}
 
 func (x *ResolveProjectResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_vada_v1_vada_proto_msgTypes[93]
+	mi := &file_vada_v1_vada_proto_msgTypes[94]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7213,7 +7287,7 @@ func (x *ResolveProjectResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ResolveProjectResponse.ProtoReflect.Descriptor instead.
 func (*ResolveProjectResponse) Descriptor() ([]byte, []int) {
-	return file_vada_v1_vada_proto_rawDescGZIP(), []int{93}
+	return file_vada_v1_vada_proto_rawDescGZIP(), []int{94}
 }
 
 func (x *ResolveProjectResponse) GetDir() string {
@@ -7243,7 +7317,7 @@ type HostStatusRequest struct {
 
 func (x *HostStatusRequest) Reset() {
 	*x = HostStatusRequest{}
-	mi := &file_vada_v1_vada_proto_msgTypes[94]
+	mi := &file_vada_v1_vada_proto_msgTypes[95]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7255,7 +7329,7 @@ func (x *HostStatusRequest) String() string {
 func (*HostStatusRequest) ProtoMessage() {}
 
 func (x *HostStatusRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_vada_v1_vada_proto_msgTypes[94]
+	mi := &file_vada_v1_vada_proto_msgTypes[95]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7268,7 +7342,7 @@ func (x *HostStatusRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HostStatusRequest.ProtoReflect.Descriptor instead.
 func (*HostStatusRequest) Descriptor() ([]byte, []int) {
-	return file_vada_v1_vada_proto_rawDescGZIP(), []int{94}
+	return file_vada_v1_vada_proto_rawDescGZIP(), []int{95}
 }
 
 func (x *HostStatusRequest) GetIncludeFolders() bool {
@@ -7307,7 +7381,7 @@ type HostStatusResponse struct {
 
 func (x *HostStatusResponse) Reset() {
 	*x = HostStatusResponse{}
-	mi := &file_vada_v1_vada_proto_msgTypes[95]
+	mi := &file_vada_v1_vada_proto_msgTypes[96]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7319,7 +7393,7 @@ func (x *HostStatusResponse) String() string {
 func (*HostStatusResponse) ProtoMessage() {}
 
 func (x *HostStatusResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_vada_v1_vada_proto_msgTypes[95]
+	mi := &file_vada_v1_vada_proto_msgTypes[96]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7332,7 +7406,7 @@ func (x *HostStatusResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HostStatusResponse.ProtoReflect.Descriptor instead.
 func (*HostStatusResponse) Descriptor() ([]byte, []int) {
-	return file_vada_v1_vada_proto_rawDescGZIP(), []int{95}
+	return file_vada_v1_vada_proto_rawDescGZIP(), []int{96}
 }
 
 func (x *HostStatusResponse) GetHost() string {
@@ -7394,7 +7468,7 @@ type HostStat struct {
 
 func (x *HostStat) Reset() {
 	*x = HostStat{}
-	mi := &file_vada_v1_vada_proto_msgTypes[96]
+	mi := &file_vada_v1_vada_proto_msgTypes[97]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7406,7 +7480,7 @@ func (x *HostStat) String() string {
 func (*HostStat) ProtoMessage() {}
 
 func (x *HostStat) ProtoReflect() protoreflect.Message {
-	mi := &file_vada_v1_vada_proto_msgTypes[96]
+	mi := &file_vada_v1_vada_proto_msgTypes[97]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7419,7 +7493,7 @@ func (x *HostStat) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HostStat.ProtoReflect.Descriptor instead.
 func (*HostStat) Descriptor() ([]byte, []int) {
-	return file_vada_v1_vada_proto_rawDescGZIP(), []int{96}
+	return file_vada_v1_vada_proto_rawDescGZIP(), []int{97}
 }
 
 func (x *HostStat) GetLabel() string {
@@ -7498,7 +7572,7 @@ type HostEntry struct {
 
 func (x *HostEntry) Reset() {
 	*x = HostEntry{}
-	mi := &file_vada_v1_vada_proto_msgTypes[97]
+	mi := &file_vada_v1_vada_proto_msgTypes[98]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7510,7 +7584,7 @@ func (x *HostEntry) String() string {
 func (*HostEntry) ProtoMessage() {}
 
 func (x *HostEntry) ProtoReflect() protoreflect.Message {
-	mi := &file_vada_v1_vada_proto_msgTypes[97]
+	mi := &file_vada_v1_vada_proto_msgTypes[98]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7523,7 +7597,7 @@ func (x *HostEntry) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HostEntry.ProtoReflect.Descriptor instead.
 func (*HostEntry) Descriptor() ([]byte, []int) {
-	return file_vada_v1_vada_proto_rawDescGZIP(), []int{97}
+	return file_vada_v1_vada_proto_rawDescGZIP(), []int{98}
 }
 
 func (x *HostEntry) GetName() string {
@@ -7656,7 +7730,7 @@ type HostCpu struct {
 
 func (x *HostCpu) Reset() {
 	*x = HostCpu{}
-	mi := &file_vada_v1_vada_proto_msgTypes[98]
+	mi := &file_vada_v1_vada_proto_msgTypes[99]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7668,7 +7742,7 @@ func (x *HostCpu) String() string {
 func (*HostCpu) ProtoMessage() {}
 
 func (x *HostCpu) ProtoReflect() protoreflect.Message {
-	mi := &file_vada_v1_vada_proto_msgTypes[98]
+	mi := &file_vada_v1_vada_proto_msgTypes[99]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7681,7 +7755,7 @@ func (x *HostCpu) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HostCpu.ProtoReflect.Descriptor instead.
 func (*HostCpu) Descriptor() ([]byte, []int) {
-	return file_vada_v1_vada_proto_rawDescGZIP(), []int{98}
+	return file_vada_v1_vada_proto_rawDescGZIP(), []int{99}
 }
 
 func (x *HostCpu) GetBusyPercent() float64 {
@@ -7706,7 +7780,7 @@ type HostMemory struct {
 
 func (x *HostMemory) Reset() {
 	*x = HostMemory{}
-	mi := &file_vada_v1_vada_proto_msgTypes[99]
+	mi := &file_vada_v1_vada_proto_msgTypes[100]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7718,7 +7792,7 @@ func (x *HostMemory) String() string {
 func (*HostMemory) ProtoMessage() {}
 
 func (x *HostMemory) ProtoReflect() protoreflect.Message {
-	mi := &file_vada_v1_vada_proto_msgTypes[99]
+	mi := &file_vada_v1_vada_proto_msgTypes[100]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7731,7 +7805,7 @@ func (x *HostMemory) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HostMemory.ProtoReflect.Descriptor instead.
 func (*HostMemory) Descriptor() ([]byte, []int) {
-	return file_vada_v1_vada_proto_rawDescGZIP(), []int{99}
+	return file_vada_v1_vada_proto_rawDescGZIP(), []int{100}
 }
 
 func (x *HostMemory) GetPercent() float64 {
@@ -7770,7 +7844,7 @@ type HostDisk struct {
 
 func (x *HostDisk) Reset() {
 	*x = HostDisk{}
-	mi := &file_vada_v1_vada_proto_msgTypes[100]
+	mi := &file_vada_v1_vada_proto_msgTypes[101]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7782,7 +7856,7 @@ func (x *HostDisk) String() string {
 func (*HostDisk) ProtoMessage() {}
 
 func (x *HostDisk) ProtoReflect() protoreflect.Message {
-	mi := &file_vada_v1_vada_proto_msgTypes[100]
+	mi := &file_vada_v1_vada_proto_msgTypes[101]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7795,7 +7869,7 @@ func (x *HostDisk) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HostDisk.ProtoReflect.Descriptor instead.
 func (*HostDisk) Descriptor() ([]byte, []int) {
-	return file_vada_v1_vada_proto_rawDescGZIP(), []int{100}
+	return file_vada_v1_vada_proto_rawDescGZIP(), []int{101}
 }
 
 func (x *HostDisk) GetUsedPercent() float64 {
@@ -7832,7 +7906,7 @@ type HostNet struct {
 
 func (x *HostNet) Reset() {
 	*x = HostNet{}
-	mi := &file_vada_v1_vada_proto_msgTypes[101]
+	mi := &file_vada_v1_vada_proto_msgTypes[102]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7844,7 +7918,7 @@ func (x *HostNet) String() string {
 func (*HostNet) ProtoMessage() {}
 
 func (x *HostNet) ProtoReflect() protoreflect.Message {
-	mi := &file_vada_v1_vada_proto_msgTypes[101]
+	mi := &file_vada_v1_vada_proto_msgTypes[102]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7857,7 +7931,7 @@ func (x *HostNet) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HostNet.ProtoReflect.Descriptor instead.
 func (*HostNet) Descriptor() ([]byte, []int) {
-	return file_vada_v1_vada_proto_rawDescGZIP(), []int{101}
+	return file_vada_v1_vada_proto_rawDescGZIP(), []int{102}
 }
 
 func (x *HostNet) GetRxBytesPerSec() uint64 {
@@ -7893,7 +7967,7 @@ type HostRecentReading struct {
 
 func (x *HostRecentReading) Reset() {
 	*x = HostRecentReading{}
-	mi := &file_vada_v1_vada_proto_msgTypes[102]
+	mi := &file_vada_v1_vada_proto_msgTypes[103]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7905,7 +7979,7 @@ func (x *HostRecentReading) String() string {
 func (*HostRecentReading) ProtoMessage() {}
 
 func (x *HostRecentReading) ProtoReflect() protoreflect.Message {
-	mi := &file_vada_v1_vada_proto_msgTypes[102]
+	mi := &file_vada_v1_vada_proto_msgTypes[103]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7918,7 +7992,7 @@ func (x *HostRecentReading) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HostRecentReading.ProtoReflect.Descriptor instead.
 func (*HostRecentReading) Descriptor() ([]byte, []int) {
-	return file_vada_v1_vada_proto_rawDescGZIP(), []int{102}
+	return file_vada_v1_vada_proto_rawDescGZIP(), []int{103}
 }
 
 func (x *HostRecentReading) GetAt() int64 {
@@ -7971,7 +8045,7 @@ type RegisterRequest struct {
 
 func (x *RegisterRequest) Reset() {
 	*x = RegisterRequest{}
-	mi := &file_vada_v1_vada_proto_msgTypes[103]
+	mi := &file_vada_v1_vada_proto_msgTypes[104]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7983,7 +8057,7 @@ func (x *RegisterRequest) String() string {
 func (*RegisterRequest) ProtoMessage() {}
 
 func (x *RegisterRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_vada_v1_vada_proto_msgTypes[103]
+	mi := &file_vada_v1_vada_proto_msgTypes[104]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7996,7 +8070,7 @@ func (x *RegisterRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RegisterRequest.ProtoReflect.Descriptor instead.
 func (*RegisterRequest) Descriptor() ([]byte, []int) {
-	return file_vada_v1_vada_proto_rawDescGZIP(), []int{103}
+	return file_vada_v1_vada_proto_rawDescGZIP(), []int{104}
 }
 
 func (x *RegisterRequest) GetEndpoint() string {
@@ -8029,7 +8103,7 @@ type RegisterResponse struct {
 
 func (x *RegisterResponse) Reset() {
 	*x = RegisterResponse{}
-	mi := &file_vada_v1_vada_proto_msgTypes[104]
+	mi := &file_vada_v1_vada_proto_msgTypes[105]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8041,7 +8115,7 @@ func (x *RegisterResponse) String() string {
 func (*RegisterResponse) ProtoMessage() {}
 
 func (x *RegisterResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_vada_v1_vada_proto_msgTypes[104]
+	mi := &file_vada_v1_vada_proto_msgTypes[105]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8054,7 +8128,7 @@ func (x *RegisterResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RegisterResponse.ProtoReflect.Descriptor instead.
 func (*RegisterResponse) Descriptor() ([]byte, []int) {
-	return file_vada_v1_vada_proto_rawDescGZIP(), []int{104}
+	return file_vada_v1_vada_proto_rawDescGZIP(), []int{105}
 }
 
 // UnregisterRequest asks for a push subscription to be removed.
@@ -8068,7 +8142,7 @@ type UnregisterRequest struct {
 
 func (x *UnregisterRequest) Reset() {
 	*x = UnregisterRequest{}
-	mi := &file_vada_v1_vada_proto_msgTypes[105]
+	mi := &file_vada_v1_vada_proto_msgTypes[106]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8080,7 +8154,7 @@ func (x *UnregisterRequest) String() string {
 func (*UnregisterRequest) ProtoMessage() {}
 
 func (x *UnregisterRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_vada_v1_vada_proto_msgTypes[105]
+	mi := &file_vada_v1_vada_proto_msgTypes[106]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8093,7 +8167,7 @@ func (x *UnregisterRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UnregisterRequest.ProtoReflect.Descriptor instead.
 func (*UnregisterRequest) Descriptor() ([]byte, []int) {
-	return file_vada_v1_vada_proto_rawDescGZIP(), []int{105}
+	return file_vada_v1_vada_proto_rawDescGZIP(), []int{106}
 }
 
 func (x *UnregisterRequest) GetEndpoint() string {
@@ -8112,7 +8186,7 @@ type UnregisterResponse struct {
 
 func (x *UnregisterResponse) Reset() {
 	*x = UnregisterResponse{}
-	mi := &file_vada_v1_vada_proto_msgTypes[106]
+	mi := &file_vada_v1_vada_proto_msgTypes[107]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8124,7 +8198,7 @@ func (x *UnregisterResponse) String() string {
 func (*UnregisterResponse) ProtoMessage() {}
 
 func (x *UnregisterResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_vada_v1_vada_proto_msgTypes[106]
+	mi := &file_vada_v1_vada_proto_msgTypes[107]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8137,7 +8211,7 @@ func (x *UnregisterResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UnregisterResponse.ProtoReflect.Descriptor instead.
 func (*UnregisterResponse) Descriptor() ([]byte, []int) {
-	return file_vada_v1_vada_proto_rawDescGZIP(), []int{106}
+	return file_vada_v1_vada_proto_rawDescGZIP(), []int{107}
 }
 
 // AskRequest asks which panes and directories match a text.
@@ -8151,7 +8225,7 @@ type AskRequest struct {
 
 func (x *AskRequest) Reset() {
 	*x = AskRequest{}
-	mi := &file_vada_v1_vada_proto_msgTypes[107]
+	mi := &file_vada_v1_vada_proto_msgTypes[108]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8163,7 +8237,7 @@ func (x *AskRequest) String() string {
 func (*AskRequest) ProtoMessage() {}
 
 func (x *AskRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_vada_v1_vada_proto_msgTypes[107]
+	mi := &file_vada_v1_vada_proto_msgTypes[108]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8176,7 +8250,7 @@ func (x *AskRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AskRequest.ProtoReflect.Descriptor instead.
 func (*AskRequest) Descriptor() ([]byte, []int) {
-	return file_vada_v1_vada_proto_rawDescGZIP(), []int{107}
+	return file_vada_v1_vada_proto_rawDescGZIP(), []int{108}
 }
 
 func (x *AskRequest) GetText() string {
@@ -8197,7 +8271,7 @@ type AskResponse struct {
 
 func (x *AskResponse) Reset() {
 	*x = AskResponse{}
-	mi := &file_vada_v1_vada_proto_msgTypes[108]
+	mi := &file_vada_v1_vada_proto_msgTypes[109]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8209,7 +8283,7 @@ func (x *AskResponse) String() string {
 func (*AskResponse) ProtoMessage() {}
 
 func (x *AskResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_vada_v1_vada_proto_msgTypes[108]
+	mi := &file_vada_v1_vada_proto_msgTypes[109]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8222,7 +8296,7 @@ func (x *AskResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AskResponse.ProtoReflect.Descriptor instead.
 func (*AskResponse) Descriptor() ([]byte, []int) {
-	return file_vada_v1_vada_proto_rawDescGZIP(), []int{108}
+	return file_vada_v1_vada_proto_rawDescGZIP(), []int{109}
 }
 
 func (x *AskResponse) GetRows() []*PickerRow {
@@ -8255,7 +8329,7 @@ type PickerRow struct {
 
 func (x *PickerRow) Reset() {
 	*x = PickerRow{}
-	mi := &file_vada_v1_vada_proto_msgTypes[109]
+	mi := &file_vada_v1_vada_proto_msgTypes[110]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8267,7 +8341,7 @@ func (x *PickerRow) String() string {
 func (*PickerRow) ProtoMessage() {}
 
 func (x *PickerRow) ProtoReflect() protoreflect.Message {
-	mi := &file_vada_v1_vada_proto_msgTypes[109]
+	mi := &file_vada_v1_vada_proto_msgTypes[110]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8280,7 +8354,7 @@ func (x *PickerRow) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PickerRow.ProtoReflect.Descriptor instead.
 func (*PickerRow) Descriptor() ([]byte, []int) {
-	return file_vada_v1_vada_proto_rawDescGZIP(), []int{109}
+	return file_vada_v1_vada_proto_rawDescGZIP(), []int{110}
 }
 
 func (x *PickerRow) GetToken() string {
@@ -8343,7 +8417,7 @@ type RunRequest struct {
 
 func (x *RunRequest) Reset() {
 	*x = RunRequest{}
-	mi := &file_vada_v1_vada_proto_msgTypes[110]
+	mi := &file_vada_v1_vada_proto_msgTypes[111]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8355,7 +8429,7 @@ func (x *RunRequest) String() string {
 func (*RunRequest) ProtoMessage() {}
 
 func (x *RunRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_vada_v1_vada_proto_msgTypes[110]
+	mi := &file_vada_v1_vada_proto_msgTypes[111]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8368,7 +8442,7 @@ func (x *RunRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RunRequest.ProtoReflect.Descriptor instead.
 func (*RunRequest) Descriptor() ([]byte, []int) {
-	return file_vada_v1_vada_proto_rawDescGZIP(), []int{110}
+	return file_vada_v1_vada_proto_rawDescGZIP(), []int{111}
 }
 
 func (x *RunRequest) GetToken() string {
@@ -8389,7 +8463,7 @@ type RunResponse struct {
 
 func (x *RunResponse) Reset() {
 	*x = RunResponse{}
-	mi := &file_vada_v1_vada_proto_msgTypes[111]
+	mi := &file_vada_v1_vada_proto_msgTypes[112]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8401,7 +8475,7 @@ func (x *RunResponse) String() string {
 func (*RunResponse) ProtoMessage() {}
 
 func (x *RunResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_vada_v1_vada_proto_msgTypes[111]
+	mi := &file_vada_v1_vada_proto_msgTypes[112]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8414,7 +8488,7 @@ func (x *RunResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RunResponse.ProtoReflect.Descriptor instead.
 func (*RunResponse) Descriptor() ([]byte, []int) {
-	return file_vada_v1_vada_proto_rawDescGZIP(), []int{111}
+	return file_vada_v1_vada_proto_rawDescGZIP(), []int{112}
 }
 
 func (x *RunResponse) GetPane() string {
@@ -8435,7 +8509,7 @@ type ProposeRequest struct {
 
 func (x *ProposeRequest) Reset() {
 	*x = ProposeRequest{}
-	mi := &file_vada_v1_vada_proto_msgTypes[112]
+	mi := &file_vada_v1_vada_proto_msgTypes[113]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8447,7 +8521,7 @@ func (x *ProposeRequest) String() string {
 func (*ProposeRequest) ProtoMessage() {}
 
 func (x *ProposeRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_vada_v1_vada_proto_msgTypes[112]
+	mi := &file_vada_v1_vada_proto_msgTypes[113]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8460,7 +8534,7 @@ func (x *ProposeRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ProposeRequest.ProtoReflect.Descriptor instead.
 func (*ProposeRequest) Descriptor() ([]byte, []int) {
-	return file_vada_v1_vada_proto_rawDescGZIP(), []int{112}
+	return file_vada_v1_vada_proto_rawDescGZIP(), []int{113}
 }
 
 func (x *ProposeRequest) GetText() string {
@@ -8481,7 +8555,7 @@ type ProposeResponse struct {
 
 func (x *ProposeResponse) Reset() {
 	*x = ProposeResponse{}
-	mi := &file_vada_v1_vada_proto_msgTypes[113]
+	mi := &file_vada_v1_vada_proto_msgTypes[114]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8493,7 +8567,7 @@ func (x *ProposeResponse) String() string {
 func (*ProposeResponse) ProtoMessage() {}
 
 func (x *ProposeResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_vada_v1_vada_proto_msgTypes[113]
+	mi := &file_vada_v1_vada_proto_msgTypes[114]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8506,7 +8580,7 @@ func (x *ProposeResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ProposeResponse.ProtoReflect.Descriptor instead.
 func (*ProposeResponse) Descriptor() ([]byte, []int) {
-	return file_vada_v1_vada_proto_rawDescGZIP(), []int{113}
+	return file_vada_v1_vada_proto_rawDescGZIP(), []int{114}
 }
 
 func (x *ProposeResponse) GetProposals() []*StartProposal {
@@ -8529,7 +8603,7 @@ type StartProposal struct {
 
 func (x *StartProposal) Reset() {
 	*x = StartProposal{}
-	mi := &file_vada_v1_vada_proto_msgTypes[114]
+	mi := &file_vada_v1_vada_proto_msgTypes[115]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8541,7 +8615,7 @@ func (x *StartProposal) String() string {
 func (*StartProposal) ProtoMessage() {}
 
 func (x *StartProposal) ProtoReflect() protoreflect.Message {
-	mi := &file_vada_v1_vada_proto_msgTypes[114]
+	mi := &file_vada_v1_vada_proto_msgTypes[115]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8554,7 +8628,7 @@ func (x *StartProposal) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StartProposal.ProtoReflect.Descriptor instead.
 func (*StartProposal) Descriptor() ([]byte, []int) {
-	return file_vada_v1_vada_proto_rawDescGZIP(), []int{114}
+	return file_vada_v1_vada_proto_rawDescGZIP(), []int{115}
 }
 
 func (x *StartProposal) GetHost() string {
@@ -8591,7 +8665,7 @@ type PresenceReportRequest struct {
 
 func (x *PresenceReportRequest) Reset() {
 	*x = PresenceReportRequest{}
-	mi := &file_vada_v1_vada_proto_msgTypes[115]
+	mi := &file_vada_v1_vada_proto_msgTypes[116]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8603,7 +8677,7 @@ func (x *PresenceReportRequest) String() string {
 func (*PresenceReportRequest) ProtoMessage() {}
 
 func (x *PresenceReportRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_vada_v1_vada_proto_msgTypes[115]
+	mi := &file_vada_v1_vada_proto_msgTypes[116]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8616,7 +8690,7 @@ func (x *PresenceReportRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PresenceReportRequest.ProtoReflect.Descriptor instead.
 func (*PresenceReportRequest) Descriptor() ([]byte, []int) {
-	return file_vada_v1_vada_proto_rawDescGZIP(), []int{115}
+	return file_vada_v1_vada_proto_rawDescGZIP(), []int{116}
 }
 
 func (x *PresenceReportRequest) GetInputAgeMs() int64 {
@@ -8683,7 +8757,7 @@ type PresenceReportResponse struct {
 
 func (x *PresenceReportResponse) Reset() {
 	*x = PresenceReportResponse{}
-	mi := &file_vada_v1_vada_proto_msgTypes[116]
+	mi := &file_vada_v1_vada_proto_msgTypes[117]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8695,7 +8769,7 @@ func (x *PresenceReportResponse) String() string {
 func (*PresenceReportResponse) ProtoMessage() {}
 
 func (x *PresenceReportResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_vada_v1_vada_proto_msgTypes[116]
+	mi := &file_vada_v1_vada_proto_msgTypes[117]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8708,7 +8782,7 @@ func (x *PresenceReportResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PresenceReportResponse.ProtoReflect.Descriptor instead.
 func (*PresenceReportResponse) Descriptor() ([]byte, []int) {
-	return file_vada_v1_vada_proto_rawDescGZIP(), []int{116}
+	return file_vada_v1_vada_proto_rawDescGZIP(), []int{117}
 }
 
 var File_vada_v1_vada_proto protoreflect.FileDescriptor
@@ -9253,13 +9327,18 @@ const file_vada_v1_vada_proto_rawDesc = "" +
 	"\x10expected_session\x18\x05 \x01(\tR\x0fexpectedSessionB\x12\n" +
 	"\x10_expect_question\"*\n" +
 	"\x10SendKeysResponse\x12\x16\n" +
-	"\x06queued\x18\x01 \x01(\bR\x06queued\"\x96\x01\n" +
+	"\x06queued\x18\x01 \x01(\bR\x06queued\"c\n" +
+	"\fLivePaneRead\x12\x12\n" +
+	"\x04pane\x18\x01 \x01(\tR\x04pane\x12%\n" +
+	"\x0eclaude_session\x18\x02 \x01(\tR\rclaudeSession\x12\x18\n" +
+	"\achanged\x18\x03 \x01(\x03R\achanged\"\xc1\x01\n" +
 	"\x0fMarkSeenRequest\x12\x12\n" +
 	"\x04pane\x18\x01 \x01(\tR\x04pane\x12!\n" +
 	"\n" +
 	"read_up_to\x18\x02 \x01(\x03H\x00R\breadUpTo\x88\x01\x01\x12\x12\n" +
 	"\x04host\x18\x03 \x01(\tR\x04host\x12)\n" +
-	"\x10expected_session\x18\x04 \x01(\tR\x0fexpectedSessionB\r\n" +
+	"\x10expected_session\x18\x04 \x01(\tR\x0fexpectedSession\x12)\n" +
+	"\x04live\x18\x05 \x01(\v2\x15.vada.v1.LivePaneReadR\x04liveB\r\n" +
 	"\v_read_up_to\"*\n" +
 	"\x10MarkSeenResponse\x12\x16\n" +
 	"\x06queued\x18\x01 \x01(\bR\x06queued\"f\n" +
@@ -9452,7 +9531,7 @@ func file_vada_v1_vada_proto_rawDescGZIP() []byte {
 	return file_vada_v1_vada_proto_rawDescData
 }
 
-var file_vada_v1_vada_proto_msgTypes = make([]protoimpl.MessageInfo, 117)
+var file_vada_v1_vada_proto_msgTypes = make([]protoimpl.MessageInfo, 118)
 var file_vada_v1_vada_proto_goTypes = []any{
 	(*ListRequest)(nil),                       // 0: vada.v1.ListRequest
 	(*ListResponse)(nil),                      // 1: vada.v1.ListResponse
@@ -9538,39 +9617,40 @@ var file_vada_v1_vada_proto_goTypes = []any{
 	(*SendTextResponse)(nil),                  // 81: vada.v1.SendTextResponse
 	(*SendKeysRequest)(nil),                   // 82: vada.v1.SendKeysRequest
 	(*SendKeysResponse)(nil),                  // 83: vada.v1.SendKeysResponse
-	(*MarkSeenRequest)(nil),                   // 84: vada.v1.MarkSeenRequest
-	(*MarkSeenResponse)(nil),                  // 85: vada.v1.MarkSeenResponse
-	(*PullQueuedRequest)(nil),                 // 86: vada.v1.PullQueuedRequest
-	(*PullQueuedResponse)(nil),                // 87: vada.v1.PullQueuedResponse
-	(*ConversationModelsRequest)(nil),         // 88: vada.v1.ConversationModelsRequest
-	(*ConversationModelsResponse)(nil),        // 89: vada.v1.ConversationModelsResponse
-	(*ConversationModelGroup)(nil),            // 90: vada.v1.ConversationModelGroup
-	(*ConversationModel)(nil),                 // 91: vada.v1.ConversationModel
-	(*ResolveProjectRequest)(nil),             // 92: vada.v1.ResolveProjectRequest
-	(*ResolveProjectResponse)(nil),            // 93: vada.v1.ResolveProjectResponse
-	(*HostStatusRequest)(nil),                 // 94: vada.v1.HostStatusRequest
-	(*HostStatusResponse)(nil),                // 95: vada.v1.HostStatusResponse
-	(*HostStat)(nil),                          // 96: vada.v1.HostStat
-	(*HostEntry)(nil),                         // 97: vada.v1.HostEntry
-	(*HostCpu)(nil),                           // 98: vada.v1.HostCpu
-	(*HostMemory)(nil),                        // 99: vada.v1.HostMemory
-	(*HostDisk)(nil),                          // 100: vada.v1.HostDisk
-	(*HostNet)(nil),                           // 101: vada.v1.HostNet
-	(*HostRecentReading)(nil),                 // 102: vada.v1.HostRecentReading
-	(*RegisterRequest)(nil),                   // 103: vada.v1.RegisterRequest
-	(*RegisterResponse)(nil),                  // 104: vada.v1.RegisterResponse
-	(*UnregisterRequest)(nil),                 // 105: vada.v1.UnregisterRequest
-	(*UnregisterResponse)(nil),                // 106: vada.v1.UnregisterResponse
-	(*AskRequest)(nil),                        // 107: vada.v1.AskRequest
-	(*AskResponse)(nil),                       // 108: vada.v1.AskResponse
-	(*PickerRow)(nil),                         // 109: vada.v1.PickerRow
-	(*RunRequest)(nil),                        // 110: vada.v1.RunRequest
-	(*RunResponse)(nil),                       // 111: vada.v1.RunResponse
-	(*ProposeRequest)(nil),                    // 112: vada.v1.ProposeRequest
-	(*ProposeResponse)(nil),                   // 113: vada.v1.ProposeResponse
-	(*StartProposal)(nil),                     // 114: vada.v1.StartProposal
-	(*PresenceReportRequest)(nil),             // 115: vada.v1.PresenceReportRequest
-	(*PresenceReportResponse)(nil),            // 116: vada.v1.PresenceReportResponse
+	(*LivePaneRead)(nil),                      // 84: vada.v1.LivePaneRead
+	(*MarkSeenRequest)(nil),                   // 85: vada.v1.MarkSeenRequest
+	(*MarkSeenResponse)(nil),                  // 86: vada.v1.MarkSeenResponse
+	(*PullQueuedRequest)(nil),                 // 87: vada.v1.PullQueuedRequest
+	(*PullQueuedResponse)(nil),                // 88: vada.v1.PullQueuedResponse
+	(*ConversationModelsRequest)(nil),         // 89: vada.v1.ConversationModelsRequest
+	(*ConversationModelsResponse)(nil),        // 90: vada.v1.ConversationModelsResponse
+	(*ConversationModelGroup)(nil),            // 91: vada.v1.ConversationModelGroup
+	(*ConversationModel)(nil),                 // 92: vada.v1.ConversationModel
+	(*ResolveProjectRequest)(nil),             // 93: vada.v1.ResolveProjectRequest
+	(*ResolveProjectResponse)(nil),            // 94: vada.v1.ResolveProjectResponse
+	(*HostStatusRequest)(nil),                 // 95: vada.v1.HostStatusRequest
+	(*HostStatusResponse)(nil),                // 96: vada.v1.HostStatusResponse
+	(*HostStat)(nil),                          // 97: vada.v1.HostStat
+	(*HostEntry)(nil),                         // 98: vada.v1.HostEntry
+	(*HostCpu)(nil),                           // 99: vada.v1.HostCpu
+	(*HostMemory)(nil),                        // 100: vada.v1.HostMemory
+	(*HostDisk)(nil),                          // 101: vada.v1.HostDisk
+	(*HostNet)(nil),                           // 102: vada.v1.HostNet
+	(*HostRecentReading)(nil),                 // 103: vada.v1.HostRecentReading
+	(*RegisterRequest)(nil),                   // 104: vada.v1.RegisterRequest
+	(*RegisterResponse)(nil),                  // 105: vada.v1.RegisterResponse
+	(*UnregisterRequest)(nil),                 // 106: vada.v1.UnregisterRequest
+	(*UnregisterResponse)(nil),                // 107: vada.v1.UnregisterResponse
+	(*AskRequest)(nil),                        // 108: vada.v1.AskRequest
+	(*AskResponse)(nil),                       // 109: vada.v1.AskResponse
+	(*PickerRow)(nil),                         // 110: vada.v1.PickerRow
+	(*RunRequest)(nil),                        // 111: vada.v1.RunRequest
+	(*RunResponse)(nil),                       // 112: vada.v1.RunResponse
+	(*ProposeRequest)(nil),                    // 113: vada.v1.ProposeRequest
+	(*ProposeResponse)(nil),                   // 114: vada.v1.ProposeResponse
+	(*StartProposal)(nil),                     // 115: vada.v1.StartProposal
+	(*PresenceReportRequest)(nil),             // 116: vada.v1.PresenceReportRequest
+	(*PresenceReportResponse)(nil),            // 117: vada.v1.PresenceReportResponse
 }
 var file_vada_v1_vada_proto_depIdxs = []int32{
 	2,   // 0: vada.v1.ListResponse.sessions:type_name -> vada.v1.Session
@@ -9616,106 +9696,107 @@ var file_vada_v1_vada_proto_depIdxs = []int32{
 	78,  // 40: vada.v1.ConversationState.pending:type_name -> vada.v1.PendingEvent
 	79,  // 41: vada.v1.ConversationState.background:type_name -> vada.v1.BackgroundTask
 	15,  // 42: vada.v1.ConversationState.blocking:type_name -> vada.v1.BlockingCall
-	90,  // 43: vada.v1.ConversationModelsResponse.groups:type_name -> vada.v1.ConversationModelGroup
-	91,  // 44: vada.v1.ConversationModelGroup.models:type_name -> vada.v1.ConversationModel
-	96,  // 45: vada.v1.HostStatusResponse.stats:type_name -> vada.v1.HostStat
-	97,  // 46: vada.v1.HostStatusResponse.hosts:type_name -> vada.v1.HostEntry
-	96,  // 47: vada.v1.HostEntry.stats:type_name -> vada.v1.HostStat
-	98,  // 48: vada.v1.HostEntry.cpu:type_name -> vada.v1.HostCpu
-	99,  // 49: vada.v1.HostEntry.memory:type_name -> vada.v1.HostMemory
-	100, // 50: vada.v1.HostEntry.disk:type_name -> vada.v1.HostDisk
-	101, // 51: vada.v1.HostEntry.net:type_name -> vada.v1.HostNet
-	102, // 52: vada.v1.HostEntry.recent:type_name -> vada.v1.HostRecentReading
-	93,  // 53: vada.v1.HostEntry.checkouts:type_name -> vada.v1.ResolveProjectResponse
-	98,  // 54: vada.v1.HostRecentReading.cpu:type_name -> vada.v1.HostCpu
-	99,  // 55: vada.v1.HostRecentReading.memory:type_name -> vada.v1.HostMemory
-	100, // 56: vada.v1.HostRecentReading.disk:type_name -> vada.v1.HostDisk
-	101, // 57: vada.v1.HostRecentReading.net:type_name -> vada.v1.HostNet
-	109, // 58: vada.v1.AskResponse.rows:type_name -> vada.v1.PickerRow
-	114, // 59: vada.v1.ProposeResponse.proposals:type_name -> vada.v1.StartProposal
-	0,   // 60: vada.v1.Sessions.List:input_type -> vada.v1.ListRequest
-	3,   // 61: vada.v1.Sessions.ListHeadless:input_type -> vada.v1.ListHeadlessRequest
-	7,   // 62: vada.v1.Sessions.WatchConversation:input_type -> vada.v1.SessionsWatchConversationRequest
-	10,  // 63: vada.v1.Sessions.Older:input_type -> vada.v1.SessionsOlderRequest
-	12,  // 64: vada.v1.Sessions.Blocking:input_type -> vada.v1.SessionsBlockingRequest
-	17,  // 65: vada.v1.Events.Watch:input_type -> vada.v1.WatchRequest
-	22,  // 66: vada.v1.Control.Start:input_type -> vada.v1.StartRequest
-	24,  // 67: vada.v1.Control.Say:input_type -> vada.v1.SayRequest
-	26,  // 68: vada.v1.Control.Answer:input_type -> vada.v1.AnswerRequest
-	28,  // 69: vada.v1.Control.Interrupt:input_type -> vada.v1.InterruptRequest
-	30,  // 70: vada.v1.Control.Decline:input_type -> vada.v1.DeclineRequest
-	32,  // 71: vada.v1.Control.Stop:input_type -> vada.v1.StopRequest
-	34,  // 72: vada.v1.Control.Seen:input_type -> vada.v1.SeenRequest
-	36,  // 73: vada.v1.Control.Resume:input_type -> vada.v1.ResumeRequest
-	38,  // 74: vada.v1.Control.Withdraw:input_type -> vada.v1.WithdrawRequest
-	40,  // 75: vada.v1.Control.NotNow:input_type -> vada.v1.NotNowRequest
-	42,  // 76: vada.v1.Control.BringBack:input_type -> vada.v1.BringBackRequest
-	44,  // 77: vada.v1.Control.Rename:input_type -> vada.v1.RenameRequest
-	46,  // 78: vada.v1.Control.Archive:input_type -> vada.v1.ArchiveRequest
-	48,  // 79: vada.v1.Control.Unarchive:input_type -> vada.v1.UnarchiveRequest
-	61,  // 80: vada.v1.Panes.List:input_type -> vada.v1.PanesListRequest
-	64,  // 81: vada.v1.Panes.Screen:input_type -> vada.v1.ScreenRequest
-	66,  // 82: vada.v1.Panes.Conversation:input_type -> vada.v1.ConversationRequest
-	80,  // 83: vada.v1.Panes.SendText:input_type -> vada.v1.SendTextRequest
-	82,  // 84: vada.v1.Panes.SendKeys:input_type -> vada.v1.SendKeysRequest
-	84,  // 85: vada.v1.Panes.MarkSeen:input_type -> vada.v1.MarkSeenRequest
-	86,  // 86: vada.v1.Panes.PullQueued:input_type -> vada.v1.PullQueuedRequest
-	71,  // 87: vada.v1.Panes.WatchConversation:input_type -> vada.v1.WatchConversationRequest
-	73,  // 88: vada.v1.Panes.Older:input_type -> vada.v1.OlderRequest
-	75,  // 89: vada.v1.Panes.Rename:input_type -> vada.v1.PanesRenameRequest
-	94,  // 90: vada.v1.Host.Status:input_type -> vada.v1.HostStatusRequest
-	88,  // 91: vada.v1.Host.ConversationModels:input_type -> vada.v1.ConversationModelsRequest
-	92,  // 92: vada.v1.Host.ResolveProject:input_type -> vada.v1.ResolveProjectRequest
-	115, // 93: vada.v1.Presence.Report:input_type -> vada.v1.PresenceReportRequest
-	103, // 94: vada.v1.Push.Register:input_type -> vada.v1.RegisterRequest
-	105, // 95: vada.v1.Push.Unregister:input_type -> vada.v1.UnregisterRequest
-	107, // 96: vada.v1.Picker.Ask:input_type -> vada.v1.AskRequest
-	110, // 97: vada.v1.Picker.Run:input_type -> vada.v1.RunRequest
-	112, // 98: vada.v1.Picker.Propose:input_type -> vada.v1.ProposeRequest
-	1,   // 99: vada.v1.Sessions.List:output_type -> vada.v1.ListResponse
-	4,   // 100: vada.v1.Sessions.ListHeadless:output_type -> vada.v1.ListHeadlessResponse
-	8,   // 101: vada.v1.Sessions.WatchConversation:output_type -> vada.v1.SessionsWatchConversationResponse
-	11,  // 102: vada.v1.Sessions.Older:output_type -> vada.v1.SessionsOlderResponse
-	13,  // 103: vada.v1.Sessions.Blocking:output_type -> vada.v1.SessionsBlockingResponse
-	18,  // 104: vada.v1.Events.Watch:output_type -> vada.v1.WatchResponse
-	23,  // 105: vada.v1.Control.Start:output_type -> vada.v1.StartResponse
-	25,  // 106: vada.v1.Control.Say:output_type -> vada.v1.SayResponse
-	27,  // 107: vada.v1.Control.Answer:output_type -> vada.v1.AnswerResponse
-	29,  // 108: vada.v1.Control.Interrupt:output_type -> vada.v1.InterruptResponse
-	31,  // 109: vada.v1.Control.Decline:output_type -> vada.v1.DeclineResponse
-	33,  // 110: vada.v1.Control.Stop:output_type -> vada.v1.StopResponse
-	35,  // 111: vada.v1.Control.Seen:output_type -> vada.v1.SeenResponse
-	37,  // 112: vada.v1.Control.Resume:output_type -> vada.v1.ResumeResponse
-	39,  // 113: vada.v1.Control.Withdraw:output_type -> vada.v1.WithdrawResponse
-	41,  // 114: vada.v1.Control.NotNow:output_type -> vada.v1.NotNowResponse
-	43,  // 115: vada.v1.Control.BringBack:output_type -> vada.v1.BringBackResponse
-	45,  // 116: vada.v1.Control.Rename:output_type -> vada.v1.RenameResponse
-	47,  // 117: vada.v1.Control.Archive:output_type -> vada.v1.ArchiveResponse
-	49,  // 118: vada.v1.Control.Unarchive:output_type -> vada.v1.UnarchiveResponse
-	62,  // 119: vada.v1.Panes.List:output_type -> vada.v1.PanesListResponse
-	65,  // 120: vada.v1.Panes.Screen:output_type -> vada.v1.ScreenResponse
-	67,  // 121: vada.v1.Panes.Conversation:output_type -> vada.v1.ConversationResponse
-	81,  // 122: vada.v1.Panes.SendText:output_type -> vada.v1.SendTextResponse
-	83,  // 123: vada.v1.Panes.SendKeys:output_type -> vada.v1.SendKeysResponse
-	85,  // 124: vada.v1.Panes.MarkSeen:output_type -> vada.v1.MarkSeenResponse
-	87,  // 125: vada.v1.Panes.PullQueued:output_type -> vada.v1.PullQueuedResponse
-	72,  // 126: vada.v1.Panes.WatchConversation:output_type -> vada.v1.WatchConversationResponse
-	74,  // 127: vada.v1.Panes.Older:output_type -> vada.v1.OlderResponse
-	76,  // 128: vada.v1.Panes.Rename:output_type -> vada.v1.PanesRenameResponse
-	95,  // 129: vada.v1.Host.Status:output_type -> vada.v1.HostStatusResponse
-	89,  // 130: vada.v1.Host.ConversationModels:output_type -> vada.v1.ConversationModelsResponse
-	93,  // 131: vada.v1.Host.ResolveProject:output_type -> vada.v1.ResolveProjectResponse
-	116, // 132: vada.v1.Presence.Report:output_type -> vada.v1.PresenceReportResponse
-	104, // 133: vada.v1.Push.Register:output_type -> vada.v1.RegisterResponse
-	106, // 134: vada.v1.Push.Unregister:output_type -> vada.v1.UnregisterResponse
-	108, // 135: vada.v1.Picker.Ask:output_type -> vada.v1.AskResponse
-	111, // 136: vada.v1.Picker.Run:output_type -> vada.v1.RunResponse
-	113, // 137: vada.v1.Picker.Propose:output_type -> vada.v1.ProposeResponse
-	99,  // [99:138] is the sub-list for method output_type
-	60,  // [60:99] is the sub-list for method input_type
-	60,  // [60:60] is the sub-list for extension type_name
-	60,  // [60:60] is the sub-list for extension extendee
-	0,   // [0:60] is the sub-list for field type_name
+	84,  // 43: vada.v1.MarkSeenRequest.live:type_name -> vada.v1.LivePaneRead
+	91,  // 44: vada.v1.ConversationModelsResponse.groups:type_name -> vada.v1.ConversationModelGroup
+	92,  // 45: vada.v1.ConversationModelGroup.models:type_name -> vada.v1.ConversationModel
+	97,  // 46: vada.v1.HostStatusResponse.stats:type_name -> vada.v1.HostStat
+	98,  // 47: vada.v1.HostStatusResponse.hosts:type_name -> vada.v1.HostEntry
+	97,  // 48: vada.v1.HostEntry.stats:type_name -> vada.v1.HostStat
+	99,  // 49: vada.v1.HostEntry.cpu:type_name -> vada.v1.HostCpu
+	100, // 50: vada.v1.HostEntry.memory:type_name -> vada.v1.HostMemory
+	101, // 51: vada.v1.HostEntry.disk:type_name -> vada.v1.HostDisk
+	102, // 52: vada.v1.HostEntry.net:type_name -> vada.v1.HostNet
+	103, // 53: vada.v1.HostEntry.recent:type_name -> vada.v1.HostRecentReading
+	94,  // 54: vada.v1.HostEntry.checkouts:type_name -> vada.v1.ResolveProjectResponse
+	99,  // 55: vada.v1.HostRecentReading.cpu:type_name -> vada.v1.HostCpu
+	100, // 56: vada.v1.HostRecentReading.memory:type_name -> vada.v1.HostMemory
+	101, // 57: vada.v1.HostRecentReading.disk:type_name -> vada.v1.HostDisk
+	102, // 58: vada.v1.HostRecentReading.net:type_name -> vada.v1.HostNet
+	110, // 59: vada.v1.AskResponse.rows:type_name -> vada.v1.PickerRow
+	115, // 60: vada.v1.ProposeResponse.proposals:type_name -> vada.v1.StartProposal
+	0,   // 61: vada.v1.Sessions.List:input_type -> vada.v1.ListRequest
+	3,   // 62: vada.v1.Sessions.ListHeadless:input_type -> vada.v1.ListHeadlessRequest
+	7,   // 63: vada.v1.Sessions.WatchConversation:input_type -> vada.v1.SessionsWatchConversationRequest
+	10,  // 64: vada.v1.Sessions.Older:input_type -> vada.v1.SessionsOlderRequest
+	12,  // 65: vada.v1.Sessions.Blocking:input_type -> vada.v1.SessionsBlockingRequest
+	17,  // 66: vada.v1.Events.Watch:input_type -> vada.v1.WatchRequest
+	22,  // 67: vada.v1.Control.Start:input_type -> vada.v1.StartRequest
+	24,  // 68: vada.v1.Control.Say:input_type -> vada.v1.SayRequest
+	26,  // 69: vada.v1.Control.Answer:input_type -> vada.v1.AnswerRequest
+	28,  // 70: vada.v1.Control.Interrupt:input_type -> vada.v1.InterruptRequest
+	30,  // 71: vada.v1.Control.Decline:input_type -> vada.v1.DeclineRequest
+	32,  // 72: vada.v1.Control.Stop:input_type -> vada.v1.StopRequest
+	34,  // 73: vada.v1.Control.Seen:input_type -> vada.v1.SeenRequest
+	36,  // 74: vada.v1.Control.Resume:input_type -> vada.v1.ResumeRequest
+	38,  // 75: vada.v1.Control.Withdraw:input_type -> vada.v1.WithdrawRequest
+	40,  // 76: vada.v1.Control.NotNow:input_type -> vada.v1.NotNowRequest
+	42,  // 77: vada.v1.Control.BringBack:input_type -> vada.v1.BringBackRequest
+	44,  // 78: vada.v1.Control.Rename:input_type -> vada.v1.RenameRequest
+	46,  // 79: vada.v1.Control.Archive:input_type -> vada.v1.ArchiveRequest
+	48,  // 80: vada.v1.Control.Unarchive:input_type -> vada.v1.UnarchiveRequest
+	61,  // 81: vada.v1.Panes.List:input_type -> vada.v1.PanesListRequest
+	64,  // 82: vada.v1.Panes.Screen:input_type -> vada.v1.ScreenRequest
+	66,  // 83: vada.v1.Panes.Conversation:input_type -> vada.v1.ConversationRequest
+	80,  // 84: vada.v1.Panes.SendText:input_type -> vada.v1.SendTextRequest
+	82,  // 85: vada.v1.Panes.SendKeys:input_type -> vada.v1.SendKeysRequest
+	85,  // 86: vada.v1.Panes.MarkSeen:input_type -> vada.v1.MarkSeenRequest
+	87,  // 87: vada.v1.Panes.PullQueued:input_type -> vada.v1.PullQueuedRequest
+	71,  // 88: vada.v1.Panes.WatchConversation:input_type -> vada.v1.WatchConversationRequest
+	73,  // 89: vada.v1.Panes.Older:input_type -> vada.v1.OlderRequest
+	75,  // 90: vada.v1.Panes.Rename:input_type -> vada.v1.PanesRenameRequest
+	95,  // 91: vada.v1.Host.Status:input_type -> vada.v1.HostStatusRequest
+	89,  // 92: vada.v1.Host.ConversationModels:input_type -> vada.v1.ConversationModelsRequest
+	93,  // 93: vada.v1.Host.ResolveProject:input_type -> vada.v1.ResolveProjectRequest
+	116, // 94: vada.v1.Presence.Report:input_type -> vada.v1.PresenceReportRequest
+	104, // 95: vada.v1.Push.Register:input_type -> vada.v1.RegisterRequest
+	106, // 96: vada.v1.Push.Unregister:input_type -> vada.v1.UnregisterRequest
+	108, // 97: vada.v1.Picker.Ask:input_type -> vada.v1.AskRequest
+	111, // 98: vada.v1.Picker.Run:input_type -> vada.v1.RunRequest
+	113, // 99: vada.v1.Picker.Propose:input_type -> vada.v1.ProposeRequest
+	1,   // 100: vada.v1.Sessions.List:output_type -> vada.v1.ListResponse
+	4,   // 101: vada.v1.Sessions.ListHeadless:output_type -> vada.v1.ListHeadlessResponse
+	8,   // 102: vada.v1.Sessions.WatchConversation:output_type -> vada.v1.SessionsWatchConversationResponse
+	11,  // 103: vada.v1.Sessions.Older:output_type -> vada.v1.SessionsOlderResponse
+	13,  // 104: vada.v1.Sessions.Blocking:output_type -> vada.v1.SessionsBlockingResponse
+	18,  // 105: vada.v1.Events.Watch:output_type -> vada.v1.WatchResponse
+	23,  // 106: vada.v1.Control.Start:output_type -> vada.v1.StartResponse
+	25,  // 107: vada.v1.Control.Say:output_type -> vada.v1.SayResponse
+	27,  // 108: vada.v1.Control.Answer:output_type -> vada.v1.AnswerResponse
+	29,  // 109: vada.v1.Control.Interrupt:output_type -> vada.v1.InterruptResponse
+	31,  // 110: vada.v1.Control.Decline:output_type -> vada.v1.DeclineResponse
+	33,  // 111: vada.v1.Control.Stop:output_type -> vada.v1.StopResponse
+	35,  // 112: vada.v1.Control.Seen:output_type -> vada.v1.SeenResponse
+	37,  // 113: vada.v1.Control.Resume:output_type -> vada.v1.ResumeResponse
+	39,  // 114: vada.v1.Control.Withdraw:output_type -> vada.v1.WithdrawResponse
+	41,  // 115: vada.v1.Control.NotNow:output_type -> vada.v1.NotNowResponse
+	43,  // 116: vada.v1.Control.BringBack:output_type -> vada.v1.BringBackResponse
+	45,  // 117: vada.v1.Control.Rename:output_type -> vada.v1.RenameResponse
+	47,  // 118: vada.v1.Control.Archive:output_type -> vada.v1.ArchiveResponse
+	49,  // 119: vada.v1.Control.Unarchive:output_type -> vada.v1.UnarchiveResponse
+	62,  // 120: vada.v1.Panes.List:output_type -> vada.v1.PanesListResponse
+	65,  // 121: vada.v1.Panes.Screen:output_type -> vada.v1.ScreenResponse
+	67,  // 122: vada.v1.Panes.Conversation:output_type -> vada.v1.ConversationResponse
+	81,  // 123: vada.v1.Panes.SendText:output_type -> vada.v1.SendTextResponse
+	83,  // 124: vada.v1.Panes.SendKeys:output_type -> vada.v1.SendKeysResponse
+	86,  // 125: vada.v1.Panes.MarkSeen:output_type -> vada.v1.MarkSeenResponse
+	88,  // 126: vada.v1.Panes.PullQueued:output_type -> vada.v1.PullQueuedResponse
+	72,  // 127: vada.v1.Panes.WatchConversation:output_type -> vada.v1.WatchConversationResponse
+	74,  // 128: vada.v1.Panes.Older:output_type -> vada.v1.OlderResponse
+	76,  // 129: vada.v1.Panes.Rename:output_type -> vada.v1.PanesRenameResponse
+	96,  // 130: vada.v1.Host.Status:output_type -> vada.v1.HostStatusResponse
+	90,  // 131: vada.v1.Host.ConversationModels:output_type -> vada.v1.ConversationModelsResponse
+	94,  // 132: vada.v1.Host.ResolveProject:output_type -> vada.v1.ResolveProjectResponse
+	117, // 133: vada.v1.Presence.Report:output_type -> vada.v1.PresenceReportResponse
+	105, // 134: vada.v1.Push.Register:output_type -> vada.v1.RegisterResponse
+	107, // 135: vada.v1.Push.Unregister:output_type -> vada.v1.UnregisterResponse
+	109, // 136: vada.v1.Picker.Ask:output_type -> vada.v1.AskResponse
+	112, // 137: vada.v1.Picker.Run:output_type -> vada.v1.RunResponse
+	114, // 138: vada.v1.Picker.Propose:output_type -> vada.v1.ProposeResponse
+	100, // [100:139] is the sub-list for method output_type
+	61,  // [61:100] is the sub-list for method input_type
+	61,  // [61:61] is the sub-list for extension type_name
+	61,  // [61:61] is the sub-list for extension extendee
+	0,   // [0:61] is the sub-list for field type_name
 }
 
 func init() { file_vada_v1_vada_proto_init() }
@@ -9742,9 +9823,9 @@ func file_vada_v1_vada_proto_init() {
 	file_vada_v1_vada_proto_msgTypes[20].OneofWrappers = []any{}
 	file_vada_v1_vada_proto_msgTypes[51].OneofWrappers = []any{}
 	file_vada_v1_vada_proto_msgTypes[82].OneofWrappers = []any{}
-	file_vada_v1_vada_proto_msgTypes[84].OneofWrappers = []any{}
-	file_vada_v1_vada_proto_msgTypes[96].OneofWrappers = []any{}
-	file_vada_v1_vada_proto_msgTypes[115].OneofWrappers = []any{
+	file_vada_v1_vada_proto_msgTypes[85].OneofWrappers = []any{}
+	file_vada_v1_vada_proto_msgTypes[97].OneofWrappers = []any{}
+	file_vada_v1_vada_proto_msgTypes[116].OneofWrappers = []any{
 		(*PresenceReportRequest_ViewingPane)(nil),
 		(*PresenceReportRequest_ViewingSession)(nil),
 	}
@@ -9754,7 +9835,7 @@ func file_vada_v1_vada_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_vada_v1_vada_proto_rawDesc), len(file_vada_v1_vada_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   117,
+			NumMessages:   118,
 			NumExtensions: 0,
 			NumServices:   8,
 		},

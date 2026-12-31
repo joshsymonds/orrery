@@ -347,7 +347,9 @@ export function ReaderColumn({
               intent={entry.key === rowKey ? intent : ""}
               facts={rowFacts(entry, entry.key === rowKey ? conversation : null, interrupts.has(entry.key))}
               now={now}
-              session={entry.kind === "session" ? { id: entry.id, says: clients.outbox.says } : undefined}
+              session={entry.kind === "session" ? { id: entry.id, says: clients.outbox.says }
+                : desktop && view === desktop && entry.key === rowKey && entry.expectedSession
+                  ? { id: entry.expectedSession, says: clients.outbox.says } : undefined}
               visiblePrompt={entry.serviceRole === "shipper" && entry.key === rowKey
                 ? () => actions.observedPrompt(entry, reader.current?.visibleReply()) : undefined}
               send={(text, promptId, draft, observed) => actions.send(clients, entry, text, promptId, draft, observed)}
@@ -376,7 +378,7 @@ export function ReaderColumn({
                 if (view && !restored && entry.key === rowKey) reader.current?.followLatest();
                 addSending(entry.key, sent);
               }}
-              settled={(promptId) => clients.outbox.settled(promptId)}
+              settled={(promptId, signal) => clients.outbox.settled(promptId, signal)}
               onDelivered={(promptId) => deliverSending?.(entry.key, promptId)}
               onUnsent={(promptId) => retractSending(entry.key, promptId)}
               inputRef={(element) => {

@@ -1,3 +1,4 @@
+import { ownsRow } from "./restore";
 import type { BoxOpen } from "../keymap";
 import type { Row } from "../rows";
 import type { ViewContext } from "./context";
@@ -28,7 +29,7 @@ export function readyReader(view: ViewContext, row: Row | null): boolean {
   const { target, availability } = view.pane;
   if (availability !== "ready") return false;
   if (target.kind === "session") return row?.kind === "session" && row.id === target.session;
-  if (target.kind === "pane") return row?.kind === "pane" && row.host === target.host && row.id === target.pane;
+  if (target.kind === "pane") return row?.kind === "pane" && row.host === target.host && row.id === target.pane && ownsRow(view, row);
   return true;
 }
 
@@ -80,7 +81,7 @@ export class ReaderFocus {
     input.focus({ preventScroll: true });
     // A retained composer already has its own caret, selection direction and
     // scroll offset. Only position a newly opened conversation at the end.
-    if (!explicit && reader !== null && this.focused.get(input) === reader) return;
+    if ((!explicit || owner !== "browser") && reader !== null && this.focused.get(input) === reader) return;
     if (reader !== null) this.focused.set(input, reader);
     input.setSelectionRange(input.value.length, input.value.length);
     input.scrollTop = input.scrollHeight;

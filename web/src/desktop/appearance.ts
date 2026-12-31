@@ -1,4 +1,5 @@
 import type { Pane } from "./contracts";
+import { readPreference, writePreference } from "./preferences";
 
 type Background = Pick<Pane, "source" | "opacity">;
 const key = "vada.desktop.background";
@@ -9,28 +10,19 @@ export function validTint(value: unknown): value is string {
   return typeof value === "string" && /^#[0-9a-f]{6}$/i.test(value);
 }
 
-// The installed host has a closed pane schema. Keep the renderer preference
-// with the profile's other appearance settings, keyed by stable pane ID.
 export function paneTint(id: string) {
-  try {
-    const value = window.localStorage.getItem(key + "." + id);
-    if (validTint(value)) return value;
-  } catch { /* The profile may disallow storage. */ }
-  return "";
+  const value = readPreference(key + "." + id);
+  return validTint(value) ? value : "";
 }
 
 export function saveTint(id: string, tint: string) {
   if (tint && !validTint(tint)) return false;
-  try {
-    if (!tint) window.localStorage.removeItem(key + "." + id);
-    else window.localStorage.setItem(key + "." + id, tint);
-    return true;
-  } catch { return false; }
+  return writePreference(key + "." + id, tint);
 }
 
 export function defaultBackground(): Background & {tint: string} {
   try {
-    const value = JSON.parse(window.localStorage.getItem(key) ?? "null");
+    const value = JSON.parse(readPreference(key) ?? "null");
     if (value && ["desktop", "solid"].includes(value.source) &&
         typeof value.opacity === "number" && value.opacity >= 0 && value.opacity <= 1) {
       return {source:value.source, opacity:value.opacity, tint:validTint(value.tint) ? value.tint : ""};
@@ -40,10 +32,7 @@ export function defaultBackground(): Background & {tint: string} {
 }
 
 export function saveBackground({source, opacity}: Background, tint: string) {
-  try {
-    window.localStorage.setItem(key, JSON.stringify({source, opacity, tint}));
-    return true;
-  } catch { return false; }
+  return writePreference(key, JSON.stringify({source, opacity, tint}));
 }
 
 export function showBackground(id: string) {

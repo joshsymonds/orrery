@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"log/slog"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -50,6 +51,19 @@ func PaneTarget(key notice.Key, session string) SeenTarget {
 		target.paneTag = "pane-" + hex.EncodeToString(sum[:])
 	}
 	return target
+}
+
+// LivePaneTarget binds a notice to one live occupant and one activity.
+// Keep its namespace disjoint from durable sessions, even for identical IDs.
+func LivePaneTarget(key notice.Key, session string, changed int64) SeenTarget {
+	sum := sha256.Sum256([]byte(session + "\x00" + strconv.FormatInt(changed, 10)))
+	return SeenTarget{Key: key, paneTag: "pane-live-" + hex.EncodeToString(sum[:])}
+}
+
+// Covers compares a matched notice with its read. Live targets already match
+// the exact node activity, which can predate the controller's recording time.
+func (t SeenTarget) Covers(seen, recorded int64) bool {
+	return seen >= recorded || strings.HasPrefix(t.paneTag, "pane-live-")
 }
 
 // MintID binds a new alert to this target.

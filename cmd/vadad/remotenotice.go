@@ -92,8 +92,14 @@ func (r *relay) remoteNotice(
 ) route.Notice {
 	failure, failed := stopFailureText(transition)
 	key := notice.Key{Pane: transition.PaneID, Host: transition.Host}
+	target := alertinbox.PaneTarget(key, snapshot.ID)
+	if snapshot.ID == "" && snapshot.Fields.ClaudeSession != "" {
+		if changed, err := strconv.ParseInt(snapshot.Fields.Changed, 10, 64); err == nil && changed > 0 {
+			target = alertinbox.LivePaneTarget(key, snapshot.Fields.ClaudeSession, changed)
+		}
+	}
 	incoming := route.Notice{
-		AlertID:  alertinbox.PaneTarget(key, snapshot.ID).MintID(),
+		AlertID:  target.MintID(),
 		Key:      key,
 		State:    string(transition.To),
 		Watching: r.remoteWatching(key, transition.To == protocol.StateDone),
@@ -135,7 +141,8 @@ func (r *relay) newestSnapshot(ctx context.Context, host string, snapshot node.P
 		r.logger.ErrorContext(ctx, "read pane snapshot", "host", host, "pane", snapshot.Pane, "error", err)
 		return snapshot
 	}
-	if !ok || newest.ID != snapshot.ID {
+	if !ok || newest.ID != snapshot.ID ||
+		(snapshot.ID == "" && newest.Fields.ClaudeSession != snapshot.Fields.ClaudeSession) {
 		return snapshot
 	}
 	return newest

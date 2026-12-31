@@ -10,6 +10,8 @@ import { appId, durableSession, rowTarget, setPaneDraft, validEvent, version, ty
 import { assignmentOrder, drawing, Ribbon } from "./ribbons";
 import { defaultBackground, paneTint, saveTint, showBackground } from "./appearance";
 import { overlayOpen } from "./focus";
+import { legacyOwners } from "./adoption";
+import { bindLiveCopy, bindLiveTransfer, liveBindings, stageLivePane, restoreConversation } from "./restore";
 import { copySuffix, renderLabelControls, sourceTitle } from "./labels";
 
 export const tabActions = createContext<((row: Row, where: "background" | "window") => void) | null>(null);
@@ -31,10 +33,11 @@ function keyOf(target: Target) {
 
 // The row color and the click destination must agree, including when a
 // conversation has several copies or occupies the other side of a split.
-export function openConversationTab(w: WindowState, target: Target) {
+export function openConversationTab(w: WindowState, target: Target, app?:AppInputs) {
   if (target.kind !== "session" && target.kind !== "pane") return;
   const key = keyOf(target);
-  const match = (pane: Pane) => keyOf(pane.target) === key;
+  const match = (pane: Pane) => keyOf(pane.target) === key && (durableSession(target) ||
+    (app && restoreConversation(pane,app).availability === "ready"));
   const tab = w.tabs.find(t => t.id === w.selected && t.panes.some(match)) ??
     w.tabs.find(t => t.panes.some(match));
   if (!tab) return;
@@ -42,14 +45,19 @@ export function openConversationTab(w: WindowState, target: Target) {
   return {tab, pane: match(active) ? active : tab.panes.find(match)!};
 }
 
-export function describe(tab: Tab, rows: Row[]) {
+export function describe(tab: Tab, rows: Row[], field?: string, app?: AppInputs) {
+  const resolve = (pane:Pane) => {
+    if (!app || pane.target.kind !== "pane" || pane.target.session) return resolveRow(pane.target,rows);
+    const result = restoreConversation(pane,app);
+    if (result.availability === "ready") return result.row;
+  };
   const selected = selectedPane(tab);
   const target = selected.target;
-  const row = resolveRow(target, rows);
+  const row = resolve(selected);
   // The selected pane names a split, but either side can need a reply.
-  const panes = tab.panes.map(p => p === selected ? row : resolveRow(p.target, rows));
+  const panes = tab.panes.map(p => p === selected ? row : resolve(p));
   const waiting = panes.some(r => r && waitsOnYou(r));
-  const fallback = row?.label || (target.kind === "inbox" ? "Inbox" : "Conversation");
+  const fallback = row?.label || (target.kind === "inbox" ? field || "Field" : "Conversation");
   const title = sourceTitle(tab, { rows }, fallback);
   const label = (tab.label || title) + copySuffix(tab);
   const fleet = row?.serviceRole === "scheduler";
@@ -108,39 +116,51 @@ type Payload<C = Command> = C extends Command ? Omit<C, "appId" | "version" | "r
 // Serialize gestures with draft/anchor updates. A transfer never splices the
 // source here. Only the host's atomic snapshot can move ownership.
 export function connectTabs(bridge: DesktopBridge, draw: (state: Workspace) => void,
-  report: (message: string) => void, focus: (active: boolean) => void) {
+  report: (message: string) => void, focus: (active: boolean) => void, owner = "", currentApp?: () => AppInputs) {
   let state: Workspace;
+  let full: Workspace;
+  let welcomed = false;
+  let alpha = false;
+  // A profile can reconnect to the same service as another owner. Keep
+  // parked tabs in the host file, outside the renderer and phone projection.
+  let adopt: ReturnType<typeof legacyOwners> | undefined;
+  const legacy = (id:string) => !owner || (adopt ??= legacyOwners(bridge.scope.profile))(id,owner);
+  const mine = (tab:Tab) => tab.owner ? tab.owner === owner : legacy(tab.id);
+  const selectionKey = JSON.stringify(["vada.desktop.selected",owner,bridge.scope.window]);
+  let selected: string | null = null;
+  try { if (owner) selected = window.localStorage.getItem(selectionKey); } catch { /* Use host selection. */ }
+  function project(win: WindowState): WindowState {
+    const tabs = win.tabs.filter(mine);
+    const has = (id:string | null) => tabs.some(t => t.id === id);
+    const active = has(win.selected) ? win.selected : has(selected) ? selected : tabs[0]?.id ?? null;
+    if (owner && win.id === bridge.scope.window && active && selected !== active) {
+      selected = active;
+      try { window.localStorage.setItem(selectionKey,active); } catch { /* Keep in memory. */ }
+    }
+    return {...win,tabs,recent:win.recent.filter(mine),pins:win.pins.filter(has),selected:active};
+  }
+  function receiveState(next: Workspace) {
+    full = next;
+    state = {...next,windows:next.windows.map(project)};
+    if (welcomed && own()) draw(state);
+  }
+  function combine(next: WindowState, original: WindowState): WindowState {
+    const parked = original.tabs.filter(t => !mine(t));
+    const tabs = [...next.tabs,...parked];
+    return {...next,tabs,selected:next.selected ?? parked[0]?.id ?? null,
+      pins:[...next.pins,...original.pins.filter(id => parked.some(t => t.id === id))],
+      recent:[...next.recent,...original.recent.filter(t => !mine(t))]};
+  }
   let pending = Promise.resolve();
   const own = () => state.windows.find(w => w.id === bridge.scope.window)!;
   // Persist the first edit immediately. During a burst only the newest draft and
   // reading position per pane matter. Never put a backlog of obsolete disk writes
   // ahead of a gesture, and drain pending edits before a move or window close.
   const saves = new Map<string, Edit>();
-  let selection: { id: string } | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
   function queue(action: () => Promise<void>) {
-    selection = undefined;
     pending = pending.then(action).catch(() => report("Window update failed. Check the connection and try again."));
     return pending;
-  }
-  // Field resolves relative cycling locally. Replace consecutive absolute
-  // selections only until dispatch. Other edits and conflict retries keep
-  // their position and target in the queue.
-  function select(id: string) {
-    flush();
-    if (selection) {
-      selection.id = id;
-      return pending;
-    }
-    const request = {id};
-    const done = queue(() => {
-      if (selection === request) selection = undefined;
-      return update(win => {
-        if (win.tabs.some(tab => tab.id === request.id)) win.selected = request.id;
-      });
-    });
-    selection = request;
-    return done;
   }
   function flush() {
     if (!saves.size) return pending;
@@ -168,27 +188,44 @@ export function connectTabs(bridge: DesktopBridge, draw: (state: Workspace) => v
     flush();
     return queue(action);
   }
+  let greeting: {request:string; finish:()=>void} | undefined;
   async function send(command: Payload) {
     const request = uid();
+    const ordered = command.kind === "hello" && new Promise<void>(finish => {
+      greeting = {request,finish};
+    });
     const reply = await bridge.invoke({ ...bridge.scope, appId, version, request, ...command });
     if (!validEvent(reply, bridge.scope) || reply.request !== request || reply.kind === "refused" ||
         reply.kind === "cancelled") throw new Error("Host refused request");
-    receive(reply);
+    if (ordered && reply.kind === "welcome") {
+      alpha = reply.capabilities.includes("alpha");
+      await ordered;
+    }
+    else receive(reply);
     return reply;
   }
   function receive(event: HostEvent) {
     if (!validEvent(event, bridge.scope)) return;
     switch (event.kind) {
+      case "welcome":
+        if (event.request === greeting?.request) greeting.finish();
+        break;
       case "snapshot":
         if (state && state.revision > event.state.revision) return;
-        state = event.state;
-        if (own()) draw(state);
+        receiveState(event.state);
         break;
       case "offer":
         void enqueue(async () => {
           const source = state?.windows.find(w => w.id === event.source);
-          const accept = source?.tabs.some(t => t.id === event.tab) && source.id !== bridge.scope.window;
-          await send({ kind: "ack", transfer: event.transfer, decision: accept ? "accept" : "reject" });
+          const tab = source?.tabs.find(t => t.id === event.tab);
+          const accept = tab && source?.id !== bridge.scope.window;
+          // The committed snapshot can arrive before the invoke reply.
+          const undo = accept && currentApp && "live" in event
+            ? bindLiveTransfer(tab,event.live,currentApp()) : undefined;
+          const result = await send({ kind: "ack", transfer: event.transfer, decision: accept ? "accept" : "reject" })
+            .catch(error => { undo?.(); throw error; });
+          if (result.kind !== "committed") undo?.();
+          else if (state.revision < result.revision) await hello();
         });
         break;
       case "activated": case "deactivated": focus(event.kind === "activated"); break;
@@ -196,7 +233,7 @@ export function connectTabs(bridge: DesktopBridge, draw: (state: Workspace) => v
       case "closing":
         void enqueue(async () => {
           if (own().pins.length) report("Unpin tabs before closing this window.");
-          else await send({ kind: "close" });
+          else await send(owner ? { kind: "close", owner } : { kind: "close" });
         });
     }
   }
@@ -206,12 +243,13 @@ export function connectTabs(bridge: DesktopBridge, draw: (state: Workspace) => v
       const revision = state.revision;
       const next = structuredClone(own());
       edit(next, state);
+      if (owner) for (const tab of [...next.tabs,...next.recent]) tab.owner = owner;
       if (JSON.stringify(next) === JSON.stringify(own())) return;
-      const reply = await send({ kind: "update", revision, next });
+      const complete = combine(next,full.windows.find(w => w.id === next.id)!);
+      const reply = await send({ kind: "update", revision, next:complete });
       if (reply.kind !== "conflict") {
         if (state.revision === revision) {
-          state = { ...state, revision: revision + 1, windows: state.windows.map(w => w.id === next.id ? next : w) };
-          draw(state);
+          receiveState({ ...full, revision: revision + 1, windows: full.windows.map(w => w.id === next.id ? complete : w) });
         }
         return;
       }
@@ -227,64 +265,75 @@ export function connectTabs(bridge: DesktopBridge, draw: (state: Workspace) => v
     return destination;
   }
   async function transfer(tab: string, destination?: string) {
-    destination ??= await createWindow();
-    const result = await send({ kind: "transfer", tab, destination, transfer: uid(), revision: state.revision });
+    const current = own().tabs.find(t => t.id === tab);
+    if (!current) return;
+    const live = currentApp && liveBindings(current,currentApp());
+    const result = await send({ kind: "transfer", tab, destination:destination ?? uid(), transfer: uid(),
+      ...(live?.length ? {live} : {}),
+      revision:state.revision, ...(!destination ? {create:true as const} : {}) });
     if (result.kind === "conflict") report("Window changed. Try moving the tab again.");
   }
   return {
     start() {
       const unsubscribe = bridge.subscribe(receive);
-      void enqueue(async () => { await hello(); });
+      void enqueue(async () => {
+        await hello();
+        // The host delivers the snapshot before any initial transfer offers.
+        // Queue those acknowledgements before rendering can enqueue a home.
+        // Commit one-time adoption before readers, recovery and strip sync.
+        if (owner && own()) await update(() => {});
+        welcomed = true;
+        if (own()) draw(state);
+      });
       return () => {
+        greeting?.finish();
         clearTimeout(timer);
         timer = undefined;
         flush();
         unsubscribe();
       };
     },
-    save, flush, select,
+    scope: bridge.scope, owner, legacy, save, flush, get alpha() { return alpha; },
     edit: (edit: Edit) => enqueue(() => update(edit)),
     title: (title: string) => enqueue(async () => { await send({ kind: "title", title }); }),
     newWindow: () => enqueue(async () => { await createWindow(); }),
     move: (tab: string, destination?: string) => enqueue(() => transfer(tab, destination)),
     open: (target: Target, where: "background" | "window" | "here" | "select",
-      options: {original?: Tab; home?: Tab; inbox?: string} = {}) => enqueue(async () => {
+      options: {original?: Tab; app?: AppInputs} = {}) => enqueue(async () => {
       let id = "";
+      let rollback: (() => void) | undefined;
       await update((w, snapshot) => {
+        // A conflict discards the proposed pane IDs. Never let a losing
+        // opening become authority for another pane or a future attempt.
+        rollback?.();
+        rollback = undefined;
+        id = "";
+        const app = currentApp?.() ?? options.app;
         const all = snapshot.windows.flatMap(win => [...win.tabs, ...win.recent]);
         if (where === "select") {
-          const existing = openConversationTab(w, target);
-          // Only consume the originating unpinned Inbox, even after a conflict.
-          const inbox = w.tabs.find(t => t.id === options.inbox && !w.pins.includes(t.id) &&
-            t.panes.length === 1 && t.panes[0].target.kind === "inbox");
+          const existing = openConversationTab(w, target, app);
           if (existing) {
-            if (inbox) w.tabs.splice(w.tabs.indexOf(inbox), 1);
             w.selected = existing.tab.id;
             existing.tab.selectedPane = existing.pane.id;
             return;
           }
-          if (inbox) {
-            inbox.copy = copyKey(target, all, inbox.id);
-            inbox.label = null;
-            inbox.panes[0] = {...inbox.panes[0], target, availability:"pending", anchor:null};
-            setPaneDraft(inbox.panes[0], "");
-            w.selected = inbox.id;
+        }
+        const tab = newTab(target, all, options.original, w.tabs);
+        if (options.original && app) {
+          rollback = bindLiveCopy(options.original,tab,app);
+        } else if (target.kind === "pane" && !target.session && app) {
+          const row = resolveRow(target,(options.app ?? app).rows);
+          rollback = row && stageLivePane(selectedPane(tab),row,app);
+          if (!rollback) {
+            report("Live pane unavailable. Refresh the conversation list.");
             return;
           }
         }
-        // Opening in the background is a request to keep browsing this Inbox.
-        if ((where === "background" || options.home) && !w.tabs.length) {
-          const inbox = options.home ?? newTab({kind:"inbox"}, all);
-          w.tabs.push(inbox);
-          w.selected = inbox.id;
-        }
-        const tab = newTab(target, all, options.original, w.tabs);
-        // Selection never determines placement. Only an existing Inbox can change in place.
         w.tabs.push(tab);
         id = tab.id;
         if (where === "here" || where === "select" || !w.selected) w.selected = id;
-      });
-      if (where === "window") await transfer(id);
+      }).catch(error => { rollback?.(); throw error; });
+      if (where === "window" && id) await transfer(id);
     }),
   };
 }
@@ -325,6 +374,7 @@ export const textSizes = { min:14, default:18, max:24 };
 
 export interface StripProps extends DesktopSession {
   tabRows?: Row[];
+  fieldTitles?: ReadonlyMap<string,string>;
   app: AppInputs;
   window: WindowState;
   revision: number;
@@ -336,7 +386,7 @@ export interface StripProps extends DesktopSession {
   labels?: (props: {view: ViewContext; title: string}) => ComponentChildren;
 }
 const dragType = "application/x-vada-tab";
-export function DesktopTabs({ app, tabRows = app.rows, window: w, controls, windows, views, navigation, bridge, textSize, labels = renderLabelControls }: StripProps) {
+export function DesktopTabs({ app, tabRows = app.rows, fieldTitles, window: w, controls, windows, views, navigation, bridge, textSize, labels = renderLabelControls }: StripProps) {
   const groups = tabGroups(w);
   const ownsKeys = views.some(view => view.owner);
   useLayoutEffect(() => {
@@ -440,7 +490,7 @@ export function DesktopTabs({ app, tabRows = app.rows, window: w, controls, wind
     bar.current?.querySelector("input")?.focus();
     return () => document.removeEventListener("pointerdown", outside);
   }, [popup]);
-  const info = new Map(w.tabs.map(t => [t.id, describe(t,tabRows)]));
+  const info = new Map(w.tabs.map(t => [t.id, describe(t,tabRows,fieldTitles?.get(t.selectedPane),app)]));
   const names = new Map<string,Set<string>>();
   for (const {label,directory} of info.values()) {
     if (!names.has(label)) names.set(label,new Set());
@@ -459,6 +509,7 @@ export function DesktopTabs({ app, tabRows = app.rows, window: w, controls, wind
       data-waiting={waiting || undefined} data-stopped={stopped && !waiting || undefined} data-unread={unread || undefined}
       style={tab.accent ? {"--tab-color": tab.accent} : undefined}
       title={(status ? status + " · " : "") + label + " — " + directory} onContextMenu={e => { e.preventDefault(); open(tab.id); }}
+      onMouseDown={e => { if (e.button === 1) e.preventDefault(); }}
       onAuxClick={e => { if (e.button === 1) { e.preventDefault(); close(tab.id); } }}
       onDragStart={e => {
         outsideWindow.current = false;
@@ -475,7 +526,7 @@ export function DesktopTabs({ app, tabRows = app.rows, window: w, controls, wind
       }}>
       <button role="tab" aria-label={label + " — " + directory} aria-description={description || undefined} aria-selected={tab.id === w.selected}
         onClick={() => edit(win => { if (win.tabs.some(t => t.id === tab.id)) win.selected = tab.id; })}>
-        <span aria-hidden="true">{home ? <svg viewBox="0 0 20 20" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M2 11l3-7h10l3 7v5H2z M2 11h5l2 2h2l2-2h5"/></svg> : serviceRole ? serviceIcon(serviceRole) : pinned ? label.trim().split(/\s+/).map(word => word[0]).join("").slice(0,2).toUpperCase()
+        <span aria-hidden="true">{home ? <svg viewBox="0 0 20 20" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M3 3h14v14H3z M10 3v14 M3 10h14"/></svg> : serviceRole ? serviceIcon(serviceRole) : pinned ? label.trim().split(/\s+/).map(word => word[0]).join("").slice(0,2).toUpperCase()
           : tab.panes.length === 2 ? "◫" : mark ? <Ribbon mark={mark} /> : <Icon name="chat" />}</span>
         {!pinned && <span class="dt-lines"><b>{label}</b>{subtitle && <small dir="rtl"><bdi>{subtitle}</bdi></small>}</span>}
         {status && <i aria-hidden="true" />}
@@ -521,7 +572,7 @@ export function DesktopTabs({ app, tabRows = app.rows, window: w, controls, wind
   }}>
     <div class="dt-pins" role="tablist" aria-label="Pinned tabs">{groups.pinned.map(item)}</div>
     <div class="dt-flow" role="tablist" aria-label="Open tabs">{groups.open.map(item)}</div>
-    <button aria-label="New tab" title="New Inbox tab" onClick={() => {
+    <button aria-label="New tab" title="New Field tab" onClick={() => {
       open("");
       void controls.open({kind:"inbox"}, "here");
     }}><Icon name="plus" /></button>
@@ -564,7 +615,7 @@ export function DesktopTabs({ app, tabRows = app.rows, window: w, controls, wind
           if (!win.tabs.some(t => t.id === menu.id)) return;
           win.pins = win.pins.includes(menu.id) ? win.pins.filter(id => id !== menu.id) : [...win.pins, menu.id];
         })}>{w.pins.includes(menu.id) ? "Unpin" : "Pin"} tab</button>
-        <button onClick={() => { show(""); void controls.open(selectedPane(menu).target, "here", {original:menu}); }}>Duplicate tab</button>
+        <button onClick={() => { show(""); void controls.open(selectedPane(menu).target, "here", {original:menu,app}); }}>Duplicate tab</button>
         {menu.panes.length === 1 && view?.pane.target.kind === "session" &&
           <button onClick={() => edit(win => {
             const current = win.tabs.find(t => t.id === menu.id);
@@ -574,7 +625,7 @@ export function DesktopTabs({ app, tabRows = app.rows, window: w, controls, wind
             current.selectedPane = right.id;
             current.divider = .5;
           })}>Split conversation</button>}
-        {view && labels({view, title: describe(menu, tabRows).title})}
+        {view && labels({view, title: info.get(menu.id)!.title})}
         {windows.filter(win => win.id !== w.id).map((win, i) =>
           <button key={win.id} onClick={() => { show(""); void controls.move(menu.id, win.id); }}>Move to other window {i+1}</button>)}
         <button onClick={() => { show(""); void controls.move(menu.id); }}>Move to new window</button>
@@ -586,7 +637,7 @@ export function DesktopTabs({ app, tabRows = app.rows, window: w, controls, wind
       <strong>{waiting.length ? "Waiting for you" : "Nothing waiting for you"}</strong>
       {waiting.map(row => <button key={row.key} onClick={() => {
         show("");
-        void controls.open(rowTarget(row), "select");
+        void controls.open(rowTarget(row), "select",{app});
       }}>
         <span>{row.label || row.project || row.host}</span>
         <small>{[row.label && (row.project || row.host),
@@ -598,7 +649,7 @@ export function DesktopTabs({ app, tabRows = app.rows, window: w, controls, wind
       <strong>{popup === "all" ? "Open tabs" : "Recently closed"}</strong>
       <input type="search" aria-label="Search tabs and projects" placeholder="Search tabs and projects" value={query} onInput={e => search(e.currentTarget.value)} />
       {choices.map(t => {
-        const {label,directory} = describe(t,tabRows);
+        const {label,directory} = describe(t,tabRows,fieldTitles?.get(t.selectedPane),app);
         const mark = drawing(t.accent);
         return matches(label+" "+directory) && <button key={t.id} onClick={() => edit(win => {
           if (popup === "recent") reopen(win,t.id);

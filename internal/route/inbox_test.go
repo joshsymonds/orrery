@@ -452,3 +452,21 @@ func TestRouterInboxSilentNoticeRaisesNothing(t *testing.T) {
 	inbox.checkRaised(t)
 	f.checkActiveTimers(t, 0)
 }
+
+func TestLivePaneSeenEndsOnlyMatchingPendingNotice(t *testing.T) {
+	f := newFake()
+	f.setWatching(true, nil)
+	r := newInboxRouter(t, f, &fakeInbox{}, nil)
+	n := f.notice(testPane, stateWaiting, true)
+	// The controller can record a transition later than its node's changed time.
+	n.AlertID = alertinbox.LivePaneTarget(n.Key, "current", clockStart-1).MintID()
+	r.Notify(t.Context(), n)
+	r.Wait()
+	r.SeenLivePane(t.Context(), n.Key, "former", clockStart-1)
+	r.SeenLivePane(t.Context(), n.Key, "current", clockStart-2)
+	r.SeenPane(t.Context(), n.Key, clockStart, "current")
+	f.checkActiveTimers(t, 1)
+	r.SeenLivePane(t.Context(), n.Key, "current", clockStart-1)
+	r.Wait()
+	f.checkActiveTimers(t, 0)
+}

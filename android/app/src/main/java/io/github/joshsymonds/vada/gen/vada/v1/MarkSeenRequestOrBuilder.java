@@ -92,4 +92,23 @@ public interface MarkSeenRequestOrBuilder extends
    */
   com.google.protobuf.ByteString
       getExpectedSessionBytes();
+
+  /**
+   * <pre>
+   * For a live-only read, supply only host and live. Never set the legacy pane.
+   * </pre>
+   *
+   * <code>.vada.v1.LivePaneRead live = 5 [json_name = "live"];</code>
+   * @return Whether the live field is set.
+   */
+  boolean hasLive();
+  /**
+   * <pre>
+   * For a live-only read, supply only host and live. Never set the legacy pane.
+   * </pre>
+   *
+   * <code>.vada.v1.LivePaneRead live = 5 [json_name = "live"];</code>
+   * @return The live.
+   */
+  io.github.joshsymonds.vada.gen.vada.v1.LivePaneRead getLive();
 }

@@ -351,3 +351,42 @@ test("InboxSeen: stop ends Take and sends nothing after", async (t) => {
   assert.deepEqual(fake.acks, [], "the burst's through-Ack was sent after stop");
   assert.deepEqual(fake.takes, [0n], "Take was opened again after stop");
 });
+
+test("Desktop inbox opens Take for a new owner while the previous owner still holds its lock", async (t) => {
+  const queues = new Map<string, Promise<void>>();
+  const locks = {
+    request(name: string, _options: LockOptions, run: () => Promise<void>) {
+      const pending = (queues.get(name) ?? Promise.resolve()).then(run);
+      queues.set(name, pending);
+      return pending;
+    },
+  } as LockManager;
+  function open(owner: string) {
+    const fake = new FakeInbox();
+    const heard: bigint[] = [];
+    const channel = new BroadcastChannel(JSON.stringify(["vada.device.inbox", owner]));
+    const reader = watchInbox(inboxFor(fake), null, new ConversationPlaces(), (item) => {
+      heard.push(item.seq);
+    }, fakeClock().clock, { locks, channel });
+    t.after(() => reader.stop());
+    return { fake, heard, reader };
+  }
+
+  const previous = open("A");
+  await until(t.signal, () => previous.fake.takes.length === 1, "previous owner's Take", { step: turn });
+  const current = open("B");
+  const follower = open("B");
+  await settle();
+  assert.deepEqual(current.fake.takes, [0n]);
+  assert.deepEqual(previous.fake.aborted, []);
+  assert.deepEqual(follower.fake.takes, []);
+
+  current.fake.send(0, taken(3));
+  await until(t.signal, () => follower.heard.length === 1, "same owner receives broadcast", { step: turn });
+  assert.deepEqual(current.heard, [3n]);
+  assert.deepEqual(follower.heard, [3n]);
+  assert.deepEqual(previous.heard, []);
+  current.reader.stop();
+  await until(t.signal, () => follower.fake.takes.length === 1, "same owner takes over", { step: turn });
+  assert.deepEqual(previous.fake.aborted, []);
+});

@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -12,6 +13,7 @@ import (
 	"google.golang.org/protobuf/reflect/protodesc"
 	"google.golang.org/protobuf/reflect/protoreflect"
 	"google.golang.org/protobuf/types/descriptorpb"
+	"google.golang.org/protobuf/types/dynamicpb"
 
 	fleetv1 "github.com/joshsymonds/vada/internal/gen/vada/fleet/v1"
 	public "github.com/joshsymonds/vada/internal/gen/vada/v1"
@@ -32,7 +34,7 @@ func wireFingerprints() map[uint32]string {
 		6: "093b3dc6a6b432d50e279d43dfb2f2891701050be2c7434ea09f8a5274d0666b",
 		7: "29527c62eb2e1ca871f6f175cbf80de969b7d419ef89b09bf520da2d1f266c7f",
 		8: "3582c96d171ea460c75fcc11e925597a1511b30cecd3d2cd733bc4b5e2c84473",
-		9: "b004cf70bef48dcab714b7b1502aa5183edbb5729881da76c179752d227c5e61",
+		9: "f12ae266f05c7fb691045d6769d0c471120784ba70405ad277e4ea6e01a9fb82",
 	}
 }
 
@@ -242,4 +244,53 @@ func TestFleetProtocolCoversWire(t *testing.T) {
 		prefixed := func(seq int64) (string, error) { return "x" + strconv.FormatInt(seq, 10), nil }
 		reportsChange(t, changed, prefixed)
 	})
+}
+
+// Legacy controllers and nodes can discard unknown fields at either hop.
+// Neither a pane action nor a seen report may expose the address to them.
+func TestLivePaneSeenWire(t *testing.T) {
+	t.Parallel()
+	read := &public.LivePaneRead{Pane: "%3", ClaudeSession: "first", Changed: 10}
+	request := &public.MarkSeenRequest{Host: "host", Live: read}
+	work := &fleetv1.Work{Kind: &fleetv1.Work_MarkSeen{MarkSeen: request}}
+	_, body, err := encodeWork(work)
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = sendItem("node", store.InboxItem{ID: 1, Work: body}, func(response *fleetv1.TakeResponse) error {
+		got := response.Work
+		if got.GuardedPane != "" || !proto.Equal(got.GetMarkSeen(), request) {
+			t.Errorf("live work changed: %v", got)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, msg := range []proto.Message{request, &fleetv1.ReportSeenRequest{Live: read}} {
+		wire, err := proto.Marshal(msg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		descriptor := protodesc.ToDescriptorProto(msg.ProtoReflect().Descriptor())
+		descriptor.Field = slices.DeleteFunc(
+			descriptor.Field,
+			func(f *descriptorpb.FieldDescriptorProto) bool { return f.GetName() == "live" },
+		)
+		fd, err := protodesc.NewFile(&descriptorpb.FileDescriptorProto{
+			Name: proto.String("legacy.proto"), Syntax: proto.String("proto3"),
+			MessageType: []*descriptorpb.DescriptorProto{descriptor},
+		}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		legacy := dynamicpb.NewMessage(fd.Messages().Get(0))
+		if err = (proto.UnmarshalOptions{DiscardUnknown: true}).Unmarshal(wire, legacy); err != nil {
+			t.Fatal(err)
+		}
+		if legacy.Get(legacy.Descriptor().Fields().ByName("pane")).String() != "" {
+			t.Fatalf("legacy address exposed: %v", legacy)
+		}
+	}
 }

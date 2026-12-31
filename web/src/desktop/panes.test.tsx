@@ -1,3 +1,4 @@
+import { defaultBackground } from "./appearance";
 import assert from "node:assert/strict";
 import { test, type TestContext } from "node:test";
 import { render } from "preact";
@@ -76,4 +77,27 @@ test("DesktopPanes divider and pane close", t => {
   assert.deepEqual(tab().panes, [pair.panes[1]]);
   assert.equal(tab().selectedPane, "b");
   assert.equal(root.querySelector(".desktop-content")?.textContent, "b");
+});
+
+test("Saving the default immediately includes pending opacity and source edits", t => {
+  const dom = installTestDom();
+  const root = document.createElement("div");
+  t.after(async () => { render(null,root); await removeTestDom(dom); });
+  const edits: ((tab:Tab)=>Tab)[] = [];
+  const original:Tab = {...pair,panes:[{...pane("a"),source:"desktop"}],selectedPane:"a"};
+  render(renderSurface({tab:original,pane:original.panes[0],retained:null,alpha:true,change:edit => edits.push(edit)}),root);
+  const set = (selector:string,value:string,event:string) => {
+    const el = root.querySelector<HTMLInputElement>(selector)!;
+    el.value = value;
+    el.dispatchEvent(new Event(event,{bubbles:true}));
+  };
+  set('[aria-label="Background opacity"]',"50","input");
+  set('[aria-label="Tint color"]',"#243148","input");
+  set("select","solid","change");
+  const button = [...root.querySelectorAll("button")].find(b=>b.textContent==="Set as default for new tabs");
+  assert.ok(button);
+  button.click();
+  const applied = edits.reduce((tab,edit)=>edit(tab),original);
+  assert.equal(applied.panes[0].opacity,0.5);
+  assert.deepEqual(defaultBackground(),{opacity:0.5,source:"solid",tint:"#243148"});
 });

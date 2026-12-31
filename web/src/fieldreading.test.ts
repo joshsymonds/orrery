@@ -3,20 +3,18 @@ import { test } from "node:test";
 import { fieldReading } from "./fieldreading";
 import { installTestDom, removeTestDom } from "./testdom";
 
-function open(desktop = false) {
-  return fieldReading("profile", "session", "copy", true, desktop);
+function open() {
+  return fieldReading("profile", "session", "copy", true);
 }
 
-test("Field keeps browser drafts in the tab and desktop drafts on the device", t => {
+test("Field keeps browser drafts in the tab", t => {
   const win = installTestDom();
   t.after(() => removeTestDom(win));
   open().onDraft("browser", "reply");
-  open(true).onDraft("desktop");
   assert.equal(open().pane.draft, "browser");
   assert.equal(open().pane.draftPromptId, "reply");
-  assert.equal(open(true).pane.draft, "desktop");
   assert.ok(window.sessionStorage.length);
-  assert.ok(window.localStorage.length);
+  assert.equal(window.localStorage.length,0);
 });
 
 function trackStorage() {
@@ -61,14 +59,14 @@ test("scrolling never serializes the long Field draft again", t => {
   assert.deepEqual(storage.writes.map(value => JSON.parse(value)), [{ entry: "a", offset: 99 }]);
 });
 
-test("desktop transfer leaves another window's later draft intact when the old receipt arrives", t => {
+test("a late receipt leaves the browser tab's later retry intact", t => {
   const win = installTestDom();
   t.after(() => removeTestDom(win));
-  const original = open(true);
+  const original = open();
   original.onDraft("same");
   original.onDelivery({phase:"sending",promptId:"old"});
-  window.localStorage.setItem(original.pane.id,JSON.stringify({draft:"same",pending:"new"}));
+  open().onDelivery({phase:"sending",promptId:"new"});
   original.onDelivery({phase:"accepted",promptId:"old",receipt:{id:"old",queued:false}},"same");
-  assert.equal(open(true).pending,"new");
-  assert.equal(open(true).pane.draft,"same");
+  assert.equal(open().pending,"new");
+  assert.equal(open().pane.draft,"same");
 });

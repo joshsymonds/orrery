@@ -297,3 +297,17 @@ async function retryShipper(observed: boolean) {
   assert.deepEqual(fake.messages.map(({body}) => body.case === "say" && toJson(SayRequestSchema, body.value)),
     Array(3).fill({id:"ship", promptId:"lift", text, ...(observed && {observedPromptId:"observed"})}));
 }
+
+test("detaching a recovered receipt wait leaves other copies and the final receipt intact", async () => {
+  const { outbox } = served();
+  const owner = new AbortController();
+  let detached = 0;
+  void outbox.settled("old", owner.signal).then(() => detached++);
+  const live = outbox.settled("old");
+  owner.abort();
+  const receipt = create(MessageReceiptSchema, { id: "old", state: ReceiptState.FAILED });
+  outbox.take(receiptItem(receipt));
+  assert.equal(await live, receipt);
+  assert.equal(await outbox.settled("old"), receipt);
+  assert.equal(detached, 0);
+});

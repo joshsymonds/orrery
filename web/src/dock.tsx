@@ -142,7 +142,7 @@ export function Dock(props: {
   items?: ConversationItem[]; // the conversation's items, whose prompts end the queued messages sent here
   onSending?: (entry: SentText, restored?: boolean) => void; // called as a send starts, before it is awaited
   onUnsent?: (promptId: string) => void; // called when a send rejects, or its receipt fails later
-  settled?: (promptId: string) => Promise<MessageReceipt>; // resolves the delivered or failed receipt of a message id
+  settled?: Outbox["settled"]; // resolves the delivered or failed receipt of a message id
   onDelivered?: (promptId: string) => void; // called when a sent message's delivered receipt arrives
   onInterrupt?: () => void; // the state line's Interrupt: the row's Escape path; no Interrupt control when absent
   interrupt?: () => Promise<string[]>; // Send now's interrupt, resolving the texts it cancelled; no Send now when absent
@@ -249,8 +249,30 @@ export function Dock(props: {
   const inFlight = useRef(false);
   const retryable = useRef<SentText | null>(null);
   const accepted = useRef(new Map<string, { text: string; reference?: string }>());
+  const waitsById = useRef(new Map<string, AbortController>());
+  function stopWatching(id: string) {
+    waitsById.current.get(id)?.abort();
+    waitsById.current.delete(id);
+  }
+  function watch(id: string, receive: (receipt: MessageReceipt) => void) {
+    if (!settled) return;
+    if (!desktop || field) {
+      void settled(id).then(receive);
+      return;
+    }
+    if (!mounted.current) return;
+    stopWatching(id);
+    const owner = new AbortController();
+    waitsById.current.set(id, owner);
+    void settled(id, owner.signal).then(receipt => {
+      if (owner.signal.aborted) return;
+      waitsById.current.delete(id);
+      receive(receipt);
+    });
+  }
   function forgetRetry() {
     if (!retryable.current) return;
+    stopWatching(retryable.current.promptId);
     session?.says.forget(retryable.current.promptId);
     retryable.current = null;
   }
@@ -260,6 +282,8 @@ export function Dock(props: {
   useLayoutEffect(
     () => () => {
       mounted.current = false;
+      for (const owner of waitsById.current.values()) owner.abort();
+      waitsById.current.clear();
       if (scrollFrame.current !== undefined) window.cancelAnimationFrame(scrollFrame.current);
     },
     [],
@@ -344,7 +368,7 @@ export function Dock(props: {
   function confirm(id: string, delivered: boolean) {
     if (!mounted.current || retryable.current?.promptId !== id) return;
     forgetRetry();
-    if (!delivered) field?.onDelivery({ phase: "failed", promptId: id });
+    if (!delivered) desktop?.onDelivery({ phase: "failed", promptId: id });
     setError("");
     setNote("");
     if (delivered) setText("");
@@ -353,7 +377,7 @@ export function Dock(props: {
 
   function watchRetry(id: string) {
     if (!session) return;
-    void settled?.(id).then((receipt) => confirm(id, receipt.state === ReceiptState.DELIVERED));
+    watch(id, (receipt) => confirm(id, receipt.state === ReceiptState.DELIVERED));
   }
 
   function held(id: string) {
@@ -366,6 +390,7 @@ export function Dock(props: {
     if (id && held(id)) confirm(id, true);
     for (const id of accepted.current.keys()) {
       if (held(id)) {
+        stopWatching(id);
         accepted.current.delete(id);
         session.says.forget(id);
       }
@@ -378,13 +403,32 @@ export function Dock(props: {
   useLayoutEffect(() => {
     if (!session) return;
     const restore = async () => {
-      for (const say of session.says.list(session.id, desktop?.pane.id ?? "")) {
+      const says = session.says.list(session.id, desktop?.pane.id ?? "");
+      const pending = desktop && "draftPendingId" in desktop.pane && desktop.pane.draftPendingId;
+      if (pending && draft.current && !says.some(say => say.id === pending)) {
+        retryable.current = {text:draft.current,promptId:pending};
+        if (held(pending)) confirm(pending,true);
+        else {
+          setNote(dockLines.sendUnknown);
+          watchRetry(pending);
+        }
+      }
+      for (const say of says) {
         const reference = props.visiblePrompt ? say.observedPromptId ?? "" : undefined;
         if (say.accepted) {
-          if (held(say.id)) {
+          // The native draft can outlive its Send answer. Only the linked
+          // draft was accepted, even if a later edit has the same words.
+          const sameDraft = desktop && !field && draft.current === say.text &&
+            (observed.current ?? "") === (reference ?? "");
+          const confirmed = say.final === "delivered" || held(say.id);
+          if (sameDraft && pending === say.id) {
+            if (say.final === "failed" && !confirmed) desktop.onDelivery({ phase: "failed", promptId: say.id });
+            else setText("");
+          }
+          if (confirmed) {
             session.says.forget(say.id);
           } else if (say.final === "failed") {
-            append([say.text], reference);
+            if (!sameDraft) append([say.text], reference);
             setError(dockLines.sendRefused);
             session.says.forget(say.id);
           } else {
@@ -397,10 +441,12 @@ export function Dock(props: {
         // Leave its entry alone when the box already holds a recovered draft.
         if (retryable.current) continue;
         if (field && field.pending !== say.id) continue;
+        if (pending && pending !== say.id) continue;
         const version = revision.current;
         const saved = draft.current;
         const text = say.digest ? saved : say.text;
-        if (say.digest && ((observed.current !== undefined && observed.current !== reference) ||
+        // Legacy linked panes stored "" for the absence of a prompt.
+        if (say.digest && ((observed.current !== undefined && observed.current !== (reference ?? "")) ||
             (await draftDigest(text)) !== say.digest)) {
           session.says.forget(say.id);
           continue;
@@ -497,7 +543,7 @@ export function Dock(props: {
       return;
     }
     if (session) accepted.current.set(promptId, { text: original, reference });
-    void settled(promptId).then((receipt) => {
+    watch(promptId, (receipt) => {
       accepted.current.delete(promptId);
       if (receipt.state === ReceiptState.DELIVERED) {
         session?.says.forget(promptId);

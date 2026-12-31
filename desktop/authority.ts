@@ -22,6 +22,7 @@ export function browserURL(input: unknown): string | null {
 export function allowedResource(service: string, input: string, type: string): boolean {
   if (!URL.canParse(input)) return false;
   const url = new URL(input);
+  if (url.protocol === "blob:") return type === "image" && url.origin === service;
   if (url.origin !== service || url.username || url.password ||
       !["http:", "https:"].includes(url.protocol)) return false;
   if (type === "subFrame") return !url.search && ["/diagram.html", "/math.html"].includes(url.pathname);

@@ -283,6 +283,11 @@ func (r panesRouter) MarkSeen(
 	if err := r.checkHost(req.Msg.GetHost()); err != nil {
 		return nil, err
 	}
+	if req.Msg.Live != nil {
+		if err := validateLiveRead(req.Msg); err != nil {
+			return nil, err
+		}
+	}
 	send, err := queueOnHost(
 		ctx,
 		r.fleet,

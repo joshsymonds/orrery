@@ -5,6 +5,7 @@ export const modes = ["package", "tabs", "labels", "restore", "panes", "focus", 
 export type Mode = typeof modes[number];
 export interface SyntheticService {
   origin: string;
+  discovery(ownerScope: string, checkouts: {dir: string; repositoryId: string}[]): Promise<void>;
   seed(rows: Row[]): Promise<void>;
   authorize(device: string, allowed: boolean): Promise<void>;
   online(enabled: boolean): Promise<void>;

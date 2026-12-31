@@ -96,6 +96,11 @@ function Form({
     if (fresh && fresh.project === target.project && fresh.dir === target.dir &&
         fresh.repositoryId === target.repositoryId) starts.submit(draftKey, draft, fresh);
   }
+  // New without a current checkout has no project to leave. Pin its first
+  // resolved repository so a remap still requires an explicit decision.
+  useLayoutEffect(() => {
+    if (target && !draft.project && !draft.acceptedProject && !pending) edit({acceptedProject:target.project});
+  }, [target, draft, pending]);
   const crossing = target && target.project !== draft.project;
   const switched = crossing && draft.acceptedProject === target.project;
   const placed = !switched && square && !off;
@@ -111,7 +116,8 @@ function Form({
       <div>“{pending.prompt}”</div>
       {draft.edited && !storageError && " Edits are saved separately."}
       {!busy && (canRetry(pending)
-        ? <button type="button" onClick={() => starts.retry(draftKey)}>Retry original start</button>
+        ? <button type="button" disabled={!starts.reachable(pending.host)}
+            onClick={() => starts.retry(draftKey)}>Retry original start</button>
         : " Waiting for session list confirmation. This older start cannot be retried safely.")}
     </div>}
     {online && dir.startsWith("/") && (!target || checking) && !error && <div role="status">Checking project…</div>}
@@ -119,7 +125,7 @@ function Form({
     {error && <div role="alert">
       {error} <button type="button" onClick={() => setAttempt(n => n + 1)}>Check again</button>
     </div>}
-    {crossing && <div role="status">
+    {crossing && (draft.project || !switched) && <div role="status">
       This checkout belongs to {target.name} ({host} · {dir}), outside {draft.name}.
       {!switched && <button type="button" onClick={() => edit({ acceptedProject: target.project })}>
         Use {target.name} off Field
@@ -146,7 +152,7 @@ function Form({
           <path stroke-width="2" d="M5 4h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H9l-5 4v-4a2 2 0 0 1-1-2V6a2 2 0 0 1 2-2ZM7 9h10m-10 4h6" />
         </svg>}
         <span><b>{switched ? target.name : draft.name}</b>{placed ? "On this square" : "Off the Field"}</span>
-        {!switched && <button type="button" onClick={() => square ? edit({ off: !off }) : onPick()}>
+        {!!draft.project && !switched && <button type="button" onClick={() => square ? edit({ off: !off }) : onPick()}>
           {square ? off ? "Use this square" : "Keep off Field" : "Pick a square"}
         </button>}
       </div>

@@ -1,3 +1,4 @@
+import { chooseProject, conversations } from "./tabs";
 import { ipc, nativeTitle } from "./compositor";
 import type { Locator, Page } from "playwright-core";
 import type { Row } from "../src/rows";
@@ -10,6 +11,20 @@ const source: Row = {
 };
 const method = "Control.Rename";
 const tab = (page: Page, name: string) => page.getByRole("tab", { name: new RegExp(name) }).first();
+
+async function marker(page: Page, title: string) {
+  const node = page.locator(".fp-board:visible .fp-node:visible").filter({
+    has: page.getByText(title, { exact: true }),
+  });
+  return node.evaluate((button, expected) => {
+    const point = button.closest<HTMLElement>(".fp-point");
+    const id = button.getAttribute("data-entry");
+    if (!id || !point?.style.left || !point.style.top || button.getAttribute("data-title") !== expected)
+      throw Error("Missing Field marker identity, world square or title");
+    // The camera translates the world, so compare the point within it.
+    return { id, x: point.style.left, y: point.style.top };
+  }, title);
+}
 
 async function menu(target: Locator, action: string) {
   await target.click({ button: "right" });
@@ -48,8 +63,17 @@ export const labels: Scenario = {
     ipc("action", "set-window-width", "--id", first.id, "980");
     await page.waitForFunction(() => innerWidth >= 960);
     const inbox = page.locator('[data-row][data-key="session:labels"]:visible .title').first();
+    await chooseProject(page, "fleet");
+    const initial = await marker(page, source.label);
+    const checkMarker = async (title: string) => {
+      await page.getByRole("button", { name: "Open Field", exact: true }).click();
+      const current = await marker(page, title);
+      if (current.id !== initial.id || current.x !== initial.x || current.y !== initial.y)
+        throw Error("Rename changed the Field marker identity or world square");
+    };
+    await conversations(page);
     await inbox.click({ modifiers: ["Control"] });
-    await tab(page,"Inbox").waitFor();
+    await tab(page,"Field · fleet").waitFor();
     const originalId = await tab(page, source.label).evaluate(el => el.closest<HTMLElement>("[data-tab-id]")?.dataset.tabId);
     if (!originalId) throw Error("Missing original");
     const original = page.locator(`[data-tab-id="${originalId}"] [role=tab]`);
@@ -94,7 +118,7 @@ export const labels: Scenario = {
       "Amber rgb(255, 189, 114)", "Sky rgb(121, 185, 255)", "Lime rgb(180, 233, 106)",
       "Pink rgb(238, 138, 220)", "Aqua rgb(81, 221, 246)", "Coral rgb(255, 138, 101)",
       "Lemon rgb(255, 228, 108)", "None",
-    ].join("|") && await accents() && await titles("Inbox"));
+    ].join("|") && await accents() && await titles("Field · fleet"));
 
     await first.activate();
     await original.click();
@@ -105,9 +129,12 @@ export const labels: Scenario = {
     await input.press("Enter");
     await tab(page, "Fleet review").waitFor();
     const renamed = await titles("Fleet review");
-    await tab(page, "Inbox").click();
+    await tab(page, "Field · fleet").click();
+    if (!await inbox.isVisible()) await conversations(page);
     await inbox.filter({ hasText: "Fleet review" }).waitFor();
-    capture.assert("authoritative", (await service.calls(method)).length === 1 && renamed && await moved.isVisible() && await titles("Inbox"));
+    capture.assert("authoritative", (await service.calls(method)).length === 1 && renamed && await moved.isVisible() && await titles("Field · fleet"));
+    await checkMarker("Fleet review");
+    await conversations(page);
     await service.failNext(method, "title refused");
     await menu(original, "Rename conversation");
     await input.fill("Rejected");
@@ -116,9 +143,12 @@ export const labels: Scenario = {
     capture.assert("refusal", await input.inputValue() === "Rejected" && await inbox.innerText() === "Fleet review" &&
       (await service.calls(method)).length === 2 && await original.locator("b").innerText() === "Fleet review");
     await input.press("Escape");
+    await checkMarker("Fleet review");
+    await conversations(page);
     await service.seed([{ ...source, label: "External" }]);
     await tab(page, "External").waitFor();
     await inbox.filter({ hasText: "External" }).waitFor();
+    await checkMarker("External");
     await original.click();
     capture.assert("external", await moved.isVisible() && await accents() && await titles("External"));
     await second.activate();
