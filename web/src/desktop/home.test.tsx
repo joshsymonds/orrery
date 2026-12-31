@@ -138,3 +138,54 @@ test("Projectless chats and Scheduler remain available with no checkouts", async
   await click("[data-role=scheduler]");
   assert.deepEqual(win().tabs.at(-1)?.panes[0].target,rowTarget(fleet));
 });
+
+test("A new owner gets a separate home before discovery and cannot inherit an open native draft", async t => {
+  const {app,win,row,host,draw,click,visible,root} = home(t);
+  app.clients.host.status = () => new Promise(() => {});
+  const reader = newTab(rowTarget(row("same-id")),[]);
+  reader.label = "Private notes";
+  reader.panes[0].draft = "original question";
+  win().tabs = [reader];
+  win().selected = reader.id;
+  app.rows = [row("same-id")];
+  await draw();
+  const draft = () => (visible(".dock-input textarea") as HTMLTextAreaElement | null)?.value;
+  assert.equal(draft(),"original question");
+  host.ownerScope = "second";
+  await draw();
+  assert.ok(visible(".fp-board"));
+  assert.doesNotMatch(root.textContent!,/Private notes/);
+  await click(".fp-node");
+  assert.equal(draft(),"");
+  host.ownerScope = "owner";
+  await draw();
+  assert.equal(draft(),"original question");
+});
+
+test("A private checkout survives restart in each Field, without changing Inbox sync or labels", async t => {
+  const {app,row,host,draw,click,visible,root,win} = home(t);
+  app.rows = [row("one"),row("two","/b/code","b")];
+  app.clients.host.status = async () => create(HostStatusResponseSchema,{ownerScope:host.ownerScope,
+    hosts:[{name:"local",reachable:true,checkouts:[
+      {dir:"/a/code",repositoryId:"a"},{dir:"/other/code",repositoryId:"a"},{dir:"/b/code",repositoryId:"b"},
+    ]}]});
+  await draw();
+  const checkout = () => visible('[aria-label="Active checkout"]') as HTMLSelectElement;
+  await act(async () => {
+    checkout().value = "1";
+    checkout().dispatchEvent(new window.Event("change",{bubbles:true}));
+    await turn();
+  });
+  await click('[aria-label="New tab"]');
+  const shared = win().tabs[1];
+  shared.label = "My square";
+  assert.deepEqual(strip(win()).map(tab => [tab.label,tab.targets[0].inbox]),[["My square",true]]);
+  assert.doesNotMatch(JSON.stringify(strip(win())),/code|Field|checkout/);
+  await act(() => render(null,root));
+  await draw();
+  assert.equal(checkout().value,"0");
+  assert.match(root.querySelector('[role=tab][aria-selected=true]')!.textContent!,/My square/);
+  await click("[data-home] [role=tab]");
+  assert.equal(checkout().value,"1");
+  assert.match(checkout().selectedOptions[0].textContent!,/other/);
+});
