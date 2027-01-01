@@ -113,6 +113,36 @@ func (c *Controller) submit(
 	if failure := amendRoutes(m, a); failure != nil {
 		return failure
 	}
+	if failure := c.submitRevision(ctx, s, actor, m, a); failure != nil {
+		return failure
+	}
+	s.record.Conversation = actor
+	h := s.History[len(s.History)-1]
+	h.Actor = actor
+	h.Detail = strings.TrimSpace(source + "\n" + h.Detail)
+	out.DesignId, out.OperationId, out.Decision = s.id, m.OperationId, m.Decision
+	out.Generation, out.Execution, out.Publication = s.Generation, s.Execution, a.Publication
+	out.Audience, out.DeliveryBounds = a.Audience, a.DeliveryBounds
+	if m.Decision != draftDecision {
+		out.Publication = obligation.Decision(s.Design)
+		out.Mandate = s.mandate().GetId()
+	}
+	return nil
+}
+
+func (c *Controller) submitRevision(
+	ctx context.Context, s *state, actor string, m *v1.DesignSubmission, a *v1.AgreeRequest,
+) error {
+	if m.RetryScope {
+		if err := s.retryDraftScope(); err != nil {
+			return err
+		}
+		c.history(s, actor, m.OperationId, "retry scope Review", s.Draft.OperationId, subject(designKind, s.id))
+		return nil
+	}
+	if failure := s.resolveDraftScope(m, a); failure != nil {
+		return failure
+	}
 	switch m.Decision {
 	case draftDecision:
 		if a.Intent == "" {
@@ -129,22 +159,9 @@ func (c *Controller) submit(
 		c.history(s, actor, m.OperationId, "draft", "", subject(designKind, s.id))
 		s.History[len(s.History)-1].Proposal = a
 	case agreeDecision, startDecision:
-		if applyErr := c.submitAgreement(ctx, s, actor, a); applyErr != nil {
-			return applyErr
-		}
+		return c.submitAgreement(ctx, s, actor, a)
 	default:
 		return invalid("choose draft, agree or start according to the owner's request")
-	}
-	s.record.Conversation = actor
-	h := s.History[len(s.History)-1]
-	h.Actor = actor
-	h.Detail = strings.TrimSpace(source + "\n" + h.Detail)
-	out.DesignId, out.OperationId, out.Decision = s.id, m.OperationId, m.Decision
-	out.Generation, out.Execution, out.Publication = s.Generation, s.Execution, a.Publication
-	out.Audience, out.DeliveryBounds = a.Audience, a.DeliveryBounds
-	if m.Decision != draftDecision {
-		out.Publication = obligation.Decision(s.Design)
-		out.Mandate = s.mandate().GetId()
 	}
 	return nil
 }
@@ -152,6 +169,13 @@ func (c *Controller) submit(
 func (s *state) validateSubmission(m *v1.DesignSubmission) error {
 	if m.ExpectedGeneration != s.Generation || m.ExpectedDraft != s.Draft.GetOperationId() {
 		return stale("revision changed; inspect the current agreement and draft")
+	}
+	if m.RetryScope && !proto.Equal(m, &v1.DesignSubmission{
+		OperationId: m.OperationId, DesignId: m.DesignId, OwnerInstruction: m.OwnerInstruction,
+		ExpectedGeneration: m.ExpectedGeneration, ExpectedDraft: m.ExpectedDraft,
+		Decision: draftDecision, RetryScope: true,
+	}) {
+		return invalid("use retryScope alone on a draft without changing the frozen revision")
 	}
 	if invalidReviewRequest(m) {
 		return invalid("use review or synthesis only on a draft")

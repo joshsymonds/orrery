@@ -20,6 +20,7 @@ import (
 const (
 	deliberationPart = "deliberation"
 	journeysScope    = "independent acceptance"
+	reusePrefix      = "Test reuse suggestion (optional): "
 )
 
 // The allowance belongs to the pending amendment, not a particular edit.
@@ -33,7 +34,7 @@ func (s *state) deliberation() *v1.Deliberation {
 func (s *state) currentDraftTask(i *v1.Invocation) bool {
 	d := s.deliberation()
 	return !s.closed() && d != nil && i.ReviewTask.Draft == s.Draft.GetOperationId() &&
-		(d.Closure == i.Id || slices.Contains(d.Assignments, i.Id))
+		(d.Closure == i.Id || slices.Contains(d.Assignments, i.Id) || slices.Contains(d.ScopeReviewers, i.Id))
 }
 
 func (s *state) reviewHeld() bool {
@@ -131,7 +132,10 @@ func (c *Controller) verifyWords(ctx context.Context, s *state, actor string, r 
 
 func (s *state) draftTask(a *v1.AgreeRequest, d *v1.Deliberation, stage, scope string) *v1.Invocation {
 	hint := deliberationPart
-	if stage == closure {
+	switch stage {
+	case scopeStage:
+		hint = scopeStage
+	case closure:
 		hint = "revision"
 	}
 	if scope == journeysScope {
@@ -193,7 +197,8 @@ func (s *state) pendingReview(d *v1.Deliberation) bool {
 		i := s.invocation(id)
 		return i != nil && (i.State == running || i.State == queued) && s.authorized(i)
 	}
-	return slices.ContainsFunc(d.Assignments, pending) || pending(d.Closure)
+	return slices.ContainsFunc(d.Assignments, pending) || pending(d.Closure) ||
+		slices.ContainsFunc(d.ScopeReviewers, pending)
 }
 
 func (s *state) deliberationView(
@@ -216,7 +221,16 @@ func (s *state) deliberationView(
 			Draft:         s.Draft,
 			Deliberations: []*v1.Deliberation{d},
 		}
+		joined := s.joinedDraftScope(d)
 		for _, call := range s.Invocations {
+			if slices.Contains(d.ScopeReviewers, call.Id) {
+				// Report progress without revealing either answer before the join.
+				if !joined {
+					call = &v1.Invocation{Id: call.Id, Role: call.Role, State: call.State, Status: call.Status}
+				}
+				view.Invocations = append(view.Invocations, call)
+				continue
+			}
 			if slices.Contains(d.Assignments, call.Id) || call.Id == d.Closure {
 				view.Invocations = append(view.Invocations, call)
 			}
@@ -246,16 +260,26 @@ func (s *state) synthesize(a *v1.AgreeRequest, in *v1.DesignSynthesis) error {
 		return err
 	}
 	d.Synthesis, d.Revision = summary, a.OperationId
-	if in.Closure {
-		i := s.draftTask(a, d, closure, "revision")
-		d.Closure = i.Id
-		for _, r := range summary.Resolutions {
-			if r.Result == "adopt" || r.Result == "open" {
-				i.ReviewTask.Claims = append(i.ReviewTask.Claims, r.Finding)
-			}
+	if in.Closure || !sameCommitments(s.Draft, a) {
+		for _, scope := range draftScopes() {
+			i := s.draftTask(a, d, scopeStage, scope)
+			d.ScopeReviewers = append(d.ScopeReviewers, i.Id)
 		}
 	}
 	return nil
+}
+
+func sameCommitments(before, after *v1.AgreeRequest) bool {
+	references := func(b *v1.Blueprint) []string {
+		return slices.DeleteFunc(slices.Clone(b.References), func(ref string) bool {
+			return strings.HasPrefix(ref, reusePrefix)
+		})
+	}
+	return before.Intent == after.Intent && before.Constraints == after.Constraints &&
+		before.Publication == after.Publication && before.Audience == after.Audience &&
+		slices.EqualFunc(before.Blueprints, after.Blueprints, func(a, b *v1.Blueprint) bool {
+			return a.Id == b.Id && a.Expected == b.Expected && slices.Equal(references(a), references(b))
+		})
 }
 
 func applyResolutions(a *v1.AgreeRequest, d *v1.Deliberation, summary *v1.DesignSynthesis) error {
@@ -318,7 +342,7 @@ func adoptExample(a *v1.AgreeRequest, r *v1.DesignResolution) error {
 		}
 		if r.Reuse != "" {
 			r.Reuse = capture.Summary(r.Reuse)
-			b.References = append(b.References, "Test reuse suggestion (optional): "+r.Reuse)
+			b.References = append(b.References, reusePrefix+r.Reuse)
 		}
 		return nil
 	}

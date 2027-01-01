@@ -77,7 +77,7 @@ func TestDeliberationSealsPartialWork(t *testing.T) {
 		}
 	}
 	a := &v1.AgreeRequest{OperationId: "revised"}
-	in := &v1.DesignSynthesis{Summary: "A real choice", Closure: true, Resolutions: []*v1.DesignResolution{
+	in := &v1.DesignSynthesis{Summary: "A real choice", Resolutions: []*v1.DesignResolution{
 		{Finding: "alternative", Result: "open"},
 		{Finding: "rejected", Result: "reject", Explanation: "already supported"},
 		{Finding: "deferred", Result: "defer", Explanation: "only for a later edition"},
@@ -109,7 +109,14 @@ func TestDeliberationSealsPartialWork(t *testing.T) {
 		t.Fatal(err)
 	}
 	s.Draft = a
-	closeTask := s.invocation(d.Closure)
+	// A pre-upgrade Closure must still finish against the original selection.
+	d.Synthesis.Closure = true
+	closeTask := s.draftTask(a, d, closure, "revision")
+	closeTask.ReviewTask.Claims = []string{"alternative"}
+	d.Closure = closeTask.Id
+	if !s.pendingReview(d) || !s.authorized(closeTask) {
+		t.Fatal("lost historical Closure")
+	}
 	prompt := s.draftPrompt(closeTask)
 	if !strings.Contains(prompt, "alternative") || strings.Contains(prompt, "Check rejected") ||
 		strings.Contains(prompt, "Check deferred") {

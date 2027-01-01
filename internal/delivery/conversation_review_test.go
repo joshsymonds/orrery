@@ -10,6 +10,13 @@ import (
 
 func reviewedDraft(t *testing.T, words string, legacy bool) (*yard, *v1.DesignSubmission) {
 	t.Helper()
+	return synthesizedDraft(t, words, legacy, &v1.DesignSynthesis{Summary: "Remove the old reader."})
+}
+
+func synthesizedDraft(
+	t *testing.T, words string, legacy bool, synthesis *v1.DesignSynthesis,
+) (*yard, *v1.DesignSubmission) {
+	t.Helper()
 	y := newYard(t)
 	y.policy = nil
 	y.agree()
@@ -37,7 +44,7 @@ func reviewedDraft(t *testing.T, words string, legacy bool) (*yard, *v1.DesignSu
 	revised := &v1.DesignSubmission{
 		DesignId: m.DesignId, OperationId: "revision", ExpectedDraft: m.OperationId,
 		Decision: draftDecision, OwnerInstruction: words,
-		Synthesis: &v1.DesignSynthesis{Summary: "Remove the old reader."},
+		Synthesis: synthesis,
 	}
 	if _, err := y.recordDecision(revised); err != nil {
 		t.Fatal(err)
