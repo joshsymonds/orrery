@@ -14,7 +14,8 @@ func TestCandidateInputExcludesReference(t *testing.T) {
 		t.Fatal(err)
 	}
 	b, err := json.Marshal(c.Input)
-	if err != nil || !strings.Contains(string(b), "task") || strings.Contains(string(b), "hidden") || c.Gold.Notes != "hidden" {
+	if err != nil || !strings.Contains(string(b), "task") || strings.Contains(string(b), "hidden") ||
+		c.Gold.Notes != "hidden" {
 		t.Fatalf("candidate input %s, error %v", b, err)
 	}
 }
