@@ -100,6 +100,11 @@ to its Engineer, preserving the work. A later Review examines corrections and ch
 For separately published Changes, the Director still judges their combined delivered behavior. Reuse sound prior
 investigations rather than rereading every diff by default.
 
+For a scope comparison, test a large set of plausible recommendations together. Mix necessary
+recovery behavior with a new owner obligation. Include a clean control. Vary upstream arguments
+and ratings while holding commitments fixed and compare the actual Reviewer inputs. Check
+separately whether real Reviewers catch cumulative burdens and preserve necessary corrections.
+
 ### Example: a controller replacement
 
 Before replacement, record actual session histories, device registrations, acknowledgements, pending inbox items and

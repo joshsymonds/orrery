@@ -87,7 +87,9 @@ Each stage closes before the next starts. The allowed handoffs are as follows.
 | Optional investigation | Only when the answer could change a disposition, ask a precise question with competing outcomes. Use `investigate` for a focused independent source trace or `observe` for a runtime measurement. | A source investigator may report a trace, refutation, gap or the need for a measurement. No automatic verifier runs for a blocker. |
 | Experiment | One fresh experimental Engineer receives the wave of runtime questions. Consolidate compatible probes and share builds in a separate Candidate checkout. Use synchronous `capture` and cite a completed operation ID for each observed claim. | One receipt may answer several questions. Only this assignment can run commands during Review. Run captures sequentially. Missing essential measurements leave Review incomplete. |
 | Assessment | Resolve only the questions Materiality commissioned from the traces and measurements. | Independently rate each and choose correct, dismiss or gap. No further investigation. |
-| Correction | Materiality owns the decision, including explicit coverage confirmation with zero claims. Route a canonical correction via `change` or default to the assembler. Give disjoint `owned` paths for independent fixes. | One Engineer per Change integrates parallel Implementer Assignments from the same Candidate. Leave coupled fixes with that Engineer. No correction or acceptance while evidence is missing. |
+| Scope | Once Materiality and any Assessment finish, two independent Reviewers challenge the combined proposed corrections for rigidity and conformance. | The controller waits for both reports before sending any corrections. No pair runs for an empty set. |
+| Arbitration | One fresh Reviewer resolves only the disputed obligations against the agreement and Candidate. | Retain a correction with `correct`, remove it with `dismiss` or send a `gap` to the Director. |
+| Correction | Preserve the surviving routes and original Finding IDs. Route a canonical correction via `change` or default to the assembler. Give disjoint `owned` paths for independent fixes. | One Engineer per Change integrates parallel Implementer Assignments from the same Candidate. Leave coupled fixes with that Engineer. No correction or acceptance while evidence is missing. |
 | Convergence | Map the delta from the reviewed Candidate to the corrected Candidate with the same primary and overlap budgets. When it spans several groups, each gets one static Reviewer with identical instructions, its source, shared evidence and the original Findings. | The Closure lead sees a map and group reports with source lookup. With one group the lead examines the packet directly. |
 | Closure | Check fixes and affected interactions. Report fixed, remaining or gap for every blocker. One consolidated experiment can settle essential runtime uncertainty. Favor acceptance once the fixes hold. | Return accepted only with complete evidence. Return changes_requested for focused repairs of remaining defects. Send stalled work, conflicting evidence and decisions about the agreement to the Director. |
 
@@ -100,7 +102,29 @@ report, use only the evidence already recorded. Do not repeat or delegate that a
 or record an essential gap. Coverage questions cannot become corrections or duplicates. Scores support comparison.
 The model decides significance without a numerical threshold or category bonus.
 
-Materiality freezes the correction ledger. Establish readiness against those IDs and the
+### Checking the scope of a correction batch
+
+On each canonical `correct` verdict, Materiality or Assessment supplies `expected`, a short statement
+of the observable obligation separate from the supporting evidence. The controller freezes one
+ordered set across both stages. A duplicate carries no additional obligation.
+
+Both scope Reviewers start from the agreement in separate sessions. Each records `expectations`
+once with `delivery_act` before using `delivery_inspect` part `comparison`. Read the JSON in `diff`
+and follow the returned integer cursor until absent. The projection uses local numbers for
+obligations. It omits Finding IDs, arguments, ratings, routing and other Reviewers’ answers.
+The Reviewers can check frozen source and patches after recording expectations.
+
+Rigidity asks which valid operations the restrictions would prevent or what avoidable burden
+they would create together. Conformance checks intended outcomes and preservation. For example,
+one counterexample can challenge two proposed approval steps that would defeat unattended operation.
+Each Reviewer records a `scopeReport` with a list of concerns. Each concern names the affected
+`subjects` together, a `basis` and a `counterexample`. Return an empty list when satisfied.
+A missing return keeps Review incomplete. The controller maps challenged numbers back to Finding
+IDs for arbitration. Preserve undisputed corrections and the original decisions for inspection.
+
+### Focused Closure
+
+The surviving corrections form the ledger. Establish readiness against those IDs and the
 correction diff. Give a concrete counterexample showing why acceptance would be wrong for
 each remaining material failure. Include the changed path and the expected effect of another
 correction. A regression in a previously fixed behavior must be attributable to the delta.

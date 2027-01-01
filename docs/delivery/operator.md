@@ -151,7 +151,7 @@ answer raises an owner notice. The original question stays open until answered.
 
 ### Optional Design Review
 
-Ask the conversational Director to “steelman the draft”. Direct submission stays available throughout.
+Ask the conversational Director to “steelman the draft”. A Design can also go directly to agreement without commissioning Review.
 In this example the owner said “Deploy while I sleep.” The Director saved draft `nightly` with the
 repository, full base commit and a `release` Blueprint. The owner then said “Steelman the draft.”
 The Director can use the same JSON over MCP or CLI.
@@ -188,8 +188,9 @@ vada tool delivery_submit <<'JSON'
  "synthesis":{"summary":"The second release must also finish while you sleep.",
  "extras":"Removed a manual preparation step before each release.",
  "resolutions":[{"finding":"prep","result":"adopt","blueprint":"release",
- "unacceptable":"Every release needs operator preparation."}],"closure":true}}]}
+ "unacceptable":"Every release needs operator preparation."}]}}]}
 JSON
+echo '{"designId":"deployment","part":"deliberation","await":true}' | vada tool delivery_inspect
 ```
 
 Include complete replacement content for other edits. An adoption can add `acceptance` or
@@ -199,10 +200,21 @@ or the boundary for `defer`. Use `open` for an outstanding choice. Report materi
 especially owner work, under **Things you did not ask for** when applicable. Show examples and
 real choices. Keep the detailed record available without asking for approval per Finding.
 
-With `closure:true`, await the same part again. One Reviewer checks adopted and open IDs and
-material problems introduced by the revision. Residual issues return to the Director or owner.
-Neither a revision nor an unsuccessful Closure renews Discovery. A new agreed generation can have
-its own deliberation. For “review and start”, submit START after synthesis with the revised operation
+Await `deliberation` again after synthesis. When commitments change, two fresh Reviewers check
+the revision in parallel. Each independently records expectations from the request before
+seeing the draft comparison. Rigidity challenges invented requirements and cumulative burdens.
+Conformance checks whether the revision preserves the requested outcomes. Neither receives
+Discovery reports, adoption explanations or the other’s answers.
+
+Before adopting the reviewed revision, wait for both reports. If either raises concerns,
+record the Director’s response in `scopeResolution`. Use DRAFT to make a further edit or include
+the response when adopting the revision. For example, if a proposed per-release approval would
+defeat unattended deployment, remove that requirement and explain why. Ask the owner only for
+a genuine decision. A missing report leaves the comparison incomplete. Use DRAFT with
+`retryScope:true`, the reviewed `expectedDraft` and a new operation ID to recover missing work.
+Keep the frozen proposal unchanged on retry. Neither resolution nor retry renews Discovery.
+
+For “review and start”, submit START after the comparison with the revised operation
 in `expectedDraft`, the same current owner instruction and a fresh operation ID. Omit replacement
 content to adopt that revision. For review alone, leave the result as a draft. For agreement without
 implementation, submit AGREE. A later change to an agreed decision needs a new owner instruction.

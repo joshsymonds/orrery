@@ -37,7 +37,9 @@ repository limits again for each source before delegated dispatch and confirmati
 [Design Review](delivery/operator.md#optional-design-review) reserves six parallel Review tasks on the
 draft operation. The controller verifies owner excerpts against the conversation and project quotations
 against the base. Only those excerpts reach the independent acceptance brief. The Director can await
-the sealed steps, record one synthesis and request one focused Closure. The Design keeps these Findings
+the sealed steps and record one synthesis. A change to the proposed commitments commissions two
+fresh scope Reviewers. The Director resolves their concerns before adopting that revision.
+The Design keeps these Findings
 apart from Candidate Review. Revising the draft retires obsolete tasks. The current agreement retains
 its own execution authority and fulfillment path.
 
@@ -79,7 +81,10 @@ An Engineer and each Implementer work in linked Git worktrees. The controller ch
 and retains exact revisions under Git refs. Static Reviewers share a read-only checkout of the assembled
 commit on each host. Experiments and writers keep separate worktrees. [Bounded Review](delivery/bounded-review.md) stores assignments, mapped ranges, coverage gaps and outcomes
 in the Design. The controller joins sealed returns, using the same step IDs
-after restart. Each independent step receives a stage-specific projection. Publication records intent before installation, then records destination observations. A restart
+after restart. Before routing a new correction batch, it checks the proposed obligations through the
+same pair of independent Reviewers. A separate Reviewer adjudicates disputed corrections only.
+Each scope Reviewer records expectations before it can read the comparison. Both receive restricted
+views of the subject without upstream rationales, ratings or sibling reports. Publication records intent before installation, then records destination observations. A restart
 cannot infer success from an attempt. For [shipping across Designs](delivery/shipping.md) each repository
 has one more record, its lane, which serializes release decisions. The controller commits a batch there first, then
 its Release in the record that ships it, then the receipt in every member Design. Each step finds what an earlier

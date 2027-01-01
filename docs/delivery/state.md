@@ -103,6 +103,7 @@ A future scheduler should be able to distinguish these cases from the database a
 | Process disconnected | Reattach or recover retained work; absence alone does not prove failure | Responsible role chooses a new approach if needed |
 | Contribution returned | Preserve result and work, deliver the outstanding notice | Engineer integrates, corrects, delegates or investigates |
 | Waiting on a device | Record the resource needed and the party to notify; let independent work continue | Engineer chooses what the device must establish |
+| Proposed commitments change during Review | Preserve both independent scope reports with their frozen subject. Reuse sealed work on recovery | Director resolves draft concerns. Adjudicate disputed corrections before dispatch |
 | Review disputes conformance | Retain the finding on the exact Candidate and route it to the responsible party | Engineer addresses the defect; Director resolves agreement questions |
 | Publication reply lost | Record the uncertainty and inspect destination state before repeating any effect | Shipper resolves remaining publication work under current authority |
 
