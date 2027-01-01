@@ -145,6 +145,11 @@ func value(entry bench.Trial, name string) (float64, bool) {
 		return 0, true
 	case wallMS:
 		return float64(entry.WallMS), entry.WallMS > 0
+	case "ObservedTokens":
+		if entry.ObservedTokens != nil {
+			return float64(*entry.ObservedTokens), true
+		}
+		return 0, false
 	case "RoutedUSD":
 		cost = entry.RoutedUSD
 	case "ListUSD":

@@ -78,7 +78,7 @@ func failureStatuses() []string {
 }
 
 func resourceMetrics() []string {
-	return []string{wallMS, "RoutedUSD", "ListUSD", "JudgeUSD"}
+	return []string{wallMS, "RoutedUSD", "ListUSD", "JudgeUSD", "ObservedTokens"}
 }
 
 func validateIdentity(entry bench.Trial) error {
@@ -102,6 +102,9 @@ func validateIdentity(entry bench.Trial) error {
 func validate(entry bench.Trial) error {
 	if err := validateIdentity(entry); err != nil {
 		return err
+	}
+	if entry.ObservedTokens != nil && *entry.ObservedTokens < 0 {
+		return fmt.Errorf("negative token count")
 	}
 	if entry.Repeat < 0 || entry.WallMS < 0 {
 		return fmt.Errorf("negative Repeat or WallMS")

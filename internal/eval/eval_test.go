@@ -115,3 +115,32 @@ func TestNoAmbientDispatch(t *testing.T) {
 		t.Fatal("created campaign on invalid config")
 	}
 }
+
+func TestCompareObservedTokens(t *testing.T) {
+	cfg, dir := fixture(t)
+	s, err := load(cfg, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = s.run.Execute(t.Context(), false, func(context.Context, campaign.Request) campaign.Worker {
+		return campaign.Worker{
+			Status:           "timeout",
+			Requests:         2,
+			InputTokens:      300,
+			CacheReadTokens:  90,
+			CacheWriteTokens: 30,
+			OutputTokens:     12,
+		}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	if err = s.compare(t.Context(), &out, options{}); err != nil {
+		t.Fatal(err)
+	}
+	for _, word := range []string{"ObservedTokens", "432 (1/1)"} {
+		if !strings.Contains(out.String(), word) {
+			t.Fatalf("missing %s: %s", word, out.String())
+		}
+	}
+}

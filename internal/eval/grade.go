@@ -109,6 +109,7 @@ func (s study) compare(ctx context.Context, out io.Writer, o options) error {
 				return fmt.Errorf("grade trial %d: %w", i+1, err)
 			}
 		}
+		rec.Trial.ObservedTokens = observed(rec.Workers)
 		trials = append(trials, rec.Trial)
 	}
 	if len(grades) != 0 {
@@ -171,9 +172,18 @@ func (s study) judge(ctx context.Context, o options, out io.Writer, getenv func(
 }
 
 func (s study) history(selected map[string]bool) []bench.Trial {
+	tokens := make(map[string]int64)
+	for _, c := range s.data.Cases {
+		for _, r := range c.Gold.Runs {
+			tokens[c.ID] += r.Tokens
+		}
+	}
 	var rows []bench.Trial
 	for _, t := range s.data.History {
 		if selected[t.CaseID] {
+			if n := tokens[t.CaseID]; n > 0 {
+				t.ObservedTokens = &n
+			}
 			rows = append(rows, t)
 		}
 	}
@@ -197,4 +207,16 @@ func (o options) profile() (*report.Profile, error) {
 		return nil, err
 	}
 	return &b, nil
+}
+
+// A missing worker makes the group total unknown even when its siblings reported usage.
+func observed(workers []campaign.Worker) *int64 {
+	var tokens int64
+	for _, w := range workers {
+		if w.Requests == 0 {
+			return nil
+		}
+		tokens += w.InputTokens + w.OutputTokens + w.CacheReadTokens + w.CacheWriteTokens
+	}
+	return &tokens
 }

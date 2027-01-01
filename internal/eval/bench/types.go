@@ -88,20 +88,21 @@ type Response struct {
 // Model/effort/harness/route identify the actual execution. Pipeline records
 // the role configuration, e.g. five, three, one, engineering.
 type Trial struct {
-	CaseID    string
-	Cluster   string
-	Split     string
-	Kind      string // discovery or engineering
-	Model     string
-	Effort    string
-	Harness   string
-	Route     string
-	Pipeline  string
-	Repeat    int
-	Status    string
-	WallMS    int64
-	RoutedUSD *float64
-	ListUSD   *float64
-	JudgeUSD  *float64
-	Metrics   map[string]float64
+	CaseID         string
+	Cluster        string
+	Split          string
+	Kind           string // discovery or engineering
+	Model          string
+	Effort         string
+	Harness        string
+	Route          string
+	Pipeline       string
+	Repeat         int
+	Status         string
+	WallMS         int64
+	RoutedUSD      *float64
+	ListUSD        *float64
+	JudgeUSD       *float64
+	Metrics        map[string]float64
+	ObservedTokens *int64 `json:",omitempty"`
 }
