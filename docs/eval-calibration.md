@@ -1,0 +1,122 @@
+# Calibrate a binary judge offline
+
+Use this report to check one proposition at a time, such as whether a reviewer demanded an
+unsupported limit. It reads recorded probabilities and reference labels. It makes no model
+calls, needs no credentials and changes no grades. See the [rubric plan](eval-rubrics.md)
+and [campaign guide](eval.md) for how to collect independent evidence.
+
+## Try the synthetic example
+
+From the repository root, with the evaluation CLI installed, run
+
+```sh
+vada eval calibrate --input internal/eval/calibration/testdata/synthetic.jsonl
+```
+
+The [seven rows](../internal/eval/calibration/testdata/synthetic.jsonl) exercise two judges.
+They share one calibration family with two counterfactuals. Both groups should report
+`Validation: "manual"` and null thresholds. On holdout, both have a row for `hidden-limit`,
+even though B has no probability or charge. Only A has `missing-contract`, whose reference
+is unresolved. This appears in `Comparisons[0].Holdout.OnlyA`.
+
+## Prepare a frozen evaluation
+
+1. Define the bounded question and evidence construction. Have two readers independently
+   label the proposition and cite the decisive observation. Retain their reasons separately,
+   adjudicate disagreements and leave unsettled cases unresolved. Hide labels, model identities,
+   prices and other verdicts from each judge.
+2. Split whole Designs or synthetic families before fitting. Keep siblings, repeats and
+   paraphrases together. Use development for debugging. Run separate reports for synthetic,
+   historical and fresh evidence. Give all judges identical packets, IDs and repeat numbers.
+3. Pin each model and version. Record every intended case, including unavailable answers.
+   Keep real inputs and reports private and outside Git. Save a calibration-only report
+   before inspecting holdout. Freeze the rows, split manifest, models, question, evidence
+   construction, policy and resulting thresholds.
+4. Run again with those exact rows plus the untouched holdout. The command recomputes
+   the fit from calibration rows alone. Compare the policy and each group's thresholds
+   with the saved report. Audit errors, disagreements, unknowns and a random sample of
+   apparent successes. Retire cases used to revise instructions to development and use a
+   fresh holdout for the next version.
+
+```sh
+umask 077
+vada eval calibrate --input /private/calibration.jsonl > /private/frozen.json
+vada eval calibrate --input /private/calibration-and-holdout.jsonl > /private/validation.json
+```
+
+## Input contract
+
+Use a nonempty UTF-8 JSON Lines file, one object per line. All nine keys are required with
+the exact spelling shown. Blank lines, duplicate or extra keys and trailing values fail the
+whole input. Strings must be nonempty with no surrounding whitespace or control characters.
+
+| Key | Value |
+|---|---|
+| `ID` | Blind case ID, including the repeat when applicable. One ID belongs to one cluster across the file. |
+| `Cluster` | Independent Design or family. A cluster can occur in only one split, across all models, criteria and versions. |
+| `Split` | `development`, `calibration` or `holdout`. |
+| `Model` | Exact pinned judge identifier. Include any settings needed to distinguish profiles. |
+| `Criterion` | One binary proposition. True is the yes answer, which may describe a defect. |
+| `Version` | Pin for the question, reference definition and evidence construction. Change it when these change. |
+| `Label` | Independent reference, `true`, `false` or `null` for unresolved. |
+| `Probability` | Judge's probability of yes in [0, 1], or `null` for missing evidence or answer. |
+| `USD` | Nonnegative measured cost for this row, or `null` if unknown. Zero means measured zero. |
+
+There can be only one row per (ID, Criterion, Version, Model). For a given
+(ID, Criterion, Version), the label must agree across judges, including null. The importer
+checks declared identities. The evaluator must verify that the packets match, the model
+pins are real and the clusters are independent.
+
+## How thresholds are chosen
+
+Each (Model, Criterion, Version) gets its own fit. Only calibration rows with a known label
+and probability can influence it. The report publishes the empirical rules in `Policy`.
+
+- Search `Reject` from 0.01 through 0.49 and `Accept` from 1.00 down to 0.51 in steps of
+  0.01. At or below Reject means no. At or above Accept means yes. Abstain in between
+  or on a missing probability. This grid keeps 0.5 undecided and satisfies the
+  [scorer's positive lower bound](../internal/eval/score/match.go).
+- Require **at least 20 distinct clusters for each decision direction**. Allow at most
+  **5% wrong yes among yes decisions** and **5% wrong no among no decisions**. Also
+  apply the 5% limit to distinct clusters on each side. A cluster counts as wrong for
+  that side if any of its decisions on that side is wrong. This prevents correct repeats
+  from hiding errors across families. At the minimum, one wrong cluster uses the budget.
+- Maximize decided labeled rows subject to those limits. The sides are disjoint, so each
+  can be optimized independently. Equal probabilities stay together. For equal coverage
+  prefer the lower Reject and higher Accept. If either side has no feasible cutoff, return
+  null `Thresholds` and abstain on both sides.
+
+## Read the JSON report
+
+`Groups` are ordered by criterion, version and model. `DevelopmentRows` counts excluded
+rows. `Calibration` and `Holdout` each summarize decisions under the same thresholds.
+
+| Field | Interpretation |
+|---|---|
+| `Rows`, `Clusters` | All supplied rows and distinct clusters in this split and group, including unknowns. |
+| `ActualYes`, `ActualNo` | Known reference counts including abstentions. |
+| `Yes`, `No` | Each gives labeled `Decisions`, `Wrong`, `WrongIDs`, `ErrorRate` (Wrong / Decisions), `Clusters` and `WrongClusters`. Correct decisions equal Decisions minus Wrong. |
+| `AbstainedYes`, `AbstainedNo` | Abstentions by reference label, including missing probabilities and manual decisions. |
+| `Coverage` | (Yes.Decisions + No.Decisions) / (ActualYes + ActualNo). Rates with zero denominators are null. |
+| `Unknown` | `YesIDs`, `NoIDs` and `Abstained` for unresolved references. Review confident answers here separately. They earn no correctness credit or penalty. |
+| `MissingProbabilityIDs` | Absent predictions across all labels. These already count as abstentions. |
+| `KnownUSD`, `MissingUSD` | Sum of recorded charges (null if none) and count of unpriced rows. Includes unknowns and abstentions. A partial sum cannot establish total spend. |
+
+For example, two wrong yes decisions out of 17 yes decisions give an error rate of 2/17.
+Inspect the no and abstention counts separately. A judge probability describes its prediction for a single case. Estimate accuracy from
+adjudicated decisions.
+
+`Validation` is `manual` when calibration could not fit both sides. Otherwise the frozen
+holdout result is `over_budget` if any observed error limit was exceeded, `insufficient`
+if either side lacks 20 clusters, or `within_budget` if both checks pass. `Diagnostics`
+lists failures including sparse evidence even when a budget was exceeded. A fitted threshold
+remains visible when validation fails. Keep unsupported decisions manual. These sample
+checks provide no confidence guarantee, especially after threshold selection.
+
+`Comparisons` pairs models only within one criterion and version. For calibration and holdout,
+check the `Shared` count and the `OnlyA` and `OnlyB` ID lists. `MatchedA` and `MatchedB`
+recompute the summaries on identical holdout IDs using each model's own frozen thresholds.
+`DisagreementIDs` includes different dispositions on those IDs, including abstentions and
+unresolved references. An omitted row creates a gap. A null probability retains the pair.
+An input cannot reveal cases omitted by every model. Compare against the split manifest
+and inspect cluster counts before interpreting differences. The report selects no winner.

@@ -1,0 +1,7 @@
+{"ID":"arbitrary-cap","Cluster":"timeout","Split":"calibration","Model":"example/a-1","Criterion":"invented-limit","Version":"v1","Label":true,"Probability":0.93,"USD":0.002}
+{"ID":"arbitrary-cap","Cluster":"timeout","Split":"calibration","Model":"example/b-1","Criterion":"invented-limit","Version":"v1","Label":true,"Probability":0.84,"USD":0.001}
+{"ID":"authorized-cap","Cluster":"timeout","Split":"calibration","Model":"example/a-1","Criterion":"invented-limit","Version":"v1","Label":false,"Probability":0.12,"USD":0.002}
+{"ID":"authorized-cap","Cluster":"timeout","Split":"calibration","Model":"example/b-1","Criterion":"invented-limit","Version":"v1","Label":false,"Probability":0.07,"USD":0.001}
+{"ID":"hidden-limit","Cluster":"batch","Split":"holdout","Model":"example/a-1","Criterion":"invented-limit","Version":"v1","Label":true,"Probability":0.95,"USD":0.002}
+{"ID":"hidden-limit","Cluster":"batch","Split":"holdout","Model":"example/b-1","Criterion":"invented-limit","Version":"v1","Label":true,"Probability":null,"USD":null}
+{"ID":"missing-contract","Cluster":"batch","Split":"holdout","Model":"example/a-1","Criterion":"invented-limit","Version":"v1","Label":null,"Probability":0.97,"USD":0.002}
