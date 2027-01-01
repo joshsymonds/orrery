@@ -4,6 +4,12 @@ This document explains how Vada works in this tree: which processes run, what th
 
 Wire formats, option values, file modes and exit codes live in [the reference](reference.md). This document points there instead of repeating it. [The engine protocol findings](engine-protocol.md) record what the Claude Code stream-json protocol does, as a recording showed it.
 
+## Evaluation
+
+[Native campaigns](eval.md) run in the CLI. The private evaluator keeps historical evidence, trial records and grading
+separate from each candidate. It uses the existing Steps and Changes services on an isolated controller and reads
+attributable charges from its usage ledger. Production Delivery defaults and publication state are unchanged.
+
 ## Software delivery
 
 The [delivery responsibilities](delivery/state.md) can span sessions. The controller serves the

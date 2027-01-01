@@ -15,12 +15,16 @@ import (
 	"github.com/joshsymonds/vada/internal/eval/campaign"
 	"github.com/joshsymonds/vada/internal/eval/decisions"
 	"github.com/joshsymonds/vada/internal/eval/judge"
+	"github.com/joshsymonds/vada/internal/eval/pool"
 	"github.com/joshsymonds/vada/internal/eval/report"
 	"github.com/joshsymonds/vada/internal/eval/score"
-	"github.com/joshsymonds/vada/internal/eval/verify"
 )
 
-const complete = "complete"
+const (
+	complete       = "complete"
+	engineering    = "engineering"
+	infrastructure = "infrastructure"
+)
 
 type assessment struct {
 	Grades   score.Grades
@@ -33,38 +37,38 @@ type packet struct {
 	Response         bench.Response
 }
 
-func (s study) answer(i int) (campaign.Record, string, error) {
-	rec, err := s.run.Read(i)
+func (s study) id(row pool.Row) (string, error) {
+	t := row.Trial
+	b, err := json.Marshal(
+		[]any{s.run.Fingerprint, t.CaseID, t.Model, t.Harness, t.Effort, t.Pipeline, t.Route, t.Repeat, row.Response},
+	)
 	if err != nil {
-		return rec, "", fmt.Errorf("trial %d: %w", i+1, err)
+		return "", fmt.Errorf("bind blind ID: %w", err)
 	}
-	b, err := json.Marshal(rec.Response)
-	if err != nil {
-		return rec, "", fmt.Errorf("encode response: %w", err)
-	}
-	id := sha256.New()
-	fmt.Fprintf(id, "%s/%d/", s.run.Fingerprint, i)
-	id.Write(b)
-	return rec, fmt.Sprintf("%x", id.Sum(nil)), nil
+	return fmt.Sprintf("%x", sha256.Sum256(b)), nil
 }
 
-func (s study) blind(out io.Writer) error {
+func (s study) blind(ctx context.Context, out io.Writer, includeHistory bool) error {
+	rows, err := s.rows(ctx, includeHistory)
+	if err != nil {
+		return err
+	}
 	var packets []packet
-	for i, p := range s.run.Plans {
-		rec, id, err := s.answer(i)
-		if err != nil {
-			return err
-		}
-		if rec.Trial.Status != complete {
+	for _, rec := range rows {
+		if rec.Trial.Status != complete || rec.MissingAnswer {
 			continue
 		}
+		id, idErr := s.id(rec)
+		if idErr != nil {
+			return idErr
+		}
 		rec.Response.Summary = ""
-		packets = append(packets, packet{id, rec.Trial.Kind, s.data.Cases[p.Index].Input.Prompt, rec.Response})
+		packets = append(packets, packet{id, rec.Trial.Kind, rec.Case.Input.Prompt, rec.Response})
 	}
 	slices.SortFunc(packets, func(a, b packet) int { return strings.Compare(a.ID, b.ID) })
 	for _, p := range packets {
-		if err := writeLine(out, p); err != nil {
-			return err
+		if writeErr := writeLine(out, p); writeErr != nil {
+			return writeErr
 		}
 	}
 	return nil
@@ -90,66 +94,88 @@ func (s study) compare(ctx context.Context, out io.Writer, o options) error {
 			return err
 		}
 	}
-	selected := map[string]bool{}
-	var trials []bench.Trial
-	for i, p := range s.run.Plans {
-		rec, id, err := s.answer(i)
-		if err != nil {
-			return err
+	rows, err := s.rows(ctx, o.history)
+	if err != nil {
+		return err
+	}
+	trials := make([]bench.Trial, 0, len(rows))
+	var f criteria
+	for _, r := range rows {
+		id, idErr := s.id(r)
+		if idErr != nil {
+			return idErr
 		}
-		item := s.data.Cases[p.Index]
-		selected[item.ID] = true
 		a, ok := grades[id]
-		if ok && rec.Trial.Status != complete {
-			return errors.New("cannot grade a failed trial")
-		}
 		delete(grades, id)
-		if rec.Trial.Status == complete && (ok || o.verify && item.Gold.Oracle != nil) {
-			if err = s.grade(ctx, item, &rec, a, o.verify); err != nil {
-				return fmt.Errorf("grade trial %d: %w", i+1, err)
-			}
+		t, scoreErr := s.assess(ctx, r, a, ok, o.verify, &f)
+		if scoreErr != nil {
+			return fmt.Errorf("grade %s: %w", id, scoreErr)
 		}
-		rec.Trial.ObservedTokens = observed(rec.Workers)
-		trials = append(trials, rec.Trial)
+		trials = append(trials, t)
 	}
 	if len(grades) != 0 {
 		return errors.New("grade IDs do not match this campaign")
 	}
-	if o.history {
-		trials = append(trials, s.history(selected)...)
-	}
 	return errors.Join(report.Write(out, trials, baseline))
 }
 
-func (s study) grade(ctx context.Context, item bench.Case, rec *campaign.Record, a assessment, checkGates bool) error {
-	if checkGates && item.Gold.Oracle != nil {
-		if err := s.check(ctx, item, rec.Response.Patch, &a.Grades); err != nil {
-			return err
+func (s study) assess(
+	ctx context.Context,
+	r pool.Row,
+	a assessment,
+	graded, check bool,
+	f *criteria,
+) (bench.Trial, error) {
+	t := r.Trial
+	if t.Status != complete || r.MissingAnswer {
+		if graded {
+			return t, errors.New("cannot grade a failed or unavailable response")
+		}
+		return t, nil
+	}
+	if graded {
+		if err := f.validate(t.CaseID, a); err != nil {
+			return t, err
 		}
 	}
-	metrics, err := score.Score(item, rec.Response, a.Grades)
-	if err != nil {
-		return fmt.Errorf("score: %w", err)
+	if graded || check && r.Case.Gold.Oracle != nil {
+		metrics, err := s.metrics(ctx, r.Case, r.Response, a, check)
+		if err != nil {
+			return t, err
+		}
+		t.Metrics = metrics
+		t.JudgeUSD = a.JudgeUSD
 	}
-	rec.Trial.Metrics = metrics
-	rec.Trial.JudgeUSD = a.JudgeUSD
-	return nil
+	if r.Rounds > 0 {
+		if t.Metrics == nil {
+			t.Metrics = map[string]float64{}
+		}
+		t.Metrics["first_round"] = 0
+		if r.Rounds == 1 {
+			t.Metrics["first_round"] = 1
+		}
+	}
+	return t, nil
 }
 
 func (s study) judge(ctx context.Context, o options, out io.Writer, getenv func(string) string) error {
 	if o.id == "" || o.model == "" || o.maxQuestions < 1 {
 		return errors.New("judge requires --id, --model and --max-questions")
 	}
-	for i, p := range s.run.Plans {
-		rec, id, err := s.answer(i)
-		if err != nil {
-			return err
+	rows, err := s.rows(ctx, o.history)
+	if err != nil {
+		return err
+	}
+	for _, rec := range rows {
+		id, idErr := s.id(rec)
+		if idErr != nil {
+			return idErr
 		}
 		if id != o.id {
 			continue
 		}
-		item := s.data.Cases[p.Index]
-		if item.Input.Kind != "discovery" || rec.Trial.Status != complete {
+		item := rec.Case
+		if item.Input.Kind != "discovery" || rec.Trial.Status != complete || rec.MissingAnswer {
 			return errors.New("judge requires completed Discovery")
 		}
 		if n := len(rec.Response.Findings); n > 0 && len(item.Gold.Evidence) > o.maxQuestions/n {
@@ -169,33 +195,6 @@ func (s study) judge(ctx context.Context, o options, out io.Writer, getenv func(
 		return errors.Join(matchErr, writeLine(out, map[string]assessment{id: a}))
 	}
 	return errors.New("unknown blind ID")
-}
-
-func (s study) history(selected map[string]bool) []bench.Trial {
-	tokens := make(map[string]int64)
-	for _, c := range s.data.Cases {
-		for _, r := range c.Gold.Runs {
-			tokens[c.ID] += r.Tokens
-		}
-	}
-	var rows []bench.Trial
-	for _, t := range s.data.History {
-		if selected[t.CaseID] {
-			if n := tokens[t.CaseID]; n > 0 {
-				t.ObservedTokens = &n
-			}
-			rows = append(rows, t)
-		}
-	}
-	return rows
-}
-func (s study) check(ctx context.Context, item bench.Case, patch string, g *score.Grades) error {
-	result, err := verify.Check(ctx, item, s.cfg.Repos[item.Input.Repo], patch)
-	if err != nil {
-		return fmt.Errorf("verify patch: %w", err)
-	}
-	g.Behavior, g.Preservation = &result.Behavior, &result.Preservation
-	return nil
 }
 
 func (o options) profile() (*report.Profile, error) {

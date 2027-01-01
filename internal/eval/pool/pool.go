@@ -14,9 +14,11 @@ import (
 
 // Row pairs one trial and its response with the private scoring case.
 type Row struct {
-	Case     bench.Case
-	Trial    bench.Trial
-	Response bench.Response
+	Case          bench.Case
+	Trial         bench.Trial
+	Response      bench.Response
+	MissingAnswer bool
+	Rounds        int
 }
 
 func (r Row) matchesTrial() bool {
@@ -141,10 +143,14 @@ func combine(rows []Row, indices []int) (Row, error) {
 	trial.ObservedTokens = new(int64)
 
 	var response bench.Response
+	var missing bool
+	rounds := 0
 	prompts := make([]string, 0, len(indices))
 	known := make(map[string]bench.Finding)
 	for _, i := range indices {
 		row := rows[i]
+		missing = missing || row.MissingAnswer
+		rounds = max(rounds, row.Rounds)
 		if err := accumulate(&trial, row.Trial); err != nil {
 			return Row{}, err
 		}
@@ -166,8 +172,11 @@ func combine(rows []Row, indices []int) (Row, error) {
 			response.Findings = append(response.Findings, f)
 		}
 	}
+	if trial.Route == "historical" && trial.Harness == "recorded" {
+		trial.WallMS = elapsed(rows, indices)
+	}
 	c.Input.Prompt = strings.Join(prompts, "\n\n")
-	return Row{Case: c, Trial: trial, Response: response}, nil
+	return Row{Case: c, Trial: trial, Response: response, MissingAnswer: missing, Rounds: rounds}, nil
 }
 
 // Keep campaign failure precedence and retain unavailable or ungraded history.
@@ -202,4 +211,22 @@ func addCost(total, cost *float64) *float64 {
 	}
 	*total += *cost
 	return total
+}
+
+// Historical packets can overlap. Use the original interval, including waits.
+func elapsed(rows []Row, indices []int) int64 {
+	var first, last int64
+	for _, i := range indices {
+		runs := rows[i].Case.Gold.Runs
+		if len(runs) == 0 {
+			return 0
+		}
+		for _, r := range runs {
+			if first == 0 || r.StartMS < first {
+				first = r.StartMS
+			}
+			last = max(last, r.EndMS)
+		}
+	}
+	return last - first
 }

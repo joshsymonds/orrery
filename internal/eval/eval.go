@@ -130,7 +130,7 @@ func Command(ctx context.Context, args []string, out io.Writer, getenv func(stri
 		}
 		return s.compare(ctx, out, options{})
 	case "blind":
-		return s.blind(out)
+		return s.blind(ctx, out, o.history)
 	case "judge":
 		return s.judge(ctx, o, out, getenv)
 	case "compare":

@@ -6,6 +6,8 @@ The Go module is `github.com/joshsymonds/vada`. Run the client as `vada` and the
 The [MCP server](engine-protocol.md#protocol) identifies itself as `vada`. Sessions use `VADA_*`
 environment variables. The node records pane state in `@vada_*` tmux options.
 
+The [evaluation CLI](eval.md) runs frozen cases through native steps and compares execution, quality and cost.
+
 The [delivery operations](delivery/operator.md) implement manual commissioning on the private controller socket.
 A [step completion](#step-lifecycle) records a harness result. Independent Review, publication and fulfillment have
 separate records in the [delivery model](delivery.md).

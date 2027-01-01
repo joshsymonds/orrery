@@ -46,12 +46,16 @@ func (s study) start(ctx context.Context, resume bool) error {
 		return policyErr
 	}
 	s.run.Policy = policy
- if err:=s.ready(ctx);err!=nil{return err}
+	if err := s.ready(ctx); err != nil {
+		return err
+	}
 	return errors.Join(s.run.Execute(ctx, resume, func(ctx context.Context, r campaign.Request) campaign.Worker {
-		return s.worker(ctx,r,func(ctx context.Context,cfg native.Config,job native.Job)(native.Result,error){
-  if err:=s.ready(ctx);err!=nil{return native.Result{Status:"infrastructure"},err}
-  return native.Run(ctx,cfg,job)
- })
+		return s.worker(ctx, r, func(ctx context.Context, cfg native.Config, job native.Job) (native.Result, error) {
+			if err := s.ready(ctx); err != nil {
+				return native.Result{Status: infrastructure}, err
+			}
+			return native.Run(ctx, cfg, job)
+		})
 	}))
 }
 
@@ -66,21 +70,34 @@ func (s study) worker(ctx context.Context, r campaign.Request, start launch) cam
 	name := fmt.Sprintf("%x-%06d-%d", key, r.TrialIndex+1, r.WorkerIndex+1)
 	tree, err := snapshot.Prepare(ctx, s.cfg.Repos[in.Repo], in.Revision, filepath.Join(s.cfg.Trees, name))
 	if err != nil {
-		return campaign.Worker{Status: "infrastructure", Error: err.Error()}
+		return campaign.Worker{Status: infrastructure, Error: err.Error()}
 	}
 	job := native.Job{Agent: p.Agent, Model: trial.Model, Harness: trial.Harness, Effort: trial.Effort,
 		Workspace: tree.Workspace, Revision: tree.Revision, Kind: in.Kind, Prompt: r.Prompt, Axes: r.Axes}
-	if job.Kind == "engineering" {
+	if job.Kind == engineering {
 		job.OwnedPaths = s.cfg.OwnedPaths[in.Repo]
 	}
 	result, err := start(ctx, cfg, job)
-	w := campaign.Worker{Workspace: tree.Workspace, Revision: tree.Revision, StepID: result.StepID,
-		Status: result.Status, Response: result.Response, RoutedUSD: result.RoutedUSD, ListUSD: result.ListUSD}
-	if err == nil && w.Status == complete && job.Kind == "engineering" {
+	w := campaign.Worker{
+		Workspace:     tree.Workspace,
+		Revision:      tree.Revision,
+		StepID:        result.StepID,
+		End:           result.End,
+		Reason:        result.Reason,
+		ResolvedModel: result.ResolvedModel,
+		Rounds:        result.Rounds,
+		Checks:        result.Checks,
+		Uncertain:     result.Uncertain,
+		Status:        result.Status,
+		Response:      result.Response,
+		RoutedUSD:     result.RoutedUSD,
+		ListUSD:       result.ListUSD,
+	}
+	if err == nil && w.Status == complete && job.Kind == engineering {
 		w.Response.Patch, err = tree.Patch(ctx)
 	}
 	if err != nil {
-		w.Status = "infrastructure"
+		w.Status = infrastructure
 		w.Error = err.Error()
 	}
 	if w.StepID != "" && s.cfg.Ledger != "" {
@@ -103,15 +120,17 @@ func (s study) account(parent context.Context, w *campaign.Worker) {
 	w.RoutedUSD, w.ListUSD = usage.RoutedUSD, usage.ListUSD
 }
 
-func(s study)controller() native.Config{
- return native.Config{Socket:s.cfg.Socket,Host:s.cfg.Host,Caller:s.cfg.Caller,Generation:s.cfg.Generation}
+func (s study) controller() native.Config {
+	return native.Config{Socket: s.cfg.Socket, Host: s.cfg.Host, Caller: s.cfg.Caller, Generation: s.cfg.Generation}
 }
 
-func(s study)ready(parent context.Context)error{
- policy,err:=s.cfg.policy()
- if err!=nil || policy!=s.run.Policy{return errors.New("controller policy changed")}
- const limit=10*time.Second
- ctx,cancel:=context.WithTimeout(parent,limit)
- defer cancel()
- return errors.Join(native.CheckCaller(ctx,s.controller()))
+func (s study) ready(parent context.Context) error {
+	policy, err := s.cfg.policy()
+	if err != nil || policy != s.run.Policy {
+		return errors.New("controller policy changed")
+	}
+	const limit = 10 * time.Second
+	ctx, cancel := context.WithTimeout(parent, limit)
+	defer cancel()
+	return errors.Join(native.CheckCaller(ctx, s.controller()))
 }

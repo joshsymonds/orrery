@@ -242,3 +242,39 @@ func TestGroupRejectsRepeatedCorpusPacket(t *testing.T) {
 		t.Fatal("duplicate packet changed the expected sibling count")
 	}
 }
+
+func TestHistoricalElapsedTime(t *testing.T) {
+	cases := []bench.Case{
+		{
+			ID:    "a",
+			Input: bench.Input{Kind: "discovery"},
+			Gold:  bench.Gold{Runs: []bench.Record{{StartMS: 10, EndMS: 20}}},
+		},
+		{
+			ID:    "b",
+			Input: bench.Input{Kind: "discovery"},
+			Gold:  bench.Gold{Runs: []bench.Record{{StartMS: 11, EndMS: 21}}},
+		},
+	}
+	rows := make([]Row, 0, len(cases))
+	for _, c := range cases {
+		rows = append(
+			rows,
+			Row{
+				Case: c,
+				Trial: bench.Trial{
+					CaseID:  c.ID,
+					Kind:    "discovery",
+					Harness: "recorded",
+					Route:   "historical",
+					Status:  "complete",
+					WallMS:  10,
+				},
+			},
+		)
+	}
+	got, err := Group(rows, cases)
+	if err != nil || len(got) != 1 || got[0].Trial.WallMS != 11 {
+		t.Fatalf("expected elapsed time for overlapping calls, got %+v %v", got, err)
+	}
+}

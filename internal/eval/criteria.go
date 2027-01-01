@@ -1,0 +1,72 @@
+package eval
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"maps"
+
+	"github.com/joshsymonds/vada/internal/eval/bench"
+	"github.com/joshsymonds/vada/internal/eval/score"
+	"github.com/joshsymonds/vada/internal/eval/verify"
+)
+
+type criteria struct {
+	model      string
+	thresholds *score.Thresholds
+	keys       map[string]score.Grades
+}
+
+func (f *criteria) validate(id string, a assessment) error {
+	g := a.Grades
+	if f.keys == nil {
+		f.keys = make(map[string]score.Grades)
+	}
+	if prev, ok := f.keys[id]; ok && (prev.Clean != g.Clean || !maps.Equal(prev.Aliases, g.Aliases)) {
+		return errors.New("inconsistent clean control or aliases across trial grades")
+	}
+	f.keys[id] = g
+	if a.Model != "" {
+		if f.model != "" && f.model != a.Model {
+			return errors.New("inconsistent judge models")
+		}
+		f.model = a.Model
+	}
+	if g.Thresholds != nil {
+		if f.thresholds != nil && *f.thresholds != *g.Thresholds {
+			return errors.New("inconsistent calibration thresholds")
+		}
+		f.thresholds = g.Thresholds
+	}
+	return nil
+}
+
+func (s study) metrics(
+	ctx context.Context,
+	item bench.Case,
+	answer bench.Response,
+	a assessment,
+	check bool,
+) (map[string]float64, error) {
+	available := 0.0
+	doCheck := check && item.Gold.Oracle != nil
+	if doCheck {
+		a.Grades.Behavior, a.Grades.Preservation = nil, nil
+		result, checkErr := verify.Check(ctx, item, s.cfg.Repos[item.Input.Repo], answer.Patch)
+		if ctx.Err() != nil {
+			return nil, fmt.Errorf("verification interrupted: %w", ctx.Err())
+		}
+		if checkErr == nil {
+			available = 1
+			a.Grades.Behavior, a.Grades.Preservation = &result.Behavior, &result.Preservation
+		}
+	}
+	metrics, err := score.Score(item, answer, a.Grades)
+	if err != nil {
+		return nil, fmt.Errorf("score: %w", err)
+	}
+	if doCheck {
+		metrics["verification_available"] = available
+	}
+	return metrics, nil
+}

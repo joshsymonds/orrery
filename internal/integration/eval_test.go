@@ -13,7 +13,7 @@ import (
 )
 
 // TestNativeEval runs an ordinary writing step through the controller and node.
-// A blocked return exercises the structured result without requiring a commit.
+// The caller stays stopped for each return, including a blocker and a committed edit.
 func TestNativeEval(t *testing.T) {
 	p := newDeliveryProject(t)
 	p.socket = filepath.Join(p.sessionDir(t, "vada-eval"), "vadad.sock")
@@ -49,6 +49,18 @@ effort = "high"
 		Kind: "engineering", Workspace: worktree, Revision: p.base,
 		OwnedPaths: []string{"list"}, Prompt: "List the example entries in the requested format.",
 	}
+	runEvalPeer(t, p, cfg, job, "blocked")
+	runEvalPeer(t, p, cfg, job, "complete")
+	job.Revision = stepReadoptGit(t, worktree, "rev-parse", "HEAD")
+	job.Kind, job.Prompt, job.OwnedPaths, job.Axes = "discovery", "Check the list format.", nil, []string{"conformance"}
+	runEvalPeer(t, p, cfg, job, "complete")
+	if err := native.CheckCaller(t.Context(), cfg); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func runEvalPeer(t *testing.T, p *deliveryProject, cfg native.Config, job native.Job, want string) {
+	t.Helper()
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	type runResult struct {
@@ -63,7 +75,7 @@ effort = "high"
 
 	guard, stop := waittest.Guard(t)
 	defer stop()
-	const summary = "The output format was omitted."
+	summary := "reviewed"
 	var step deliveryPeer
 	select {
 	case conn := <-p.requests:
@@ -72,10 +84,23 @@ effort = "high"
 		if err := json.NewDecoder(conn).Decode(&step); err != nil {
 			t.Fatal(err)
 		}
-		if step.Cwd != worktree || !strings.Contains(step.Prompt, job.Prompt) || step.Schema == nil {
+		if (step.Cwd == job.Workspace) != (job.Kind == "engineering") || !strings.Contains(step.Prompt, job.Prompt) ||
+			step.Schema == nil {
 			t.Fatalf("unexpected assignment: %+v", step)
 		}
-		step.finish(t, "blocked", summary)
+		switch {
+		case job.Kind == "discovery":
+			step.send(t, fields{"return": fields{"status": "done", "summary": summary, "findings": []fields{}}})
+		case want == "blocked":
+			summary = "The output format was omitted."
+			step.finish(t, "blocked", summary)
+		default:
+			stepReadoptWrite(t, filepath.Join(job.Workspace, "list"), "new output\n")
+			stepReadoptGit(t, job.Workspace, "add", "list")
+			stepReadoptGit(t, job.Workspace, "commit", "-qm", "Implement output")
+			summary = "committed"
+			step.finish(t, "done", summary)
+		}
 	case got := <-done:
 		t.Fatalf("native.Run ended before the step reached the peer: %+v, %v", got.result, got.err)
 	case <-guard:
@@ -83,7 +108,7 @@ effort = "high"
 	}
 	select {
 	case got := <-done:
-		if got.err != nil || got.result.StepID != step.Session || got.result.Status != "blocked" ||
+		if got.err != nil || got.result.StepID != step.Session || got.result.Status != want ||
 			got.result.Response.Summary != summary {
 			t.Fatalf("native.Run = %+v, %v for step %s", got.result, got.err, step.Session)
 		}
