@@ -312,6 +312,7 @@ func shorten(texts ...*string) {
 // just one Reviewer. A retry may reuse an already sealed sibling.
 func joinScopeReports(d *v1.Design, calls []*v1.Invocation) {
 	const scopeStage = "scope"
+	const reviewerCount = 2
 	isScope := func(i *v1.Invocation) bool { return i.GetReviewTask().GetStage() == scopeStage }
 	if !slices.ContainsFunc(calls, isScope) {
 		return
@@ -330,7 +331,7 @@ func joinScopeReports(d *v1.Design, calls []*v1.Invocation) {
 				pair = append(pair, id)
 			}
 		}
-		if len(pair) == 2 {
+		if len(pair) == reviewerCount {
 			joined[pair[0]], joined[pair[1]] = true, true
 		}
 	}

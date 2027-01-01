@@ -248,7 +248,6 @@ func deliberate(t *testing.T, selected string, remoteDirector bool) {
 	revised["synthesis"] = fields{
 		"summary": "The draft required manual preparation. Remove it.",
 		"extras":  extra,
-
 		"resolutions": []fields{
 			{"finding": "prep", "result": "adopt", "blueprint": "empty", "unacceptable": negative},
 			{
@@ -279,44 +278,32 @@ func deliberate(t *testing.T, selected string, remoteDirector bool) {
 		if !strings.Contains(view, positive) || !strings.Contains(view, negative) || !strings.Contains(view, extra) {
 			t.Fatal(view)
 		}
-		if n == 0 {
-			c.run(t, c.action("more", "finding", fields{"text": "another search"}), false)
-			scopeReturn(
-				t,
-				c,
-				fields{
-					"subjects":       []string{"empty"},
-					"basis":          request,
-					"counterexample": "First installation still unclear",
-				},
-			)
-			p.returned(t, c.Session)
-			if !fleet {
-				if partial := read(
-					d,
-					"deliberation",
-					"",
-					true,
-				); strings.Contains(
-					partial,
-					"First installation still unclear",
-				) {
-					t.Fatal("early disclosure", partial)
-				}
-				premature := fields{
-					"designId":         "list",
-					"operationId":      "early-start",
-					"expectedDraft":    "revision",
-					"decision":         "DESIGN_DECISION_START",
-					"ownerInstruction": permission,
-				}
-				if got := submitDesigns(t, d, premature); !strings.Contains(got, "refusal") {
-					t.Fatal("adopted before both reports", got)
-				}
-			}
+		if n != 0 {
+			scopeReturn(t, c)
 			continue
 		}
-		scopeReturn(t, c)
+		c.run(t, c.action("more", "finding", fields{"text": "another search"}), false)
+		const concern = "First installation still unclear"
+		scopeReturn(t, c, fields{"subjects": []string{"empty"}, "basis": request, "counterexample": concern})
+		p.returned(t, c.Session)
+		if fleet {
+			continue
+		}
+		if partial := read(d, "deliberation", "", true); strings.Contains(partial, concern) {
+			t.Fatal("early disclosure", partial)
+		}
+		premature := fields{
+			"designId":         "list",
+			"operationId":      "early-start",
+			"expectedDraft":    "revision",
+			"decision":         "DESIGN_DECISION_START",
+			"ownerInstruction": permission,
+		}
+		if got := submitDesigns(t, d, premature); !strings.Contains(got, "refusal") {
+			t.Fatal("adopted before both reports", got)
+		}
+		wantExit(t, daemon.stop(t), 0)
+		daemon = startDaemon()
 	}
 	if got = wait(); !strings.Contains(got, "First installation still unclear") ||
 		!strings.Contains(got, "Things you did not ask for") {
