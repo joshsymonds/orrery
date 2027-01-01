@@ -365,13 +365,18 @@ func (s *state) advance(r *v1.Review, now time.Time) bool {
 			return true
 		}
 	}
+	s.advanceStage(r, tasks, now)
+	return true
+}
+
+func (s *state) advanceStage(r *v1.Review, tasks []*v1.Invocation, now time.Time) {
 	switch r.Stage {
 	case mapping:
 		s.mapped(r, tasks[0], now)
 	case discovery:
 		if noDiscoveryEvidence(r, tasks) {
 			s.incomplete(r, "Discovery returned no usable evidence", now)
-			return true
+			return
 		}
 		s.reconcileClaims(r)
 	case materiality:
@@ -391,7 +396,6 @@ func (s *state) advance(r *v1.Review, now time.Time) bool {
 	case decision, closure:
 		s.conclude(r, tasks[len(tasks)-1], now)
 	}
-	return true
 }
 
 func completeTask(i *v1.Invocation) bool {

@@ -167,13 +167,8 @@ func (s *state) verdict(t *v1.ReviewTask, v *v1.Verdict) error {
 	if v.SameAs != "" && (t.Stage != materiality || v.SameAs == v.Finding || !slices.Contains(t.Claims, v.SameAs)) {
 		return invalid("group only assigned materiality findings under another assigned ID")
 	}
-	if adjudicator(t.Stage) && v.Result == correctClaim && v.SameAs == "" {
-		if (t.RequireExpected || v.Expected != "") && !boundedText(v.Expected) {
-			return invalid("give the observable behavior in expected within 2048 bytes")
-		}
-		v.Expected = capture.Summary(v.Expected)
-	} else if v.Expected != "" {
-		return invalid("give expected only for a canonical Materiality or Assessment correction")
+	if obligationErr := validateObligation(t, v); obligationErr != nil {
+		return obligationErr
 	}
 	if t.Stage == experiment && v.Result == observedResult {
 		if !s.experimentReceipt(t, v.Evidence) {
@@ -224,6 +219,13 @@ func (c *Controller) reviewView(
 	if i.GetReviewTask().GetDraft() != "" {
 		return s.draftRead(ctx, i, req, out)
 	}
+	return c.candidateRead(ctx, s, i, req, out)
+}
+
+func (c *Controller) candidateRead(
+	ctx context.Context, s *state, i *v1.Invocation,
+	req *v1.InspectRequest, out *v1.InspectResponse,
+) (*connect.Response[v1.InspectResponse], error) {
 	switch req.Part {
 	case "findings", "work":
 		if !adjudicator(i.ReviewTask.Stage) {
@@ -236,7 +238,7 @@ func (c *Controller) reviewView(
 		blindDiscovery(view)
 		out.Design = view
 	case agreementCause:
-		d.Agreements = []*v1.AgreeRequest{s.agreement()}
+		out.Design.Agreements = []*v1.AgreeRequest{s.agreement()}
 	case diffPart, filesPart, patchPart:
 		if err := s.reviewDiff(ctx, i, req, out); err != nil {
 			return nil, err
@@ -353,10 +355,22 @@ func (s *state) stageRoute(i *v1.Invocation, route *v1.Correction) error {
 	return nil
 }
 
-func verdictOptions(t *v1.ReviewTask, v *v1.Verdict) ([]string, error) {
+func validateObligation(t *v1.ReviewTask, v *v1.Verdict) error {
 	if t.Stage == arbitrationStage && (v.Change != "" || len(v.Owned) > 0) {
-		return nil, invalid("arbitration preserves original routes")
+		return invalid("arbitration preserves original routes")
 	}
+	if adjudicator(t.Stage) && v.Result == correctClaim && v.SameAs == "" {
+		if (t.RequireExpected || v.Expected != "") && !boundedText(v.Expected) {
+			return invalid("give the observable behavior in expected within 2048 bytes")
+		}
+		v.Expected = capture.Summary(v.Expected)
+	} else if v.Expected != "" {
+		return invalid("give expected only for a canonical Materiality or Assessment correction")
+	}
+	return nil
+}
+
+func verdictOptions(t *v1.ReviewTask, v *v1.Verdict) ([]string, error) {
 	results := map[string][]string{
 		arbitrationStage: {correctClaim, dismissClaim, claimGap},
 		materiality:      {blockingClaim, "advisory", "excluded", claimGap, investigateClaim, observeClaim},

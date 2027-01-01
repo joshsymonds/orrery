@@ -519,16 +519,8 @@ func (p *page) findings(v view, changes []string) {
 	reviewing := v.i.GetRole() == Reviewer
 	var entries []string
 	for _, f := range v.d.GetFindings() {
-		// Discovery claims are evidence. Only retained corrections belong
-		// in an Engineer's brief, and only for the responsible Change.
-		if v.i.Role == Engineer && f.Claim != nil && f.CorrectionChange != v.i.Subject.GetId() {
-			continue
-		}
 		settled := int64(len(f.GetDispositions())) > f.DispositionsBeforeCorrection
-		retesting := v.i.Role == Shipper && f.CorrectionChange != "" && len(v.d.Sources) > 0
-		if changes != nil && !slices.Contains(changes, f.GetCorrectionChange()) &&
-			!v.concerns(f.GetEvidence().GetSubject(), changes) ||
-			settled && !reviewing && !retesting {
+		if !v.showFinding(f, changes, settled) {
 			continue
 		}
 		text := clip(f.GetEvidence().GetText(), maxExtract)
@@ -539,19 +531,38 @@ func (p *page) findings(v view, changes []string) {
 		if settled {
 			answered = "answered, to verify"
 		}
-		if v.i.Role == Engineer {
-			if expected := CorrectionExpected(v.d, f); expected != "" {
-				text = facts(text, "Expected "+clip(expected, maxExtract))
-			}
-		}
 		if !reviewing {
-			if evidence := CorrectionEvidence(v.d, f); evidence != "" {
-				text = facts(text, "Remaining on "+f.CorrectionActor, clip(evidence, maxExtract))
-			}
+			text = v.correctionText(f, text)
 		}
 		entries = append(entries, facts(f.GetId(), at("correction for ", f.GetCorrectionChange()), answered, text))
 	}
 	p.list("Finding", entries)
+}
+
+func (v view) showFinding(f *v1.Finding, changes []string, settled bool) bool {
+	// Discovery claims are evidence. Only retained corrections belong
+	// in an Engineer's brief, and only for the responsible Change.
+	if v.i.Role == Engineer && f.Claim != nil && f.CorrectionChange != v.i.Subject.GetId() {
+		return false
+	}
+	if changes != nil && !slices.Contains(changes, f.GetCorrectionChange()) &&
+		!v.concerns(f.GetEvidence().GetSubject(), changes) {
+		return false
+	}
+	retesting := v.i.Role == Shipper && f.CorrectionChange != "" && len(v.d.Sources) > 0
+	return !settled || v.i.Role == Reviewer || retesting
+}
+
+func (v view) correctionText(f *v1.Finding, text string) string {
+	if v.i.Role == Engineer {
+		if expected := CorrectionExpected(v.d, f); expected != "" {
+			text = facts(text, "Expected "+clip(expected, maxExtract))
+		}
+	}
+	if evidence := CorrectionEvidence(v.d, f); evidence != "" {
+		text = facts(text, "Remaining on "+f.CorrectionActor, clip(evidence, maxExtract))
+	}
+	return text
 }
 
 // attention writes why there is something to do now: a stopped mandate, the event behind the cause, what is

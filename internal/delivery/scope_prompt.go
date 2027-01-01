@@ -76,12 +76,9 @@ func (s *state) scopeRequest(t *v1.ReviewTask) *v1.DesignReviewRequest {
 		}
 		for _, id := range []string{d.Revision, d.Proposal} {
 			p := s.scopeProposal(id)
-			if p != nil && p.Base == a.Base && p.Repository == a.Repository && p.Intent == a.Intent && p.Constraints == a.Constraints &&
-				p.Audience == a.Audience && p.Publication == a.Publication &&
+			if p != nil && p.Base == a.Base && p.Repository == a.Repository &&
 				slices.Equal(p.Destinations, a.Destinations) &&
-				slices.EqualFunc(p.Blueprints, a.Blueprints, func(x, y *v1.Blueprint) bool {
-					return x.Id == y.Id && x.Expected == y.Expected
-				}) {
+				sameCommitments(p, a) {
 				return d.Request
 			}
 		}

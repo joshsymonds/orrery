@@ -221,23 +221,27 @@ func (s *state) deliberationView(
 			Draft:         s.Draft,
 			Deliberations: []*v1.Deliberation{d},
 		}
-		joined := s.joinedDraftScope(d)
-		for _, call := range s.Invocations {
-			if slices.Contains(d.ScopeReviewers, call.Id) {
-				// Report progress without revealing either answer before the join.
-				if !joined {
-					call = &v1.Invocation{Id: call.Id, Role: call.Role, State: call.State, Status: call.Status}
-				}
-				view.Invocations = append(view.Invocations, call)
-				continue
-			}
-			if slices.Contains(d.Assignments, call.Id) || call.Id == d.Closure {
-				view.Invocations = append(view.Invocations, call)
-			}
-		}
+		s.deliberationCalls(view, d)
 		return connect.NewResponse(&v1.InspectResponse{Design: view, Version: s.version}), nil
 	}
 	return nil, invalid("select a deliberation by proposal ID or omit id for the latest")
+}
+
+func (s *state) deliberationCalls(view *v1.Design, d *v1.Deliberation) {
+	joined := s.joinedDraftScope(d)
+	for _, call := range s.Invocations {
+		if slices.Contains(d.ScopeReviewers, call.Id) {
+			// Report progress without revealing either answer before the join.
+			if !joined {
+				call = &v1.Invocation{Id: call.Id, Role: call.Role, State: call.State, Status: call.Status}
+			}
+			view.Invocations = append(view.Invocations, call)
+			continue
+		}
+		if slices.Contains(d.Assignments, call.Id) || call.Id == d.Closure {
+			view.Invocations = append(view.Invocations, call)
+		}
+	}
 }
 
 func (s *state) synthesize(a *v1.AgreeRequest, in *v1.DesignSynthesis) error {
