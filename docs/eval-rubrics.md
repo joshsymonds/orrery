@@ -2,6 +2,9 @@
 
 Implementation plan · 1 January 2027 · starting revision cc26965b1
 
+See the [retained Muse replay](eval-replay.md) for measured results and unresolved evidence, and
+the [offline workflow](eval.md#explore-the-rubric-offline) to exercise the implementation.
+
 ## Decision
 
 Which native model, effort and harness would we trust for **this responsibility**, at what quality, delay,
