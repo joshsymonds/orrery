@@ -33,6 +33,7 @@ import (
 	"github.com/joshsymonds/vada/internal/delivery"
 	"github.com/joshsymonds/vada/internal/desk"
 	"github.com/joshsymonds/vada/internal/deskstream"
+	"github.com/joshsymonds/vada/internal/eval"
 	v1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
 	"github.com/joshsymonds/vada/internal/gen/vada/engine/v1/enginev1connect"
 	"github.com/joshsymonds/vada/internal/gen/vada/fleet/v1/fleetv1connect"
@@ -92,6 +93,7 @@ global flags, before the subcommand:
   --socket PATH   vadad socket (default VADA_SOCKET, then $XDG_RUNTIME_DIR/vada/vadad.sock)
 
 subcommands:
+  eval plan|run|resume|blind|judge|compare --config FILE [--dir DIR]  native evaluation campaigns (docs/eval.md)
   hook                                          no-op kept for one release; use hook cron
   notices                                       print desk notices as JSON lines on stdout; runs until stdin ends
   desk --sound FILE [--host HOST]...            show each notice as a popup and play FILE with it, from this machine
@@ -355,6 +357,10 @@ func dispatchLocal(
 	switch name {
 	case "provider-bridge":
 		return errors.Join(providercli.Serve(ctx, getenv(providercli.ConfigEnv), stdin, stdout))
+	case "eval":
+		ctx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
+		defer stop()
+		return errors.Join(eval.Command(ctx, args, stdout, getenv))
 	case "usage":
 		return errors.Join(cli.Usage(ctx, args, stdout, time.Now))
 	case "roles":
@@ -390,7 +396,7 @@ func isHelpFlag(arg string) bool {
 // argument is an id, a file or a flag, never free text.
 func takesVerb(name string) bool {
 	switch name {
-	case "session", routesName, "debug", deliveryName:
+	case "session", routesName, "debug", deliveryName, "eval":
 		return true
 	}
 	return false
