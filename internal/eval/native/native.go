@@ -3,11 +3,13 @@ package native
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"connectrpc.com/connect"
@@ -36,16 +38,22 @@ type Job struct {
 	Axes, OwnedPaths                                                 []string
 }
 
-// Result carries the step identity even when observing it failed.
+// Result retains the last observed step and its check history even on failure.
+// Rounds is the highest check round observed. Uncertain means a started step
+// may still be running and the campaign should stop.
 type Result struct {
-	StepID, Status     string
-	Response           bench.Response
-	RoutedUSD, ListUSD *float64
+	StepID, Status             string
+	End, Reason, ResolvedModel string
+	Rounds                     int
+	Checks                     json.RawMessage
+	Uncertain                  bool
+	Response                   bench.Response
+	RoutedUSD, ListUSD         *float64
 }
 
 const (
-	baseURL     = "http://vadad.invalid"
-	stopTimeout = 5 * time.Second
+	baseURL        = "http://vadad.invalid"
+	cleanupTimeout = 5 * time.Second
 )
 
 // Run starts one ordinary step. The caller supplies the deadline and a prepared,
@@ -93,8 +101,13 @@ func (r runner) execute(ctx context.Context, changes rpc.ChangesClient, result *
 	if err != nil {
 		return fmt.Errorf("watch changes: %w", err)
 	}
-	id, step, err := r.dispatch(ctx, feed)
-	result.StepID = id
+	step, err := r.dispatch(ctx, feed, result)
+	if step != nil {
+		err = errors.Join(err, result.observe(step))
+	}
+	if err != nil && result.StepID != "" && result.End == "" {
+		err = errors.Join(err, r.stop(ctx, result))
+	}
 	if stepErr := errors.Join(err, feed.Close()); stepErr != nil {
 		return stepErr
 	}
@@ -106,31 +119,48 @@ func (r runner) execute(ctx context.Context, changes rpc.ChangesClient, result *
 	return answer(step, r.job.Kind, result)
 }
 
-func (r runner) dispatch(ctx context.Context, feed *changeStream) (string, *v1.Step, error) {
+func (r runner) dispatch(ctx context.Context, feed *changeStream, result *Result) (*v1.Step, error) {
 	if !feed.Receive() {
-		return "", nil, streamError(feed)
+		return nil, streamError(feed)
 	}
 	if !feed.Msg().Opened {
-		return "", nil, errors.New("missing change subscription acknowledgement")
+		return nil, errors.New("missing change subscription acknowledgement")
 	}
 
 	start, err := r.job.start(r.cfg.Host)
 	if err != nil {
-		return "", nil, err
+		return nil, err
 	}
 	resp, err := r.steps.StartStep(ctx, request(r.cfg, start))
 	if err != nil {
-		return "", nil, fmt.Errorf("start evaluation step: %w", err)
+		err = fmt.Errorf("start evaluation step: %w", err)
+		if startRefused(err) {
+			return nil, err
+		}
+	} else if !ordinary(resp.Msg.Id) || resp.Msg.Id == r.cfg.Caller {
+		err = errors.New("invalid evaluation step ID")
 	}
-	id := resp.Msg.Id
-	if !ordinary(id) || id == r.cfg.Caller {
-		return "", nil, errors.New("invalid evaluation step ID")
-	}
-	step, err := r.wait(ctx, feed, id)
 	if err != nil {
-		return id, nil, errors.Join(err, r.stop(ctx, id))
+		match, lookupErr := r.reconcile(ctx)
+		if lookupErr != nil {
+			result.Uncertain = true
+			return nil, errors.Join(err, lookupErr)
+		}
+		result.StepID = match.Id
+		return match, err
 	}
-	return id, step, nil
+	result.StepID = resp.Msg.Id
+	return r.wait(ctx, feed, result.StepID)
+}
+
+// Only a refusal from the controller establishes that no work was admitted.
+func startRefused(err error) bool {
+	switch connect.CodeOf(err) {
+	case connect.CodeInvalidArgument, connect.CodeFailedPrecondition, connect.CodePermissionDenied:
+		return connect.IsWireError(err)
+	default:
+		return false
+	}
 }
 
 func (r runner) checkAgent(ctx context.Context) error {
@@ -164,7 +194,9 @@ func streamError(feed *changeStream) error {
 	return errors.New("change stream ended prematurely")
 }
 
+// Keep the last identified row even if a later read fails.
 func (r runner) wait(ctx context.Context, feed *changeStream, id string) (*v1.Step, error) {
+	var last *v1.Step
 	for feed.Receive() {
 		// Vada publishes called-step writes under the caller, including the
 		// terminal write. Siblings can wake us too.
@@ -173,26 +205,94 @@ func (r runner) wait(ctx context.Context, feed *changeStream, id string) (*v1.St
 		}
 		resp, err := r.steps.StepStatus(ctx, request(r.cfg, &v1.StepStatusRequest{Id: id}))
 		if err != nil {
-			return nil, fmt.Errorf("read evaluation step: %w", err)
+			return last, fmt.Errorf("read evaluation step: %w", err)
 		}
-		s, j := resp.Msg.Step, r.job
-		if s == nil || s.Id != id || s.Caller != r.cfg.Caller || s.Host != r.cfg.Host || s.Workspace != j.Workspace ||
-			s.Revision != j.Revision || s.ReadOnly != (j.Kind == discovery) || s.Agent != j.Agent ||
-			s.Harness != j.Harness || s.Model != j.Model {
-			return nil, errors.New("step identity, workspace or selection differs from requested job")
+		s := resp.Msg.Step
+		if !r.matchesJob(s) || s.Id != id {
+			return last, errors.New("step identity or workspace differs from requested job")
+		}
+		if !r.job.matchesSelection(s) {
+			return s, errors.New("step selection differs from requested job")
 		}
 		if s.End != "" {
 			return s, nil
 		}
+		last = s
 	}
-	return nil, streamError(feed)
+	return last, streamError(feed)
 }
 
-func (r runner) stop(ctx context.Context, id string) error {
-	cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), stopTimeout)
+func (r runner) matchesJob(s *v1.Step) bool {
+	j := r.job
+	return s != nil && s.Caller == r.cfg.Caller && s.Host == r.cfg.Host && s.Workspace == j.Workspace &&
+		s.Revision == j.Revision && s.ReadOnly == (j.Kind == discovery) && s.Agent == j.Agent
+}
+
+func (j Job) matchesSelection(s *v1.Step) bool {
+	// Antigravity can report the registered base ID before selecting the effort tier.
+	if s.Harness != j.Harness {
+		return false
+	}
+	suffix := "-" + j.Effort
+	return s.Model == j.Model ||
+		(j.Harness == "antigravity" && !strings.HasSuffix(j.Model, suffix) && s.Model == j.Model+suffix)
+}
+
+// A lost response can leave a paid step running. Never repeat StartStep.
+// The caller assigns a fresh workspace per job. A single listing cannot
+// rule out a late start, so require exactly one matching row.
+func (r runner) reconcile(ctx context.Context) (*v1.Step, error) {
+	cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), cleanupTimeout)
 	defer cancel()
-	if _, err := r.steps.StopStep(cleanup, request(r.cfg, &v1.StopStepRequest{Id: id})); err != nil {
+	resp, err := r.steps.ListSteps(cleanup, request(r.cfg, &v1.ListStepsRequest{}))
+	if err != nil {
+		return nil, fmt.Errorf("reconcile evaluation start: %w", err)
+	}
+	var match *v1.Step
+	for _, s := range resp.Msg.Steps {
+		if !r.matchesJob(s) || !r.job.matchesSelection(s) {
+			continue
+		}
+		if match != nil {
+			return nil, errors.New("multiple matching evaluation steps after start")
+		}
+		match = s
+	}
+	if match == nil || !ordinary(match.Id) || match.Id == r.cfg.Caller {
+		return nil, errors.New("no identifiable evaluation step after start")
+	}
+	return match, nil
+}
+
+func (r runner) stop(ctx context.Context, result *Result) error {
+	cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), cleanupTimeout)
+	defer cancel()
+	if _, err := r.steps.StopStep(cleanup, request(r.cfg, &v1.StopStepRequest{Id: result.StepID})); err != nil {
+		result.Uncertain = true
 		return fmt.Errorf("stop evaluation step: %w", err)
 	}
+	return nil
+}
+
+// Each row carries all rounds. Keep failed checks explicit in the JSON even
+// when the protobuf's zero value for ok would otherwise be omitted.
+func (result *Result) observe(step *v1.Step) error {
+	result.End, result.Reason, result.ResolvedModel = step.End, step.Reason, step.Model
+	type check struct {
+		Round  uint32 `json:"round"`
+		Name   string `json:"name"`
+		OK     bool   `json:"ok"`
+		Detail string `json:"detail"`
+	}
+	checks := make([]check, len(step.Checks))
+	for i, c := range step.Checks {
+		result.Rounds = max(result.Rounds, int(c.Round))
+		checks[i] = check{c.Round, c.Name, c.Ok, c.Detail}
+	}
+	history, err := json.Marshal(checks)
+	if err != nil {
+		return fmt.Errorf("encode evaluation checks: %w", err)
+	}
+	result.Checks = history
 	return nil
 }

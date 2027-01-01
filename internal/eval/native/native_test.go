@@ -56,14 +56,17 @@ func discovery() native.Job {
 
 type engine struct {
 	rpc.UnimplementedStepsHandler
-	t                                    *testing.T
-	opened                               atomic.Bool
-	started                              chan struct{}
-	start                                atomic.Pointer[v1.StartStepRequest]
-	models, reads, stops                 atomic.Int32
-	badOpening, disconnect, changeEffort bool
-	cancel                               context.CancelFunc
-	row                                  *v1.Step
+	t                                                  *testing.T
+	opened                                             atomic.Bool
+	started                                            chan struct{}
+	start                                              atomic.Pointer[v1.StartStepRequest]
+	models, reads, stops, lists                        atomic.Int32
+	badOpening, disconnect, changeEffort, refused      bool
+	lostStart, invalidID, failList, failStop, cutShort bool
+	listed                                             []*v1.Step
+	agent                                              *v1.StepAgent
+	cancel                                             context.CancelFunc
+	row                                                *v1.Step
 }
 
 func serve(t *testing.T, j native.Job) (native.Config, *engine) {
@@ -80,7 +83,9 @@ func serve(t *testing.T, j native.Job) (native.Config, *engine) {
 	if err = os.Chmod(cfg.Socket, 0600); err != nil {
 		t.Fatal(err)
 	}
-	e := &engine{t: t, started: make(chan struct{}), row: &v1.Step{
+	e := &engine{t: t, started: make(chan struct{}), agent: &v1.StepAgent{
+		Agent: j.Agent, Harness: j.Harness, Model: j.Model, Effort: j.Effort,
+	}, row: &v1.Step{
 		Id:        stepID,
 		Caller:    caller,
 		Host:      cfg.Host,
@@ -122,13 +127,11 @@ func (e *engine) ListStepModels(
 	context.Context,
 	*connect.Request[v1.ListStepModelsRequest],
 ) (*connect.Response[v1.ListStepModelsResponse], error) {
-	effort := "high"
+	agent := proto.CloneOf(e.agent)
 	if e.models.Add(1) > 1 && e.changeEffort {
-		effort = "low"
+		agent.Effort = "low"
 	}
-	return connect.NewResponse(&v1.ListStepModelsResponse{Agents: []*v1.StepAgent{
-		{Agent: "eval-test", Harness: "codex", Model: "example-model", Effort: effort},
-	}}), nil
+	return connect.NewResponse(&v1.ListStepModelsResponse{Agents: []*v1.StepAgent{agent}}), nil
 }
 
 func (e *engine) Watch(
@@ -152,7 +155,7 @@ func (e *engine) Watch(
 		return err
 	}
 	for range 2 {
-		if err := s.Send(&v1.ChangesWatchResponse{Sessions: []string{caller, stepID}}); err != nil {
+		if err := s.Send(&v1.ChangesWatchResponse{Sessions: []string{caller, stepID}}); err != nil || e.cutShort {
 			return err
 		}
 	}
@@ -172,7 +175,33 @@ func (e *engine) StartStep(
 	} else {
 		e.t.Error("repeated start")
 	}
+	if e.refused {
+		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("workspace refused"))
+	}
+	if e.lostStart {
+		if e.cancel != nil {
+			e.cancel()
+		}
+		return nil, connect.NewError(connect.CodeUnavailable, errors.New("lost start response"))
+	}
+	if e.invalidID {
+		return connect.NewResponse(&v1.StartStepResponse{Id: caller}), nil
+	}
 	return connect.NewResponse(&v1.StartStepResponse{Id: stepID}), nil
+}
+
+func (e *engine) ListSteps(
+	_ context.Context,
+	r *connect.Request[v1.ListStepsRequest],
+) (*connect.Response[v1.ListStepsResponse], error) {
+	if r.Msg.Running || e.start.Load() == nil {
+		e.t.Error("expected caller listing after start")
+	}
+	e.lists.Add(1)
+	if e.failList {
+		return nil, connect.NewError(connect.CodeUnavailable, errors.New("list failed"))
+	}
+	return connect.NewResponse(&v1.ListStepsResponse{Steps: e.listed}), nil
 }
 
 func (e *engine) StepStatus(
@@ -200,6 +229,9 @@ func (e *engine) StopStep(
 		e.t.Errorf("stop for %q", r.Msg.Id)
 	}
 	e.stops.Add(1)
+	if e.failStop {
+		return nil, connect.NewError(connect.CodeUnavailable, errors.New("stop failed"))
+	}
 	return connect.NewResponse(&v1.StopStepResponse{}), nil
 }
 
@@ -470,6 +502,220 @@ func TestAnswers(t *testing.T) {
 			}
 			if tc.want == "blocked" && got.Response.Summary != "missing source" {
 				t.Error("lost blocker")
+			}
+		})
+	}
+}
+
+func TestResolvedModel(t *testing.T) {
+	const base = "gemini-4-neon"
+	for _, tc := range []struct {
+		name, harness, model, observed string
+		ok                             bool
+	}{
+		{"effort", "antigravity", base, base + "-high", true},
+		{"exact", "antigravity", base + "-high", base + "-high", true},
+		{"double", "antigravity", base + "-high", base + "-high-high", false},
+		{"wrongEffort", "antigravity", base, base + "-low", false},
+		{"other", "antigravity", base, base + "-other-high", false},
+		{"extra", "antigravity", base, base + "-high-other", false},
+		{"claude", "claude", "example-pinned", "example-pinned", true},
+		{"claudeSuffix", "claude", "example-pinned", "example-pinned-high", false},
+		{"codexSuffix", "codex", "example-model", "example-model-high", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			j := engineering()
+			j.Harness, j.Model = tc.harness, tc.model
+			cfg, e := serve(t, j)
+			e.row.Model = tc.observed
+			got, err := native.Run(t.Context(), cfg, j)
+			if (err == nil) != tc.ok || (got.Status == "complete") != tc.ok || got.Uncertain ||
+				got.ResolvedModel != tc.observed {
+				t.Fatalf("result %+v, error %v", got, err)
+			}
+		})
+	}
+	t.Run("registration", func(t *testing.T) {
+		j := engineering()
+		j.Harness, j.Model = "antigravity", base
+		cfg, e := serve(t, j)
+		e.agent.Model = base + "-high"
+		if _, err := native.Run(t.Context(), cfg, j); err == nil || e.start.Load() != nil {
+			t.Fatalf("registration mismatch allowed, error %v", err)
+		}
+	})
+}
+
+func TestRefusedStart(t *testing.T) {
+	j := engineering()
+	cfg, e := serve(t, j)
+	e.refused = true
+	got, err := native.Run(t.Context(), cfg, j)
+	if err == nil || got.Uncertain || got.StepID != "" || e.lists.Load() != 0 || e.stops.Load() != 0 {
+		t.Fatalf("result %+v, error %v, lists %d stops %d", got, err, e.lists.Load(), e.stops.Load())
+	}
+}
+
+func TestLostStart(t *testing.T) {
+	for _, mode := range []string{"running", "canceled", "invalidID", "ended", "stopFailed"} {
+		t.Run(mode, func(t *testing.T) {
+			j := discovery()
+			j.Harness, j.Model = "antigravity", "gemini-4-neon"
+			cfg, e := serve(t, j)
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			e.invalidID = mode == "invalidID"
+			e.lostStart = !e.invalidID
+			e.failStop = mode == "stopFailed"
+			if mode == "canceled" {
+				e.cancel = cancel
+			}
+			e.row.Model += "-high"
+			e.row.Status, e.row.Result = "", ""
+			wantStops := int32(1)
+			if mode == "ended" {
+				wantStops = 0
+				e.row.End, e.row.Reason = "failed", "example failure"
+			} else {
+				e.row.End = ""
+			}
+			other := proto.CloneOf(e.row)
+			other.Id, other.Workspace = strings.Repeat("c", 32), "/other"
+			e.listed = []*v1.Step{other, e.row}
+			got, err := native.Run(ctx, cfg, j)
+			if err == nil || got.StepID != stepID || got.Status != "infrastructure" ||
+				got.Uncertain != e.failStop || got.End != e.row.End || got.Reason != e.row.Reason ||
+				got.ResolvedModel != e.row.Model ||
+				e.lists.Load() != 1 || e.stops.Load() != wantStops || e.reads.Load() != 0 {
+				t.Fatalf(
+					"result %+v, error %v, lists %d stops %d reads %d",
+					got,
+					err,
+					e.lists.Load(),
+					e.stops.Load(),
+					e.reads.Load(),
+				)
+			}
+		})
+	}
+}
+
+func TestUnresolvedStart(t *testing.T) {
+	for _, mode := range []string{
+		"missing", "ambiguous", "listFailed", "id", "caller", "workspace", "revision", "host",
+		"agent", "readOnly", "harness", "model",
+	} {
+		t.Run(mode, func(t *testing.T) {
+			j := engineering()
+			cfg, e := serve(t, j)
+			e.lostStart = true
+			e.row.End, e.row.Status, e.row.Result = "", "", ""
+			e.listed = []*v1.Step{e.row}
+			switch mode {
+			case "missing":
+				e.listed = nil
+			case "ambiguous":
+				other := proto.CloneOf(e.row)
+				other.Id = strings.Repeat("c", 32)
+				e.listed = append(e.listed, other)
+			case "listFailed":
+				e.failList = true
+			case "id":
+				e.row.Id = caller
+			case "caller":
+				e.row.Caller = strings.Repeat("c", 32)
+			case "workspace":
+				e.row.Workspace = "/other"
+			case "revision":
+				e.row.Revision = strings.Repeat("d", 40)
+			case "host":
+				e.row.Host = "other"
+			case "agent":
+				e.row.Agent = "eval-other"
+			case "readOnly":
+				e.row.ReadOnly = true
+			case "harness":
+				e.row.Harness = "other"
+			case "model":
+				e.row.Model = "other"
+			}
+			got, err := native.Run(t.Context(), cfg, j)
+			if err == nil || !strings.Contains(err.Error(), "lost start response") || !got.Uncertain ||
+				got.StepID != "" || e.lists.Load() != 1 || e.stops.Load() != 0 || e.reads.Load() != 0 {
+				t.Fatalf(
+					"result %+v, error %v, lists %d stops %d reads %d",
+					got,
+					err,
+					e.lists.Load(),
+					e.stops.Load(),
+					e.reads.Load(),
+				)
+			}
+		})
+	}
+}
+
+func TestStopFailure(t *testing.T) {
+	j := engineering()
+	cfg, e := serve(t, j)
+	e.disconnect, e.failStop = true, true
+	got, err := native.Run(t.Context(), cfg, j)
+	if err == nil || !strings.Contains(err.Error(), "stop failed") || !got.Uncertain ||
+		got.StepID != stepID || e.lists.Load() != 0 || e.stops.Load() != 1 {
+		t.Fatalf("result %+v, error %v, lists %d stops %d", got, err, e.lists.Load(), e.stops.Load())
+	}
+}
+
+func TestStepHistory(t *testing.T) {
+	for _, mode := range []string{"first", "repair", "failed", "blocked", "malformed", "drift", "interrupted"} {
+		t.Run(mode, func(t *testing.T) {
+			j := engineering()
+			cfg, e := serve(t, j)
+			e.row.Checks = []*v1.StepCheck{
+				{Round: 1, Name: "schema", Ok: true},
+				{Round: 1, Name: "commit", Ok: true},
+			}
+			rounds := 1
+			switch mode {
+			case "repair", "failed":
+				rounds = 2
+				e.row.Checks[1].Ok = false
+				e.row.Checks[1].Detail = "missing commit"
+				e.row.Checks = append(e.row.Checks,
+					&v1.StepCheck{Round: 2, Name: "schema", Ok: true},
+					&v1.StepCheck{Round: 2, Name: "commit", Ok: mode == "repair"})
+				if mode == "failed" {
+					e.row.End, e.row.Reason = "checks_failed", "round 2 repeated round 1"
+					e.row.Checks[3].Detail = "missing commit"
+				}
+			case "blocked":
+				e.row.End, e.row.Status = "returned", "blocked"
+				e.row.Result = `{"status":"blocked","summary":"missing input"}`
+			case "malformed":
+				e.row.Result = "{"
+			case "drift":
+				e.changeEffort = true
+			case "interrupted":
+				e.cutShort = true
+				e.row.End, e.row.Status, e.row.Result = "", "", ""
+				e.row.Checks[1].Ok = false
+				e.row.Checks[1].Detail = "missing commit"
+			}
+			got, err := native.Run(t.Context(), cfg, j)
+			wantErr := mode == "failed" || mode == "malformed" || mode == "drift" || mode == "interrupted"
+			if (err != nil) != wantErr || got.Uncertain || got.End != e.row.End || got.Reason != e.row.Reason ||
+				got.Rounds != rounds || got.ResolvedModel != e.row.Model {
+				t.Fatalf("result %+v, error %v", got, err)
+			}
+			var checks []*v1.StepCheck
+			history := got.Checks
+			if err := json.Unmarshal(history, &checks); err != nil || len(checks) != len(e.row.Checks) {
+				t.Fatalf("history %s, error %v", history, err)
+			}
+			for i, check := range checks {
+				if !proto.Equal(check, e.row.Checks[i]) {
+					t.Errorf("check %d = %v, want %v", i, check, e.row.Checks[i])
+				}
 			}
 		})
 	}
