@@ -31,6 +31,19 @@ effort = "high"
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	caller := p.conversation(t, "Evaluate the example project")
 	cfg := native.Config{Socket: p.sessions, Caller: caller.Session, Generation: 0, Host: testHost}
+	if err := native.CheckCaller(t.Context(), cfg); err == nil {
+		t.Fatal("accepted live caller")
+	}
+	caller.send(t, fields{"prose": "Reserved"})
+	waittest.Until(
+		t,
+		nil,
+		"the evaluation caller stops",
+		func() bool { return p.vada(t, "session", "stop", caller.Session).code == 0 },
+	)
+	if err := native.CheckCaller(t.Context(), cfg); err != nil {
+		t.Fatal(err)
+	}
 	job := native.Job{
 		Agent: "eval-writer", Harness: "claude", Model: "example-model", Effort: "high",
 		Kind: "engineering", Workspace: worktree, Revision: p.base,

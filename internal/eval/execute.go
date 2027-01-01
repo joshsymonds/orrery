@@ -46,8 +46,12 @@ func (s study) start(ctx context.Context, resume bool) error {
 		return policyErr
 	}
 	s.run.Policy = policy
+ if err:=s.ready(ctx);err!=nil{return err}
 	return errors.Join(s.run.Execute(ctx, resume, func(ctx context.Context, r campaign.Request) campaign.Worker {
-		return s.worker(ctx, r, native.Run)
+		return s.worker(ctx,r,func(ctx context.Context,cfg native.Config,job native.Job)(native.Result,error){
+  if err:=s.ready(ctx);err!=nil{return native.Result{Status:"infrastructure"},err}
+  return native.Run(ctx,cfg,job)
+ })
 	}))
 }
 
@@ -57,7 +61,7 @@ func (s study) worker(ctx context.Context, r campaign.Request, start launch) cam
 	p := s.run.Plans[r.TrialIndex]
 	in := s.data.Cases[p.Index].Input
 	trial := p.Trial
-	cfg := native.Config{Socket: s.cfg.Socket, Host: s.cfg.Host, Caller: s.cfg.Caller, Generation: s.cfg.Generation}
+	cfg := s.controller()
 	key := sha256.Sum256([]byte(s.run.Dir))
 	name := fmt.Sprintf("%x-%06d-%d", key, r.TrialIndex+1, r.WorkerIndex+1)
 	tree, err := snapshot.Prepare(ctx, s.cfg.Repos[in.Repo], in.Revision, filepath.Join(s.cfg.Trees, name))
@@ -97,4 +101,17 @@ func (s study) account(parent context.Context, w *campaign.Worker) {
 	w.Requests, w.InputTokens, w.OutputTokens = usage.Requests, usage.InputTokens, usage.OutputTokens
 	w.CacheReadTokens, w.CacheWriteTokens = usage.CacheReadTokens, usage.CacheWriteTokens
 	w.RoutedUSD, w.ListUSD = usage.RoutedUSD, usage.ListUSD
+}
+
+func(s study)controller() native.Config{
+ return native.Config{Socket:s.cfg.Socket,Host:s.cfg.Host,Caller:s.cfg.Caller,Generation:s.cfg.Generation}
+}
+
+func(s study)ready(parent context.Context)error{
+ policy,err:=s.cfg.policy()
+ if err!=nil || policy!=s.run.Policy{return errors.New("controller policy changed")}
+ const limit=10*time.Second
+ ctx,cancel:=context.WithTimeout(parent,limit)
+ defer cancel()
+ return errors.Join(native.CheckCaller(ctx,s.controller()))
 }
