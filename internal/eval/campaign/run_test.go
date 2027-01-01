@@ -94,3 +94,22 @@ func TestInterruptedReservationNeverRedispatched(t *testing.T) {
 		t.Fatal("ambiguous dispatch retried")
 	}
 }
+
+func TestAmbiguousStepHoldsCampaign(t *testing.T) {
+	cfg, cases := fixture()
+	plans, err := Plan(cfg, cases)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := Run{Dir: filepath.Join(t.TempDir(), "out"), Config: cfg, Fingerprint: "test", Plans: plans[2:]}
+	calls := 0
+	work := func(context.Context, Request) Worker {
+		calls++
+		return Worker{Status: "infrastructure", Uncertain: true}
+	}
+	for _, resume := range []bool{false, true} {
+		if err = r.Execute(t.Context(), resume, work); err == nil || calls != 1 {
+			t.Fatalf("ran past uncertain launch: calls=%d err=%v", calls, err)
+		}
+	}
+}

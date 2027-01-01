@@ -2,6 +2,7 @@ package campaign
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -15,9 +16,9 @@ import (
 
 // Run binds a private directory to one immutable experiment.
 type Run struct {
-	Dir, Fingerprint string
-	Config           Config
-	Plans            []TrialPlan
+	Dir, Fingerprint, Policy string
+	Config                   Config
+	Plans                    []TrialPlan
 }
 
 // Request identifies one worker within a planned trial.
@@ -28,6 +29,11 @@ type Request struct {
 
 // Worker records a single native step, including unsuccessful attempts.
 type Worker struct {
+	End, Reason, ResolvedModel string
+	Rounds                     int
+	Checks                     json.RawMessage
+	Uncertain                  bool
+
 	StepID, Workspace, Revision, Status, Error                             string
 	Axes                                                                   []string
 	StartMS, EndMS                                                         int64
@@ -55,8 +61,12 @@ func (r Run) Execute(ctx context.Context, resume bool, work func(context.Context
 		dir := r.path(i)
 		mkdirErr := os.Mkdir(dir, 0700)
 		if errors.Is(mkdirErr, os.ErrExist) && resume {
-			if _, readErr := r.Read(i); readErr != nil {
+			record, readErr := r.Read(i)
+			if readErr != nil {
 				return fmt.Errorf("trial %d incomplete or changed, inspect before any retry: %w", i+1, readErr)
+			}
+			if err := record.settled(); err != nil {
+				return err
 			}
 			continue
 		}
@@ -114,6 +124,15 @@ func (r Run) executeTrial(
 	}
 	if parent.Err() != nil {
 		return fmt.Errorf("campaign interrupted: %w", parent.Err())
+	}
+	return rec.settled()
+}
+
+func (r Record) settled() error {
+	for _, w := range r.Workers {
+		if w.Uncertain {
+			return errors.New("step outcome uncertain, reconcile controller state before further dispatch")
+		}
 	}
 	return nil
 }

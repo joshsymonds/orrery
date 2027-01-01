@@ -19,9 +19,9 @@ import (
 
 type config struct {
 	campaign.Config
-	Corpus                        []string
-	Socket, Caller, Trees, Ledger string
-	Generation                    int64
+	Corpus                                          []string
+	Socket, Caller, Trees, Ledger, ControllerConfig string
+	Generation                                      int64
 }
 
 type study struct {

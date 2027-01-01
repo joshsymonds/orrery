@@ -15,7 +15,7 @@ import (
 	"github.com/joshsymonds/vada/internal/ledger"
 )
 
-func (s study) start(ctx context.Context, resume bool) error {
+func (s study) validatePaths() error {
 	c := s.cfg
 	if !filepath.IsAbs(c.Socket) || c.Caller == "" || !filepath.IsAbs(c.Trees) || c.Generation < 0 ||
 		c.Ledger != "" && !filepath.IsAbs(c.Ledger) {
@@ -29,11 +29,23 @@ func (s study) start(ctx context.Context, resume bool) error {
 	if err != nil || abs != filepath.Dir(s.run.Dir) || filepath.Clean(s.run.Dir) != s.run.Dir {
 		return errors.New("use canonical --dir under an existing parent")
 	}
-	for _, p := range append([]string{s.run.Dir, c.Socket, c.Ledger}, c.Corpus...) {
+	for _, p := range append([]string{s.run.Dir, c.Socket, c.Ledger, c.ControllerConfig}, c.Corpus...) {
 		if p == root || strings.HasPrefix(p, root+"/") {
 			return errors.New("keep private inputs and results outside Trees")
 		}
 	}
+	return nil
+}
+
+func (s study) start(ctx context.Context, resume bool) error {
+	if pathErr := s.validatePaths(); pathErr != nil {
+		return pathErr
+	}
+	policy, policyErr := s.cfg.policy()
+	if policyErr != nil {
+		return policyErr
+	}
+	s.run.Policy = policy
 	return errors.Join(s.run.Execute(ctx, resume, func(ctx context.Context, r campaign.Request) campaign.Worker {
 		return s.worker(ctx, r, native.Run)
 	}))

@@ -26,15 +26,15 @@ func (r Run) open(resume bool) error {
 			return fmt.Errorf("read campaign manifest: %w", err)
 		}
 		var key string
-		if json.Unmarshal(data, &key) != nil || key != r.Fingerprint {
-			return errors.New("campaign configuration or corpus changed")
+		if json.Unmarshal(data, &key) != nil || key != r.Fingerprint+"/"+r.Policy {
+			return errors.New("campaign configuration, controller policy or corpus changed")
 		}
 		return nil
 	}
 	if err := os.Mkdir(r.Dir, 0700); err != nil {
 		return fmt.Errorf("create new campaign directory: %w", err)
 	}
-	if err := write(path, r.Fingerprint); err != nil {
+	if err := write(path, r.Fingerprint+"/"+r.Policy); err != nil {
 		return err
 	}
 	return syncDir(r.Dir)
