@@ -167,6 +167,14 @@ func (s *state) verdict(t *v1.ReviewTask, v *v1.Verdict) error {
 	if v.SameAs != "" && (t.Stage != materiality || v.SameAs == v.Finding || !slices.Contains(t.Claims, v.SameAs)) {
 		return invalid("group only assigned materiality findings under another assigned ID")
 	}
+	if adjudicator(t.Stage) && v.Result == correctClaim && v.SameAs == "" {
+		if (t.RequireExpected || v.Expected != "") && !boundedText(v.Expected) {
+			return invalid("give the observable behavior in expected within 2048 bytes")
+		}
+		v.Expected = capture.Summary(v.Expected)
+	} else if v.Expected != "" {
+		return invalid("give expected only for a canonical Materiality or Assessment correction")
+	}
 	if t.Stage == experiment && v.Result == observedResult {
 		if !s.experimentReceipt(t, v.Evidence) {
 			return invalid("cite your completed Candidate capture ID")
@@ -346,12 +354,16 @@ func (s *state) stageRoute(i *v1.Invocation, route *v1.Correction) error {
 }
 
 func verdictOptions(t *v1.ReviewTask, v *v1.Verdict) ([]string, error) {
+	if t.Stage == arbitrationStage && (v.Change != "" || len(v.Owned) > 0) {
+		return nil, invalid("arbitration preserves original routes")
+	}
 	results := map[string][]string{
-		materiality:  {blockingClaim, "advisory", "excluded", claimGap, investigateClaim, observeClaim},
-		verification: {confirmedClaim, "refuted", claimGap, observeClaim},
-		assessment:   {blockingClaim, "advisory", "excluded", claimGap},
-		experiment:   {observedResult, claimGap},
-		closure:      {fixedClaim, remainingClaim, claimGap, observeClaim},
+		arbitrationStage: {correctClaim, dismissClaim, claimGap},
+		materiality:      {blockingClaim, "advisory", "excluded", claimGap, investigateClaim, observeClaim},
+		verification:     {confirmedClaim, "refuted", claimGap, observeClaim},
+		assessment:       {blockingClaim, "advisory", "excluded", claimGap},
+		experiment:       {observedResult, claimGap},
+		closure:          {fixedClaim, remainingClaim, claimGap, observeClaim},
 	}
 	if t.Scored && adjudicator(t.Stage) {
 		if !validRating(v.Rating) {

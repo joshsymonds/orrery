@@ -128,6 +128,10 @@ func (s *state) successor(last *v1.Review, now time.Time) *v1.Review {
 // Older controllers also stopped on sealed Discovery reports with
 // coverage gaps. Reuse that evidence on explicit recovery.
 func needsRecovery(i *v1.Invocation) bool {
+	if i.ReviewTask.Stage == scopeStage || i.ReviewTask.Stage == arbitrationStage {
+		// A session may seal normally without recording its required handoff.
+		return !completeTask(i)
+	}
 	return i.Stopped || i.Fault != "" || interruptedReturn(i) ||
 		i.ReviewTask.Stage == discovery && i.Status == blocked && completeTask(i)
 }
@@ -137,7 +141,18 @@ func (s *state) resumeInterrupted(last *v1.Review, now time.Time) bool {
 		return false
 	}
 	if !slices.Contains(
-		[]string{discovery, convergence, materiality, assessment, closure, experiment, mapping, verification},
+		[]string{
+			discovery,
+			convergence,
+			materiality,
+			assessment,
+			closure,
+			experiment,
+			mapping,
+			verification,
+			scopeStage,
+			arbitrationStage,
+		},
 		last.Stage,
 	) {
 		return false

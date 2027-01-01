@@ -44,62 +44,81 @@ func (s *state) finishMateriality(r *v1.Review, t *v1.ReviewTask, now time.Time)
 		s.finalTask(r, decision, now)
 		return
 	}
-	k := s.candidate(r.Candidate)
 	r.Execution = r.Assignments[len(r.Assignments)-1]
-	i := s.invocation(r.Execution)
-	fixes, delegates := s.correctionPlan(r, i)
-	if len(fixes) > 0 {
-		r.Sealed = now.UnixMilli()
-		r.Conclusion = v1.Conclusion_CONCLUSION_CHANGES_REQUESTED
-		s.correctionBatch(i, k, fixes)
-		for _, v := range delegates {
-			f := s.finding(v.Finding)
-			brief, _ := capture.Prose(
-				"Correct " + f.Id + " at " + f.Claim.GetAnchor() + ". " + f.Claim.GetFailure() + " Reproduce: " + f.Claim.GetReproduce() + " Evidence: " + v.Evidence,
-			)
-			s.startAssignment(s.change(f.CorrectionChange), &v1.Delegate{
-				Id: protocol.NewDeliverySession(
-					implementer,
-				),
-				Title: "Correction " + f.Id,
-				Base:  k.Revision,
-				Brief: brief,
-				Owned: slices.Clone(v.Owned),
-			})
+	proposals, legacy := s.proposedCorrections(r)
+	// Assessment can be new while its Materiality handoff predates expected.
+	// Preserve that handoff instead of comparing a partial set of obligations.
+	if len(proposals) > 0 && !legacy {
+		ids := make([]string, 0, len(proposals))
+		for _, v := range proposals {
+			ids = append(ids, v.Finding)
 		}
+		r.Stage = scopeStage
+		s.task(r, scopeRigidity, nil, ids)
+		s.task(r, scopeConformance, nil, slices.Clone(ids))
 		return
 	}
-	if len(r.ReopenedGroups) > 0 || s.owesClosure(r) || len(r.Blockers) > 0 {
-		s.finalTask(r, closure, now)
-		return
-	}
-	r.Sealed, r.Conclusion = now.UnixMilli(), v1.Conclusion_CONCLUSION_ACCEPTED
-	s.offer(k)
+	s.dispatchCorrections(r, proposals, now)
 }
 
-func (s *state) correctionPlan(r *v1.Review, i *v1.Invocation) ([]string, []*v1.Verdict) {
-	var fixes []string
-	var delegates []*v1.Verdict
+// Keep the original verdicts in ledger order, including the routes chosen
+// before any follow-up investigation. Only canonical corrections are proposed.
+func (s *state) proposedCorrections(r *v1.Review) (proposals []*v1.Verdict, legacy bool) {
 	for _, id := range r.Assignments {
 		a := s.invocation(id).ReviewTask
 		if !adjudicator(a.Stage) {
 			continue
 		}
 		for _, v := range a.Verdicts {
-			if v.SameAs != "" || (v.Result != correctClaim && v.Result != blockingClaim) {
-				continue
-			}
-			fixes = append(fixes, v.Finding)
-			if v.Change != "" {
-				i.ReviewTask.Routes = append(i.ReviewTask.Routes, &v1.Correction{Finding: v.Finding, Change: v.Change})
-			}
-			if len(v.Owned) > 0 {
-				delegates = append(delegates, v)
+			if v.SameAs == "" && (v.Result == correctClaim || v.Result == blockingClaim) {
+				proposals = append(proposals, v)
+				legacy = legacy || !a.RequireExpected
 			}
 		}
 	}
+	return proposals, legacy
+}
 
-	return fixes, delegates
+func (s *state) dispatchCorrections(r *v1.Review, proposals []*v1.Verdict, now time.Time) {
+	k := s.candidate(r.Candidate)
+	if len(proposals) == 0 {
+		if len(r.ReopenedGroups) > 0 || s.owesClosure(r) || len(r.Blockers) > 0 {
+			s.finalTask(r, closure, now)
+			return
+		}
+		r.Sealed, r.Conclusion = now.UnixMilli(), v1.Conclusion_CONCLUSION_ACCEPTED
+		s.offer(k)
+		return
+	}
+	i := s.invocation(r.Execution)
+	var fixes []string
+	for _, v := range proposals {
+		fixes = append(fixes, v.Finding)
+		if v.Change != "" {
+			i.ReviewTask.Routes = append(i.ReviewTask.Routes, &v1.Correction{Finding: v.Finding, Change: v.Change})
+		}
+	}
+	r.Sealed = now.UnixMilli()
+	r.Conclusion = v1.Conclusion_CONCLUSION_CHANGES_REQUESTED
+	s.correctionBatch(i, k, fixes)
+	for _, v := range proposals {
+		if len(v.Owned) == 0 {
+			continue
+		}
+		f := s.finding(v.Finding)
+		text := "Correct " + f.Id + " at " + f.Claim.GetAnchor() + ". " + f.Claim.GetFailure()
+		if v.Expected != "" {
+			text += " Expected: " + v.Expected
+		}
+		brief, _ := capture.Prose(text + " Reproduce: " + f.Claim.GetReproduce() + " Evidence: " + v.Evidence)
+		s.startAssignment(s.change(f.CorrectionChange), &v1.Delegate{
+			Id:    protocol.NewDeliverySession(implementer),
+			Title: "Correction " + f.Id,
+			Base:  k.Revision,
+			Brief: brief,
+			Owned: slices.Clone(v.Owned),
+		})
+	}
 }
 
 func (s *state) legacyHandoff(r *v1.Review) bool {

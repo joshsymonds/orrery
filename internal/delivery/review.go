@@ -184,11 +184,12 @@ func (s *state) task(r *v1.Review, scope string, groups []uint32, claims []strin
 	}
 	i.Recipient = r.Submitter
 	i.ReviewTask = &v1.ReviewTask{
-		Stage:  r.Stage,
-		Scored: true,
-		Scope:  scope,
-		Groups: groups,
-		Claims: claims,
+		Stage:           r.Stage,
+		Scored:          true,
+		RequireExpected: adjudicator(r.Stage),
+		Scope:           scope,
+		Groups:          groups,
+		Claims:          claims,
 	}
 	r.Assignments = append(r.Assignments, i.Id)
 	if r.Stage == decision || r.Stage == closure {
@@ -379,6 +380,10 @@ func (s *state) advance(r *v1.Review, now time.Time) bool {
 		s.resolveQuestions(r, now)
 	case assessment:
 		s.resolveAssessment(r, tasks[0].ReviewTask, now)
+	case scopeStage:
+		s.joinCandidateScope(r, tasks, now)
+	case arbitrationStage:
+		s.resolveArbitration(r, tasks[0].ReviewTask, now)
 	case experiment:
 		s.measured(r, tasks[0].ReviewTask, now)
 	case convergence:
