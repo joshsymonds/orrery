@@ -34,6 +34,8 @@ func readBatch(ctx context.Context, in io.Reader, model string, limit int) ([]pa
 	var batch []packet
 	ids := make(map[string]bool)
 	splits := make(map[string]string)
+	type evidence struct{ state, criterion, version string }
+	clusters := make(map[evidence]string)
 	for scanner.Scan() {
 		if err := ctx.Err(); err != nil {
 			return nil, fmt.Errorf("questions: %w", err)
@@ -52,6 +54,11 @@ func readBatch(ctx context.Context, in io.Reader, model string, limit int) ([]pa
 		if split := splits[o.Cluster]; split != "" && split != o.Split {
 			return nil, fmt.Errorf("question %d: cluster crosses splits", len(batch)+1)
 		}
+		key := evidence{p.request.State, o.Criterion, o.Version}
+		if cluster := clusters[key]; cluster != "" && cluster != o.Cluster {
+			return nil, fmt.Errorf("question %d: identical evidence for this proposition crosses clusters", len(batch)+1)
+		}
+		clusters[key] = o.Cluster
 		ids[o.ID], splits[o.Cluster] = true, o.Split
 		batch = append(batch, p)
 	}

@@ -86,6 +86,37 @@ func TestRejectBadLastRow(t *testing.T) {
 	}
 }
 
+func TestEvidenceIsolationBeforeSpending(t *testing.T) {
+	// Different row IDs, labels and JSON escapes still yield the same judge input.
+	repeat := strings.NewReplacer("i02", "i04", "null", "false", "Reviewed", `\u0052eviewed`).Replace(second)
+	other := strings.Replace(repeat, "c91", "c94", 1)
+	for name, row := range map[string]string{
+		"other cluster":           other,
+		"other split":             strings.Replace(repeat, "calibration", "holdout", 1),
+		"other cluster and split": strings.Replace(other, "calibration", "holdout", 1),
+	} {
+		t.Run(name, func(t *testing.T) {
+			var out strings.Builder
+			in := strings.NewReader(second + "\n" + third + "\n" + row)
+			err := Run(t.Context(), in, &out, model, 3, true, noKey(t))
+			if err == nil || !strings.Contains(err.Error(), "question 3") ||
+				strings.Contains(err.Error(), "Reviewed") || out.Len() != 0 {
+				t.Fatalf("unexpected result %v, %q", err, out.String())
+			}
+		})
+	}
+	for _, allowed := range []string{
+		repeat,
+		strings.Replace(other, "supported", "actionability", 1),
+		strings.Replace(other, "finding", "finding.", 1),
+	} {
+		in := strings.NewReader(second + "\n" + allowed)
+		if err := Run(t.Context(), in, io.Discard, model, 2, false, noKey(t)); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 func TestUnsafeState(t *testing.T) {
 	for _, state := range []string{
 		"Authorization: Bearer private", "OPENROUTER_API_KEY=private", "password: private",
