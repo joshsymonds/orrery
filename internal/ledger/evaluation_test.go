@@ -92,6 +92,12 @@ func TestEvaluationNativeStep(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	// A partial sample belongs to the reporting execution even on a shared thread.
+	other := ledger.Start{Context: "other", AgentID: "other", AgentType: "reviewer"}
+	partial := session.Usage{ThreadID: u.ThreadID, InputTokens: 20, MissingOutput: true}
+	if err := l.RecordCodex(t.Context(), ledger.NativeStart("host", other, partial), partial); err != nil {
+		t.Fatal(err)
+	}
 	price, ok := ratecard.Price(u.Model, ratecard.Usage{Input: 10, CacheRead: 2, Output: 5})
 	if !ok {
 		t.Fatal("expected a priced native model")
@@ -101,6 +107,103 @@ func TestEvaluationNativeStep(t *testing.T) {
 	})
 	checkEvaluation(t, l.Reader, "execution", ledger.EvaluationUsage{})
 	checkEvaluation(t, l.Reader, "other", ledger.EvaluationUsage{})
+}
+
+func TestEvaluationNativePartial(t *testing.T) {
+	l := observations(t)
+	s := ledger.Start{Context: "execution", AgentID: "step", AgentType: "reviewer"}
+	record := func(u session.Usage) {
+		t.Helper()
+		if err := l.RecordCodex(t.Context(), ledger.NativeStart("host", s, u), u); err != nil {
+			t.Fatal(err)
+		}
+	}
+	u := session.Usage{ThreadID: "thread", Model: ratecard.Astra, InputTokens: 12, CachedTokens: 2, OutputTokens: 5}
+	record(u)
+	record(
+		session.Usage{
+			ThreadID:         u.ThreadID,
+			InputTokens:      20,
+			MissingCached:    true,
+			MissingOutput:    true,
+			MissingReasoning: true,
+		},
+	)
+	want := ledger.EvaluationUsage{Requests: 1, InputTokens: 10, CacheReadTokens: 2, OutputTokens: 5}
+	checkEvaluation(t, l.Reader, "step", want)
+
+	// Another advance need not cover the missing usage yet.
+	u.InputTokens = 16
+	record(u)
+	want.Requests++
+	want.InputTokens += 4
+	checkEvaluation(t, l.Reader, "step", want)
+
+	u.InputTokens = 20
+	record(u)
+	want.Requests++
+	want.InputTokens += 4
+	price, ok := ratecard.Price(u.Model, ratecard.Usage{Input: 18, CacheRead: 2, Output: 5})
+	if !ok {
+		t.Fatal("expected a priced native model")
+	}
+	want.ListUSD = new(float64(price.Total()) / 1e9)
+	checkEvaluation(t, l.Reader, "step", want)
+
+	// A different thread's advance cannot cover a gap, even in the same execution.
+	record(session.Usage{ThreadID: "other", InputTokens: 1, MissingOutput: true})
+	u.OutputTokens++
+	record(u)
+	want.Requests++
+	want.OutputTokens++
+	want.ListUSD = nil
+	checkEvaluation(t, l.Reader, "step", want)
+}
+
+func TestEvaluationCountTokens(t *testing.T) {
+	l := observations(t)
+	zero, price := new(int64), new(int64(100_000_000))
+	for _, tc := range []struct {
+		name, billing        string
+		billed, list         *int64
+		wantRouted, wantList *float64
+	}{
+		{"metered", "metered", zero, zero, new(0.1), new(0.1)},
+		{"forward", "subscription", zero, zero, new(0.1), new(0.1)},
+		{"unbilled", "metered", nil, zero, nil, new(0.1)},
+		{"unlisted", "metered", zero, nil, new(0.1), nil},
+		{"nonzero", "metered", price, price, nil, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := t.Context()
+			if err := l.Observe(ctx, []ledger.Execution{
+				{Action: "restore", Session: tc.name, Thread: tc.name, Role: "reviewer"},
+			}); err != nil {
+				t.Fatal(err)
+			}
+			a := ledger.Attempt{Billing: "metered", Usage: "complete", Outcome: "success"}
+			evaluationRequest(t, l, tc.name, a, price, price)
+			count := ledger.Attempt{Kind: "count_tokens", Billing: tc.billing, Usage: "missing", Outcome: "success"}
+			start := ledger.Start{ClaudeSession: tc.name, Attempt: &count}
+			if tc.billing == "subscription" {
+				count.Provider = "anthropic"
+				start.ResolvedAccount, start.Account, start.Reason = "first", "second", "failover 5h until 60"
+			}
+			id, err := l.Start(ctx, start)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err = l.Finish(ctx, id, ledger.Finish{
+				CompletedAt: 2, Attempt: &count, BilledCostNanoUSD: tc.billed, ListCostNanoUSD: tc.list,
+			}); err != nil {
+				t.Fatal(err)
+			}
+			checkEvaluation(t, l.Reader, tc.name, ledger.EvaluationUsage{
+				Requests: 2, InputTokens: 7, OutputTokens: 5, CacheReadTokens: 3, CacheWriteTokens: 1,
+				RoutedUSD: tc.wantRouted, ListUSD: tc.wantList,
+			})
+		})
+	}
 }
 
 func TestEvaluationPrices(t *testing.T) {

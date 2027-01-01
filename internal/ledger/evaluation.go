@@ -47,20 +47,43 @@ func (r *Reader) Evaluation(ctx context.Context, stepID string) (usage Evaluatio
 // consulting llm_trace for exact attribution. A thread can have multiple
 // bindings, and an explicit execution takes precedence over any binding.
 // Keep open requests in the price denominator but out of the counts.
-// Only metered routes can establish a charge, and Bedrock records a rate-card
-// estimate in the billed column. A metered gateway may have no provider label.
+// A partial Codex sample adds no request or delta. Only a later advance on the
+// same execution and thread can cover its reported counters. partialSample
+// stores the quoted thread ID as the first field of ref.
+// A count_tokens operation with no usage can still have explicit zero prices.
+// For generation, only metered routes can establish a charge, and Bedrock
+// records a rate-card estimate. A metered gateway may have no provider label.
 const evaluationQuery = `WITH step AS MATERIALIZED (
 	SELECT session_id FROM llm_sessions WHERE step_id = ?1
 ), candidates AS (
 	SELECT request_id FROM llm_events WHERE session_id IN step AND request_id IS NOT NULL
 	UNION
 	SELECT id FROM requests WHERE claude_session IN (SELECT thread FROM llm_bindings WHERE session_id IN step)
+), gaps AS (
+	SELECT 1 FROM llm_events p
+	WHERE p.session_id IN step AND p.kind = 'codex_partial'
+	AND NOT EXISTS (
+		SELECT 1 FROM llm_events a JOIN codex_usage c ON c.request_id = a.request_id
+		WHERE a.session_id = p.session_id AND a.kind = 'codex_advance' AND a.id > p.id
+			AND instr(p.ref, json_quote(c.thread_id) || ':') = 1
+			AND c.input_tokens >= coalesce(p.cumulative_input, 0)
+			AND c.cached_tokens >= coalesce(p.cumulative_read, 0)
+			AND c.output_tokens >= coalesce(p.cumulative_output, 0)
+			AND c.reasoning_tokens >= coalesce(p.cumulative_reasoning, 0)
+	)
 ), attributed AS (
 	SELECT t.input_tokens, t.output_tokens, t.cache_read_tokens, t.cache_write_tokens,
 		r.completed_at IS NOT NULL AND t.outcome != 'open' AS finalized,
-		t.usage_state = 'complete' AND t.outcome != 'incomplete' AS complete,
-		CASE WHEN t.billing = 'metered' AND t.provider IS NOT 'bedrock' THEN t.billed_cost_nano_usd END AS routed,
-		t.list_cost_nano_usd AS list
+		t.outcome != 'incomplete' AND NOT EXISTS (SELECT 1 FROM gaps) AS complete,
+		CASE
+			WHEN t.kind = 'count_tokens' AND t.usage_state = 'missing' AND t.billed_cost_nano_usd = 0 THEN 0
+			WHEN t.usage_state = 'complete' AND t.billing = 'metered' AND t.provider IS NOT 'bedrock'
+				THEN t.billed_cost_nano_usd
+		END AS routed,
+		CASE
+			WHEN t.kind = 'count_tokens' AND t.usage_state = 'missing' AND t.list_cost_nano_usd = 0 THEN 0
+			WHEN t.usage_state = 'complete' THEN t.list_cost_nano_usd
+		END AS list
 	FROM llm_trace t JOIN requests r ON r.id = t.request_id
 	WHERE t.request_id IN candidates AND t.step_id = ?1
 )
