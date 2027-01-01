@@ -23,6 +23,7 @@ type observation struct {
 type packet struct {
 	record  observation
 	request decisions.Request
+	name    string
 }
 
 // Run validates the entire batch before looking up credentials. A zero limit
@@ -105,6 +106,6 @@ func (p *packet) ask(ctx context.Context, decide decideFunc) error {
 	if err != nil {
 		return fmt.Errorf("decision failed: %w", err)
 	}
-	p.record.Probability = result.Answers[questionName].Noul
+	p.record.Probability = result.Answers[p.name].Noul
 	return nil
 }

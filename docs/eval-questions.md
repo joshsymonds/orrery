@@ -32,16 +32,19 @@ capitalization. Blank lines, duplicate fields and unknown fields fail validation
   Both are strings of 1–128 ASCII letters, digits, underscores, dots or hyphens starting with a letter or digit.
   Use random aliases unlikely to appear in the excerpts. Keep their mapping separate.
 - Set `Split` to `development`, `calibration` or `holdout`. Keep siblings, paraphrases and repeats together.
-  The runner checks cluster isolation within this file. Maintain it across files and runs as well.
-- Choose one `Criterion` below and set `Version` to `v1`. Keep separate rows for distinct propositions.
+  Each cluster must stay in one split. Identical decoded `State`, `Criterion` and `Version` must stay in
+  one cluster even if IDs or labels differ. Repeats with unique IDs are allowed within that cluster and split.
+  The runner checks exact equality within this file before credential lookup. Group related examples
+  manually and maintain isolation across files and runs.
+- Choose one `Criterion` below. Use `Version` `v2` for `same_issue` and `v1` for all other propositions.
 - Set `Label` to the independently adjudicated boolean or explicit `null` for unknown. A true label means
   yes to that question, including questions about defects. Unknowns still receive a question. Keep reasons,
   decisive references, disagreements and exclusions in the private key. Exclude inapplicable questions.
 - Supply a nonblank `State` string of at most 32,768 UTF-8 bytes after JSON decoding. Review the exact
   excerpt for disclosure permission and blinding. The provider receives it verbatim alongside the pinned
-  judge model and a single fixed `noul` question named `decision`.
+  judge model and a single fixed `noul` question named `same` for `same_issue` or `decision` otherwise.
 
-Start from the minimum authorized evidence. For identity, mark the two claims Report and Reference.
+Start from the minimum authorized evidence. For identity, use the exact campaign pair described below.
 For restrictions, identify the lost choice, the applicable agreement and any relevant dependency or safeguard.
 For engineering, include relevant local examples, requirements, source excerpts or observed measurements.
 Preserve missing context explicitly. Avoid copying a whole [blind export](eval.md#assess-the-retained-answers),
@@ -54,13 +57,41 @@ evidence. These checks can reject harmless code and cannot recognize every ident
 secret or prompt injection. Inspect every excerpt manually before authorizing disclosure. Omit any excerpt
 that cannot be shared safely without changing the facts.
 
+## Calibrate campaign matching
+
+Use `same_issue` with [`judge.SameIssueVersion`](../internal/eval/judge/match.go) (`v2`) and the same
+pinned model as the campaign. The previous `v1` calibration prompt and answer key differed from the
+campaign's. The runner rejects that version. Collect fresh observations and refit thresholds before use.
+Keep old observations separate even if their evidence looks identical.
+
+Use one row per pair. The decoded `State` must be the exact compact JSON sent by `judge.Match`.
+
+```json
+{"Reference":["queue stalls","",""],"Report":["delay","worker.go","enqueue"]}
+```
+
+Put the canonical verified or Closure reference first, then the submitted report. Each array contains
+exactly three strings in `Claim`, `Anchor`, `Reproduce` order. Preserve empty strings. Omit IDs, aliases,
+basis, axis and all other metadata. Preserve capitalization, field order and Go `encoding/json.Marshal`
+escaping, including `\u003c`, `\u003e` and `\u0026` for `<`, `>` and `&`. Add no whitespace between tokens.
+The runner rejects noncanonical pairs and checks both the encoded state and the six decoded strings
+for disclosure risks. It sends the original state unchanged.
+
+Encode the entire pair as a string in the outer JSON Lines record. For example, a synthetic row is
+
+```jsonl
+{"ID":"q19","Cluster":"f83","Split":"calibration","Criterion":"same_issue","Version":"v2","Label":false,"State":"{\"Reference\":[\"queue stalls\",\"\",\"\"],\"Report\":[\"delay\",\"worker.go\",\"enqueue\"]}"}
+```
+
 ## Versioned propositions
 
-The [fixed instructions](../internal/eval/questions/prompts.go) tell the judge to treat evidence as data
-and express uncertainty near 0.5 when decisive facts are missing. Freeze the prompt, evidence construction,
-split and model before holdout. Change the version and recalibrate when changing the question.
+The [campaign question](../internal/eval/judge/match.go) asks only about trigger and consequence and
+tells the judge to ignore truth. The [other instructions](../internal/eval/questions/prompts.go) ask for
+uncertainty near 0.5 when decisive facts are missing. All treat evidence as data. Freeze the prompt,
+evidence construction, split and model before holdout. Change the version and recalibrate when changing
+the question.
 
-| Criterion in v1 | A yes means |
+| Criterion | A yes means |
 | --- | --- |
 | `same_issue` | Report and Reference identify the same trigger and consequence, irrespective of validity. |
 | `supported` | Independent evidence substantiates the failure. |

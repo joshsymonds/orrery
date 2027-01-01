@@ -13,6 +13,7 @@ import (
 	"unicode"
 
 	"github.com/joshsymonds/vada/internal/eval/decisions"
+	"github.com/joshsymonds/vada/internal/eval/judge"
 	"github.com/joshsymonds/vada/internal/redact"
 )
 
@@ -34,8 +35,6 @@ func readBatch(ctx context.Context, in io.Reader, model string, limit int) ([]pa
 	var batch []packet
 	ids := make(map[string]bool)
 	splits := make(map[string]string)
-	type evidence struct{ state, criterion, version string }
-	clusters := make(map[evidence]string)
 	for scanner.Scan() {
 		if err := ctx.Err(); err != nil {
 			return nil, fmt.Errorf("questions: %w", err)
@@ -54,11 +53,6 @@ func readBatch(ctx context.Context, in io.Reader, model string, limit int) ([]pa
 		if split := splits[o.Cluster]; split != "" && split != o.Split {
 			return nil, fmt.Errorf("question %d: cluster crosses splits", len(batch)+1)
 		}
-		key := evidence{p.request.State, o.Criterion, o.Version}
-		if cluster := clusters[key]; cluster != "" && cluster != o.Cluster {
-			return nil, fmt.Errorf("question %d: identical evidence for this proposition crosses clusters", len(batch)+1)
-		}
-		clusters[key] = o.Cluster
 		ids[o.ID], splits[o.Cluster] = true, o.Split
 		batch = append(batch, p)
 	}
@@ -68,13 +62,50 @@ func readBatch(ctx context.Context, in io.Reader, model string, limit int) ([]pa
 	if len(batch) == 0 {
 		return nil, errors.New("empty question batch")
 	}
-	// Check keys from later rows as well.
-	for i, p := range batch {
-		if containsIdentity(p.request.State, ids, splits) {
-			return nil, fmt.Errorf("question %d: batch identity in state", i+1)
-		}
+	if err := checkBatch(batch, ids, splits); err != nil {
+		return nil, err
 	}
 	return batch, nil
+}
+
+// Each cluster already has a single split. Check exact repeats and scan
+// evidence against all batch keys, including those from later rows.
+func checkBatch(batch []packet, ids map[string]bool, splits map[string]string) error {
+	type evidence struct{ state, criterion, version string }
+	clusters := make(map[evidence]string)
+	for i, p := range batch {
+		o := p.record
+		key := evidence{p.request.State, o.Criterion, o.Version}
+		if cluster := clusters[key]; cluster != "" && cluster != o.Cluster {
+			return fmt.Errorf("question %d: identical evidence for this proposition crosses clusters", i+1)
+		}
+		clusters[key] = o.Cluster
+		if err := checkEvidence(p, ids, splits); err != nil {
+			return fmt.Errorf("question %d: %w", i+1, err)
+		}
+	}
+	return nil
+}
+
+func checkEvidence(p packet, ids map[string]bool, splits map[string]string) error {
+	texts := []string{p.request.State}
+	if p.record.Criterion == sameIssue {
+		fields, err := judge.SameIssueFields(p.request.State)
+		if err != nil {
+			return fmt.Errorf("campaign evidence: %w", err)
+		}
+		// Escapes such as \n can hide token boundaries inside the JSON string.
+		texts = append(texts, fields...)
+	}
+	for _, text := range texts {
+		if strings.ContainsFunc(text, hidden) || unsafeState.MatchString(text) || redact.SignalText(text) != text {
+			return errors.New("unsafe or unblinded state")
+		}
+		if containsIdentity(text, ids, splits) {
+			return errors.New("batch identity in state")
+		}
+	}
+	return nil
 }
 
 func containsIdentity(state string, ids map[string]bool, splits map[string]string) bool {
@@ -102,20 +133,16 @@ func decode(line []byte, model string) (packet, error) {
 	if row.Split != "development" && row.Split != "calibration" && row.Split != "holdout" {
 		return packet{}, errors.New("invalid split")
 	}
-	q, ok := proposition(row.Criterion, row.Version)
+	name, q, ok := proposition(row.Criterion, row.Version)
 	if !ok {
 		return packet{}, errors.New("unknown criterion or version")
 	}
 	req := decisions.Request{
 		Model: model, State: row.State,
-		Questions: map[string]decisions.Question{questionName: q},
+		Questions: map[string]decisions.Question{name: q},
 	}
 	if err := req.Validate(); err != nil {
 		return packet{}, fmt.Errorf("invalid question: %w", err)
-	}
-	if strings.ContainsFunc(row.State, hidden) || unsafeState.MatchString(row.State) ||
-		redact.SignalText(row.State) != row.State {
-		return packet{}, errors.New("unsafe or unblinded state")
 	}
 	return packet{
 		record: observation{
@@ -128,6 +155,7 @@ func decode(line []byte, model string) (packet, error) {
 			Label:     label,
 		},
 		request: req,
+		name:    name,
 	}, nil
 }
 

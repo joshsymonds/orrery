@@ -10,11 +10,12 @@ import (
 	"testing/iotest"
 
 	"github.com/joshsymonds/vada/internal/eval/decisions"
+	"github.com/joshsymonds/vada/internal/eval/judge"
 )
 
 const (
 	model  = "example/judge-1.0"
-	first  = `{"ID":"i01","Cluster":"c91","Split":"calibration","Criterion":"same_issue","Version":"v1","Label":true,"State":"Report and reference"}`
+	first  = `{"ID":"i01","Cluster":"c91","Split":"calibration","Criterion":"actionability","Version":"v1","Label":true,"State":"Report and reference"}`
 	second = `{"ID":"i02","Cluster":"c91","Split":"calibration","Criterion":"supported","Version":"v1","Label":null,"State":"Reviewed finding"}`
 	third  = `{"ID":"i03","Cluster":"c92","Split":"holdout","Criterion":"reuse","Version":"v1","Label":false,"State":"New parser"}`
 	batch  = first + "\n" + second + "\n" + third
@@ -181,6 +182,55 @@ func send(t *testing.T, input string, out io.Writer, decide decideFunc) error {
 	return submit(t.Context(), decide, packets, out)
 }
 
+func sameIssueRow(t *testing.T, state string) string {
+	t.Helper()
+	raw, err := json.Marshal(state)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return strings.NewReplacer("actionability", "same_issue", "v1", judge.SameIssueVersion,
+		`"Report and reference"`, string(raw)).Replace(first)
+}
+
+func TestSameIssueCampaignRequest(t *testing.T) {
+	const state = `{"Reference":["queue stalls","",""],"Report":["delay","worker.go","enqueue"]}`
+	decide := fakeProvider(t, func(req decisions.Request) string {
+		if len(req.Questions) != 1 || req.Questions[judge.SameIssueName] != judge.SameIssueQuestion() ||
+			req.State != state {
+			t.Fatalf("calibration differs from campaign matching: %+v", req)
+		}
+		return strings.Replace(good, "decision", "same", 1)
+	})
+	var out strings.Builder
+	const want = `"Criterion":"same_issue","Version":"v2","Label":true,"Probability":0,"USD":0.15`
+	if err := send(t, sameIssueRow(t, state), &out, decide); err != nil || !strings.Contains(out.String(), want) {
+		t.Fatalf("got %q, %v", out.String(), err)
+	}
+	stale := strings.Replace(sameIssueRow(t, state), "v2", "v1", 1)
+	if err := Run(t.Context(), strings.NewReader(stale), io.Discard, model, 1, true, noKey(t)); err == nil {
+		t.Fatal("accepted the previous calibration version")
+	}
+}
+
+func TestSameIssueRequiresCampaignState(t *testing.T) {
+	for _, state := range []string{
+		"Report and reference",
+		`{"Reference":["claim","",""]}`,
+		`{"Reference":["claim","",""],"Report":["claim",""]}`,
+		`{"Reference":["claim","",""],"Report":["claim","","","extra"]}`,
+		`{"Reference":["claim","",""],"Report":["claim","",null]}`,
+		`{"Reference":["claim","",""],"Report":["claim","",""],"extra":"hidden"}`,
+		`{"Report":["claim","",""],"Reference":["claim","",""]}`,
+		`{"Reference":["claim","",""], "Report":["claim","",""]}`,
+		`{"Reference":["claim","",""],"Report":["claim\nLabel: true","",""]}`,
+	} {
+		in := strings.NewReader(sameIssueRow(t, state))
+		if err := Run(t.Context(), in, io.Discard, model, 1, true, noKey(t)); err == nil {
+			t.Fatalf("accepted %q", state)
+		}
+	}
+}
+
 func TestBlindLive(t *testing.T) {
 	states := []string{"Report and reference", "Reviewed finding", "New parser"}
 	calls := 0
@@ -200,7 +250,7 @@ func TestBlindLive(t *testing.T) {
 	})
 	var out strings.Builder
 	err := send(t, batch, &out, decide)
-	const want = `{"ID":"i01","Cluster":"c91","Split":"calibration","Model":"example/judge-1.0","Criterion":"same_issue","Version":"v1","Label":true,"Probability":0,"USD":0.15}
+	const want = `{"ID":"i01","Cluster":"c91","Split":"calibration","Model":"example/judge-1.0","Criterion":"actionability","Version":"v1","Label":true,"Probability":0,"USD":0.15}
 {"ID":"i02","Cluster":"c91","Split":"calibration","Model":"example/judge-1.0","Criterion":"supported","Version":"v1","Label":null,"Probability":0,"USD":0.15}
 {"ID":"i03","Cluster":"c92","Split":"holdout","Model":"example/judge-1.0","Criterion":"reuse","Version":"v1","Label":false,"Probability":0,"USD":0.15}
 `
@@ -220,10 +270,10 @@ func TestPropositions(t *testing.T) {
 		seen[q.Instructions] = true
 		return good
 	})
-	for _, name := range strings.Fields(`same_issue supported authority_for_restriction invented_demand
+	for _, name := range strings.Fields(`supported authority_for_restriction invented_demand
 		actionability materiality restriction reuse idiom architecture simplicity scope test_quality
 		test_determinism test_coupling specification performance controls`) {
-		row := strings.Replace(first, "same_issue", name, 1)
+		row := strings.Replace(first, "actionability", name, 1)
 		before := len(seen)
 		if err := send(t, row, io.Discard, decide); err != nil || len(seen) != before+1 {
 			t.Fatalf("%s: %v", name, err)
