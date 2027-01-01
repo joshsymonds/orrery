@@ -3,6 +3,7 @@ package knowledge
 import (
 	"fmt"
 	"slices"
+	"strings"
 	"unicode/utf8"
 
 	"google.golang.org/protobuf/proto"
@@ -320,7 +321,7 @@ func joinScopeReports(d *v1.Design, calls []*v1.Invocation) {
 	sealed := map[string]bool{}
 	for _, i := range d.Invocations {
 		if isScope(i) {
-			sealed[i.Id] = i.State == "ended" && i.ReviewTask.Sealed != 0
+			sealed[i.Id] = CompleteScopeReport(i)
 		}
 	}
 	joined := map[string]bool{}
@@ -346,4 +347,13 @@ func joinScopeReports(d *v1.Design, calls []*v1.Invocation) {
 			i.Summary, i.ReviewTask.Expectations, i.ReviewTask.ScopeReport = "", "", nil
 		}
 	}
+}
+
+// CompleteScopeReport is the shared boundary for revealing an opinion and
+// using it to decide whether the reviewed work can advance.
+func CompleteScopeReport(i *v1.Invocation) bool {
+	t := i.GetReviewTask()
+	return t.GetStage() == "scope" && i.State == "ended" && !i.Stopped && i.Fault == "" &&
+		i.Status == "done" && strings.TrimSpace(i.Summary) != "" && t.Sealed != 0 &&
+		t.Expectations != "" && t.ScopeReport != nil
 }

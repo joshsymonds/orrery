@@ -7,7 +7,7 @@ import (
 )
 
 func TestScopeResultsStayTogether(t *testing.T) {
-	first := &v1.Invocation{Id: "one", State: "ended", Summary: "opinion", ReviewTask: &v1.ReviewTask{
+	first := &v1.Invocation{Id: "one", State: "ended", Status: "done", Summary: "opinion", ReviewTask: &v1.ReviewTask{
 		Stage:        "scope",
 		Sealed:       1,
 		Expectations: "baseline",
@@ -24,6 +24,7 @@ func TestScopeResultsStayTogether(t *testing.T) {
 			d.Reviews = []*v1.Review{{Assignments: ids}}
 		}
 		second.State, second.ReviewTask.Sealed = "running", 0
+		second.ReviewTask.ScopeReport = nil
 		for _, part := range []string{"index", "work"} {
 			got := view(t, d, "", part, first.Id).Invocations[0]
 			if got.Summary != "" || got.ReviewTask.ScopeReport != nil || got.ReviewTask.Expectations != "" {
@@ -31,6 +32,12 @@ func TestScopeResultsStayTogether(t *testing.T) {
 			}
 		}
 		second.State, second.ReviewTask.Sealed = "ended", 2
+		if got := view(t, d, "", "work", first.Id).Invocations[0]; got.ReviewTask.ScopeReport != nil {
+			t.Fatal("sealing a missing return revealed the other report")
+		}
+		second.Summary, second.Status = "no concerns", "done"
+		second.ReviewTask.Expectations = "baseline"
+		second.ReviewTask.ScopeReport = &v1.ScopeReport{}
 		if view(t, d, "", "index", "").Invocations[0].ReviewTask.ScopeReport != nil {
 			t.Fatal("index copied the comparison ledger")
 		}
