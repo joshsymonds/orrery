@@ -112,6 +112,8 @@ vada eval judge --config "$config" --dir "$dir" --history --id "$answer_id" \
   --model "$pinned_judge" --max-questions 40 > /private/matches.json
 ```
 
+When multiple evidence IDs represent the same verified issue, pass `--grades /private/key.json` to the judge. Put a direct alias-to-canonical ID map in `Grades.Aliases` under the blind ID. Matching validates and removes aliases before counting questions or dispatching. The same file may carry frozen thresholds and independent grades.
+
 This returns proposed probabilities and measured judge cost. Save the output even on a failed call for accounting. Repeating the command can incur another charge. Merge the objects by blind ID. Before grading probabilities, supply calibrated `Grades.Thresholds` with `Reject` and `Accept` and independent `Supported` evidence for each report. A single confident match needs confident rejection of all alternatives. A probability alone cannot establish a valid Finding.
 
 ### Engineering verification

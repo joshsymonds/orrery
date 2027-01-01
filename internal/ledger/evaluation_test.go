@@ -106,7 +106,7 @@ func TestEvaluationNativeStep(t *testing.T) {
 		Requests: 1, InputTokens: 10, CacheReadTokens: 2, OutputTokens: 5, ListUSD: new(float64(price.Total()) / 1e9),
 	})
 	checkEvaluation(t, l.Reader, "execution", ledger.EvaluationUsage{})
-	checkEvaluation(t, l.Reader, "other", ledger.EvaluationUsage{})
+	checkEvaluation(t, l.Reader, "other", ledger.EvaluationUsage{TokensMissing: true})
 }
 
 func TestEvaluationNativePartial(t *testing.T) {
@@ -129,7 +129,13 @@ func TestEvaluationNativePartial(t *testing.T) {
 			MissingReasoning: true,
 		},
 	)
-	want := ledger.EvaluationUsage{Requests: 1, InputTokens: 10, CacheReadTokens: 2, OutputTokens: 5}
+	want := ledger.EvaluationUsage{
+		TokensMissing:   true,
+		Requests:        1,
+		InputTokens:     10,
+		CacheReadTokens: 2,
+		OutputTokens:    5,
+	}
 	checkEvaluation(t, l.Reader, "step", want)
 
 	// Another advance need not cover the missing usage yet.
@@ -147,6 +153,7 @@ func TestEvaluationNativePartial(t *testing.T) {
 	if !ok {
 		t.Fatal("expected a priced native model")
 	}
+	want.TokensMissing = false
 	want.ListUSD = new(float64(price.Total()) / 1e9)
 	checkEvaluation(t, l.Reader, "step", want)
 
@@ -156,6 +163,7 @@ func TestEvaluationNativePartial(t *testing.T) {
 	record(u)
 	want.Requests++
 	want.OutputTokens++
+	want.TokensMissing = true
 	want.ListUSD = nil
 	checkEvaluation(t, l.Reader, "step", want)
 }
@@ -239,6 +247,7 @@ func TestEvaluationPrices(t *testing.T) {
 			want := ledger.EvaluationUsage{
 				Requests: 2, InputTokens: 14, OutputTokens: 10, CacheReadTokens: 6, CacheWriteTokens: 2,
 				RoutedUSD: tc.wantRouted, ListUSD: tc.wantList,
+				TokensMissing: tc.usage != "complete" || tc.outcome == "incomplete",
 			}
 			if tc.usage == "missing" {
 				want.InputTokens, want.OutputTokens, want.CacheReadTokens, want.CacheWriteTokens = 7, 5, 3, 1
@@ -262,7 +271,7 @@ func TestEvaluationOpenRequest(t *testing.T) {
 		t.Fatal(err)
 	}
 	checkEvaluation(t, l.Reader, "step", ledger.EvaluationUsage{
-		Requests: 1, InputTokens: 7, OutputTokens: 5, CacheReadTokens: 3, CacheWriteTokens: 1,
+		TokensMissing: true, Requests: 1, InputTokens: 7, OutputTokens: 5, CacheReadTokens: 3, CacheWriteTokens: 1,
 	})
 }
 
@@ -296,4 +305,19 @@ func TestEvaluationMissingObservations(t *testing.T) {
 		t.Fatal(err)
 	}
 	checkEvaluation(t, l.Reader, "step", ledger.EvaluationUsage{})
+}
+
+func TestUnobservedEvaluationTokens(t *testing.T) {
+	l := observations(t)
+	if err := l.Observe(
+		t.Context(),
+		[]ledger.Execution{{Action: "restore", Session: "step", Thread: "missing", Role: "reviewer"}},
+	); err != nil {
+		t.Fatal(err)
+	}
+	evaluationRequest(t, l, "missing", ledger.Attempt{Usage: "missing", Outcome: "success"}, nil, nil)
+	got, err := l.Reader.Evaluation(t.Context(), "step")
+	if err != nil || !got.TokensMissing {
+		t.Fatalf("missing observation counted as zero: %+v %v", got, err)
+	}
 }

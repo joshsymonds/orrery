@@ -70,3 +70,18 @@ func (s study) metrics(
 	}
 	return metrics, nil
 }
+
+// Validate the frozen scoring key before spending on any comparison.
+func canonical(item bench.Case, aliases map[string]string) (bench.Case, error) {
+	if _, err := score.Score(item, bench.Response{}, score.Grades{Aliases: aliases}); err != nil {
+		return bench.Case{}, fmt.Errorf("invalid evidence key: %w", err)
+	}
+	var refs []bench.Finding
+	for _, f := range item.Gold.Evidence {
+		if _, alias := aliases[f.ID]; !alias && f.Basis != "candidate" {
+			refs = append(refs, f)
+		}
+	}
+	item.Gold.Evidence = refs
+	return item, nil
+}

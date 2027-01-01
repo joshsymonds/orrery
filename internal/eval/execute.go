@@ -115,6 +115,7 @@ func (s study) account(parent context.Context, w *campaign.Worker) {
 		w.Error = strings.TrimSpace(w.Error + " usage unavailable: " + err.Error())
 		return
 	}
+	w.TokensMissing = usage.TokensMissing
 	w.Requests, w.InputTokens, w.OutputTokens = usage.Requests, usage.InputTokens, usage.OutputTokens
 	w.CacheReadTokens, w.CacheWriteTokens = usage.CacheReadTokens, usage.CacheWriteTokens
 	w.RoutedUSD, w.ListUSD = usage.RoutedUSD, usage.ListUSD

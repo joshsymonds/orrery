@@ -9,6 +9,7 @@ import (
 // EvaluationUsage counts finalized accounting rows and their observed tokens.
 // Each cost is nil unless the step has a complete total for that measure.
 type EvaluationUsage struct {
+	TokensMissing                                                          bool
 	Requests, InputTokens, OutputTokens, CacheReadTokens, CacheWriteTokens int64
 	RoutedUSD, ListUSD                                                     *float64
 }
@@ -28,7 +29,7 @@ func (r *Reader) Evaluation(ctx context.Context, stepID string) (usage Evaluatio
 	var routed, list *int64
 	err = db.QueryRowContext(ctx, evaluationQuery, stepID).Scan(
 		&usage.Requests, &usage.InputTokens, &usage.OutputTokens, &usage.CacheReadTokens, &usage.CacheWriteTokens,
-		&routed, &list,
+		&routed, &list, &usage.TokensMissing,
 	)
 	if err != nil {
 		return EvaluationUsage{}, fmt.Errorf("read evaluation usage: %w", err)
@@ -72,7 +73,7 @@ const evaluationQuery = `WITH step AS MATERIALIZED (
 			AND c.reasoning_tokens >= coalesce(p.cumulative_reasoning, 0)
 	)
 ), attributed AS (
-	SELECT t.input_tokens, t.output_tokens, t.cache_read_tokens, t.cache_write_tokens,
+	SELECT t.kind,t.usage_state,t.input_tokens, t.output_tokens, t.cache_read_tokens, t.cache_write_tokens,
 		r.completed_at IS NOT NULL AND t.outcome != 'open' AS finalized,
 		t.outcome != 'incomplete' AND NOT EXISTS (SELECT 1 FROM gaps) AS complete,
 		CASE
@@ -93,5 +94,8 @@ SELECT count(*) FILTER (WHERE finalized),
 	coalesce(sum(cache_read_tokens) FILTER (WHERE finalized), 0),
 	coalesce(sum(cache_write_tokens) FILTER (WHERE finalized), 0),
 	CASE WHEN count(routed) FILTER (WHERE finalized AND complete) = count(*) THEN sum(routed) END,
-	CASE WHEN count(list) FILTER (WHERE finalized AND complete) = count(*) THEN sum(list) END
+	CASE WHEN count(list) FILTER (WHERE finalized AND complete) = count(*) THEN sum(list) END,
+ EXISTS(SELECT 1 FROM gaps) OR count(*) FILTER (WHERE kind != 'count_tokens' AND
+ (NOT finalized OR usage_state != 'complete' OR NOT complete OR
+ (input_tokens IS NULL AND output_tokens IS NULL AND cache_read_tokens IS NULL AND cache_write_tokens IS NULL))) > 0
 FROM attributed`

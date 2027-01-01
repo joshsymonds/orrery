@@ -47,3 +47,16 @@ func TestUnavailableVerificationKeepsExpertGrades(t *testing.T) {
 		t.Fatal("invented success")
 	}
 }
+
+func TestCanonicalEvidenceBeforeJudge(t *testing.T) {
+	item := bench.Case{Input: bench.Input{Kind: "discovery"}, Gold: bench.Gold{Evidence: []bench.Finding{
+		{ID: "one", Basis: "verified", Axis: "performance"}, {ID: "sibling", Basis: "closure", Axis: "performance"},
+	}}}
+	refs, err := canonical(item, map[string]string{"sibling": "one"})
+	if err != nil || len(refs.Gold.Evidence) != 1 || refs.Gold.Evidence[0].ID != "one" || len(item.Gold.Evidence) != 2 {
+		t.Fatalf("bad canonical key: %+v %v", refs, err)
+	}
+	if _, err = canonical(item, map[string]string{"one": "unknown"}); err == nil {
+		t.Fatal("missing target")
+	}
+}

@@ -174,27 +174,53 @@ func (s study) judge(ctx context.Context, o options, out io.Writer, getenv func(
 		if id != o.id {
 			continue
 		}
-		item := rec.Case
-		if item.Input.Kind != "discovery" || rec.Trial.Status != complete || rec.MissingAnswer {
-			return errors.New("judge requires completed Discovery")
-		}
-		if n := len(rec.Response.Findings); n > 0 && len(item.Gold.Evidence) > o.maxQuestions/n {
-			return errors.New("judge exceeds question limit")
-		}
-		const limit = time.Minute
-		client, clientErr := decisions.NewClient(getenv("OPENROUTER_API_KEY"), limit)
-		if clientErr != nil {
-			return fmt.Errorf("judge: %w", clientErr)
-		}
-		result, matchErr := judge.Match(ctx, client, o.model, item, rec.Response)
-		a := assessment{Model: o.model, JudgeUSD: result.JudgeUSD}
-		a.Grades.Findings = map[string]score.Judgment{}
-		for reportID, row := range result.Probabilities {
-			a.Grades.Findings[reportID] = score.Judgment{Probabilities: row}
-		}
-		return errors.Join(matchErr, writeLine(out, map[string]assessment{id: a}))
+		return s.match(ctx, o, rec, out, getenv)
 	}
 	return errors.New("unknown blind ID")
+}
+
+func (s study) match(ctx context.Context, o options, rec pool.Row, out io.Writer, getenv func(string) string) error {
+	id := o.id
+	item := rec.Case
+	if item.Input.Kind != "discovery" || rec.Trial.Status != complete || rec.MissingAnswer {
+		return errors.New("judge requires completed Discovery")
+	}
+	var frozen map[string]assessment
+	if o.grades != "" {
+		if err := readJSON(o.grades, &frozen); err != nil {
+			return err
+		}
+		if _, ok := frozen[id]; !ok {
+			return errors.New("no grading key for this blind ID")
+		}
+	}
+	a := frozen[id]
+	if a.Model != "" && a.Model != o.model {
+		return errors.New("judge differs from grading key")
+	}
+	item, err := canonical(item, a.Grades.Aliases)
+	if err != nil {
+		return err
+	}
+	if n := len(rec.Response.Findings); n > 0 && len(item.Gold.Evidence) > o.maxQuestions/n {
+		return errors.New("judge exceeds question limit")
+	}
+	const limit = time.Minute
+	client, clientErr := decisions.NewClient(getenv("OPENROUTER_API_KEY"), limit)
+	if clientErr != nil {
+		return fmt.Errorf("judge: %w", clientErr)
+	}
+	result, matchErr := judge.Match(ctx, client, o.model, item, rec.Response)
+	a.Model, a.JudgeUSD = o.model, result.JudgeUSD
+	if a.Grades.Findings == nil {
+		a.Grades.Findings = map[string]score.Judgment{}
+	}
+	for reportID, row := range result.Probabilities {
+		judgment := a.Grades.Findings[reportID]
+		judgment.Probabilities = row
+		a.Grades.Findings[reportID] = judgment
+	}
+	return errors.Join(matchErr, writeLine(out, map[string]assessment{id: a}))
 }
 
 func (o options) profile() (*report.Profile, error) {
@@ -212,7 +238,7 @@ func (o options) profile() (*report.Profile, error) {
 func observed(workers []campaign.Worker) *int64 {
 	var tokens int64
 	for _, w := range workers {
-		if w.Requests == 0 {
+		if w.Requests == 0 || w.TokensMissing {
 			return nil
 		}
 		tokens += w.InputTokens + w.OutputTokens + w.CacheReadTokens + w.CacheWriteTokens

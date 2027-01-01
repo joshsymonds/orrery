@@ -32,7 +32,7 @@ type Worker struct {
 	End, Reason, ResolvedModel string
 	Rounds                     int
 	Checks                     json.RawMessage
-	Uncertain                  bool
+	Uncertain, TokensMissing   bool
 
 	StepID, Workspace, Revision, Status, Error                             string
 	Axes                                                                   []string
@@ -104,6 +104,9 @@ func (r Run) executeTrial(
 			w := Worker{}
 			if ctx.Err() == nil {
 				w = work(ctx, Request{Job: job, TrialIndex: index, WorkerIndex: j})
+				if w.Uncertain {
+					cancel()
+				}
 			}
 			if errors.Is(ctx.Err(), context.DeadlineExceeded) && w.Status != "complete" {
 				w.Status = "timeout"

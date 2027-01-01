@@ -101,7 +101,8 @@ func TestAmbiguousStepHoldsCampaign(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r := Run{Dir: filepath.Join(t.TempDir(), "out"), Config: cfg, Fingerprint: "test", Plans: plans[2:]}
+	r := Run{Dir: filepath.Join(t.TempDir(), "out"), Config: cfg, Fingerprint: "test", Plans: plans[:1]}
+	r.Config.Parallel = 1
 	calls := 0
 	work := func(context.Context, Request) Worker {
 		calls++
