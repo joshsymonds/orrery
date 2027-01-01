@@ -2,6 +2,8 @@
 
 Use `vada eval` to compare registered model and effort settings on frozen engineering briefs and Review Discovery groups. The CLI runs ordinary [Vada steps](reference.md#step-lifecycle) with tools. It never commissions a Design or publishes a change. Discovery experiments cover the investigation stage. They provide no evidence about later Materiality, correction or Closure stages.
 
+See the [rubric and calibration plan](eval-rubrics.md) for specialist comparisons, evidence requirements and controlled cases.
+
 ## Plan offline
 
 Keep inputs, outputs, patches and reference answers outside Git in a private directory. The corpus consists of JSON Lines in the [case format](../internal/eval/bench/types.go). Each case pins a repository alias and full starting commit. Cluster by Design and assign each cluster to exactly one split. The importer validates the whole corpus before selection. Use a complete brief. A truncated historical prompt can hide an important constraint and a successful historical answer alone does not establish correctness.
