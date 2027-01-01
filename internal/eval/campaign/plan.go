@@ -45,6 +45,16 @@ type TrialPlan struct {
 	Jobs  []Job
 }
 
+// SpecialistAxis returns the assigned axis for a single-specialist campaign
+// pipeline. The "-packet" suffix on partial results is not a planning option.
+func SpecialistAxis(pipeline string) (string, bool) {
+	axis, ok := strings.CutPrefix(pipeline, "specialist-")
+	if !ok || !slices.Contains(bench.Axes, axis) {
+		return "", false
+	}
+	return axis, true
+}
+
 func groups(pipeline string) ([][]string, error) {
 	switch pipeline {
 	case engineering:
@@ -60,6 +70,9 @@ func groups(pipeline string) ([][]string, error) {
 		}
 		return groups, nil
 	default:
+		if axis, ok := SpecialistAxis(pipeline); ok {
+			return [][]string{{axis}}, nil
+		}
 		return nil, fmt.Errorf("unknown pipeline %q", pipeline)
 	}
 }
@@ -98,9 +111,10 @@ func (v Variant) plan(c Config, item bench.Case, index int) (TrialPlan, error) {
 	if err != nil {
 		return p, err
 	}
+	_, specialist := SpecialistAxis(v.Pipeline)
 	for _, a := range axes {
 		prompt := in.Prompt
-		if v.Pipeline == five {
+		if v.Pipeline == five || specialist {
 			prompt = in.Specialists[a[0]]
 		}
 		if strings.TrimSpace(prompt) == "" {
