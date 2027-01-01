@@ -30,8 +30,9 @@ format calibrate reads. Keep those rows and the owner adjudications in private s
 For a scored replay, use [Engineering evidence](eval-engineering.md) and [Review grades](eval-review.md).
 Add each assessment under the original blind ID. Keep the original config and corpus unchanged.
 Use `vada eval compare --config "$config" --dir "$dir" --grades "$grades" --jsonl` to export
-one measured trial per line instead of the table. The export contains model and case identities for
-private analysis. Only send explicitly reviewed blind excerpts to a judge. Baseline differences
+one measured trial per line instead of the table. The export applies the same validation as the table.
+It contains model identities and a private mapping from `BlindID` to pooled `CaseID`. Unavailable
+answers have an empty `BlindID`. Keep this mapping from judges. Send only reviewed blind excerpts. Baseline differences
 require the table format.
 
 ## Plan offline
@@ -117,7 +118,7 @@ vada eval compare --config "$config" --dir "$dir" --history
 vada eval compare --config "$config" --dir "$dir" --history --grades /private/grades.json --verify
 ```
 
-Blind exports contain a stable response ID, the kind, prompt and answer. They omit trial metadata, summaries and reference evidence. Inspect free text for identifying details before showing it to a judge. Completed historical answers participate when recoverable. A missing historical commit or submission stays ungraded. History is observational. Its environment and earlier tools can differ from the replay.
+Blind exports contain a stable response ID, the kind, prompt and answer. They omit trial metadata, summaries and reference evidence. Inspect free text for identifying details before showing it to a judge. For private inspection of native Discovery answers, add `--summaries` to include unredacted worker summaries. This preserves blind IDs. Keep an immutable copy of the original run and summaries with the grades because the ID alone does not authenticate that additional text. Completed historical answers participate when recoverable. A missing historical commit or submission stays ungraded. History is observational. Its environment and earlier tools can differ from the replay.
 
 For Discovery, include every sibling group in the corpus, even when selecting only some with CaseIDs. Grouping uses the repository, Candidate revision, cluster, profile and repeat. It gives a sibling credit for recovering an issue elsewhere on the Candidate. Partial selections carry a `-packet` suffix. Compare equivalent units. Keep commissions, initial corrections and subsequent corrections separate. An independently scoped brief needs its own baseline.
 
@@ -147,7 +148,9 @@ vada eval judge --config "$config" --dir "$dir" --history --id "$answer_id" \
 
 When multiple evidence IDs represent the same verified issue, pass `--grades /private/key.json` to the judge. Put a direct alias-to-canonical ID map in `Grades.Aliases` under the blind ID. Matching validates and removes aliases before counting questions or dispatching. The same file may carry frozen thresholds and independent grades.
 
-This returns proposed probabilities and measured judge cost. Save the output even on a failed call for accounting. Repeating the command can incur another charge. Merge the objects by blind ID. Before grading probabilities, supply calibrated `Grades.Thresholds` with `Reject` and `Accept` and independent `Supported` evidence for each report. A single confident match needs confident rejection of all alternatives. A probability alone cannot establish a valid Finding.
+This returns proposed probabilities, measured judge cost and `QuestionVersion` (`v2`). Use the matching [question and evidence contract](eval-questions.md#calibrate-campaign-matching) for calibration. Compare accepts legacy unversioned grades on their own and rejects mixed versions or inconsistent judge models. Keep legacy thresholds separate.
+
+Save the returned assessment under its blind ID. Save the output even on a failed call for accounting. Repeating the command can incur another charge. Merge the objects by blind ID. Before grading probabilities, supply calibrated `Grades.Thresholds` with `Reject` and `Accept` and independent `Supported` evidence for each report. A single confident match needs confident rejection of all alternatives. A probability alone cannot establish a valid Finding.
 
 ### Engineering verification
 

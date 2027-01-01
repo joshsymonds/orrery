@@ -119,6 +119,19 @@ marked `Restraint` afford a demand check. Assess obligations on each distinct wo
 proven demand suffices even if other reports are unresolved, as in the second example. Score
 zero when every report is optional or justified, including silence. Otherwise leave it unknown.
 
+If a native worker supplied a summary, read it with `blind --summaries`. On a clean or
+restraint opportunity, grade whether any summary imposes an unsupported obligation.
+For example, include this member in `Grades` for a summary demanding a ceiling on a valid timeout.
+
+```json
+{"SummaryDemand": {"Value": true, "Evidence": "summary-2 vs agreement-1"}}
+```
+
+A true value establishes an unsupported demand and fails a clean control, even with zero Findings.
+A false value needs a reference too. Missing adjudication withholds credit for restraint and a
+clean pass. Grade the Findings independently. A summary can contain a demand even when the
+Findings contain none. Omit this field when no summary exists.
+
 ## Reporting and pairing
 
 The report uses `score.IsReviewCount` to recognize and sum the additional integer metrics.
@@ -133,7 +146,8 @@ After individual scoring, `compare` invokes `score.ScorePairs` before reporting.
 `Grades.Counterfactual` when present. Use distinct
 pooled case IDs and one family per opposite pair within a split and cluster. Match the full
 model, effort, harness, route, pipeline and repeat. Each case keeps its assignment across runs.
-Duplicate arms are an error. The helper writes to the flag trial's metrics, or to a lone accept
+A graded case supplies only its family and arm to missing repeats, never its verdict. This keeps
+a repeat with two failed attempts in the unknown count. Duplicate arms are an error. The helper writes to the flag trial's metrics, or to a lone accept
 trial for an incomplete pair. A missing arm, incomplete attempt or unknown decision yields
 only `counterfactual_unknown`, even if one side is wrong. Without either arm's metadata the
 pair cannot be identified. Never infer correctness from the absence of a grade.

@@ -14,6 +14,7 @@ import (
 )
 
 const scenarioCommand = "scenarios"
+const calibrationCommand = "calibrate"
 
 // Rubric tools run independently of any campaign or controller. Keep live
 // grading flags specific to questions so an offline command cannot spend.
@@ -28,6 +29,27 @@ func rubricCommand(ctx context.Context, args []string, out io.Writer, getenv fun
 		f.StringVar(&dir, "dir", "", "new absolute output directory")
 	} else {
 		f.StringVar(&input, "input", "", "private JSONL file")
+	}
+	budget := calibration.DefaultBudget()
+	if verb == calibrationCommand {
+		f.IntVar(
+			&budget.MinClustersPerDecision,
+			"min-clusters",
+			budget.MinClustersPerDecision,
+			"independent clusters per decision direction",
+		)
+		f.Float64Var(
+			&budget.MaxFalseAcceptRate,
+			"max-wrong-yes",
+			budget.MaxFalseAcceptRate,
+			"wrong fraction among yes decisions",
+		)
+		f.Float64Var(
+			&budget.MaxFalseRejectRate,
+			"max-wrong-no",
+			budget.MaxFalseRejectRate,
+			"wrong fraction among no decisions",
+		)
 	}
 	if verb == "questions" {
 		f.StringVar(&model, "model", "", "pinned provider/model")
@@ -51,8 +73,8 @@ func rubricCommand(ctx context.Context, args []string, out io.Writer, getenv fun
 		return errors.Join(err)
 	}
 	defer file.Close()
-	if verb == "calibrate" {
-		return errors.Join(calibration.Run(file, out))
+	if verb == calibrationCommand {
+		return errors.Join(budget.Run(file, out))
 	}
 	if model == "" || live && limit < 1 {
 		return errors.New("questions requires --model and a positive --max-questions for --live")

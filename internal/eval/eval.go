@@ -82,7 +82,7 @@ func load(path, dir string) (s study, err error) {
 
 type options struct {
 	config, dir, grades, baseline, model, id string
-	history, verify, jsonl                   bool
+	history, verify, jsonl, summaries        bool
 	maxQuestions                             int
 }
 
@@ -94,6 +94,9 @@ func parse(verb string, args []string) (options, error) {
 	f.StringVar(&o.dir, "dir", "", "private campaign directory")
 	f.StringVar(&o.grades, "grades", "", "blind grades JSON")
 	f.StringVar(&o.baseline, "baseline", "", "baseline profile JSON")
+	if verb == "blind" {
+		f.BoolVar(&o.summaries, "summaries", false, "include unredacted review summaries")
+	}
 	if verb == "compare" {
 		f.BoolVar(&o.jsonl, "jsonl", false, "emit one trial per line")
 	}
@@ -114,7 +117,7 @@ func Command(ctx context.Context, args []string, out io.Writer, getenv func(stri
 		return errors.New("expected an eval subcommand, see docs/eval.md")
 	}
 	switch args[0] {
-	case scenarioCommand, "calibrate", "questions":
+	case scenarioCommand, calibrationCommand, "questions":
 		return rubricCommand(ctx, args, out, getenv)
 	}
 	o, err := parse(args[0], args[1:])
@@ -137,7 +140,7 @@ func Command(ctx context.Context, args []string, out io.Writer, getenv func(stri
 		}
 		return s.compare(ctx, out, options{})
 	case "blind":
-		return s.blind(ctx, out, o.history)
+		return s.blind(ctx, out, o.history, o.summaries)
 	case "judge":
 		return s.judge(ctx, o, out, getenv)
 	case "compare":

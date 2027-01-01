@@ -236,3 +236,66 @@ func TestOfflineRubricPackets(t *testing.T) {
 		}
 	}
 }
+
+func TestPrivateAnswerJoin(t *testing.T) {
+	cfg, dir := fixture(t)
+	s, err := load(cfg, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = s.run.Execute(t.Context(), false, func(context.Context, campaign.Request) campaign.Worker {
+		return campaign.Worker{Status: "complete", Response: bench.Response{Summary: "Insist on a cap"}}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	invoke := func(verb string, extra ...string) (string, error) {
+		var out bytes.Buffer
+		args := append([]string{verb, "--config", cfg, "--dir", dir}, extra...)
+		e := Command(t.Context(), args, &out, nil)
+		return out.String(), e
+	}
+	blind, err := invoke("blind")
+	var id struct{ ID string }
+	if err != nil || json.Unmarshal([]byte(blind), &id) != nil || id.ID == "" || strings.Contains(blind, "Insist") {
+		t.Fatal(blind, err)
+	}
+	line, err := invoke("compare", "--jsonl")
+	var row struct{ BlindID string }
+	if err != nil || json.Unmarshal([]byte(line), &row) != nil || row.BlindID != id.ID ||
+		strings.Contains(line, "Insist") {
+		t.Error(line, err)
+	}
+	detail, err := invoke("blind", "--summaries")
+	if err != nil || !strings.Contains(detail, "Insist on a cap") || !strings.Contains(detail, id.ID) {
+		t.Error(detail, err)
+	}
+	k := filepath.Join(dir, "badgrades")
+	writeJSONFile(t, k, map[string]assessment{id.ID: {JudgeUSD: new(-1.0)}})
+	if out, e := invoke("compare", "--grades", k, "--jsonl"); e == nil || out != "" {
+		t.Error("invalid price exported", out, e)
+	}
+}
+
+func TestCalibrationBudget(t *testing.T) {
+	args := []string{"calibrate", "--input", "calibration/testdata/synthetic.jsonl"}
+	var buf bytes.Buffer
+	if err := Command(
+		t.Context(),
+		append(args, "--min-clusters", "1", "--max-wrong-yes", "0", "--max-wrong-no", "0.02"),
+		&buf,
+		nil,
+	); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{`"MaxFalseAcceptRate":0,`, `"MaxFalseRejectRate":0.02`, `"MinClustersPerDecision":1`, `"Validation":"insufficient"`} {
+		if !strings.Contains(buf.String(), want) {
+			t.Fatal(buf.String())
+		}
+	}
+	for _, flags := range [][]string{{"--min-clusters", "0"}, {"--max-wrong-yes", "NaN"}, {"--max-wrong-no", "-0.2"}, {"--max-wrong-yes", "1.1"}} {
+		buf.Reset()
+		if err := Command(t.Context(), append(args, flags...), &buf, nil); err == nil || buf.Len() != 0 {
+			t.Fatal(flags)
+		}
+	}
+}

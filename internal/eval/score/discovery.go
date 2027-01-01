@@ -20,7 +20,8 @@ func identity(f bench.Finding) reportKey {
 	return reportKey{claim: f.Claim, anchor: f.Anchor, reproduce: f.Reproduce}
 }
 
-func discovery(evidence, findings []bench.Finding, grades Grades) (map[string]float64, error) {
+func discovery(evidence []bench.Finding, response bench.Response, grades Grades) (map[string]float64, error) {
+	findings := response.Findings
 	index, err := makeKey(evidence, grades)
 	if err != nil {
 		return nil, err
@@ -59,23 +60,54 @@ func discovery(evidence, findings []bench.Finding, grades Grades) (map[string]fl
 	}
 	total := index.count(issues, "")
 	for _, r := range unknown {
+		// Support retained through duplicate merging cannot resolve an unidentified report.
+		r.support = nil
 		total.observe(r)
 	}
 	total.rates(metrics, "")
 	metrics["novel"] = total.novel
 	metrics["false_positives"] = total.invalid
 	metrics["omissions"] = total.verified.misses() + total.closure.misses()
-	if grades.Clean {
+	if grades.Clean || grades.Restraint {
+		measureRestraint(
+			metrics,
+			reports,
+			grades,
+			response.Summary != "",
+			len(unknown) == 0 && total.novel == 0,
+			total.invalid == 0,
+		)
+	}
+	return metrics, nil
+}
+
+func measureRestraint(
+	metrics map[string]float64,
+	reports map[reportKey]report,
+	g Grades,
+	summary, resolved, clean bool,
+) {
+	imposed := demand(reports)
+	var extra *bool
+	if summary {
+		extra = g.SummaryDemand.value()
+		if extra != nil && *extra {
+			imposed = new(true)
+		} else if extra == nil && imposed != nil && !*imposed {
+			imposed = nil
+		}
+	}
+	record(metrics, "unsupported_demand", imposed)
+	if g.Clean {
 		var pass *bool
-		if len(unknown) == 0 && total.novel == 0 {
-			pass = new(total.invalid == 0)
+		switch {
+		case extra != nil && *extra:
+			pass = new(false)
+		case resolved && (!summary || extra != nil || !clean):
+			pass = &clean
 		}
 		record(metrics, "clean_pass", pass)
 	}
-	if grades.Clean || grades.Restraint {
-		record(metrics, "unsupported_demand", demand(reports))
-	}
-	return metrics, nil
 }
 
 func (k key) resolveReports(findings []bench.Finding, grades Grades) (map[reportKey]report, error) {

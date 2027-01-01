@@ -14,10 +14,24 @@ const (
 	midpoint     = grid / 2
 )
 
-type policy struct {
+// Budget limits empirical errors separately for yes and no decisions.
+type Budget struct {
 	MaxFalseAcceptRate, MaxFalseRejectRate float64
 	MinClustersPerDecision                 int
-	GridStep                               float64
+}
+
+type policy struct {
+	Budget
+	GridStep float64
+}
+
+// DefaultBudget is an exploratory starting point. Freeze a budget before grading.
+func DefaultBudget() Budget {
+	return Budget{
+		MaxFalseAcceptRate:     maxErrorRate,
+		MaxFalseRejectRate:     maxErrorRate,
+		MinClustersPerDecision: minClusters,
+	}
 }
 
 // Each cluster counts once per side, and any error makes it a wrong cluster.
@@ -41,12 +55,12 @@ func (e *evidence) add(seen map[string]bool, r Row, yes bool) {
 	e.Decisions++
 }
 
-func (e *evidence) overBudget() bool {
-	return float64(e.Wrong) > maxErrorRate*float64(e.Decisions) ||
-		float64(e.WrongClusters) > maxErrorRate*float64(e.Clusters)
+func (e *evidence) overBudget(limit float64) bool {
+	return float64(e.Wrong) > limit*float64(e.Decisions) ||
+		float64(e.WrongClusters) > limit*float64(e.Clusters)
 }
 
-func fit(rows []Row) (*score.Thresholds, []string) {
+func (b Budget) fit(rows []Row) (*score.Thresholds, []string) {
 	known := make([]Row, 0, len(rows))
 	for _, r := range rows {
 		if r.Label != nil && r.Probability != nil {
@@ -54,9 +68,9 @@ func fit(rows []Row) (*score.Thresholds, []string) {
 		}
 	}
 	slices.SortFunc(known, func(a, b Row) int { return cmp.Compare(*a.Probability, *b.Probability) })
-	low, noGap := cutoff(known, false)
+	low, noGap := b.cutoff(known, false, b.MaxFalseRejectRate)
 	slices.Reverse(known)
-	high, yesGap := cutoff(known, true)
+	high, yesGap := b.cutoff(known, true, b.MaxFalseAcceptRate)
 	var gaps []string
 	if noGap != "" {
 		gaps = append(gaps, "calibration no: "+noGap)
@@ -72,7 +86,7 @@ func fit(rows []Row) (*score.Thresholds, []string) {
 
 // Scan from the extreme towards 0.5. Only move a bound for strictly
 // greater coverage. An initially infeasible prefix can become feasible.
-func cutoff(rows []Row, yes bool) (float64, string) {
+func (b Budget) cutoff(rows []Row, yes bool, limit float64) (float64, string) {
 	seen := make(map[string]bool)
 	var e evidence
 	var best float64
@@ -95,14 +109,14 @@ func cutoff(rows []Row, yes bool) (float64, string) {
 			e.add(seen, rows[0], yes)
 			rows = rows[1:]
 		}
-		if e.Decisions > covered && e.Clusters >= minClusters && !e.overBudget() {
+		if e.Decisions > covered && e.Clusters >= b.MinClustersPerDecision && !e.overBudget(limit) {
 			best, covered = bound, e.Decisions
 		}
 	}
 	if covered > 0 {
 		return best, ""
 	}
-	if e.Clusters < minClusters {
+	if e.Clusters < b.MinClustersPerDecision {
 		return 0, "insufficient clusters"
 	}
 	return 0, "no cutoff within error budget"

@@ -76,7 +76,7 @@ and probability can influence it. The report publishes the empirical rules in `P
   0.01. At or below Reject means no. At or above Accept means yes. Abstain in between
   or on a missing probability. This grid keeps 0.5 undecided and satisfies the
   [scorer's positive lower bound](../internal/eval/score/match.go).
-- Require **at least 20 distinct clusters for each decision direction**. Allow at most
+- By default require **at least 20 distinct clusters for each decision direction**. Allow at most
   **5% wrong yes among yes decisions** and **5% wrong no among no decisions**. Also
   apply the 5% limit to distinct clusters on each side. A cluster counts as wrong for
   that side if any of its decisions on that side is wrong. This prevents correct repeats
@@ -85,6 +85,16 @@ and probability can influence it. The report publishes the empirical rules in `P
   can be optimized independently. Equal probabilities stay together. For equal coverage
   prefer the lower Reject and higher Accept. If either side has no feasible cutoff, return
   null `Thresholds` and abstain on both sides.
+
+The defaults are proposed starting values. Set `--min-clusters` to a positive integer and
+`--max-wrong-yes` and `--max-wrong-no` to fractions between 0 and 1. Each direction uses
+its limit for both individual decisions and clusters, during fitting and holdout. Rerun the
+same options on both files. Choose a stricter yes budget when acting on a false positive
+would be particularly costly. Set the budgets before inspecting results. For example,
+
+```sh
+vada eval calibrate --input /private/calibration.jsonl --min-clusters 40 --max-wrong-yes 0.025 --max-wrong-no 0.05
+```
 
 ## Read the JSON report
 
@@ -108,7 +118,7 @@ adjudicated decisions.
 
 `Validation` is `manual` when calibration could not fit both sides. Otherwise the frozen
 holdout result is `over_budget` if any observed error limit was exceeded, `insufficient`
-if either side lacks 20 clusters, or `within_budget` if both checks pass. `Diagnostics`
+if either side lacks the chosen minimum of independent clusters, or `within_budget` if both checks pass. `Diagnostics`
 lists failures including sparse evidence even when a budget was exceeded. A fitted threshold
 remains visible when validation fails. Keep unsupported decisions manual. These sample
 checks provide no confidence guarantee, especially after threshold selection.

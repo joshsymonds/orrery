@@ -195,3 +195,30 @@ func TestLabels(t *testing.T) {
 		t.Fatal(arms, clusters)
 	}
 }
+
+func TestFocusedPlans(t *testing.T) {
+	cfg, data, key := generate(t)
+	for _, axis := range append(slices.Clone(bench.Axes), "engineering") {
+		var focused plan
+		path := filepath.Join(filepath.Dir(cfg.Corpus[0]), "plan-"+axis+".json")
+		if err := json.Unmarshal(read(t, path), &focused, json.RejectUnknownMembers(true)); err != nil {
+			t.Fatal(err)
+		}
+		var ids []string
+		for _, arm := range key {
+			if arm.Axis == axis {
+				ids = append(ids, arm.CaseID)
+			}
+		}
+		pipeline := "specialist-" + axis
+		if axis == "engineering" {
+			pipeline = axis
+		}
+		plans, err := campaign.Plan(focused.Config, data.Cases)
+		if err != nil || len(plans) != len(ids) || !slices.Equal(focused.CaseIDs, ids) ||
+			focused.MaxSteps != len(ids) || focused.Parallel != 1 || len(focused.Variants) != 1 ||
+			focused.Variants[0].Pipeline != pipeline || !slices.Equal(focused.Corpus, cfg.Corpus) {
+			t.Fatalf("%s: invalid focused config %+v: %v", axis, focused, err)
+		}
+	}
+}

@@ -72,7 +72,7 @@ including disagreements. A malformed grade returns an error and no metrics.
 mapping from ID to exact requirement and expected check in the held-back key. Include every planned
 obligation once. The scorer cannot discover omitted obligations or detect aliases. For a nonempty map
 the only count keys are `obligation_yes`, `obligation_no`, `obligation_unknown` and `obligation_na`.
-Register all four as counts for report validation and summation. All other outputs are rates in [0,1].
+The report validates and sums all four as counts. All other outputs are rates in [0,1].
 
 - `specification` is yes / (yes + no).
 - `specification_coverage` is (yes + no) / (yes + no + unknown).

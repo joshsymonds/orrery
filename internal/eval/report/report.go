@@ -169,6 +169,12 @@ func compare(left, right bench.Trial) int {
 	)
 }
 
+// Validate checks a private trial export with the same rules as the table.
+func Validate(trials []bench.Trial) error {
+	_, err := group(trials, nil)
+	return err
+}
+
 func group(trials []bench.Trial, baseline *Profile) ([]section, error) {
 	if len(trials) == 0 {
 		return nil, fmt.Errorf("no trials")

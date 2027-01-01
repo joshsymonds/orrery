@@ -45,7 +45,7 @@ func (k key) adjudicate(j Judgment, thresholds *Thresholds) (report, error) {
 		mandatory: j.Mandatory.value(), unsupported: j.Unsupported.value(),
 	}
 	switch v.Outcome {
-	case outcomeMatch:
+	case outcomeMatch, outcomeUnresolved:
 		r.support = j.Supported
 	case outcomeNovel:
 		r.support = new(true)

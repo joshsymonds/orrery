@@ -86,7 +86,19 @@ func Write(ctx context.Context, dir string) error {
 	if saveErr := save(path, lines.Bytes()); saveErr != nil {
 		return saveErr
 	}
-	for name, value := range map[string]any{"key.json": key, "plan.json": cfg} {
+	return savePlans(dir, cfg, key, data.Cases)
+}
+
+func savePlans(dir string, cfg plan, key []label, cases []bench.Case) error {
+	files := map[string]any{"key.json": key, "plan.json": cfg}
+	for _, axis := range append(slices.Clone(bench.Axes), engineering) {
+		focused := cfg.focus(axis, key)
+		if _, err := campaign.Plan(focused.Config, cases); err != nil {
+			return fmt.Errorf("validate %s plan: %w", axis, err)
+		}
+		files["plan-"+axis+".json"] = focused
+	}
+	for name, value := range files {
 		var buf bytes.Buffer
 		if encodeErr := encode(&buf, value); encodeErr != nil {
 			return encodeErr
@@ -203,4 +215,22 @@ func labels(items []scenario, cases []bench.Case) ([]label, error) {
 		}
 	}
 	return key, nil
+}
+
+func (p plan) focus(axis string, key []label) plan {
+	v := p.Variants[0]
+	v.Pipeline = "specialist-" + axis
+	if axis == engineering {
+		v.Pipeline = engineering
+	}
+	p.Variants = []campaign.Variant{v}
+	p.Parallel = 1
+	p.CaseIDs = nil
+	for _, item := range key {
+		if item.Axis == axis {
+			p.CaseIDs = append(p.CaseIDs, item.CaseID)
+		}
+	}
+	p.MaxSteps = len(p.CaseIDs)
+	return p
 }

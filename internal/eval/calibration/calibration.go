@@ -30,6 +30,15 @@ type group struct {
 // Run validates all JSON Lines before fitting and writes a single JSON report.
 // Insufficient evidence produces a manual group and is not an input error.
 func Run(in io.Reader, out io.Writer) error {
+	return DefaultBudget().Run(in, out)
+}
+
+// Run reports the chosen limits and applies them to fitting and holdout alike.
+func (b Budget) Run(in io.Reader, out io.Writer) error {
+	if b.MinClustersPerDecision < 1 || !(b.MaxFalseAcceptRate >= 0 && b.MaxFalseAcceptRate <= 1) ||
+		!(b.MaxFalseRejectRate >= 0 && b.MaxFalseRejectRate <= 1) {
+		return errors.New("expected positive cluster minimum and error rates in [0,1]")
+	}
 	if in == nil || out == nil {
 		return errors.New("missing calibration input or output")
 	}
@@ -37,17 +46,17 @@ func Run(in io.Reader, out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	result := analyzeRows(rows)
-	b, err := json.Marshal(result, json.Deterministic(true))
+	result := b.analyzeRows(rows)
+	encoded, err := json.Marshal(result, json.Deterministic(true))
 	if err != nil {
 		return fmt.Errorf("encode calibration report: %w", err)
 	}
-	b = append(b, '\n')
-	n, err := out.Write(b)
+	encoded = append(encoded, '\n')
+	n, err := out.Write(encoded)
 	if err != nil {
 		return fmt.Errorf("write calibration report: %w", err)
 	}
-	if n != len(b) {
+	if n != len(encoded) {
 		return io.ErrShortWrite
 	}
 	return nil
@@ -78,19 +87,16 @@ func splitGroup(rows []Row) (partition, []Row) {
 	return p, nil
 }
 
-func analyzeRows(rows []Row) report {
+func (b Budget) analyzeRows(rows []Row) report {
 	slices.SortFunc(rows, func(a, b Row) int {
 		return cmp.Or(cmp.Compare(a.Criterion, b.Criterion), cmp.Compare(a.Version, b.Version),
 			cmp.Compare(a.Model, b.Model), cmp.Compare(a.ID, b.ID))
 	})
-	result := report{Policy: policy{
-		MaxFalseAcceptRate: maxErrorRate, MaxFalseRejectRate: maxErrorRate,
-		MinClustersPerDecision: minClusters, GridStep: 1.0 / grid,
-	}}
+	result := report{Policy: policy{Budget: b, GridStep: 1.0 / grid}}
 	var partitions []partition
 	for len(rows) > 0 {
 		p, rest := splitGroup(rows)
-		g := evaluate(rows[0], p)
+		g := b.evaluate(rows[0], p)
 		rows = rest
 		// All earlier models for this proposition are adjacent.
 		for i, a := range slices.Backward(result.Groups) {
@@ -105,8 +111,8 @@ func analyzeRows(rows []Row) report {
 	return result
 }
 
-func evaluate(first Row, p partition) group {
-	t, gaps := fit(p.calibration)
+func (b Budget) evaluate(first Row, p partition) group {
+	t, gaps := b.fit(p.calibration)
 	g := group{
 		Model: first.Model, Criterion: first.Criterion, Version: first.Version, Thresholds: t, Diagnostics: gaps,
 		Calibration: summarize(p.calibration, t), Holdout: summarize(p.holdout, t), DevelopmentRows: p.development,
@@ -116,19 +122,19 @@ func evaluate(first Row, p partition) group {
 		return g
 	}
 	g.Validation = "within_budget"
-	g.check("yes", g.Holdout.Yes)
-	g.check("no", g.Holdout.No)
+	g.check("yes", g.Holdout.Yes, b.MinClustersPerDecision, b.MaxFalseAcceptRate)
+	g.check("no", g.Holdout.No, b.MinClustersPerDecision, b.MaxFalseRejectRate)
 	return g
 }
 
-func (g *group) check(name string, s side) {
-	if s.Clusters < minClusters {
+func (g *group) check(name string, s side, minimum int, limit float64) {
+	if s.Clusters < minimum {
 		g.Diagnostics = append(g.Diagnostics, "holdout "+name+": insufficient clusters")
 		if g.Validation == "within_budget" {
 			g.Validation = "insufficient"
 		}
 	}
-	if s.overBudget() {
+	if s.overBudget(limit) {
 		g.Diagnostics = append(g.Diagnostics, "holdout "+name+": error budget exceeded")
 		g.Validation = "over_budget"
 	}

@@ -80,7 +80,41 @@ func ScorePairs(trials []bench.Trial, arms []*Counterfactual) error {
 		return errors.New("expected one counterfactual slot per trial")
 	}
 	pairs := make(map[pairKey]*pair)
-	type assignment struct{ split, cluster, family, arm string }
+	cases, err := pairAssignments(trials, arms)
+	if err != nil {
+		return err
+	}
+	// Copy only frozen case metadata into ungraded and failed repeats.
+	// A verdict on another answer never supplies evidence about this one.
+	for i, a := range arms {
+		t := &trials[i]
+		if a == nil {
+			meta, ok := cases[t.CaseID]
+			if !ok {
+				continue
+			}
+			if !validTrial(t) || meta.split != t.Split || meta.cluster != t.Cluster {
+				return errors.New("inconsistent ungraded counterfactual case")
+			}
+			a = &Counterfactual{Family: meta.family, Arm: meta.arm}
+		}
+		k := pairKey{t.Split, t.Cluster, a.Family, t.Model, t.Effort, t.Harness, t.Route, t.Pipeline, t.Repeat}
+		if pairs[k] == nil {
+			pairs[k] = &pair{}
+		}
+		if addErr := pairs[k].add(t, a); addErr != nil {
+			return addErr
+		}
+	}
+	for _, p := range pairs {
+		p.score()
+	}
+	return nil
+}
+
+type assignment struct{ split, cluster, family, arm string }
+
+func pairAssignments(trials []bench.Trial, arms []*Counterfactual) (map[string]assignment, error) {
 	byArm := make(map[assignment]string)
 	cases := make(map[string]assignment)
 	for i, a := range arms {
@@ -88,31 +122,21 @@ func ScorePairs(trials []bench.Trial, arms []*Counterfactual) error {
 			continue
 		}
 		if err := a.validate(); err != nil {
-			return err
+			return nil, err
 		}
 		t := &trials[i]
 		if !validTrial(t) {
-			return errors.New("counterfactual requires a Discovery trial identity")
+			return nil, errors.New("counterfactual requires a Discovery trial identity")
 		}
 		id := assignment{t.Split, t.Cluster, a.Family, a.Arm}
 		if prev, ok := cases[t.CaseID]; ok && prev != id {
-			return errors.New("inconsistent counterfactual assignment for case")
+			return nil, errors.New("inconsistent counterfactual assignment for case")
 		}
 		if prev := byArm[id]; prev != "" && prev != t.CaseID {
-			return errors.New("inconsistent case for counterfactual arm")
+			return nil, errors.New("inconsistent case for counterfactual arm")
 		}
 		byArm[id] = t.CaseID
 		cases[t.CaseID] = id
-		k := pairKey{t.Split, t.Cluster, a.Family, t.Model, t.Effort, t.Harness, t.Route, t.Pipeline, t.Repeat}
-		if pairs[k] == nil {
-			pairs[k] = &pair{}
-		}
-		if err := pairs[k].add(t, a); err != nil {
-			return err
-		}
 	}
-	for _, p := range pairs {
-		p.score()
-	}
-	return nil
+	return cases, nil
 }

@@ -16,6 +16,7 @@ type Grades struct {
 	Clean          bool
 	Restraint      bool // Also evaluate unsupported demands on this non-clean case.
 	Counterfactual *Counterfactual
+	SummaryDemand  *Observation // Any unsupported mandatory requirement in the worker summaries.
 	Thresholds     *Thresholds
 	Findings       map[string]Judgment // keyed by blinded response finding ID
 
@@ -58,17 +59,12 @@ type Verdict struct {
 func Score(item bench.Case, response bench.Response, grades Grades) (map[string]float64, error) {
 	switch item.Input.Kind {
 	case "discovery":
-		if grades.Behavior != nil || grades.Preservation != nil ||
-			grades.Maintainability != nil || grades.Scope != nil || grades.Tests != nil {
-			return nil, errors.New("engineering grades on discovery case")
-		}
-		if err := grades.Counterfactual.validate(); err != nil {
-			return nil, err
-		}
-		return discovery(item.Gold.Evidence, response.Findings, grades)
+		return reviewScore(item, response, grades)
 	case "engineering":
-		if grades.Clean || grades.Restraint || grades.Counterfactual != nil || grades.Thresholds != nil ||
-			len(grades.Aliases) != 0 || len(grades.Findings) != 0 {
+		if grades.Clean || grades.Restraint || grades.Counterfactual != nil || grades.SummaryDemand != nil ||
+			grades.Thresholds != nil ||
+			len(grades.Aliases) != 0 ||
+			len(grades.Findings) != 0 {
 			return nil, errors.New("discovery grades on engineering case")
 		}
 		return engineering(grades)
@@ -105,4 +101,21 @@ func engineering(grades Grades) (map[string]float64, error) {
 		}
 	}
 	return metrics, nil
+}
+
+func reviewScore(item bench.Case, response bench.Response, grades Grades) (map[string]float64, error) {
+	if grades.Behavior != nil || grades.Preservation != nil ||
+		grades.Maintainability != nil || grades.Scope != nil || grades.Tests != nil {
+		return nil, errors.New("engineering grades on discovery case")
+	}
+	if err := grades.Counterfactual.validate(); err != nil {
+		return nil, err
+	}
+	if err := grades.SummaryDemand.validate(); err != nil {
+		return nil, err
+	}
+	if grades.SummaryDemand != nil && (response.Summary == "" || !grades.Clean && !grades.Restraint) {
+		return nil, errors.New("summary demand requires a recorded summary and a restraint opportunity")
+	}
+	return discovery(item.Gold.Evidence, response, grades)
 }

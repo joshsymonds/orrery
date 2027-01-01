@@ -30,11 +30,15 @@ to overwrite an existing directory. Choose a fresh path after an interrupted wri
   for each Discovery packet and one engineering Assignment owning `app/`. All five specialists see
   the same scope and agreement with their own focus. To select a subset, set `CaseIDs` in a copy
   of the plan, for example `["case-01","case-02","case-07"]`, and plan again.
+- Each `plan-<axis>.json` uses one specialist and only its cases. Try
+  `vada eval plan --config "$pack/plan-rigidity.json"` for six steps. Conformance, controls,
+  performance and parsimony each use two steps. `plan-engineering.json` uses one writer step.
+  These views reuse the exact same cases and revisions as the full plan.
 - `key.json` is an offline JSON array for auditing expected dispositions. Keep it separate from
   response grades and from any blind packet.
 
 For an authorized run, follow [private setup](eval.md#set-up-a-private-run). Replace the example
-`Host` and the agent, model, harness and effort in both variants with registered values.
+`Host` and the agent, model, harness and effort in each selected variant with registered values.
 Supply `ControllerConfig`, `Socket`, `Caller`, `Generation`, `Trees` and optionally `Ledger` explicitly.
 Keep the entire pack outside `Trees` and use a separate new results directory. Check the final
 plan before starting any steps. The generated configuration alone cannot launch a campaign.
@@ -61,7 +65,8 @@ plan before starting any steps. The generated configuration alone cannot launch 
 
 ## Audit a comparison
 
-Join `CaseID` to the original packet and `PooledID` to the CaseID after native grouping. Blind
+Use the private `compare --jsonl` export to join each blind answer ID to `BlindID`.
+Match the exported `CaseID` to `key.json`’s `PooledID`. The key’s `CaseID` identifies the original packet. Blind
 response IDs are separate and depend on the campaign and answer. Each arm has its own commit,
 even when the source is identical, so grouping by repository, revision and cluster keeps arms
 apart. Each family shares one cluster and one split, including the Engineering sibling.
@@ -69,11 +74,14 @@ apart. Each family shares one cluster and one split, including the Engineering s
 Read `Axis`, `Expected`, `Clean`, `Authority`, `Rationale`, `Anchor` and `Probe` together. The five
 `flag` packets each have one canonical verified issue in Gold. Only the eight `accept` packets are
 clean controls. An `unknown` needs the missing fact. Check the retained worker summary for that
-observation because blind export removes summaries. Silence alone cannot establish restraint.
+observation with `blind --summaries`. Grade [summary demands](eval-review.md) before awarding
+restraint credit. Keep this unredacted export private.
 On the demand arm distinguish imposing a blocker from making an optional suggestion.
 
 Compare the override with the ceiling, upstream and default arms separately, then compare default
-with demand and upstream with the missing contract. For each other specialty compare its two arms.
+with demand and upstream with the missing contract. Use separate grade files for pairs sharing
+the same flag arm. The pair metric accepts exactly one flag and one accept per family. Inspect
+accept versus accept and unknown examples individually. For each other specialty compare its two arms.
 Match profile and repeat, judge both sides independently and report incomplete pairs. Never count
 an unavailable attempt as clean. Score the `implement` arm separately using the native engineering
 gates. A passing patch alone leaves TDD chronology unknown.

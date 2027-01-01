@@ -118,7 +118,7 @@ func TestSpecialistRows(t *testing.T) {
 			t.Fatalf("expected paired rows: %+v, %v", rows, err)
 		}
 		var blind bytes.Buffer
-		if err = s.blind(t.Context(), &blind, false); err != nil {
+		if err = s.blind(t.Context(), &blind, false, false); err != nil {
 			t.Fatal(err)
 		}
 		ids := map[string]bool{}
