@@ -361,3 +361,51 @@ func TestScopeProjectionMissingCommitment(t *testing.T) {
 		t.Fatal("accepted an incomplete ledger")
 	}
 }
+
+func TestScopeProjectionManyExamplesOnOneBlueprint(t *testing.T) {
+	s, i := draftProjection()
+	i.ReviewTask.Expectations = "unattended delivery"
+	const subject = "added"
+	examples := strings.Repeat("Acceptance: deliver to 東京 without an extra click.\n", 550)
+	s.Draft.Blueprints[0].Expected = examples
+	req := &v1.InspectRequest{Part: "comparison"}
+	var seen strings.Builder
+	for {
+		out := new(v1.InspectResponse)
+		if err := s.scopeComparison(i, req, out); err != nil {
+			t.Fatal(err)
+		}
+		if len(out.Diff) > 16<<10 {
+			t.Fatalf("one Blueprint defeated paging with a %d-byte page", len(out.Diff))
+		}
+		var rows []scopeCommitment
+		if err := json.Unmarshal([]byte(out.Diff), &rows); err != nil {
+			t.Fatal(err)
+		}
+		for _, r := range rows {
+			if r.Subject == subject && r.Side == "after" {
+				seen.WriteString(r.Expected)
+			}
+		}
+		if out.Cursor == 0 {
+			break
+		}
+		if out.Cursor <= req.Cursor {
+			t.Fatal("cursor stalled")
+		}
+		req.Cursor = out.Cursor
+	}
+	if seen.String() != examples {
+		t.Fatal("lost or reordered acceptance examples")
+	}
+}
+
+func TestScopeRequestTracksPublication(t *testing.T) {
+	s, i := candidateProjection(1)
+	a := proto.CloneOf(s.agreement())
+	a.Audience = "different audience"
+	s.Agreements[0] = a
+	if s.scopeRequest(i.ReviewTask) != nil {
+		t.Fatal("imported owner excerpts from an unrelated proposal")
+	}
+}

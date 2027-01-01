@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"google.golang.org/protobuf/proto"
 
@@ -33,7 +34,22 @@ func designCommitments(a *v1.AgreeRequest, side string) []scopeCommitment {
 		Publication: a.Publication.String(), Audience: a.Audience, Destinations: a.Destinations,
 	}
 	for _, b := range a.Blueprints {
-		rows = append(rows, scopeCommitment{Subject: b.Id, Side: side, Expected: b.Expected})
+		// Many adoptions can extend the same Blueprint. Keep examples
+		// together where possible and preserve every byte across pages.
+		text := b.Expected
+		for len(text) > maxClaimBytes {
+			end := maxClaimBytes
+			if nl := strings.LastIndexByte(text[:end], '\n'); nl >= 0 {
+				end = nl + 1
+			} else {
+				for !utf8.RuneStart(text[end]) {
+					end--
+				}
+			}
+			rows = append(rows, scopeCommitment{Subject: b.Id, Side: side, Expected: text[:end]})
+			text = text[end:]
+		}
+		rows = append(rows, scopeCommitment{Subject: b.Id, Side: side, Expected: text})
 	}
 	return rows
 }
@@ -117,7 +133,7 @@ func (s *state) scopeComparison(i *v1.Invocation, req *v1.InspectRequest, out *v
 	if req.Id != "" || req.Cursor < 0 || req.Cursor != 0 && req.Cursor >= int64(len(rows)) {
 		return invalid("inspect comparison without id and use only the returned cursor")
 	}
-	// Page at whole commitments. A single large Blueprint travels alone.
+	// Keep each row intact, including across a page boundary within a Blueprint.
 	const pageBytes = 16 << 10
 	var page strings.Builder
 	page.WriteByte('[')
