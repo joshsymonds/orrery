@@ -55,6 +55,9 @@ func View(d *v1.Design, actor *v1.Invocation, part, id string) (*v1.Design, erro
 		}
 	}
 	out = proto.CloneOf(out)
+	if len(out.Invocations) > 0 {
+		joinScopeReports(d, out.Invocations)
+	}
 	if part == partIndex {
 		const recentObservations = 16
 		out.ObservationCount = int64(len(out.Observations))
@@ -181,6 +184,7 @@ func compact(d *v1.Design, role string) {
 	}
 	for _, review := range d.Deliberations {
 		review.Request, review.Assignments, review.Findings = nil, nil, nil
+		shorten(&review.ScopeResolution)
 		if summary := review.Synthesis; summary != nil {
 			summary.Resolutions = nil
 			shorten(&summary.Summary, &summary.Extras)
@@ -191,6 +195,7 @@ func compact(d *v1.Design, role string) {
 	for _, i := range d.Invocations {
 		i.Profile, i.Paths = "", nil
 		if t := i.ReviewTask; t != nil {
+			t.ScopeReport, t.Expectations = nil, ""
 			t.Verdicts = nil
 			t.Routes = nil
 		}
@@ -299,6 +304,45 @@ func shorten(texts ...*string) {
 	for _, text := range texts {
 		if utf8.RuneCountInString(*text) > headline {
 			*text = string([]rune(*text)[:headline-1]) + "…"
+		}
+	}
+}
+
+// joinScopeReports consults the full record even when a named work read selects
+// just one Reviewer. A retry may reuse an already sealed sibling.
+func joinScopeReports(d *v1.Design, calls []*v1.Invocation) {
+	const scopeStage = "scope"
+	isScope := func(i *v1.Invocation) bool { return i.GetReviewTask().GetStage() == scopeStage }
+	if !slices.ContainsFunc(calls, isScope) {
+		return
+	}
+	sealed := map[string]bool{}
+	for _, i := range d.Invocations {
+		if isScope(i) {
+			sealed[i.Id] = i.State == "ended" && i.ReviewTask.Sealed != 0
+		}
+	}
+	joined := map[string]bool{}
+	check := func(ids []string) {
+		var pair []string
+		for _, id := range ids {
+			if sealed[id] {
+				pair = append(pair, id)
+			}
+		}
+		if len(pair) == 2 {
+			joined[pair[0]], joined[pair[1]] = true, true
+		}
+	}
+	for _, draft := range d.Deliberations {
+		check(draft.ScopeReviewers)
+	}
+	for _, review := range d.Reviews {
+		check(review.Assignments)
+	}
+	for _, i := range calls {
+		if isScope(i) && !joined[i.Id] {
+			i.Summary, i.ReviewTask.Expectations, i.ReviewTask.ScopeReport = "", "", nil
 		}
 	}
 }
