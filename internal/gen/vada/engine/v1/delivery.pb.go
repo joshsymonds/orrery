@@ -2808,6 +2808,8 @@ type ActRequest struct {
 	//	*ActRequest_Audience
 	//	*ActRequest_Transition
 	//	*ActRequest_Confirm
+	//	*ActRequest_Expectations
+	//	*ActRequest_ScopeReport
 	Action        isActRequest_Action `protobuf_oneof:"action"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -3204,6 +3206,24 @@ func (x *ActRequest) GetConfirm() *Confirmation {
 	return nil
 }
 
+func (x *ActRequest) GetExpectations() string {
+	if x != nil {
+		if x, ok := x.Action.(*ActRequest_Expectations); ok {
+			return x.Expectations
+		}
+	}
+	return ""
+}
+
+func (x *ActRequest) GetScopeReport() *ScopeReport {
+	if x != nil {
+		if x, ok := x.Action.(*ActRequest_ScopeReport); ok {
+			return x.ScopeReport
+		}
+	}
+	return nil
+}
+
 type isActRequest_Action interface {
 	isActRequest_Action()
 }
@@ -3357,6 +3377,14 @@ type ActRequest_Confirm struct {
 	Confirm *Confirmation `protobuf:"bytes,241,opt,name=confirm,proto3,oneof"`
 }
 
+type ActRequest_Expectations struct {
+	Expectations string `protobuf:"bytes,242,opt,name=expectations,proto3,oneof"`
+}
+
+type ActRequest_ScopeReport struct {
+	ScopeReport *ScopeReport `protobuf:"bytes,243,opt,name=scope_report,json=scopeReport,proto3,oneof"`
+}
+
 func (*ActRequest_Commission) isActRequest_Action() {}
 
 func (*ActRequest_Delegate) isActRequest_Action() {}
@@ -3430,6 +3458,10 @@ func (*ActRequest_Audience) isActRequest_Action() {}
 func (*ActRequest_Transition) isActRequest_Action() {}
 
 func (*ActRequest_Confirm) isActRequest_Action() {}
+
+func (*ActRequest_Expectations) isActRequest_Action() {}
+
+func (*ActRequest_ScopeReport) isActRequest_Action() {}
 
 // One guarded operation that a Shipper plans for its Release. It names approved
 // commands by their ID and gives no authority.
@@ -8135,6 +8167,8 @@ type DesignSubmission struct {
 	Destinations       []string             `protobuf:"bytes,102,rep,name=destinations,proto3" json:"destinations,omitempty"`
 	Review             *DesignReviewRequest `protobuf:"bytes,13,opt,name=review,proto3" json:"review,omitempty"`
 	Synthesis          *DesignSynthesis     `protobuf:"bytes,14,opt,name=synthesis,proto3" json:"synthesis,omitempty"`
+	ScopeResolution    string               `protobuf:"bytes,15,opt,name=scope_resolution,json=scopeResolution,proto3" json:"scope_resolution,omitempty"`
+	RetryScope         bool                 `protobuf:"varint,16,opt,name=retry_scope,json=retryScope,proto3" json:"retry_scope,omitempty"`
 	OperationId        string               `protobuf:"bytes,1,opt,name=operation_id,json=operationId,proto3" json:"operation_id,omitempty"`
 	DesignId           string               `protobuf:"bytes,2,opt,name=design_id,json=designId,proto3" json:"design_id,omitempty"`
 	Decision           DesignDecision       `protobuf:"varint,3,opt,name=decision,proto3,enum=vada.engine.v1.DesignDecision" json:"decision,omitempty"`
@@ -8202,6 +8236,20 @@ func (x *DesignSubmission) GetSynthesis() *DesignSynthesis {
 		return x.Synthesis
 	}
 	return nil
+}
+
+func (x *DesignSubmission) GetScopeResolution() string {
+	if x != nil {
+		return x.ScopeResolution
+	}
+	return ""
+}
+
+func (x *DesignSubmission) GetRetryScope() bool {
+	if x != nil {
+		return x.RetryScope
+	}
+	return false
 }
 
 func (x *DesignSubmission) GetOperationId() string {
@@ -10115,11 +10163,117 @@ func (x *Claim) GetExperiment() string {
 	return ""
 }
 
+type ScopeConcern struct {
+	state          protoimpl.MessageState `protogen:"open.v1"`
+	Subjects       []string               `protobuf:"bytes,1,rep,name=subjects,proto3" json:"subjects,omitempty"`
+	Basis          string                 `protobuf:"bytes,2,opt,name=basis,proto3" json:"basis,omitempty"`
+	Counterexample string                 `protobuf:"bytes,3,opt,name=counterexample,proto3" json:"counterexample,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
+}
+
+func (x *ScopeConcern) Reset() {
+	*x = ScopeConcern{}
+	mi := &file_vada_engine_v1_delivery_proto_msgTypes[87]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ScopeConcern) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ScopeConcern) ProtoMessage() {}
+
+func (x *ScopeConcern) ProtoReflect() protoreflect.Message {
+	mi := &file_vada_engine_v1_delivery_proto_msgTypes[87]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ScopeConcern.ProtoReflect.Descriptor instead.
+func (*ScopeConcern) Descriptor() ([]byte, []int) {
+	return file_vada_engine_v1_delivery_proto_rawDescGZIP(), []int{87}
+}
+
+func (x *ScopeConcern) GetSubjects() []string {
+	if x != nil {
+		return x.Subjects
+	}
+	return nil
+}
+
+func (x *ScopeConcern) GetBasis() string {
+	if x != nil {
+		return x.Basis
+	}
+	return ""
+}
+
+func (x *ScopeConcern) GetCounterexample() string {
+	if x != nil {
+		return x.Counterexample
+	}
+	return ""
+}
+
+type ScopeReport struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Concerns      []*ScopeConcern        `protobuf:"bytes,1,rep,name=concerns,proto3" json:"concerns,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ScopeReport) Reset() {
+	*x = ScopeReport{}
+	mi := &file_vada_engine_v1_delivery_proto_msgTypes[88]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ScopeReport) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ScopeReport) ProtoMessage() {}
+
+func (x *ScopeReport) ProtoReflect() protoreflect.Message {
+	mi := &file_vada_engine_v1_delivery_proto_msgTypes[88]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ScopeReport.ProtoReflect.Descriptor instead.
+func (*ScopeReport) Descriptor() ([]byte, []int) {
+	return file_vada_engine_v1_delivery_proto_rawDescGZIP(), []int{88}
+}
+
+func (x *ScopeReport) GetConcerns() []*ScopeConcern {
+	if x != nil {
+		return x.Concerns
+	}
+	return nil
+}
+
 type Verdict struct {
-	state    protoimpl.MessageState `protogen:"open.v1"`
-	Finding  string                 `protobuf:"bytes,1,opt,name=finding,proto3" json:"finding,omitempty"`
-	Result   string                 `protobuf:"bytes,2,opt,name=result,proto3" json:"result,omitempty"`
-	Evidence string                 `protobuf:"bytes,3,opt,name=evidence,proto3" json:"evidence,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Observable obligation for a canonical Materiality or Assessment correction.
+	Expected string `protobuf:"bytes,8,opt,name=expected,proto3" json:"expected,omitempty"`
+	Finding  string `protobuf:"bytes,1,opt,name=finding,proto3" json:"finding,omitempty"`
+	Result   string `protobuf:"bytes,2,opt,name=result,proto3" json:"result,omitempty"`
+	Evidence string `protobuf:"bytes,3,opt,name=evidence,proto3" json:"evidence,omitempty"`
 	// Canonical Finding with the same material counterexample.
 	SameAs        string        `protobuf:"bytes,4,opt,name=same_as,json=sameAs,proto3" json:"same_as,omitempty"`
 	Rating        *ReviewRating `protobuf:"bytes,5,opt,name=rating,proto3" json:"rating,omitempty"`
@@ -10131,7 +10285,7 @@ type Verdict struct {
 
 func (x *Verdict) Reset() {
 	*x = Verdict{}
-	mi := &file_vada_engine_v1_delivery_proto_msgTypes[87]
+	mi := &file_vada_engine_v1_delivery_proto_msgTypes[89]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10143,7 +10297,7 @@ func (x *Verdict) String() string {
 func (*Verdict) ProtoMessage() {}
 
 func (x *Verdict) ProtoReflect() protoreflect.Message {
-	mi := &file_vada_engine_v1_delivery_proto_msgTypes[87]
+	mi := &file_vada_engine_v1_delivery_proto_msgTypes[89]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10156,7 +10310,14 @@ func (x *Verdict) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Verdict.ProtoReflect.Descriptor instead.
 func (*Verdict) Descriptor() ([]byte, []int) {
-	return file_vada_engine_v1_delivery_proto_rawDescGZIP(), []int{87}
+	return file_vada_engine_v1_delivery_proto_rawDescGZIP(), []int{89}
+}
+
+func (x *Verdict) GetExpected() string {
+	if x != nil {
+		return x.Expected
+	}
+	return ""
 }
 
 func (x *Verdict) GetFinding() string {
@@ -10226,16 +10387,19 @@ type ReviewTask struct {
 	RequestTarget   uint32        `protobuf:"varint,12,opt,name=request_target,json=requestTarget,proto3" json:"request_target,omitempty"`
 	Routes          []*Correction `protobuf:"bytes,13,rep,name=routes,proto3" json:"routes,omitempty"`
 	// One primary range index per group for a focused investigation.
-	Focus         []uint32        `protobuf:"varint,14,rep,packed,name=focus,proto3" json:"focus,omitempty"`
-	Reopen        *DiscoveryGrant `protobuf:"bytes,15,opt,name=reopen,proto3" json:"reopen,omitempty"`
-	Scored        bool            `protobuf:"varint,16,opt,name=scored,proto3" json:"scored,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Focus           []uint32        `protobuf:"varint,14,rep,packed,name=focus,proto3" json:"focus,omitempty"`
+	Reopen          *DiscoveryGrant `protobuf:"bytes,15,opt,name=reopen,proto3" json:"reopen,omitempty"`
+	Scored          bool            `protobuf:"varint,16,opt,name=scored,proto3" json:"scored,omitempty"`
+	RequireExpected bool            `protobuf:"varint,18,opt,name=require_expected,json=requireExpected,proto3" json:"require_expected,omitempty"`
+	Expectations    string          `protobuf:"bytes,19,opt,name=expectations,proto3" json:"expectations,omitempty"`
+	ScopeReport     *ScopeReport    `protobuf:"bytes,20,opt,name=scope_report,json=scopeReport,proto3" json:"scope_report,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *ReviewTask) Reset() {
 	*x = ReviewTask{}
-	mi := &file_vada_engine_v1_delivery_proto_msgTypes[88]
+	mi := &file_vada_engine_v1_delivery_proto_msgTypes[90]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10247,7 +10411,7 @@ func (x *ReviewTask) String() string {
 func (*ReviewTask) ProtoMessage() {}
 
 func (x *ReviewTask) ProtoReflect() protoreflect.Message {
-	mi := &file_vada_engine_v1_delivery_proto_msgTypes[88]
+	mi := &file_vada_engine_v1_delivery_proto_msgTypes[90]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10260,7 +10424,7 @@ func (x *ReviewTask) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReviewTask.ProtoReflect.Descriptor instead.
 func (*ReviewTask) Descriptor() ([]byte, []int) {
-	return file_vada_engine_v1_delivery_proto_rawDescGZIP(), []int{88}
+	return file_vada_engine_v1_delivery_proto_rawDescGZIP(), []int{90}
 }
 
 func (x *ReviewTask) GetDraft() string {
@@ -10382,6 +10546,27 @@ func (x *ReviewTask) GetScored() bool {
 	return false
 }
 
+func (x *ReviewTask) GetRequireExpected() bool {
+	if x != nil {
+		return x.RequireExpected
+	}
+	return false
+}
+
+func (x *ReviewTask) GetExpectations() string {
+	if x != nil {
+		return x.Expectations
+	}
+	return ""
+}
+
+func (x *ReviewTask) GetScopeReport() *ScopeReport {
+	if x != nil {
+		return x.ScopeReport
+	}
+	return nil
+}
+
 type ReviewPlan struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Groups        []*ReviewGroup         `protobuf:"bytes,1,rep,name=groups,proto3" json:"groups,omitempty"`
@@ -10394,7 +10579,7 @@ type ReviewPlan struct {
 
 func (x *ReviewPlan) Reset() {
 	*x = ReviewPlan{}
-	mi := &file_vada_engine_v1_delivery_proto_msgTypes[89]
+	mi := &file_vada_engine_v1_delivery_proto_msgTypes[91]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10406,7 +10591,7 @@ func (x *ReviewPlan) String() string {
 func (*ReviewPlan) ProtoMessage() {}
 
 func (x *ReviewPlan) ProtoReflect() protoreflect.Message {
-	mi := &file_vada_engine_v1_delivery_proto_msgTypes[89]
+	mi := &file_vada_engine_v1_delivery_proto_msgTypes[91]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10419,7 +10604,7 @@ func (x *ReviewPlan) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReviewPlan.ProtoReflect.Descriptor instead.
 func (*ReviewPlan) Descriptor() ([]byte, []int) {
-	return file_vada_engine_v1_delivery_proto_rawDescGZIP(), []int{89}
+	return file_vada_engine_v1_delivery_proto_rawDescGZIP(), []int{91}
 }
 
 func (x *ReviewPlan) GetGroups() []*ReviewGroup {
@@ -10462,7 +10647,7 @@ type ReviewGroup struct {
 
 func (x *ReviewGroup) Reset() {
 	*x = ReviewGroup{}
-	mi := &file_vada_engine_v1_delivery_proto_msgTypes[90]
+	mi := &file_vada_engine_v1_delivery_proto_msgTypes[92]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10474,7 +10659,7 @@ func (x *ReviewGroup) String() string {
 func (*ReviewGroup) ProtoMessage() {}
 
 func (x *ReviewGroup) ProtoReflect() protoreflect.Message {
-	mi := &file_vada_engine_v1_delivery_proto_msgTypes[90]
+	mi := &file_vada_engine_v1_delivery_proto_msgTypes[92]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10487,7 +10672,7 @@ func (x *ReviewGroup) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReviewGroup.ProtoReflect.Descriptor instead.
 func (*ReviewGroup) Descriptor() ([]byte, []int) {
-	return file_vada_engine_v1_delivery_proto_rawDescGZIP(), []int{90}
+	return file_vada_engine_v1_delivery_proto_rawDescGZIP(), []int{92}
 }
 
 func (x *ReviewGroup) GetPrimary() []*SourceRange {
@@ -10531,7 +10716,7 @@ type SourceRange struct {
 
 func (x *SourceRange) Reset() {
 	*x = SourceRange{}
-	mi := &file_vada_engine_v1_delivery_proto_msgTypes[91]
+	mi := &file_vada_engine_v1_delivery_proto_msgTypes[93]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10543,7 +10728,7 @@ func (x *SourceRange) String() string {
 func (*SourceRange) ProtoMessage() {}
 
 func (x *SourceRange) ProtoReflect() protoreflect.Message {
-	mi := &file_vada_engine_v1_delivery_proto_msgTypes[91]
+	mi := &file_vada_engine_v1_delivery_proto_msgTypes[93]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10556,7 +10741,7 @@ func (x *SourceRange) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SourceRange.ProtoReflect.Descriptor instead.
 func (*SourceRange) Descriptor() ([]byte, []int) {
-	return file_vada_engine_v1_delivery_proto_rawDescGZIP(), []int{91}
+	return file_vada_engine_v1_delivery_proto_rawDescGZIP(), []int{93}
 }
 
 func (x *SourceRange) GetPath() string {
@@ -10605,7 +10790,7 @@ type ReviewPair struct {
 
 func (x *ReviewPair) Reset() {
 	*x = ReviewPair{}
-	mi := &file_vada_engine_v1_delivery_proto_msgTypes[92]
+	mi := &file_vada_engine_v1_delivery_proto_msgTypes[94]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10617,7 +10802,7 @@ func (x *ReviewPair) String() string {
 func (*ReviewPair) ProtoMessage() {}
 
 func (x *ReviewPair) ProtoReflect() protoreflect.Message {
-	mi := &file_vada_engine_v1_delivery_proto_msgTypes[92]
+	mi := &file_vada_engine_v1_delivery_proto_msgTypes[94]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10630,7 +10815,7 @@ func (x *ReviewPair) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReviewPair.ProtoReflect.Descriptor instead.
 func (*ReviewPair) Descriptor() ([]byte, []int) {
-	return file_vada_engine_v1_delivery_proto_rawDescGZIP(), []int{92}
+	return file_vada_engine_v1_delivery_proto_rawDescGZIP(), []int{94}
 }
 
 func (x *ReviewPair) GetLeft() uint32 {
@@ -10696,7 +10881,7 @@ type ShippingInstruction struct {
 
 func (x *ShippingInstruction) Reset() {
 	*x = ShippingInstruction{}
-	mi := &file_vada_engine_v1_delivery_proto_msgTypes[93]
+	mi := &file_vada_engine_v1_delivery_proto_msgTypes[95]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10708,7 +10893,7 @@ func (x *ShippingInstruction) String() string {
 func (*ShippingInstruction) ProtoMessage() {}
 
 func (x *ShippingInstruction) ProtoReflect() protoreflect.Message {
-	mi := &file_vada_engine_v1_delivery_proto_msgTypes[93]
+	mi := &file_vada_engine_v1_delivery_proto_msgTypes[95]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10721,7 +10906,7 @@ func (x *ShippingInstruction) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ShippingInstruction.ProtoReflect.Descriptor instead.
 func (*ShippingInstruction) Descriptor() ([]byte, []int) {
-	return file_vada_engine_v1_delivery_proto_rawDescGZIP(), []int{93}
+	return file_vada_engine_v1_delivery_proto_rawDescGZIP(), []int{95}
 }
 
 func (x *ShippingInstruction) GetMandate() bool {
@@ -10883,7 +11068,7 @@ type EffectGrant struct {
 
 func (x *EffectGrant) Reset() {
 	*x = EffectGrant{}
-	mi := &file_vada_engine_v1_delivery_proto_msgTypes[94]
+	mi := &file_vada_engine_v1_delivery_proto_msgTypes[96]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10895,7 +11080,7 @@ func (x *EffectGrant) String() string {
 func (*EffectGrant) ProtoMessage() {}
 
 func (x *EffectGrant) ProtoReflect() protoreflect.Message {
-	mi := &file_vada_engine_v1_delivery_proto_msgTypes[94]
+	mi := &file_vada_engine_v1_delivery_proto_msgTypes[96]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10908,7 +11093,7 @@ func (x *EffectGrant) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EffectGrant.ProtoReflect.Descriptor instead.
 func (*EffectGrant) Descriptor() ([]byte, []int) {
-	return file_vada_engine_v1_delivery_proto_rawDescGZIP(), []int{94}
+	return file_vada_engine_v1_delivery_proto_rawDescGZIP(), []int{96}
 }
 
 func (x *EffectGrant) GetKind() string {
@@ -10955,7 +11140,7 @@ type CommandBinding struct {
 
 func (x *CommandBinding) Reset() {
 	*x = CommandBinding{}
-	mi := &file_vada_engine_v1_delivery_proto_msgTypes[95]
+	mi := &file_vada_engine_v1_delivery_proto_msgTypes[97]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10967,7 +11152,7 @@ func (x *CommandBinding) String() string {
 func (*CommandBinding) ProtoMessage() {}
 
 func (x *CommandBinding) ProtoReflect() protoreflect.Message {
-	mi := &file_vada_engine_v1_delivery_proto_msgTypes[95]
+	mi := &file_vada_engine_v1_delivery_proto_msgTypes[97]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10980,7 +11165,7 @@ func (x *CommandBinding) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CommandBinding.ProtoReflect.Descriptor instead.
 func (*CommandBinding) Descriptor() ([]byte, []int) {
-	return file_vada_engine_v1_delivery_proto_rawDescGZIP(), []int{95}
+	return file_vada_engine_v1_delivery_proto_rawDescGZIP(), []int{97}
 }
 
 func (x *CommandBinding) GetId() string {
@@ -11051,7 +11236,7 @@ type EffectExposure struct {
 
 func (x *EffectExposure) Reset() {
 	*x = EffectExposure{}
-	mi := &file_vada_engine_v1_delivery_proto_msgTypes[96]
+	mi := &file_vada_engine_v1_delivery_proto_msgTypes[98]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11063,7 +11248,7 @@ func (x *EffectExposure) String() string {
 func (*EffectExposure) ProtoMessage() {}
 
 func (x *EffectExposure) ProtoReflect() protoreflect.Message {
-	mi := &file_vada_engine_v1_delivery_proto_msgTypes[96]
+	mi := &file_vada_engine_v1_delivery_proto_msgTypes[98]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11076,7 +11261,7 @@ func (x *EffectExposure) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EffectExposure.ProtoReflect.Descriptor instead.
 func (*EffectExposure) Descriptor() ([]byte, []int) {
-	return file_vada_engine_v1_delivery_proto_rawDescGZIP(), []int{96}
+	return file_vada_engine_v1_delivery_proto_rawDescGZIP(), []int{98}
 }
 
 func (x *EffectExposure) GetResource() string {
@@ -11108,7 +11293,7 @@ type EffectReach struct {
 
 func (x *EffectReach) Reset() {
 	*x = EffectReach{}
-	mi := &file_vada_engine_v1_delivery_proto_msgTypes[97]
+	mi := &file_vada_engine_v1_delivery_proto_msgTypes[99]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11120,7 +11305,7 @@ func (x *EffectReach) String() string {
 func (*EffectReach) ProtoMessage() {}
 
 func (x *EffectReach) ProtoReflect() protoreflect.Message {
-	mi := &file_vada_engine_v1_delivery_proto_msgTypes[97]
+	mi := &file_vada_engine_v1_delivery_proto_msgTypes[99]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11133,7 +11318,7 @@ func (x *EffectReach) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EffectReach.ProtoReflect.Descriptor instead.
 func (*EffectReach) Descriptor() ([]byte, []int) {
-	return file_vada_engine_v1_delivery_proto_rawDescGZIP(), []int{97}
+	return file_vada_engine_v1_delivery_proto_rawDescGZIP(), []int{99}
 }
 
 func (x *EffectReach) GetKind() string {
@@ -11183,7 +11368,7 @@ type ShippingWindow struct {
 
 func (x *ShippingWindow) Reset() {
 	*x = ShippingWindow{}
-	mi := &file_vada_engine_v1_delivery_proto_msgTypes[98]
+	mi := &file_vada_engine_v1_delivery_proto_msgTypes[100]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11195,7 +11380,7 @@ func (x *ShippingWindow) String() string {
 func (*ShippingWindow) ProtoMessage() {}
 
 func (x *ShippingWindow) ProtoReflect() protoreflect.Message {
-	mi := &file_vada_engine_v1_delivery_proto_msgTypes[98]
+	mi := &file_vada_engine_v1_delivery_proto_msgTypes[100]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11208,7 +11393,7 @@ func (x *ShippingWindow) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ShippingWindow.ProtoReflect.Descriptor instead.
 func (*ShippingWindow) Descriptor() ([]byte, []int) {
-	return file_vada_engine_v1_delivery_proto_rawDescGZIP(), []int{98}
+	return file_vada_engine_v1_delivery_proto_rawDescGZIP(), []int{100}
 }
 
 func (x *ShippingWindow) GetDays() []string {
@@ -11261,7 +11446,7 @@ type ShippingRelation struct {
 
 func (x *ShippingRelation) Reset() {
 	*x = ShippingRelation{}
-	mi := &file_vada_engine_v1_delivery_proto_msgTypes[99]
+	mi := &file_vada_engine_v1_delivery_proto_msgTypes[101]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11273,7 +11458,7 @@ func (x *ShippingRelation) String() string {
 func (*ShippingRelation) ProtoMessage() {}
 
 func (x *ShippingRelation) ProtoReflect() protoreflect.Message {
-	mi := &file_vada_engine_v1_delivery_proto_msgTypes[99]
+	mi := &file_vada_engine_v1_delivery_proto_msgTypes[101]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11286,7 +11471,7 @@ func (x *ShippingRelation) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ShippingRelation.ProtoReflect.Descriptor instead.
 func (*ShippingRelation) Descriptor() ([]byte, []int) {
-	return file_vada_engine_v1_delivery_proto_rawDescGZIP(), []int{99}
+	return file_vada_engine_v1_delivery_proto_rawDescGZIP(), []int{101}
 }
 
 func (x *ShippingRelation) GetId() string {
@@ -11363,7 +11548,7 @@ type GrantRecord struct {
 
 func (x *GrantRecord) Reset() {
 	*x = GrantRecord{}
-	mi := &file_vada_engine_v1_delivery_proto_msgTypes[100]
+	mi := &file_vada_engine_v1_delivery_proto_msgTypes[102]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11375,7 +11560,7 @@ func (x *GrantRecord) String() string {
 func (*GrantRecord) ProtoMessage() {}
 
 func (x *GrantRecord) ProtoReflect() protoreflect.Message {
-	mi := &file_vada_engine_v1_delivery_proto_msgTypes[100]
+	mi := &file_vada_engine_v1_delivery_proto_msgTypes[102]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11388,7 +11573,7 @@ func (x *GrantRecord) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GrantRecord.ProtoReflect.Descriptor instead.
 func (*GrantRecord) Descriptor() ([]byte, []int) {
-	return file_vada_engine_v1_delivery_proto_rawDescGZIP(), []int{100}
+	return file_vada_engine_v1_delivery_proto_rawDescGZIP(), []int{102}
 }
 
 func (x *GrantRecord) GetId() string {
@@ -11434,7 +11619,7 @@ type RolloutDecision struct {
 
 func (x *RolloutDecision) Reset() {
 	*x = RolloutDecision{}
-	mi := &file_vada_engine_v1_delivery_proto_msgTypes[101]
+	mi := &file_vada_engine_v1_delivery_proto_msgTypes[103]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11446,7 +11631,7 @@ func (x *RolloutDecision) String() string {
 func (*RolloutDecision) ProtoMessage() {}
 
 func (x *RolloutDecision) ProtoReflect() protoreflect.Message {
-	mi := &file_vada_engine_v1_delivery_proto_msgTypes[101]
+	mi := &file_vada_engine_v1_delivery_proto_msgTypes[103]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11459,7 +11644,7 @@ func (x *RolloutDecision) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RolloutDecision.ProtoReflect.Descriptor instead.
 func (*RolloutDecision) Descriptor() ([]byte, []int) {
-	return file_vada_engine_v1_delivery_proto_rawDescGZIP(), []int{101}
+	return file_vada_engine_v1_delivery_proto_rawDescGZIP(), []int{103}
 }
 
 func (x *RolloutDecision) GetCandidate() string {
@@ -11558,7 +11743,7 @@ type ReleaseIncident struct {
 
 func (x *ReleaseIncident) Reset() {
 	*x = ReleaseIncident{}
-	mi := &file_vada_engine_v1_delivery_proto_msgTypes[102]
+	mi := &file_vada_engine_v1_delivery_proto_msgTypes[104]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11570,7 +11755,7 @@ func (x *ReleaseIncident) String() string {
 func (*ReleaseIncident) ProtoMessage() {}
 
 func (x *ReleaseIncident) ProtoReflect() protoreflect.Message {
-	mi := &file_vada_engine_v1_delivery_proto_msgTypes[102]
+	mi := &file_vada_engine_v1_delivery_proto_msgTypes[104]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11583,7 +11768,7 @@ func (x *ReleaseIncident) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReleaseIncident.ProtoReflect.Descriptor instead.
 func (*ReleaseIncident) Descriptor() ([]byte, []int) {
-	return file_vada_engine_v1_delivery_proto_rawDescGZIP(), []int{102}
+	return file_vada_engine_v1_delivery_proto_rawDescGZIP(), []int{104}
 }
 
 func (x *ReleaseIncident) GetId() string {
@@ -11781,7 +11966,7 @@ type ReleaseExposure struct {
 
 func (x *ReleaseExposure) Reset() {
 	*x = ReleaseExposure{}
-	mi := &file_vada_engine_v1_delivery_proto_msgTypes[103]
+	mi := &file_vada_engine_v1_delivery_proto_msgTypes[105]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11793,7 +11978,7 @@ func (x *ReleaseExposure) String() string {
 func (*ReleaseExposure) ProtoMessage() {}
 
 func (x *ReleaseExposure) ProtoReflect() protoreflect.Message {
-	mi := &file_vada_engine_v1_delivery_proto_msgTypes[103]
+	mi := &file_vada_engine_v1_delivery_proto_msgTypes[105]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11806,7 +11991,7 @@ func (x *ReleaseExposure) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReleaseExposure.ProtoReflect.Descriptor instead.
 func (*ReleaseExposure) Descriptor() ([]byte, []int) {
-	return file_vada_engine_v1_delivery_proto_rawDescGZIP(), []int{103}
+	return file_vada_engine_v1_delivery_proto_rawDescGZIP(), []int{105}
 }
 
 func (x *ReleaseExposure) GetDestination() string {
@@ -11852,7 +12037,7 @@ type IncidentAction struct {
 
 func (x *IncidentAction) Reset() {
 	*x = IncidentAction{}
-	mi := &file_vada_engine_v1_delivery_proto_msgTypes[104]
+	mi := &file_vada_engine_v1_delivery_proto_msgTypes[106]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11864,7 +12049,7 @@ func (x *IncidentAction) String() string {
 func (*IncidentAction) ProtoMessage() {}
 
 func (x *IncidentAction) ProtoReflect() protoreflect.Message {
-	mi := &file_vada_engine_v1_delivery_proto_msgTypes[104]
+	mi := &file_vada_engine_v1_delivery_proto_msgTypes[106]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11877,7 +12062,7 @@ func (x *IncidentAction) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use IncidentAction.ProtoReflect.Descriptor instead.
 func (*IncidentAction) Descriptor() ([]byte, []int) {
-	return file_vada_engine_v1_delivery_proto_rawDescGZIP(), []int{104}
+	return file_vada_engine_v1_delivery_proto_rawDescGZIP(), []int{106}
 }
 
 func (x *IncidentAction) GetName() string {
@@ -11996,7 +12181,7 @@ type IndependentDelivery struct {
 
 func (x *IndependentDelivery) Reset() {
 	*x = IndependentDelivery{}
-	mi := &file_vada_engine_v1_delivery_proto_msgTypes[105]
+	mi := &file_vada_engine_v1_delivery_proto_msgTypes[107]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12008,7 +12193,7 @@ func (x *IndependentDelivery) String() string {
 func (*IndependentDelivery) ProtoMessage() {}
 
 func (x *IndependentDelivery) ProtoReflect() protoreflect.Message {
-	mi := &file_vada_engine_v1_delivery_proto_msgTypes[105]
+	mi := &file_vada_engine_v1_delivery_proto_msgTypes[107]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12021,7 +12206,7 @@ func (x *IndependentDelivery) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use IndependentDelivery.ProtoReflect.Descriptor instead.
 func (*IndependentDelivery) Descriptor() ([]byte, []int) {
-	return file_vada_engine_v1_delivery_proto_rawDescGZIP(), []int{105}
+	return file_vada_engine_v1_delivery_proto_rawDescGZIP(), []int{107}
 }
 
 func (x *IndependentDelivery) GetIncident() string {
@@ -12074,7 +12259,7 @@ type ShippingMember struct {
 
 func (x *ShippingMember) Reset() {
 	*x = ShippingMember{}
-	mi := &file_vada_engine_v1_delivery_proto_msgTypes[106]
+	mi := &file_vada_engine_v1_delivery_proto_msgTypes[108]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12086,7 +12271,7 @@ func (x *ShippingMember) String() string {
 func (*ShippingMember) ProtoMessage() {}
 
 func (x *ShippingMember) ProtoReflect() protoreflect.Message {
-	mi := &file_vada_engine_v1_delivery_proto_msgTypes[106]
+	mi := &file_vada_engine_v1_delivery_proto_msgTypes[108]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12099,7 +12284,7 @@ func (x *ShippingMember) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ShippingMember.ProtoReflect.Descriptor instead.
 func (*ShippingMember) Descriptor() ([]byte, []int) {
-	return file_vada_engine_v1_delivery_proto_rawDescGZIP(), []int{106}
+	return file_vada_engine_v1_delivery_proto_rawDescGZIP(), []int{108}
 }
 
 func (x *ShippingMember) GetDesign() string {
@@ -12178,7 +12363,7 @@ type ShippingBatch struct {
 
 func (x *ShippingBatch) Reset() {
 	*x = ShippingBatch{}
-	mi := &file_vada_engine_v1_delivery_proto_msgTypes[107]
+	mi := &file_vada_engine_v1_delivery_proto_msgTypes[109]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12190,7 +12375,7 @@ func (x *ShippingBatch) String() string {
 func (*ShippingBatch) ProtoMessage() {}
 
 func (x *ShippingBatch) ProtoReflect() protoreflect.Message {
-	mi := &file_vada_engine_v1_delivery_proto_msgTypes[107]
+	mi := &file_vada_engine_v1_delivery_proto_msgTypes[109]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12203,7 +12388,7 @@ func (x *ShippingBatch) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ShippingBatch.ProtoReflect.Descriptor instead.
 func (*ShippingBatch) Descriptor() ([]byte, []int) {
-	return file_vada_engine_v1_delivery_proto_rawDescGZIP(), []int{107}
+	return file_vada_engine_v1_delivery_proto_rawDescGZIP(), []int{109}
 }
 
 func (x *ShippingBatch) GetId() string {
@@ -12338,7 +12523,7 @@ type ShippingLane struct {
 
 func (x *ShippingLane) Reset() {
 	*x = ShippingLane{}
-	mi := &file_vada_engine_v1_delivery_proto_msgTypes[108]
+	mi := &file_vada_engine_v1_delivery_proto_msgTypes[110]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12350,7 +12535,7 @@ func (x *ShippingLane) String() string {
 func (*ShippingLane) ProtoMessage() {}
 
 func (x *ShippingLane) ProtoReflect() protoreflect.Message {
-	mi := &file_vada_engine_v1_delivery_proto_msgTypes[108]
+	mi := &file_vada_engine_v1_delivery_proto_msgTypes[110]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12363,7 +12548,7 @@ func (x *ShippingLane) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ShippingLane.ProtoReflect.Descriptor instead.
 func (*ShippingLane) Descriptor() ([]byte, []int) {
-	return file_vada_engine_v1_delivery_proto_rawDescGZIP(), []int{108}
+	return file_vada_engine_v1_delivery_proto_rawDescGZIP(), []int{110}
 }
 
 func (x *ShippingLane) GetRepository() string {
@@ -12429,7 +12614,7 @@ type ArtifactRecord struct {
 
 func (x *ArtifactRecord) Reset() {
 	*x = ArtifactRecord{}
-	mi := &file_vada_engine_v1_delivery_proto_msgTypes[109]
+	mi := &file_vada_engine_v1_delivery_proto_msgTypes[111]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12441,7 +12626,7 @@ func (x *ArtifactRecord) String() string {
 func (*ArtifactRecord) ProtoMessage() {}
 
 func (x *ArtifactRecord) ProtoReflect() protoreflect.Message {
-	mi := &file_vada_engine_v1_delivery_proto_msgTypes[109]
+	mi := &file_vada_engine_v1_delivery_proto_msgTypes[111]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12454,7 +12639,7 @@ func (x *ArtifactRecord) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ArtifactRecord.ProtoReflect.Descriptor instead.
 func (*ArtifactRecord) Descriptor() ([]byte, []int) {
-	return file_vada_engine_v1_delivery_proto_rawDescGZIP(), []int{109}
+	return file_vada_engine_v1_delivery_proto_rawDescGZIP(), []int{111}
 }
 
 func (x *ArtifactRecord) GetState() []byte {
@@ -12496,7 +12681,7 @@ type ShippingView struct {
 
 func (x *ShippingView) Reset() {
 	*x = ShippingView{}
-	mi := &file_vada_engine_v1_delivery_proto_msgTypes[110]
+	mi := &file_vada_engine_v1_delivery_proto_msgTypes[112]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12508,7 +12693,7 @@ func (x *ShippingView) String() string {
 func (*ShippingView) ProtoMessage() {}
 
 func (x *ShippingView) ProtoReflect() protoreflect.Message {
-	mi := &file_vada_engine_v1_delivery_proto_msgTypes[110]
+	mi := &file_vada_engine_v1_delivery_proto_msgTypes[112]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12521,7 +12706,7 @@ func (x *ShippingView) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ShippingView.ProtoReflect.Descriptor instead.
 func (*ShippingView) Descriptor() ([]byte, []int) {
-	return file_vada_engine_v1_delivery_proto_rawDescGZIP(), []int{110}
+	return file_vada_engine_v1_delivery_proto_rawDescGZIP(), []int{112}
 }
 
 func (x *ShippingView) GetRepository() string {
@@ -12598,7 +12783,7 @@ type ShippingTarget struct {
 
 func (x *ShippingTarget) Reset() {
 	*x = ShippingTarget{}
-	mi := &file_vada_engine_v1_delivery_proto_msgTypes[111]
+	mi := &file_vada_engine_v1_delivery_proto_msgTypes[113]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12610,7 +12795,7 @@ func (x *ShippingTarget) String() string {
 func (*ShippingTarget) ProtoMessage() {}
 
 func (x *ShippingTarget) ProtoReflect() protoreflect.Message {
-	mi := &file_vada_engine_v1_delivery_proto_msgTypes[111]
+	mi := &file_vada_engine_v1_delivery_proto_msgTypes[113]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12623,7 +12808,7 @@ func (x *ShippingTarget) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ShippingTarget.ProtoReflect.Descriptor instead.
 func (*ShippingTarget) Descriptor() ([]byte, []int) {
-	return file_vada_engine_v1_delivery_proto_rawDescGZIP(), []int{111}
+	return file_vada_engine_v1_delivery_proto_rawDescGZIP(), []int{113}
 }
 
 func (x *ShippingTarget) GetDestination() string {
@@ -12706,7 +12891,7 @@ type ShippingEntry struct {
 
 func (x *ShippingEntry) Reset() {
 	*x = ShippingEntry{}
-	mi := &file_vada_engine_v1_delivery_proto_msgTypes[112]
+	mi := &file_vada_engine_v1_delivery_proto_msgTypes[114]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12718,7 +12903,7 @@ func (x *ShippingEntry) String() string {
 func (*ShippingEntry) ProtoMessage() {}
 
 func (x *ShippingEntry) ProtoReflect() protoreflect.Message {
-	mi := &file_vada_engine_v1_delivery_proto_msgTypes[112]
+	mi := &file_vada_engine_v1_delivery_proto_msgTypes[114]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12731,7 +12916,7 @@ func (x *ShippingEntry) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ShippingEntry.ProtoReflect.Descriptor instead.
 func (*ShippingEntry) Descriptor() ([]byte, []int) {
-	return file_vada_engine_v1_delivery_proto_rawDescGZIP(), []int{112}
+	return file_vada_engine_v1_delivery_proto_rawDescGZIP(), []int{114}
 }
 
 func (x *ShippingEntry) GetCovers() []*ShippingMember {
@@ -12810,7 +12995,7 @@ type ShippingDependency struct {
 
 func (x *ShippingDependency) Reset() {
 	*x = ShippingDependency{}
-	mi := &file_vada_engine_v1_delivery_proto_msgTypes[113]
+	mi := &file_vada_engine_v1_delivery_proto_msgTypes[115]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12822,7 +13007,7 @@ func (x *ShippingDependency) String() string {
 func (*ShippingDependency) ProtoMessage() {}
 
 func (x *ShippingDependency) ProtoReflect() protoreflect.Message {
-	mi := &file_vada_engine_v1_delivery_proto_msgTypes[113]
+	mi := &file_vada_engine_v1_delivery_proto_msgTypes[115]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12835,7 +13020,7 @@ func (x *ShippingDependency) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ShippingDependency.ProtoReflect.Descriptor instead.
 func (*ShippingDependency) Descriptor() ([]byte, []int) {
-	return file_vada_engine_v1_delivery_proto_rawDescGZIP(), []int{113}
+	return file_vada_engine_v1_delivery_proto_rawDescGZIP(), []int{115}
 }
 
 func (x *ShippingDependency) GetDesign() string {
@@ -12883,7 +13068,7 @@ type ShippingBlocker struct {
 
 func (x *ShippingBlocker) Reset() {
 	*x = ShippingBlocker{}
-	mi := &file_vada_engine_v1_delivery_proto_msgTypes[114]
+	mi := &file_vada_engine_v1_delivery_proto_msgTypes[116]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12895,7 +13080,7 @@ func (x *ShippingBlocker) String() string {
 func (*ShippingBlocker) ProtoMessage() {}
 
 func (x *ShippingBlocker) ProtoReflect() protoreflect.Message {
-	mi := &file_vada_engine_v1_delivery_proto_msgTypes[114]
+	mi := &file_vada_engine_v1_delivery_proto_msgTypes[116]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12908,7 +13093,7 @@ func (x *ShippingBlocker) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ShippingBlocker.ProtoReflect.Descriptor instead.
 func (*ShippingBlocker) Descriptor() ([]byte, []int) {
-	return file_vada_engine_v1_delivery_proto_rawDescGZIP(), []int{114}
+	return file_vada_engine_v1_delivery_proto_rawDescGZIP(), []int{116}
 }
 
 func (x *ShippingBlocker) GetKind() string {
@@ -12936,7 +13121,7 @@ type ShippingRule struct {
 
 func (x *ShippingRule) Reset() {
 	*x = ShippingRule{}
-	mi := &file_vada_engine_v1_delivery_proto_msgTypes[115]
+	mi := &file_vada_engine_v1_delivery_proto_msgTypes[117]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12948,7 +13133,7 @@ func (x *ShippingRule) String() string {
 func (*ShippingRule) ProtoMessage() {}
 
 func (x *ShippingRule) ProtoReflect() protoreflect.Message {
-	mi := &file_vada_engine_v1_delivery_proto_msgTypes[115]
+	mi := &file_vada_engine_v1_delivery_proto_msgTypes[117]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12961,7 +13146,7 @@ func (x *ShippingRule) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ShippingRule.ProtoReflect.Descriptor instead.
 func (*ShippingRule) Descriptor() ([]byte, []int) {
-	return file_vada_engine_v1_delivery_proto_rawDescGZIP(), []int{115}
+	return file_vada_engine_v1_delivery_proto_rawDescGZIP(), []int{117}
 }
 
 func (x *ShippingRule) GetName() string {
@@ -12996,7 +13181,7 @@ type ShippingCompanion struct {
 
 func (x *ShippingCompanion) Reset() {
 	*x = ShippingCompanion{}
-	mi := &file_vada_engine_v1_delivery_proto_msgTypes[116]
+	mi := &file_vada_engine_v1_delivery_proto_msgTypes[118]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13008,7 +13193,7 @@ func (x *ShippingCompanion) String() string {
 func (*ShippingCompanion) ProtoMessage() {}
 
 func (x *ShippingCompanion) ProtoReflect() protoreflect.Message {
-	mi := &file_vada_engine_v1_delivery_proto_msgTypes[116]
+	mi := &file_vada_engine_v1_delivery_proto_msgTypes[118]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13021,7 +13206,7 @@ func (x *ShippingCompanion) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ShippingCompanion.ProtoReflect.Descriptor instead.
 func (*ShippingCompanion) Descriptor() ([]byte, []int) {
-	return file_vada_engine_v1_delivery_proto_rawDescGZIP(), []int{116}
+	return file_vada_engine_v1_delivery_proto_rawDescGZIP(), []int{118}
 }
 
 func (x *ShippingCompanion) GetRelation() *ShippingRelation {
@@ -13060,7 +13245,7 @@ type ShippingObligation struct {
 
 func (x *ShippingObligation) Reset() {
 	*x = ShippingObligation{}
-	mi := &file_vada_engine_v1_delivery_proto_msgTypes[117]
+	mi := &file_vada_engine_v1_delivery_proto_msgTypes[119]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13072,7 +13257,7 @@ func (x *ShippingObligation) String() string {
 func (*ShippingObligation) ProtoMessage() {}
 
 func (x *ShippingObligation) ProtoReflect() protoreflect.Message {
-	mi := &file_vada_engine_v1_delivery_proto_msgTypes[117]
+	mi := &file_vada_engine_v1_delivery_proto_msgTypes[119]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13085,7 +13270,7 @@ func (x *ShippingObligation) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ShippingObligation.ProtoReflect.Descriptor instead.
 func (*ShippingObligation) Descriptor() ([]byte, []int) {
-	return file_vada_engine_v1_delivery_proto_rawDescGZIP(), []int{117}
+	return file_vada_engine_v1_delivery_proto_rawDescGZIP(), []int{119}
 }
 
 func (x *ShippingObligation) GetDesign() string {
@@ -13149,7 +13334,7 @@ type ShippingBatchView struct {
 
 func (x *ShippingBatchView) Reset() {
 	*x = ShippingBatchView{}
-	mi := &file_vada_engine_v1_delivery_proto_msgTypes[118]
+	mi := &file_vada_engine_v1_delivery_proto_msgTypes[120]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13161,7 +13346,7 @@ func (x *ShippingBatchView) String() string {
 func (*ShippingBatchView) ProtoMessage() {}
 
 func (x *ShippingBatchView) ProtoReflect() protoreflect.Message {
-	mi := &file_vada_engine_v1_delivery_proto_msgTypes[118]
+	mi := &file_vada_engine_v1_delivery_proto_msgTypes[120]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13174,7 +13359,7 @@ func (x *ShippingBatchView) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ShippingBatchView.ProtoReflect.Descriptor instead.
 func (*ShippingBatchView) Descriptor() ([]byte, []int) {
-	return file_vada_engine_v1_delivery_proto_rawDescGZIP(), []int{118}
+	return file_vada_engine_v1_delivery_proto_rawDescGZIP(), []int{120}
 }
 
 func (x *ShippingBatchView) GetBatch() *ShippingBatch {
@@ -13262,7 +13447,7 @@ type HostedResult struct {
 
 func (x *HostedResult) Reset() {
 	*x = HostedResult{}
-	mi := &file_vada_engine_v1_delivery_proto_msgTypes[119]
+	mi := &file_vada_engine_v1_delivery_proto_msgTypes[121]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13274,7 +13459,7 @@ func (x *HostedResult) String() string {
 func (*HostedResult) ProtoMessage() {}
 
 func (x *HostedResult) ProtoReflect() protoreflect.Message {
-	mi := &file_vada_engine_v1_delivery_proto_msgTypes[119]
+	mi := &file_vada_engine_v1_delivery_proto_msgTypes[121]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13287,7 +13472,7 @@ func (x *HostedResult) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HostedResult.ProtoReflect.Descriptor instead.
 func (*HostedResult) Descriptor() ([]byte, []int) {
-	return file_vada_engine_v1_delivery_proto_rawDescGZIP(), []int{119}
+	return file_vada_engine_v1_delivery_proto_rawDescGZIP(), []int{121}
 }
 
 func (x *HostedResult) GetDesign() string {
@@ -13351,7 +13536,7 @@ type AcceptanceView struct {
 
 func (x *AcceptanceView) Reset() {
 	*x = AcceptanceView{}
-	mi := &file_vada_engine_v1_delivery_proto_msgTypes[120]
+	mi := &file_vada_engine_v1_delivery_proto_msgTypes[122]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13363,7 +13548,7 @@ func (x *AcceptanceView) String() string {
 func (*AcceptanceView) ProtoMessage() {}
 
 func (x *AcceptanceView) ProtoReflect() protoreflect.Message {
-	mi := &file_vada_engine_v1_delivery_proto_msgTypes[120]
+	mi := &file_vada_engine_v1_delivery_proto_msgTypes[122]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13376,7 +13561,7 @@ func (x *AcceptanceView) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AcceptanceView.ProtoReflect.Descriptor instead.
 func (*AcceptanceView) Descriptor() ([]byte, []int) {
-	return file_vada_engine_v1_delivery_proto_rawDescGZIP(), []int{120}
+	return file_vada_engine_v1_delivery_proto_rawDescGZIP(), []int{122}
 }
 
 func (x *AcceptanceView) GetCandidate() string {
@@ -13459,7 +13644,7 @@ type AcceptanceItem struct {
 
 func (x *AcceptanceItem) Reset() {
 	*x = AcceptanceItem{}
-	mi := &file_vada_engine_v1_delivery_proto_msgTypes[121]
+	mi := &file_vada_engine_v1_delivery_proto_msgTypes[123]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13471,7 +13656,7 @@ func (x *AcceptanceItem) String() string {
 func (*AcceptanceItem) ProtoMessage() {}
 
 func (x *AcceptanceItem) ProtoReflect() protoreflect.Message {
-	mi := &file_vada_engine_v1_delivery_proto_msgTypes[121]
+	mi := &file_vada_engine_v1_delivery_proto_msgTypes[123]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13484,7 +13669,7 @@ func (x *AcceptanceItem) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AcceptanceItem.ProtoReflect.Descriptor instead.
 func (*AcceptanceItem) Descriptor() ([]byte, []int) {
-	return file_vada_engine_v1_delivery_proto_rawDescGZIP(), []int{121}
+	return file_vada_engine_v1_delivery_proto_rawDescGZIP(), []int{123}
 }
 
 func (x *AcceptanceItem) GetKind() string {
@@ -13580,7 +13765,7 @@ type AssuranceView struct {
 
 func (x *AssuranceView) Reset() {
 	*x = AssuranceView{}
-	mi := &file_vada_engine_v1_delivery_proto_msgTypes[122]
+	mi := &file_vada_engine_v1_delivery_proto_msgTypes[124]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13592,7 +13777,7 @@ func (x *AssuranceView) String() string {
 func (*AssuranceView) ProtoMessage() {}
 
 func (x *AssuranceView) ProtoReflect() protoreflect.Message {
-	mi := &file_vada_engine_v1_delivery_proto_msgTypes[122]
+	mi := &file_vada_engine_v1_delivery_proto_msgTypes[124]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13605,7 +13790,7 @@ func (x *AssuranceView) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AssuranceView.ProtoReflect.Descriptor instead.
 func (*AssuranceView) Descriptor() ([]byte, []int) {
-	return file_vada_engine_v1_delivery_proto_rawDescGZIP(), []int{122}
+	return file_vada_engine_v1_delivery_proto_rawDescGZIP(), []int{124}
 }
 
 func (x *AssuranceView) GetCandidate() string {
@@ -13724,7 +13909,7 @@ type ClaimView struct {
 
 func (x *ClaimView) Reset() {
 	*x = ClaimView{}
-	mi := &file_vada_engine_v1_delivery_proto_msgTypes[123]
+	mi := &file_vada_engine_v1_delivery_proto_msgTypes[125]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13736,7 +13921,7 @@ func (x *ClaimView) String() string {
 func (*ClaimView) ProtoMessage() {}
 
 func (x *ClaimView) ProtoReflect() protoreflect.Message {
-	mi := &file_vada_engine_v1_delivery_proto_msgTypes[123]
+	mi := &file_vada_engine_v1_delivery_proto_msgTypes[125]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13749,7 +13934,7 @@ func (x *ClaimView) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ClaimView.ProtoReflect.Descriptor instead.
 func (*ClaimView) Descriptor() ([]byte, []int) {
-	return file_vada_engine_v1_delivery_proto_rawDescGZIP(), []int{123}
+	return file_vada_engine_v1_delivery_proto_rawDescGZIP(), []int{125}
 }
 
 func (x *ClaimView) GetClaim() *ReleaseClaim {
@@ -13805,7 +13990,7 @@ type StepView struct {
 
 func (x *StepView) Reset() {
 	*x = StepView{}
-	mi := &file_vada_engine_v1_delivery_proto_msgTypes[124]
+	mi := &file_vada_engine_v1_delivery_proto_msgTypes[126]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13817,7 +14002,7 @@ func (x *StepView) String() string {
 func (*StepView) ProtoMessage() {}
 
 func (x *StepView) ProtoReflect() protoreflect.Message {
-	mi := &file_vada_engine_v1_delivery_proto_msgTypes[124]
+	mi := &file_vada_engine_v1_delivery_proto_msgTypes[126]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13830,7 +14015,7 @@ func (x *StepView) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StepView.ProtoReflect.Descriptor instead.
 func (*StepView) Descriptor() ([]byte, []int) {
-	return file_vada_engine_v1_delivery_proto_rawDescGZIP(), []int{124}
+	return file_vada_engine_v1_delivery_proto_rawDescGZIP(), []int{126}
 }
 
 func (x *StepView) GetId() string {
@@ -13859,7 +14044,7 @@ type ResourceView struct {
 
 func (x *ResourceView) Reset() {
 	*x = ResourceView{}
-	mi := &file_vada_engine_v1_delivery_proto_msgTypes[125]
+	mi := &file_vada_engine_v1_delivery_proto_msgTypes[127]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13871,7 +14056,7 @@ func (x *ResourceView) String() string {
 func (*ResourceView) ProtoMessage() {}
 
 func (x *ResourceView) ProtoReflect() protoreflect.Message {
-	mi := &file_vada_engine_v1_delivery_proto_msgTypes[125]
+	mi := &file_vada_engine_v1_delivery_proto_msgTypes[127]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13884,7 +14069,7 @@ func (x *ResourceView) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ResourceView.ProtoReflect.Descriptor instead.
 func (*ResourceView) Descriptor() ([]byte, []int) {
-	return file_vada_engine_v1_delivery_proto_rawDescGZIP(), []int{125}
+	return file_vada_engine_v1_delivery_proto_rawDescGZIP(), []int{127}
 }
 
 func (x *ResourceView) GetResource() string {
@@ -13926,7 +14111,7 @@ type PriorReleaseSummary struct {
 
 func (x *PriorReleaseSummary) Reset() {
 	*x = PriorReleaseSummary{}
-	mi := &file_vada_engine_v1_delivery_proto_msgTypes[126]
+	mi := &file_vada_engine_v1_delivery_proto_msgTypes[128]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13938,7 +14123,7 @@ func (x *PriorReleaseSummary) String() string {
 func (*PriorReleaseSummary) ProtoMessage() {}
 
 func (x *PriorReleaseSummary) ProtoReflect() protoreflect.Message {
-	mi := &file_vada_engine_v1_delivery_proto_msgTypes[126]
+	mi := &file_vada_engine_v1_delivery_proto_msgTypes[128]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13951,7 +14136,7 @@ func (x *PriorReleaseSummary) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PriorReleaseSummary.ProtoReflect.Descriptor instead.
 func (*PriorReleaseSummary) Descriptor() ([]byte, []int) {
-	return file_vada_engine_v1_delivery_proto_rawDescGZIP(), []int{126}
+	return file_vada_engine_v1_delivery_proto_rawDescGZIP(), []int{128}
 }
 
 func (x *PriorReleaseSummary) GetDesign() string {
@@ -14009,7 +14194,7 @@ type DesignReviewRequest struct {
 
 func (x *DesignReviewRequest) Reset() {
 	*x = DesignReviewRequest{}
-	mi := &file_vada_engine_v1_delivery_proto_msgTypes[127]
+	mi := &file_vada_engine_v1_delivery_proto_msgTypes[129]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -14021,7 +14206,7 @@ func (x *DesignReviewRequest) String() string {
 func (*DesignReviewRequest) ProtoMessage() {}
 
 func (x *DesignReviewRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_vada_engine_v1_delivery_proto_msgTypes[127]
+	mi := &file_vada_engine_v1_delivery_proto_msgTypes[129]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -14034,7 +14219,7 @@ func (x *DesignReviewRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DesignReviewRequest.ProtoReflect.Descriptor instead.
 func (*DesignReviewRequest) Descriptor() ([]byte, []int) {
-	return file_vada_engine_v1_delivery_proto_rawDescGZIP(), []int{127}
+	return file_vada_engine_v1_delivery_proto_rawDescGZIP(), []int{129}
 }
 
 func (x *DesignReviewRequest) GetOwnerWords() []string {
@@ -14068,7 +14253,7 @@ type ProjectExcerpt struct {
 
 func (x *ProjectExcerpt) Reset() {
 	*x = ProjectExcerpt{}
-	mi := &file_vada_engine_v1_delivery_proto_msgTypes[128]
+	mi := &file_vada_engine_v1_delivery_proto_msgTypes[130]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -14080,7 +14265,7 @@ func (x *ProjectExcerpt) String() string {
 func (*ProjectExcerpt) ProtoMessage() {}
 
 func (x *ProjectExcerpt) ProtoReflect() protoreflect.Message {
-	mi := &file_vada_engine_v1_delivery_proto_msgTypes[128]
+	mi := &file_vada_engine_v1_delivery_proto_msgTypes[130]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -14093,7 +14278,7 @@ func (x *ProjectExcerpt) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ProjectExcerpt.ProtoReflect.Descriptor instead.
 func (*ProjectExcerpt) Descriptor() ([]byte, []int) {
-	return file_vada_engine_v1_delivery_proto_rawDescGZIP(), []int{128}
+	return file_vada_engine_v1_delivery_proto_rawDescGZIP(), []int{130}
 }
 
 func (x *ProjectExcerpt) GetPath() string {
@@ -14125,7 +14310,7 @@ type DesignResolution struct {
 
 func (x *DesignResolution) Reset() {
 	*x = DesignResolution{}
-	mi := &file_vada_engine_v1_delivery_proto_msgTypes[129]
+	mi := &file_vada_engine_v1_delivery_proto_msgTypes[131]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -14137,7 +14322,7 @@ func (x *DesignResolution) String() string {
 func (*DesignResolution) ProtoMessage() {}
 
 func (x *DesignResolution) ProtoReflect() protoreflect.Message {
-	mi := &file_vada_engine_v1_delivery_proto_msgTypes[129]
+	mi := &file_vada_engine_v1_delivery_proto_msgTypes[131]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -14150,7 +14335,7 @@ func (x *DesignResolution) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DesignResolution.ProtoReflect.Descriptor instead.
 func (*DesignResolution) Descriptor() ([]byte, []int) {
-	return file_vada_engine_v1_delivery_proto_rawDescGZIP(), []int{129}
+	return file_vada_engine_v1_delivery_proto_rawDescGZIP(), []int{131}
 }
 
 func (x *DesignResolution) GetFinding() string {
@@ -14214,7 +14399,7 @@ type DesignSynthesis struct {
 
 func (x *DesignSynthesis) Reset() {
 	*x = DesignSynthesis{}
-	mi := &file_vada_engine_v1_delivery_proto_msgTypes[130]
+	mi := &file_vada_engine_v1_delivery_proto_msgTypes[132]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -14226,7 +14411,7 @@ func (x *DesignSynthesis) String() string {
 func (*DesignSynthesis) ProtoMessage() {}
 
 func (x *DesignSynthesis) ProtoReflect() protoreflect.Message {
-	mi := &file_vada_engine_v1_delivery_proto_msgTypes[130]
+	mi := &file_vada_engine_v1_delivery_proto_msgTypes[132]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -14239,7 +14424,7 @@ func (x *DesignSynthesis) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DesignSynthesis.ProtoReflect.Descriptor instead.
 func (*DesignSynthesis) Descriptor() ([]byte, []int) {
-	return file_vada_engine_v1_delivery_proto_rawDescGZIP(), []int{130}
+	return file_vada_engine_v1_delivery_proto_rawDescGZIP(), []int{132}
 }
 
 func (x *DesignSynthesis) GetSummary() string {
@@ -14273,22 +14458,24 @@ func (x *DesignSynthesis) GetClosure() bool {
 // One Discovery per pending agreement generation. Proposal and revision
 // identify history entries. Assignments and closure identify Invocations.
 type Deliberation struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Generation    int64                  `protobuf:"varint,1,opt,name=generation,proto3" json:"generation,omitempty"`
-	Proposal      string                 `protobuf:"bytes,2,opt,name=proposal,proto3" json:"proposal,omitempty"`
-	Request       *DesignReviewRequest   `protobuf:"bytes,3,opt,name=request,proto3" json:"request,omitempty"`
-	Assignments   []string               `protobuf:"bytes,4,rep,name=assignments,proto3" json:"assignments,omitempty"`
-	Findings      []*Finding             `protobuf:"bytes,5,rep,name=findings,proto3" json:"findings,omitempty"`
-	Revision      string                 `protobuf:"bytes,6,opt,name=revision,proto3" json:"revision,omitempty"`
-	Synthesis     *DesignSynthesis       `protobuf:"bytes,7,opt,name=synthesis,proto3" json:"synthesis,omitempty"`
-	Closure       string                 `protobuf:"bytes,8,opt,name=closure,proto3" json:"closure,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state           protoimpl.MessageState `protogen:"open.v1"`
+	Generation      int64                  `protobuf:"varint,1,opt,name=generation,proto3" json:"generation,omitempty"`
+	Proposal        string                 `protobuf:"bytes,2,opt,name=proposal,proto3" json:"proposal,omitempty"`
+	Request         *DesignReviewRequest   `protobuf:"bytes,3,opt,name=request,proto3" json:"request,omitempty"`
+	Assignments     []string               `protobuf:"bytes,4,rep,name=assignments,proto3" json:"assignments,omitempty"`
+	Findings        []*Finding             `protobuf:"bytes,5,rep,name=findings,proto3" json:"findings,omitempty"`
+	Revision        string                 `protobuf:"bytes,6,opt,name=revision,proto3" json:"revision,omitempty"`
+	Synthesis       *DesignSynthesis       `protobuf:"bytes,7,opt,name=synthesis,proto3" json:"synthesis,omitempty"`
+	Closure         string                 `protobuf:"bytes,8,opt,name=closure,proto3" json:"closure,omitempty"`
+	ScopeReviewers  []string               `protobuf:"bytes,9,rep,name=scope_reviewers,json=scopeReviewers,proto3" json:"scope_reviewers,omitempty"`
+	ScopeResolution string                 `protobuf:"bytes,10,opt,name=scope_resolution,json=scopeResolution,proto3" json:"scope_resolution,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *Deliberation) Reset() {
 	*x = Deliberation{}
-	mi := &file_vada_engine_v1_delivery_proto_msgTypes[131]
+	mi := &file_vada_engine_v1_delivery_proto_msgTypes[133]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -14300,7 +14487,7 @@ func (x *Deliberation) String() string {
 func (*Deliberation) ProtoMessage() {}
 
 func (x *Deliberation) ProtoReflect() protoreflect.Message {
-	mi := &file_vada_engine_v1_delivery_proto_msgTypes[131]
+	mi := &file_vada_engine_v1_delivery_proto_msgTypes[133]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -14313,7 +14500,7 @@ func (x *Deliberation) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Deliberation.ProtoReflect.Descriptor instead.
 func (*Deliberation) Descriptor() ([]byte, []int) {
-	return file_vada_engine_v1_delivery_proto_rawDescGZIP(), []int{131}
+	return file_vada_engine_v1_delivery_proto_rawDescGZIP(), []int{133}
 }
 
 func (x *Deliberation) GetGeneration() int64 {
@@ -14372,6 +14559,20 @@ func (x *Deliberation) GetClosure() string {
 	return ""
 }
 
+func (x *Deliberation) GetScopeReviewers() []string {
+	if x != nil {
+		return x.ScopeReviewers
+	}
+	return nil
+}
+
+func (x *Deliberation) GetScopeResolution() string {
+	if x != nil {
+		return x.ScopeResolution
+	}
+	return ""
+}
+
 // What this project allows on the fleet. Enrolling a host grants it nothing.
 type SchedulingPolicy struct {
 	state    protoimpl.MessageState `protogen:"open.v1"`
@@ -14386,7 +14587,7 @@ type SchedulingPolicy struct {
 
 func (x *SchedulingPolicy) Reset() {
 	*x = SchedulingPolicy{}
-	mi := &file_vada_engine_v1_delivery_proto_msgTypes[132]
+	mi := &file_vada_engine_v1_delivery_proto_msgTypes[134]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -14398,7 +14599,7 @@ func (x *SchedulingPolicy) String() string {
 func (*SchedulingPolicy) ProtoMessage() {}
 
 func (x *SchedulingPolicy) ProtoReflect() protoreflect.Message {
-	mi := &file_vada_engine_v1_delivery_proto_msgTypes[132]
+	mi := &file_vada_engine_v1_delivery_proto_msgTypes[134]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -14411,7 +14612,7 @@ func (x *SchedulingPolicy) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SchedulingPolicy.ProtoReflect.Descriptor instead.
 func (*SchedulingPolicy) Descriptor() ([]byte, []int) {
-	return file_vada_engine_v1_delivery_proto_rawDescGZIP(), []int{132}
+	return file_vada_engine_v1_delivery_proto_rawDescGZIP(), []int{134}
 }
 
 func (x *SchedulingPolicy) GetOutputs() []*CommandOutputs {
@@ -14453,7 +14654,7 @@ type HostGrant struct {
 
 func (x *HostGrant) Reset() {
 	*x = HostGrant{}
-	mi := &file_vada_engine_v1_delivery_proto_msgTypes[133]
+	mi := &file_vada_engine_v1_delivery_proto_msgTypes[135]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -14465,7 +14666,7 @@ func (x *HostGrant) String() string {
 func (*HostGrant) ProtoMessage() {}
 
 func (x *HostGrant) ProtoReflect() protoreflect.Message {
-	mi := &file_vada_engine_v1_delivery_proto_msgTypes[133]
+	mi := &file_vada_engine_v1_delivery_proto_msgTypes[135]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -14478,7 +14679,7 @@ func (x *HostGrant) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HostGrant.ProtoReflect.Descriptor instead.
 func (*HostGrant) Descriptor() ([]byte, []int) {
-	return file_vada_engine_v1_delivery_proto_rawDescGZIP(), []int{133}
+	return file_vada_engine_v1_delivery_proto_rawDescGZIP(), []int{135}
 }
 
 func (x *HostGrant) GetHost() string {
@@ -14506,7 +14707,7 @@ type ReusableCommand struct {
 
 func (x *ReusableCommand) Reset() {
 	*x = ReusableCommand{}
-	mi := &file_vada_engine_v1_delivery_proto_msgTypes[134]
+	mi := &file_vada_engine_v1_delivery_proto_msgTypes[136]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -14518,7 +14719,7 @@ func (x *ReusableCommand) String() string {
 func (*ReusableCommand) ProtoMessage() {}
 
 func (x *ReusableCommand) ProtoReflect() protoreflect.Message {
-	mi := &file_vada_engine_v1_delivery_proto_msgTypes[134]
+	mi := &file_vada_engine_v1_delivery_proto_msgTypes[136]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -14531,7 +14732,7 @@ func (x *ReusableCommand) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReusableCommand.ProtoReflect.Descriptor instead.
 func (*ReusableCommand) Descriptor() ([]byte, []int) {
-	return file_vada_engine_v1_delivery_proto_rawDescGZIP(), []int{134}
+	return file_vada_engine_v1_delivery_proto_rawDescGZIP(), []int{136}
 }
 
 func (x *ReusableCommand) GetArgv() []string {
@@ -14558,7 +14759,7 @@ type CommandOutputs struct {
 
 func (x *CommandOutputs) Reset() {
 	*x = CommandOutputs{}
-	mi := &file_vada_engine_v1_delivery_proto_msgTypes[135]
+	mi := &file_vada_engine_v1_delivery_proto_msgTypes[137]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -14570,7 +14771,7 @@ func (x *CommandOutputs) String() string {
 func (*CommandOutputs) ProtoMessage() {}
 
 func (x *CommandOutputs) ProtoReflect() protoreflect.Message {
-	mi := &file_vada_engine_v1_delivery_proto_msgTypes[135]
+	mi := &file_vada_engine_v1_delivery_proto_msgTypes[137]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -14583,7 +14784,7 @@ func (x *CommandOutputs) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CommandOutputs.ProtoReflect.Descriptor instead.
 func (*CommandOutputs) Descriptor() ([]byte, []int) {
-	return file_vada_engine_v1_delivery_proto_rawDescGZIP(), []int{135}
+	return file_vada_engine_v1_delivery_proto_rawDescGZIP(), []int{137}
 }
 
 func (x *CommandOutputs) GetArgv() []string {
@@ -14633,7 +14834,7 @@ type Schedule struct {
 
 func (x *Schedule) Reset() {
 	*x = Schedule{}
-	mi := &file_vada_engine_v1_delivery_proto_msgTypes[136]
+	mi := &file_vada_engine_v1_delivery_proto_msgTypes[138]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -14645,7 +14846,7 @@ func (x *Schedule) String() string {
 func (*Schedule) ProtoMessage() {}
 
 func (x *Schedule) ProtoReflect() protoreflect.Message {
-	mi := &file_vada_engine_v1_delivery_proto_msgTypes[136]
+	mi := &file_vada_engine_v1_delivery_proto_msgTypes[138]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -14658,7 +14859,7 @@ func (x *Schedule) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Schedule.ProtoReflect.Descriptor instead.
 func (*Schedule) Descriptor() ([]byte, []int) {
-	return file_vada_engine_v1_delivery_proto_rawDescGZIP(), []int{136}
+	return file_vada_engine_v1_delivery_proto_rawDescGZIP(), []int{138}
 }
 
 func (x *Schedule) GetCpus() int64 {
@@ -14820,7 +15021,7 @@ type ProcessPlacement struct {
 
 func (x *ProcessPlacement) Reset() {
 	*x = ProcessPlacement{}
-	mi := &file_vada_engine_v1_delivery_proto_msgTypes[137]
+	mi := &file_vada_engine_v1_delivery_proto_msgTypes[139]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -14832,7 +15033,7 @@ func (x *ProcessPlacement) String() string {
 func (*ProcessPlacement) ProtoMessage() {}
 
 func (x *ProcessPlacement) ProtoReflect() protoreflect.Message {
-	mi := &file_vada_engine_v1_delivery_proto_msgTypes[137]
+	mi := &file_vada_engine_v1_delivery_proto_msgTypes[139]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -14845,7 +15046,7 @@ func (x *ProcessPlacement) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ProcessPlacement.ProtoReflect.Descriptor instead.
 func (*ProcessPlacement) Descriptor() ([]byte, []int) {
-	return file_vada_engine_v1_delivery_proto_rawDescGZIP(), []int{137}
+	return file_vada_engine_v1_delivery_proto_rawDescGZIP(), []int{139}
 }
 
 func (x *ProcessPlacement) GetHost() string {
@@ -15003,7 +15204,7 @@ type FleetHost struct {
 
 func (x *FleetHost) Reset() {
 	*x = FleetHost{}
-	mi := &file_vada_engine_v1_delivery_proto_msgTypes[138]
+	mi := &file_vada_engine_v1_delivery_proto_msgTypes[140]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -15015,7 +15216,7 @@ func (x *FleetHost) String() string {
 func (*FleetHost) ProtoMessage() {}
 
 func (x *FleetHost) ProtoReflect() protoreflect.Message {
-	mi := &file_vada_engine_v1_delivery_proto_msgTypes[138]
+	mi := &file_vada_engine_v1_delivery_proto_msgTypes[140]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -15028,7 +15229,7 @@ func (x *FleetHost) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FleetHost.ProtoReflect.Descriptor instead.
 func (*FleetHost) Descriptor() ([]byte, []int) {
-	return file_vada_engine_v1_delivery_proto_rawDescGZIP(), []int{138}
+	return file_vada_engine_v1_delivery_proto_rawDescGZIP(), []int{140}
 }
 
 func (x *FleetHost) GetCapabilities() []string {
@@ -15202,7 +15403,7 @@ type FleetSwitch struct {
 
 func (x *FleetSwitch) Reset() {
 	*x = FleetSwitch{}
-	mi := &file_vada_engine_v1_delivery_proto_msgTypes[139]
+	mi := &file_vada_engine_v1_delivery_proto_msgTypes[141]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -15214,7 +15415,7 @@ func (x *FleetSwitch) String() string {
 func (*FleetSwitch) ProtoMessage() {}
 
 func (x *FleetSwitch) ProtoReflect() protoreflect.Message {
-	mi := &file_vada_engine_v1_delivery_proto_msgTypes[139]
+	mi := &file_vada_engine_v1_delivery_proto_msgTypes[141]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -15227,7 +15428,7 @@ func (x *FleetSwitch) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FleetSwitch.ProtoReflect.Descriptor instead.
 func (*FleetSwitch) Descriptor() ([]byte, []int) {
-	return file_vada_engine_v1_delivery_proto_rawDescGZIP(), []int{139}
+	return file_vada_engine_v1_delivery_proto_rawDescGZIP(), []int{141}
 }
 
 func (x *FleetSwitch) GetPlacement() bool {
@@ -15261,7 +15462,7 @@ type FleetRequest struct {
 
 func (x *FleetRequest) Reset() {
 	*x = FleetRequest{}
-	mi := &file_vada_engine_v1_delivery_proto_msgTypes[140]
+	mi := &file_vada_engine_v1_delivery_proto_msgTypes[142]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -15273,7 +15474,7 @@ func (x *FleetRequest) String() string {
 func (*FleetRequest) ProtoMessage() {}
 
 func (x *FleetRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_vada_engine_v1_delivery_proto_msgTypes[140]
+	mi := &file_vada_engine_v1_delivery_proto_msgTypes[142]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -15286,7 +15487,7 @@ func (x *FleetRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FleetRequest.ProtoReflect.Descriptor instead.
 func (*FleetRequest) Descriptor() ([]byte, []int) {
-	return file_vada_engine_v1_delivery_proto_rawDescGZIP(), []int{140}
+	return file_vada_engine_v1_delivery_proto_rawDescGZIP(), []int{142}
 }
 
 func (x *FleetRequest) GetOperationId() string {
@@ -15398,7 +15599,7 @@ type FleetResponse struct {
 
 func (x *FleetResponse) Reset() {
 	*x = FleetResponse{}
-	mi := &file_vada_engine_v1_delivery_proto_msgTypes[141]
+	mi := &file_vada_engine_v1_delivery_proto_msgTypes[143]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -15410,7 +15611,7 @@ func (x *FleetResponse) String() string {
 func (*FleetResponse) ProtoMessage() {}
 
 func (x *FleetResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_vada_engine_v1_delivery_proto_msgTypes[141]
+	mi := &file_vada_engine_v1_delivery_proto_msgTypes[143]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -15423,7 +15624,7 @@ func (x *FleetResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FleetResponse.ProtoReflect.Descriptor instead.
 func (*FleetResponse) Descriptor() ([]byte, []int) {
-	return file_vada_engine_v1_delivery_proto_rawDescGZIP(), []int{141}
+	return file_vada_engine_v1_delivery_proto_rawDescGZIP(), []int{143}
 }
 
 func (x *FleetResponse) GetVersion() int64 {
@@ -15484,7 +15685,7 @@ type ProjectCheckout struct {
 
 func (x *ProjectCheckout) Reset() {
 	*x = ProjectCheckout{}
-	mi := &file_vada_engine_v1_delivery_proto_msgTypes[142]
+	mi := &file_vada_engine_v1_delivery_proto_msgTypes[144]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -15496,7 +15697,7 @@ func (x *ProjectCheckout) String() string {
 func (*ProjectCheckout) ProtoMessage() {}
 
 func (x *ProjectCheckout) ProtoReflect() protoreflect.Message {
-	mi := &file_vada_engine_v1_delivery_proto_msgTypes[142]
+	mi := &file_vada_engine_v1_delivery_proto_msgTypes[144]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -15509,7 +15710,7 @@ func (x *ProjectCheckout) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ProjectCheckout.ProtoReflect.Descriptor instead.
 func (*ProjectCheckout) Descriptor() ([]byte, []int) {
-	return file_vada_engine_v1_delivery_proto_rawDescGZIP(), []int{142}
+	return file_vada_engine_v1_delivery_proto_rawDescGZIP(), []int{144}
 }
 
 func (x *ProjectCheckout) GetOriginVersion() string {
@@ -15576,7 +15777,7 @@ type DeliveryBounds struct {
 
 func (x *DeliveryBounds) Reset() {
 	*x = DeliveryBounds{}
-	mi := &file_vada_engine_v1_delivery_proto_msgTypes[143]
+	mi := &file_vada_engine_v1_delivery_proto_msgTypes[145]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -15588,7 +15789,7 @@ func (x *DeliveryBounds) String() string {
 func (*DeliveryBounds) ProtoMessage() {}
 
 func (x *DeliveryBounds) ProtoReflect() protoreflect.Message {
-	mi := &file_vada_engine_v1_delivery_proto_msgTypes[143]
+	mi := &file_vada_engine_v1_delivery_proto_msgTypes[145]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -15601,7 +15802,7 @@ func (x *DeliveryBounds) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeliveryBounds.ProtoReflect.Descriptor instead.
 func (*DeliveryBounds) Descriptor() ([]byte, []int) {
-	return file_vada_engine_v1_delivery_proto_rawDescGZIP(), []int{143}
+	return file_vada_engine_v1_delivery_proto_rawDescGZIP(), []int{145}
 }
 
 func (x *DeliveryBounds) GetDestinations() []string {
@@ -15852,7 +16053,7 @@ const file_vada_engine_v1_delivery_proto_rawDesc = "" +
 	"\vexplanation\x18\x02 \x01(\tR\vexplanation\":\n" +
 	"\bGuidance\x12\x16\n" +
 	"\x06change\x18\x01 \x01(\tR\x06change\x12\x16\n" +
-	"\x06detail\x18\x02 \x01(\tR\x06detail\"\xc0\x0f\n" +
+	"\x06detail\x18\x02 \x01(\tR\x06detail\"\xaa\x10\n" +
 	"\n" +
 	"ActRequest\x12!\n" +
 	"\foperation_id\x18\x01 \x01(\tR\voperationId\x12\x1b\n" +
@@ -15903,7 +16104,9 @@ const file_vada_engine_v1_delivery_proto_rawDesc = "" +
 	"\n" +
 	"transition\x18\xf0\x01 \x01(\v2\".vada.engine.v1.TransitionProposalH\x00R\n" +
 	"transition\x129\n" +
-	"\aconfirm\x18\xf1\x01 \x01(\v2\x1c.vada.engine.v1.ConfirmationH\x00R\aconfirmB\b\n" +
+	"\aconfirm\x18\xf1\x01 \x01(\v2\x1c.vada.engine.v1.ConfirmationH\x00R\aconfirm\x12%\n" +
+	"\fexpectations\x18\xf2\x01 \x01(\tH\x00R\fexpectations\x12A\n" +
+	"\fscope_report\x18\xf3\x01 \x01(\v2\x1b.vada.engine.v1.ScopeReportH\x00R\vscopeReportB\b\n" +
 	"\x06action\"\xf6\x04\n" +
 	"\x12TransitionProposal\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x16\n" +
@@ -16459,11 +16662,14 @@ const file_vada_engine_v1_delivery_proto_rawDesc = "" +
 	"\x05since\x18\x05 \x01(\x03R\x05since\"P\n" +
 	"\x10OperationReceipt\x12 \n" +
 	"\vfingerprint\x18\x01 \x01(\fR\vfingerprint\x12\x1a\n" +
-	"\bresponse\x18\x02 \x01(\fR\bresponse\"\xcf\x05\n" +
+	"\bresponse\x18\x02 \x01(\fR\bresponse\"\x9b\x06\n" +
 	"\x10DesignSubmission\x12\"\n" +
 	"\fdestinations\x18f \x03(\tR\fdestinations\x12;\n" +
 	"\x06review\x18\r \x01(\v2#.vada.engine.v1.DesignReviewRequestR\x06review\x12=\n" +
-	"\tsynthesis\x18\x0e \x01(\v2\x1f.vada.engine.v1.DesignSynthesisR\tsynthesis\x12!\n" +
+	"\tsynthesis\x18\x0e \x01(\v2\x1f.vada.engine.v1.DesignSynthesisR\tsynthesis\x12)\n" +
+	"\x10scope_resolution\x18\x0f \x01(\tR\x0fscopeResolution\x12\x1f\n" +
+	"\vretry_scope\x18\x10 \x01(\bR\n" +
+	"retryScope\x12!\n" +
 	"\foperation_id\x18\x01 \x01(\tR\voperationId\x12\x1b\n" +
 	"\tdesign_id\x18\x02 \x01(\tR\bdesignId\x12:\n" +
 	"\bdecision\x18\x03 \x01(\x0e2\x1e.vada.engine.v1.DesignDecisionR\bdecision\x12\x16\n" +
@@ -16682,15 +16888,22 @@ const file_vada_engine_v1_delivery_proto_rawDesc = "" +
 	"\x06rating\x18\x04 \x01(\v2\x1c.vada.engine.v1.ReviewRatingR\x06rating\x12\x1e\n" +
 	"\n" +
 	"experiment\x18\x05 \x01(\tR\n" +
-	"experiment\"\xd4\x01\n" +
-	"\aVerdict\x12\x18\n" +
+	"experiment\"h\n" +
+	"\fScopeConcern\x12\x1a\n" +
+	"\bsubjects\x18\x01 \x03(\tR\bsubjects\x12\x14\n" +
+	"\x05basis\x18\x02 \x01(\tR\x05basis\x12&\n" +
+	"\x0ecounterexample\x18\x03 \x01(\tR\x0ecounterexample\"G\n" +
+	"\vScopeReport\x128\n" +
+	"\bconcerns\x18\x01 \x03(\v2\x1c.vada.engine.v1.ScopeConcernR\bconcerns\"\xf0\x01\n" +
+	"\aVerdict\x12\x1a\n" +
+	"\bexpected\x18\b \x01(\tR\bexpected\x12\x18\n" +
 	"\afinding\x18\x01 \x01(\tR\afinding\x12\x16\n" +
 	"\x06result\x18\x02 \x01(\tR\x06result\x12\x1a\n" +
 	"\bevidence\x18\x03 \x01(\tR\bevidence\x12\x17\n" +
 	"\asame_as\x18\x04 \x01(\tR\x06sameAs\x124\n" +
 	"\x06rating\x18\x05 \x01(\v2\x1c.vada.engine.v1.ReviewRatingR\x06rating\x12\x16\n" +
 	"\x06change\x18\x06 \x01(\tR\x06change\x12\x14\n" +
-	"\x05owned\x18\a \x03(\tR\x05owned\"\xb4\x04\n" +
+	"\x05owned\x18\a \x03(\tR\x05owned\"\xc3\x05\n" +
 	"\n" +
 	"ReviewTask\x12\x14\n" +
 	"\x05draft\x18\x11 \x01(\tR\x05draft\x12\x14\n" +
@@ -16710,7 +16923,10 @@ const file_vada_engine_v1_delivery_proto_rawDesc = "" +
 	"\x06routes\x18\r \x03(\v2\x1a.vada.engine.v1.CorrectionR\x06routes\x12\x14\n" +
 	"\x05focus\x18\x0e \x03(\rR\x05focus\x126\n" +
 	"\x06reopen\x18\x0f \x01(\v2\x1e.vada.engine.v1.DiscoveryGrantR\x06reopen\x12\x16\n" +
-	"\x06scored\x18\x10 \x01(\bR\x06scored\"\xa1\x01\n" +
+	"\x06scored\x18\x10 \x01(\bR\x06scored\x12)\n" +
+	"\x10require_expected\x18\x12 \x01(\bR\x0frequireExpected\x12\"\n" +
+	"\fexpectations\x18\x13 \x01(\tR\fexpectations\x12>\n" +
+	"\fscope_report\x18\x14 \x01(\v2\x1b.vada.engine.v1.ScopeReportR\vscopeReport\"\xa1\x01\n" +
 	"\n" +
 	"ReviewPlan\x123\n" +
 	"\x06groups\x18\x01 \x03(\v2\x1b.vada.engine.v1.ReviewGroupR\x06groups\x120\n" +
@@ -17078,7 +17294,7 @@ const file_vada_engine_v1_delivery_proto_rawDesc = "" +
 	"\asummary\x18\x01 \x01(\tR\asummary\x12\x16\n" +
 	"\x06extras\x18\x02 \x01(\tR\x06extras\x12B\n" +
 	"\vresolutions\x18\x03 \x03(\v2 .vada.engine.v1.DesignResolutionR\vresolutions\x12\x18\n" +
-	"\aclosure\x18\x04 \x01(\bR\aclosure\"\xd5\x02\n" +
+	"\aclosure\x18\x04 \x01(\bR\aclosure\"\xa9\x03\n" +
 	"\fDeliberation\x12\x1e\n" +
 	"\n" +
 	"generation\x18\x01 \x01(\x03R\n" +
@@ -17089,7 +17305,10 @@ const file_vada_engine_v1_delivery_proto_rawDesc = "" +
 	"\bfindings\x18\x05 \x03(\v2\x17.vada.engine.v1.FindingR\bfindings\x12\x1a\n" +
 	"\brevision\x18\x06 \x01(\tR\brevision\x12=\n" +
 	"\tsynthesis\x18\a \x01(\v2\x1f.vada.engine.v1.DesignSynthesisR\tsynthesis\x12\x18\n" +
-	"\aclosure\x18\b \x01(\tR\aclosure\"\xf6\x01\n" +
+	"\aclosure\x18\b \x01(\tR\aclosure\x12'\n" +
+	"\x0fscope_reviewers\x18\t \x03(\tR\x0escopeReviewers\x12)\n" +
+	"\x10scope_resolution\x18\n" +
+	" \x01(\tR\x0fscopeResolution\"\xf6\x01\n" +
 	"\x10SchedulingPolicy\x128\n" +
 	"\aoutputs\x18\x04 \x03(\v2\x1e.vada.engine.v1.CommandOutputsR\aoutputs\x12/\n" +
 	"\x05hosts\x18\x01 \x03(\v2\x19.vada.engine.v1.HostGrantR\x05hosts\x12;\n" +
@@ -17286,7 +17505,7 @@ func file_vada_engine_v1_delivery_proto_rawDescGZIP() []byte {
 }
 
 var file_vada_engine_v1_delivery_proto_enumTypes = make([]protoimpl.EnumInfo, 7)
-var file_vada_engine_v1_delivery_proto_msgTypes = make([]protoimpl.MessageInfo, 161)
+var file_vada_engine_v1_delivery_proto_msgTypes = make([]protoimpl.MessageInfo, 163)
 var file_vada_engine_v1_delivery_proto_goTypes = []any{
 	(Publication)(0),              // 0: vada.engine.v1.Publication
 	(AudienceState)(0),            // 1: vada.engine.v1.AudienceState
@@ -17382,80 +17601,82 @@ var file_vada_engine_v1_delivery_proto_goTypes = []any{
 	(*DiscoveryGrant)(nil),        // 91: vada.engine.v1.DiscoveryGrant
 	(*ReviewRating)(nil),          // 92: vada.engine.v1.ReviewRating
 	(*Claim)(nil),                 // 93: vada.engine.v1.Claim
-	(*Verdict)(nil),               // 94: vada.engine.v1.Verdict
-	(*ReviewTask)(nil),            // 95: vada.engine.v1.ReviewTask
-	(*ReviewPlan)(nil),            // 96: vada.engine.v1.ReviewPlan
-	(*ReviewGroup)(nil),           // 97: vada.engine.v1.ReviewGroup
-	(*SourceRange)(nil),           // 98: vada.engine.v1.SourceRange
-	(*ReviewPair)(nil),            // 99: vada.engine.v1.ReviewPair
-	(*ShippingInstruction)(nil),   // 100: vada.engine.v1.ShippingInstruction
-	(*EffectGrant)(nil),           // 101: vada.engine.v1.EffectGrant
-	(*CommandBinding)(nil),        // 102: vada.engine.v1.CommandBinding
-	(*EffectExposure)(nil),        // 103: vada.engine.v1.EffectExposure
-	(*EffectReach)(nil),           // 104: vada.engine.v1.EffectReach
-	(*ShippingWindow)(nil),        // 105: vada.engine.v1.ShippingWindow
-	(*ShippingRelation)(nil),      // 106: vada.engine.v1.ShippingRelation
-	(*GrantRecord)(nil),           // 107: vada.engine.v1.GrantRecord
-	(*RolloutDecision)(nil),       // 108: vada.engine.v1.RolloutDecision
-	(*ReleaseIncident)(nil),       // 109: vada.engine.v1.ReleaseIncident
-	(*ReleaseExposure)(nil),       // 110: vada.engine.v1.ReleaseExposure
-	(*IncidentAction)(nil),        // 111: vada.engine.v1.IncidentAction
-	(*IndependentDelivery)(nil),   // 112: vada.engine.v1.IndependentDelivery
-	(*ShippingMember)(nil),        // 113: vada.engine.v1.ShippingMember
-	(*ShippingBatch)(nil),         // 114: vada.engine.v1.ShippingBatch
-	(*ShippingLane)(nil),          // 115: vada.engine.v1.ShippingLane
-	(*ArtifactRecord)(nil),        // 116: vada.engine.v1.ArtifactRecord
-	(*ShippingView)(nil),          // 117: vada.engine.v1.ShippingView
-	(*ShippingTarget)(nil),        // 118: vada.engine.v1.ShippingTarget
-	(*ShippingEntry)(nil),         // 119: vada.engine.v1.ShippingEntry
-	(*ShippingDependency)(nil),    // 120: vada.engine.v1.ShippingDependency
-	(*ShippingBlocker)(nil),       // 121: vada.engine.v1.ShippingBlocker
-	(*ShippingRule)(nil),          // 122: vada.engine.v1.ShippingRule
-	(*ShippingCompanion)(nil),     // 123: vada.engine.v1.ShippingCompanion
-	(*ShippingObligation)(nil),    // 124: vada.engine.v1.ShippingObligation
-	(*ShippingBatchView)(nil),     // 125: vada.engine.v1.ShippingBatchView
-	(*HostedResult)(nil),          // 126: vada.engine.v1.HostedResult
-	(*AcceptanceView)(nil),        // 127: vada.engine.v1.AcceptanceView
-	(*AcceptanceItem)(nil),        // 128: vada.engine.v1.AcceptanceItem
-	(*AssuranceView)(nil),         // 129: vada.engine.v1.AssuranceView
-	(*ClaimView)(nil),             // 130: vada.engine.v1.ClaimView
-	(*StepView)(nil),              // 131: vada.engine.v1.StepView
-	(*ResourceView)(nil),          // 132: vada.engine.v1.ResourceView
-	(*PriorReleaseSummary)(nil),   // 133: vada.engine.v1.PriorReleaseSummary
-	(*DesignReviewRequest)(nil),   // 134: vada.engine.v1.DesignReviewRequest
-	(*ProjectExcerpt)(nil),        // 135: vada.engine.v1.ProjectExcerpt
-	(*DesignResolution)(nil),      // 136: vada.engine.v1.DesignResolution
-	(*DesignSynthesis)(nil),       // 137: vada.engine.v1.DesignSynthesis
-	(*Deliberation)(nil),          // 138: vada.engine.v1.Deliberation
-	(*SchedulingPolicy)(nil),      // 139: vada.engine.v1.SchedulingPolicy
-	(*HostGrant)(nil),             // 140: vada.engine.v1.HostGrant
-	(*ReusableCommand)(nil),       // 141: vada.engine.v1.ReusableCommand
-	(*CommandOutputs)(nil),        // 142: vada.engine.v1.CommandOutputs
-	(*Schedule)(nil),              // 143: vada.engine.v1.Schedule
-	(*ProcessPlacement)(nil),      // 144: vada.engine.v1.ProcessPlacement
-	(*FleetHost)(nil),             // 145: vada.engine.v1.FleetHost
-	(*FleetSwitch)(nil),           // 146: vada.engine.v1.FleetSwitch
-	(*FleetRequest)(nil),          // 147: vada.engine.v1.FleetRequest
-	(*FleetResponse)(nil),         // 148: vada.engine.v1.FleetResponse
-	(*ProjectCheckout)(nil),       // 149: vada.engine.v1.ProjectCheckout
-	(*DeliveryBounds)(nil),        // 150: vada.engine.v1.DeliveryBounds
-	nil,                           // 151: vada.engine.v1.AgreeRequest.ProfilesEntry
-	nil,                           // 152: vada.engine.v1.Candidate.ConstituentsEntry
-	nil,                           // 153: vada.engine.v1.Review.CarriedEntry
-	nil,                           // 154: vada.engine.v1.DeliveryRecord.ConsumersEntry
-	nil,                           // 155: vada.engine.v1.DeliveryRecord.PrerequisitesEntry
-	nil,                           // 156: vada.engine.v1.DeliveryRecord.OperationsEntry
-	nil,                           // 157: vada.engine.v1.DeliveryRecord.OutputsEntry
-	nil,                           // 158: vada.engine.v1.DeliveryRecord.RolloutsEntry
-	nil,                           // 159: vada.engine.v1.DeliveryRecord.LedgersEntry
-	nil,                           // 160: vada.engine.v1.DeliveryRecord.ClaimsEntry
-	nil,                           // 161: vada.engine.v1.DeliveryRecord.WithdrawnEntry
-	nil,                           // 162: vada.engine.v1.ProjectRecipe.BindingsEntry
-	nil,                           // 163: vada.engine.v1.RetryBatch.RevisionsEntry
-	nil,                           // 164: vada.engine.v1.RetryBatch.CountsEntry
-	nil,                           // 165: vada.engine.v1.InputManifest.InputsEntry
-	nil,                           // 166: vada.engine.v1.ShippingBatch.HoldingEntry
-	nil,                           // 167: vada.engine.v1.ShippingLane.SelectionsEntry
+	(*ScopeConcern)(nil),          // 94: vada.engine.v1.ScopeConcern
+	(*ScopeReport)(nil),           // 95: vada.engine.v1.ScopeReport
+	(*Verdict)(nil),               // 96: vada.engine.v1.Verdict
+	(*ReviewTask)(nil),            // 97: vada.engine.v1.ReviewTask
+	(*ReviewPlan)(nil),            // 98: vada.engine.v1.ReviewPlan
+	(*ReviewGroup)(nil),           // 99: vada.engine.v1.ReviewGroup
+	(*SourceRange)(nil),           // 100: vada.engine.v1.SourceRange
+	(*ReviewPair)(nil),            // 101: vada.engine.v1.ReviewPair
+	(*ShippingInstruction)(nil),   // 102: vada.engine.v1.ShippingInstruction
+	(*EffectGrant)(nil),           // 103: vada.engine.v1.EffectGrant
+	(*CommandBinding)(nil),        // 104: vada.engine.v1.CommandBinding
+	(*EffectExposure)(nil),        // 105: vada.engine.v1.EffectExposure
+	(*EffectReach)(nil),           // 106: vada.engine.v1.EffectReach
+	(*ShippingWindow)(nil),        // 107: vada.engine.v1.ShippingWindow
+	(*ShippingRelation)(nil),      // 108: vada.engine.v1.ShippingRelation
+	(*GrantRecord)(nil),           // 109: vada.engine.v1.GrantRecord
+	(*RolloutDecision)(nil),       // 110: vada.engine.v1.RolloutDecision
+	(*ReleaseIncident)(nil),       // 111: vada.engine.v1.ReleaseIncident
+	(*ReleaseExposure)(nil),       // 112: vada.engine.v1.ReleaseExposure
+	(*IncidentAction)(nil),        // 113: vada.engine.v1.IncidentAction
+	(*IndependentDelivery)(nil),   // 114: vada.engine.v1.IndependentDelivery
+	(*ShippingMember)(nil),        // 115: vada.engine.v1.ShippingMember
+	(*ShippingBatch)(nil),         // 116: vada.engine.v1.ShippingBatch
+	(*ShippingLane)(nil),          // 117: vada.engine.v1.ShippingLane
+	(*ArtifactRecord)(nil),        // 118: vada.engine.v1.ArtifactRecord
+	(*ShippingView)(nil),          // 119: vada.engine.v1.ShippingView
+	(*ShippingTarget)(nil),        // 120: vada.engine.v1.ShippingTarget
+	(*ShippingEntry)(nil),         // 121: vada.engine.v1.ShippingEntry
+	(*ShippingDependency)(nil),    // 122: vada.engine.v1.ShippingDependency
+	(*ShippingBlocker)(nil),       // 123: vada.engine.v1.ShippingBlocker
+	(*ShippingRule)(nil),          // 124: vada.engine.v1.ShippingRule
+	(*ShippingCompanion)(nil),     // 125: vada.engine.v1.ShippingCompanion
+	(*ShippingObligation)(nil),    // 126: vada.engine.v1.ShippingObligation
+	(*ShippingBatchView)(nil),     // 127: vada.engine.v1.ShippingBatchView
+	(*HostedResult)(nil),          // 128: vada.engine.v1.HostedResult
+	(*AcceptanceView)(nil),        // 129: vada.engine.v1.AcceptanceView
+	(*AcceptanceItem)(nil),        // 130: vada.engine.v1.AcceptanceItem
+	(*AssuranceView)(nil),         // 131: vada.engine.v1.AssuranceView
+	(*ClaimView)(nil),             // 132: vada.engine.v1.ClaimView
+	(*StepView)(nil),              // 133: vada.engine.v1.StepView
+	(*ResourceView)(nil),          // 134: vada.engine.v1.ResourceView
+	(*PriorReleaseSummary)(nil),   // 135: vada.engine.v1.PriorReleaseSummary
+	(*DesignReviewRequest)(nil),   // 136: vada.engine.v1.DesignReviewRequest
+	(*ProjectExcerpt)(nil),        // 137: vada.engine.v1.ProjectExcerpt
+	(*DesignResolution)(nil),      // 138: vada.engine.v1.DesignResolution
+	(*DesignSynthesis)(nil),       // 139: vada.engine.v1.DesignSynthesis
+	(*Deliberation)(nil),          // 140: vada.engine.v1.Deliberation
+	(*SchedulingPolicy)(nil),      // 141: vada.engine.v1.SchedulingPolicy
+	(*HostGrant)(nil),             // 142: vada.engine.v1.HostGrant
+	(*ReusableCommand)(nil),       // 143: vada.engine.v1.ReusableCommand
+	(*CommandOutputs)(nil),        // 144: vada.engine.v1.CommandOutputs
+	(*Schedule)(nil),              // 145: vada.engine.v1.Schedule
+	(*ProcessPlacement)(nil),      // 146: vada.engine.v1.ProcessPlacement
+	(*FleetHost)(nil),             // 147: vada.engine.v1.FleetHost
+	(*FleetSwitch)(nil),           // 148: vada.engine.v1.FleetSwitch
+	(*FleetRequest)(nil),          // 149: vada.engine.v1.FleetRequest
+	(*FleetResponse)(nil),         // 150: vada.engine.v1.FleetResponse
+	(*ProjectCheckout)(nil),       // 151: vada.engine.v1.ProjectCheckout
+	(*DeliveryBounds)(nil),        // 152: vada.engine.v1.DeliveryBounds
+	nil,                           // 153: vada.engine.v1.AgreeRequest.ProfilesEntry
+	nil,                           // 154: vada.engine.v1.Candidate.ConstituentsEntry
+	nil,                           // 155: vada.engine.v1.Review.CarriedEntry
+	nil,                           // 156: vada.engine.v1.DeliveryRecord.ConsumersEntry
+	nil,                           // 157: vada.engine.v1.DeliveryRecord.PrerequisitesEntry
+	nil,                           // 158: vada.engine.v1.DeliveryRecord.OperationsEntry
+	nil,                           // 159: vada.engine.v1.DeliveryRecord.OutputsEntry
+	nil,                           // 160: vada.engine.v1.DeliveryRecord.RolloutsEntry
+	nil,                           // 161: vada.engine.v1.DeliveryRecord.LedgersEntry
+	nil,                           // 162: vada.engine.v1.DeliveryRecord.ClaimsEntry
+	nil,                           // 163: vada.engine.v1.DeliveryRecord.WithdrawnEntry
+	nil,                           // 164: vada.engine.v1.ProjectRecipe.BindingsEntry
+	nil,                           // 165: vada.engine.v1.RetryBatch.RevisionsEntry
+	nil,                           // 166: vada.engine.v1.RetryBatch.CountsEntry
+	nil,                           // 167: vada.engine.v1.InputManifest.InputsEntry
+	nil,                           // 168: vada.engine.v1.ShippingBatch.HoldingEntry
+	nil,                           // 169: vada.engine.v1.ShippingLane.SelectionsEntry
 }
 var file_vada_engine_v1_delivery_proto_depIdxs = []int32{
 	1,   // 0: vada.engine.v1.AudienceMember.state:type_name -> vada.engine.v1.AudienceState
@@ -17463,9 +17684,9 @@ var file_vada_engine_v1_delivery_proto_depIdxs = []int32{
 	0,   // 2: vada.engine.v1.DesignScope.publication:type_name -> vada.engine.v1.Publication
 	11,  // 3: vada.engine.v1.DesignScope.members:type_name -> vada.engine.v1.ScopeMember
 	8,   // 4: vada.engine.v1.ScopeMember.member:type_name -> vada.engine.v1.AudienceMember
-	150, // 5: vada.engine.v1.AgreeRequest.delivery_bounds:type_name -> vada.engine.v1.DeliveryBounds
+	152, // 5: vada.engine.v1.AgreeRequest.delivery_bounds:type_name -> vada.engine.v1.DeliveryBounds
 	7,   // 6: vada.engine.v1.AgreeRequest.blueprints:type_name -> vada.engine.v1.Blueprint
-	151, // 7: vada.engine.v1.AgreeRequest.profiles:type_name -> vada.engine.v1.AgreeRequest.ProfilesEntry
+	153, // 7: vada.engine.v1.AgreeRequest.profiles:type_name -> vada.engine.v1.AgreeRequest.ProfilesEntry
 	90,  // 8: vada.engine.v1.AgreeRequest.review_limits:type_name -> vada.engine.v1.ReviewLimits
 	0,   // 9: vada.engine.v1.AgreeRequest.publication:type_name -> vada.engine.v1.Publication
 	0,   // 10: vada.engine.v1.AgreeResponse.publication:type_name -> vada.engine.v1.Publication
@@ -17476,10 +17697,10 @@ var file_vada_engine_v1_delivery_proto_depIdxs = []int32{
 	84,  // 15: vada.engine.v1.ControlRequest.retry_checks:type_name -> vada.engine.v1.RetryChecks
 	79,  // 16: vada.engine.v1.ControlRequest.environment:type_name -> vada.engine.v1.ProjectRecipe
 	91,  // 17: vada.engine.v1.ControlRequest.discovery:type_name -> vada.engine.v1.DiscoveryGrant
-	100, // 18: vada.engine.v1.ControlRequest.shipping:type_name -> vada.engine.v1.ShippingInstruction
-	108, // 19: vada.engine.v1.ControlRequest.rollout:type_name -> vada.engine.v1.RolloutDecision
+	102, // 18: vada.engine.v1.ControlRequest.shipping:type_name -> vada.engine.v1.ShippingInstruction
+	110, // 19: vada.engine.v1.ControlRequest.rollout:type_name -> vada.engine.v1.RolloutDecision
 	9,   // 20: vada.engine.v1.ControlRequest.audience:type_name -> vada.engine.v1.AudienceDecision
-	112, // 21: vada.engine.v1.ControlRequest.delivered_elsewhere:type_name -> vada.engine.v1.IndependentDelivery
+	114, // 21: vada.engine.v1.ControlRequest.delivered_elsewhere:type_name -> vada.engine.v1.IndependentDelivery
 	17,  // 22: vada.engine.v1.ControlResponse.placement:type_name -> vada.engine.v1.DesignPlacement
 	85,  // 23: vada.engine.v1.ControlResponse.batch:type_name -> vada.engine.v1.RetryBatch
 	23,  // 24: vada.engine.v1.Submission.package:type_name -> vada.engine.v1.Package
@@ -17487,7 +17708,7 @@ var file_vada_engine_v1_delivery_proto_depIdxs = []int32{
 	24,  // 26: vada.engine.v1.Evidence.subject:type_name -> vada.engine.v1.Subject
 	24,  // 27: vada.engine.v1.Accounting.subject:type_name -> vada.engine.v1.Subject
 	27,  // 28: vada.engine.v1.Fulfillment.accounted:type_name -> vada.engine.v1.Accounting
-	143, // 29: vada.engine.v1.Capture.schedule:type_name -> vada.engine.v1.Schedule
+	145, // 29: vada.engine.v1.Capture.schedule:type_name -> vada.engine.v1.Schedule
 	20,  // 30: vada.engine.v1.ActRequest.commission:type_name -> vada.engine.v1.Commission
 	21,  // 31: vada.engine.v1.ActRequest.delegate:type_name -> vada.engine.v1.Delegate
 	22,  // 32: vada.engine.v1.ActRequest.submit:type_name -> vada.engine.v1.Submission
@@ -17505,249 +17726,252 @@ var file_vada_engine_v1_delivery_proto_depIdxs = []int32{
 	84,  // 44: vada.engine.v1.ActRequest.retry_checks:type_name -> vada.engine.v1.RetryChecks
 	32,  // 45: vada.engine.v1.ActRequest.guide:type_name -> vada.engine.v1.Guidance
 	93,  // 46: vada.engine.v1.ActRequest.claim:type_name -> vada.engine.v1.Claim
-	94,  // 47: vada.engine.v1.ActRequest.verdict:type_name -> vada.engine.v1.Verdict
+	96,  // 47: vada.engine.v1.ActRequest.verdict:type_name -> vada.engine.v1.Verdict
 	91,  // 48: vada.engine.v1.ActRequest.discovery:type_name -> vada.engine.v1.DiscoveryGrant
-	106, // 49: vada.engine.v1.ActRequest.relate:type_name -> vada.engine.v1.ShippingRelation
-	108, // 50: vada.engine.v1.ActRequest.rollout:type_name -> vada.engine.v1.RolloutDecision
+	108, // 49: vada.engine.v1.ActRequest.relate:type_name -> vada.engine.v1.ShippingRelation
+	110, // 50: vada.engine.v1.ActRequest.rollout:type_name -> vada.engine.v1.RolloutDecision
 	54,  // 51: vada.engine.v1.ActRequest.refresh_guidance:type_name -> vada.engine.v1.GuidanceRefresh
 	58,  // 52: vada.engine.v1.ActRequest.plan:type_name -> vada.engine.v1.ReleasePlan
 	61,  // 53: vada.engine.v1.ActRequest.assure:type_name -> vada.engine.v1.ReleaseAssessment
 	9,   // 54: vada.engine.v1.ActRequest.audience:type_name -> vada.engine.v1.AudienceDecision
 	34,  // 55: vada.engine.v1.ActRequest.transition:type_name -> vada.engine.v1.TransitionProposal
 	48,  // 56: vada.engine.v1.ActRequest.confirm:type_name -> vada.engine.v1.Confirmation
-	36,  // 57: vada.engine.v1.TransitionProposal.changes:type_name -> vada.engine.v1.ProposedChange
-	35,  // 58: vada.engine.v1.TransitionProposal.apply:type_name -> vada.engine.v1.CommandUse
-	37,  // 59: vada.engine.v1.TransitionProposal.probes:type_name -> vada.engine.v1.ProposedProbe
-	38,  // 60: vada.engine.v1.TransitionProposal.recovery:type_name -> vada.engine.v1.ProposedRecovery
-	35,  // 61: vada.engine.v1.TransitionProposal.told:type_name -> vada.engine.v1.CommandUse
-	35,  // 62: vada.engine.v1.ProposedChange.read:type_name -> vada.engine.v1.CommandUse
-	35,  // 63: vada.engine.v1.ProposedProbe.run:type_name -> vada.engine.v1.CommandUse
-	37,  // 64: vada.engine.v1.ProposedRecovery.health:type_name -> vada.engine.v1.ProposedProbe
-	35,  // 65: vada.engine.v1.ProposedRecovery.restore:type_name -> vada.engine.v1.CommandUse
-	37,  // 66: vada.engine.v1.ProposedRecovery.compatible:type_name -> vada.engine.v1.ProposedProbe
-	85,  // 67: vada.engine.v1.ActResponse.batch:type_name -> vada.engine.v1.RetryBatch
-	87,  // 68: vada.engine.v1.ActResponse.attempt:type_name -> vada.engine.v1.CommandAttempt
-	64,  // 69: vada.engine.v1.ActResponse.observation:type_name -> vada.engine.v1.Observation
-	49,  // 70: vada.engine.v1.ActResponse.effect:type_name -> vada.engine.v1.Effect
-	14,  // 71: vada.engine.v1.ActResponse.answer:type_name -> vada.engine.v1.Signal
-	51,  // 72: vada.engine.v1.ActResponse.guidance:type_name -> vada.engine.v1.ReleaseGuidance
-	129, // 73: vada.engine.v1.InspectResponse.assurance:type_name -> vada.engine.v1.AssuranceView
-	117, // 74: vada.engine.v1.InspectResponse.shipping:type_name -> vada.engine.v1.ShippingView
-	127, // 75: vada.engine.v1.InspectResponse.acceptance:type_name -> vada.engine.v1.AcceptanceView
-	85,  // 76: vada.engine.v1.InspectResponse.batch:type_name -> vada.engine.v1.RetryBatch
-	87,  // 77: vada.engine.v1.InspectResponse.attempt:type_name -> vada.engine.v1.CommandAttempt
-	64,  // 78: vada.engine.v1.InspectResponse.observation:type_name -> vada.engine.v1.Observation
-	83,  // 79: vada.engine.v1.InspectResponse.environment:type_name -> vada.engine.v1.ProjectEnvironment
-	69,  // 80: vada.engine.v1.InspectResponse.design:type_name -> vada.engine.v1.Design
-	51,  // 81: vada.engine.v1.InspectResponse.guidance:type_name -> vada.engine.v1.ReleaseGuidance
-	24,  // 82: vada.engine.v1.HistoryEntry.subject:type_name -> vada.engine.v1.Subject
-	20,  // 83: vada.engine.v1.HistoryEntry.commission:type_name -> vada.engine.v1.Commission
-	31,  // 84: vada.engine.v1.HistoryEntry.assessment:type_name -> vada.engine.v1.Assessment
-	12,  // 85: vada.engine.v1.HistoryEntry.proposal:type_name -> vada.engine.v1.AgreeRequest
-	20,  // 86: vada.engine.v1.Change.commission:type_name -> vada.engine.v1.Commission
-	44,  // 87: vada.engine.v1.Change.conditions:type_name -> vada.engine.v1.Condition
-	24,  // 88: vada.engine.v1.Condition.subject:type_name -> vada.engine.v1.Subject
-	21,  // 89: vada.engine.v1.Assignment.brief:type_name -> vada.engine.v1.Delegate
-	4,   // 90: vada.engine.v1.Assignment.outcome:type_name -> vada.engine.v1.AssignmentOutcome
-	22,  // 91: vada.engine.v1.Candidate.submission:type_name -> vada.engine.v1.Submission
-	152, // 92: vada.engine.v1.Candidate.constituents:type_name -> vada.engine.v1.Candidate.ConstituentsEntry
-	113, // 93: vada.engine.v1.Candidate.sources:type_name -> vada.engine.v1.ShippingMember
-	5,   // 94: vada.engine.v1.Review.conclusion:type_name -> vada.engine.v1.Conclusion
-	96,  // 95: vada.engine.v1.Review.plan:type_name -> vada.engine.v1.ReviewPlan
-	96,  // 96: vada.engine.v1.Review.delta:type_name -> vada.engine.v1.ReviewPlan
-	153, // 97: vada.engine.v1.Review.carried:type_name -> vada.engine.v1.Review.CarriedEntry
-	48,  // 98: vada.engine.v1.Effect.confirmation:type_name -> vada.engine.v1.Confirmation
-	48,  // 99: vada.engine.v1.Release.source_evidence:type_name -> vada.engine.v1.Confirmation
-	49,  // 100: vada.engine.v1.Release.attempts:type_name -> vada.engine.v1.Effect
-	51,  // 101: vada.engine.v1.Release.guidance:type_name -> vada.engine.v1.ReleaseGuidance
-	62,  // 102: vada.engine.v1.Release.transitions:type_name -> vada.engine.v1.ReleaseTransition
-	58,  // 103: vada.engine.v1.Release.plans:type_name -> vada.engine.v1.ReleasePlan
-	61,  // 104: vada.engine.v1.Release.assessments:type_name -> vada.engine.v1.ReleaseAssessment
-	52,  // 105: vada.engine.v1.ReleaseGuidance.documents:type_name -> vada.engine.v1.GuidanceDocument
-	53,  // 106: vada.engine.v1.GuidanceDocument.effective:type_name -> vada.engine.v1.GuidanceText
-	53,  // 107: vada.engine.v1.GuidanceDocument.main:type_name -> vada.engine.v1.GuidanceText
-	53,  // 108: vada.engine.v1.GuidanceDocument.branch:type_name -> vada.engine.v1.GuidanceText
-	51,  // 109: vada.engine.v1.GuideResponse.guidance:type_name -> vada.engine.v1.ReleaseGuidance
-	57,  // 110: vada.engine.v1.GuideResponse.proposal:type_name -> vada.engine.v1.GuideProposal
-	59,  // 111: vada.engine.v1.ReleasePlan.steps:type_name -> vada.engine.v1.PlanStep
-	60,  // 112: vada.engine.v1.ReleasePlan.claims:type_name -> vada.engine.v1.ReleaseClaim
-	63,  // 113: vada.engine.v1.ReleaseTransition.changes:type_name -> vada.engine.v1.ReleaseChange
-	25,  // 114: vada.engine.v1.Observation.evidence:type_name -> vada.engine.v1.Evidence
-	25,  // 115: vada.engine.v1.Finding.evidence:type_name -> vada.engine.v1.Evidence
-	26,  // 116: vada.engine.v1.Finding.dispositions:type_name -> vada.engine.v1.Disposition
-	93,  // 117: vada.engine.v1.Finding.claim:type_name -> vada.engine.v1.Claim
-	24,  // 118: vada.engine.v1.Invocation.subject:type_name -> vada.engine.v1.Subject
-	95,  // 119: vada.engine.v1.Invocation.review_task:type_name -> vada.engine.v1.ReviewTask
-	14,  // 120: vada.engine.v1.Dependency.reason:type_name -> vada.engine.v1.Signal
-	14,  // 121: vada.engine.v1.Notice.forwarded:type_name -> vada.engine.v1.Signal
-	149, // 122: vada.engine.v1.Design.checkout:type_name -> vada.engine.v1.ProjectCheckout
-	138, // 123: vada.engine.v1.Design.deliberations:type_name -> vada.engine.v1.Deliberation
-	17,  // 124: vada.engine.v1.Design.placement:type_name -> vada.engine.v1.DesignPlacement
-	83,  // 125: vada.engine.v1.Design.environment:type_name -> vada.engine.v1.ProjectEnvironment
-	87,  // 126: vada.engine.v1.Design.attempts:type_name -> vada.engine.v1.CommandAttempt
-	85,  // 127: vada.engine.v1.Design.batches:type_name -> vada.engine.v1.RetryBatch
-	12,  // 128: vada.engine.v1.Design.agreements:type_name -> vada.engine.v1.AgreeRequest
-	2,   // 129: vada.engine.v1.Design.execution:type_name -> vada.engine.v1.ExecutionIntent
-	43,  // 130: vada.engine.v1.Design.changes:type_name -> vada.engine.v1.Change
-	45,  // 131: vada.engine.v1.Design.assignments:type_name -> vada.engine.v1.Assignment
-	46,  // 132: vada.engine.v1.Design.candidates:type_name -> vada.engine.v1.Candidate
-	47,  // 133: vada.engine.v1.Design.reviews:type_name -> vada.engine.v1.Review
-	50,  // 134: vada.engine.v1.Design.releases:type_name -> vada.engine.v1.Release
-	64,  // 135: vada.engine.v1.Design.observations:type_name -> vada.engine.v1.Observation
-	65,  // 136: vada.engine.v1.Design.findings:type_name -> vada.engine.v1.Finding
-	66,  // 137: vada.engine.v1.Design.invocations:type_name -> vada.engine.v1.Invocation
-	42,  // 138: vada.engine.v1.Design.history:type_name -> vada.engine.v1.HistoryEntry
-	67,  // 139: vada.engine.v1.Design.waits:type_name -> vada.engine.v1.Dependency
-	14,  // 140: vada.engine.v1.Design.signals:type_name -> vada.engine.v1.Signal
-	68,  // 141: vada.engine.v1.Design.notices:type_name -> vada.engine.v1.Notice
-	28,  // 142: vada.engine.v1.Design.delivered:type_name -> vada.engine.v1.Fulfillment
-	12,  // 143: vada.engine.v1.Design.draft:type_name -> vada.engine.v1.AgreeRequest
-	106, // 144: vada.engine.v1.Design.relations:type_name -> vada.engine.v1.ShippingRelation
-	100, // 145: vada.engine.v1.Design.instructions:type_name -> vada.engine.v1.ShippingInstruction
-	107, // 146: vada.engine.v1.Design.grants:type_name -> vada.engine.v1.GrantRecord
-	113, // 147: vada.engine.v1.Design.sources:type_name -> vada.engine.v1.ShippingMember
-	9,   // 148: vada.engine.v1.Design.audience:type_name -> vada.engine.v1.AudienceDecision
-	10,  // 149: vada.engine.v1.Design.scope:type_name -> vada.engine.v1.DesignScope
-	109, // 150: vada.engine.v1.Design.incidents:type_name -> vada.engine.v1.ReleaseIncident
-	154, // 151: vada.engine.v1.DeliveryRecord.consumers:type_name -> vada.engine.v1.DeliveryRecord.ConsumersEntry
-	155, // 152: vada.engine.v1.DeliveryRecord.prerequisites:type_name -> vada.engine.v1.DeliveryRecord.PrerequisitesEntry
-	69,  // 153: vada.engine.v1.DeliveryRecord.design:type_name -> vada.engine.v1.Design
-	156, // 154: vada.engine.v1.DeliveryRecord.operations:type_name -> vada.engine.v1.DeliveryRecord.OperationsEntry
-	157, // 155: vada.engine.v1.DeliveryRecord.outputs:type_name -> vada.engine.v1.DeliveryRecord.OutputsEntry
-	115, // 156: vada.engine.v1.DeliveryRecord.lane:type_name -> vada.engine.v1.ShippingLane
-	158, // 157: vada.engine.v1.DeliveryRecord.rollouts:type_name -> vada.engine.v1.DeliveryRecord.RolloutsEntry
-	116, // 158: vada.engine.v1.DeliveryRecord.artifact:type_name -> vada.engine.v1.ArtifactRecord
-	114, // 159: vada.engine.v1.DeliveryRecord.combination:type_name -> vada.engine.v1.ShippingBatch
-	159, // 160: vada.engine.v1.DeliveryRecord.ledgers:type_name -> vada.engine.v1.DeliveryRecord.LedgersEntry
-	160, // 161: vada.engine.v1.DeliveryRecord.claims:type_name -> vada.engine.v1.DeliveryRecord.ClaimsEntry
-	161, // 162: vada.engine.v1.DeliveryRecord.withdrawn:type_name -> vada.engine.v1.DeliveryRecord.WithdrawnEntry
-	134, // 163: vada.engine.v1.DesignSubmission.review:type_name -> vada.engine.v1.DesignReviewRequest
-	137, // 164: vada.engine.v1.DesignSubmission.synthesis:type_name -> vada.engine.v1.DesignSynthesis
-	6,   // 165: vada.engine.v1.DesignSubmission.decision:type_name -> vada.engine.v1.DesignDecision
-	7,   // 166: vada.engine.v1.DesignSubmission.blueprints:type_name -> vada.engine.v1.Blueprint
-	0,   // 167: vada.engine.v1.DesignSubmission.publication:type_name -> vada.engine.v1.Publication
-	73,  // 168: vada.engine.v1.SubmitDesignsRequest.designs:type_name -> vada.engine.v1.DesignSubmission
-	150, // 169: vada.engine.v1.DesignReceipt.delivery_bounds:type_name -> vada.engine.v1.DeliveryBounds
-	6,   // 170: vada.engine.v1.DesignReceipt.decision:type_name -> vada.engine.v1.DesignDecision
-	2,   // 171: vada.engine.v1.DesignReceipt.execution:type_name -> vada.engine.v1.ExecutionIntent
-	0,   // 172: vada.engine.v1.DesignReceipt.publication:type_name -> vada.engine.v1.Publication
-	75,  // 173: vada.engine.v1.SubmitDesignsResponse.results:type_name -> vada.engine.v1.DesignReceipt
-	55,  // 174: vada.engine.v1.ReadDesignRequest.guidance:type_name -> vada.engine.v1.GuideRequest
-	69,  // 175: vada.engine.v1.ReadDesignResponse.design:type_name -> vada.engine.v1.Design
-	51,  // 176: vada.engine.v1.ReadDesignResponse.guidance:type_name -> vada.engine.v1.ReleaseGuidance
-	56,  // 177: vada.engine.v1.ReadDesignResponse.reading:type_name -> vada.engine.v1.GuideResponse
-	139, // 178: vada.engine.v1.ProjectRecipe.scheduling:type_name -> vada.engine.v1.SchedulingPolicy
-	80,  // 179: vada.engine.v1.ProjectRecipe.files:type_name -> vada.engine.v1.ProjectFile
-	81,  // 180: vada.engine.v1.ProjectRecipe.dependencies:type_name -> vada.engine.v1.ProjectDependency
-	162, // 181: vada.engine.v1.ProjectRecipe.bindings:type_name -> vada.engine.v1.ProjectRecipe.BindingsEntry
-	44,  // 182: vada.engine.v1.ExecutionStatus.condition:type_name -> vada.engine.v1.Condition
-	79,  // 183: vada.engine.v1.ProjectEnvironment.recipe:type_name -> vada.engine.v1.ProjectRecipe
-	82,  // 184: vada.engine.v1.ProjectEnvironment.status:type_name -> vada.engine.v1.ExecutionStatus
-	163, // 185: vada.engine.v1.RetryBatch.revisions:type_name -> vada.engine.v1.RetryBatch.RevisionsEntry
-	82,  // 186: vada.engine.v1.RetryBatch.status:type_name -> vada.engine.v1.ExecutionStatus
-	164, // 187: vada.engine.v1.RetryBatch.counts:type_name -> vada.engine.v1.RetryBatch.CountsEntry
-	165, // 188: vada.engine.v1.InputManifest.inputs:type_name -> vada.engine.v1.InputManifest.InputsEntry
-	89,  // 189: vada.engine.v1.InputManifest.recovery:type_name -> vada.engine.v1.HostRecovery
-	143, // 190: vada.engine.v1.CommandAttempt.schedule:type_name -> vada.engine.v1.Schedule
-	144, // 191: vada.engine.v1.CommandAttempt.placement:type_name -> vada.engine.v1.ProcessPlacement
-	82,  // 192: vada.engine.v1.CommandAttempt.status:type_name -> vada.engine.v1.ExecutionStatus
-	86,  // 193: vada.engine.v1.CommandAttempt.manifest:type_name -> vada.engine.v1.InputManifest
-	24,  // 194: vada.engine.v1.CommandAttempt.subject:type_name -> vada.engine.v1.Subject
-	88,  // 195: vada.engine.v1.CommandAttempt.guard:type_name -> vada.engine.v1.CommandGuard
-	92,  // 196: vada.engine.v1.Claim.rating:type_name -> vada.engine.v1.ReviewRating
-	92,  // 197: vada.engine.v1.Verdict.rating:type_name -> vada.engine.v1.ReviewRating
-	94,  // 198: vada.engine.v1.ReviewTask.verdicts:type_name -> vada.engine.v1.Verdict
-	29,  // 199: vada.engine.v1.ReviewTask.routes:type_name -> vada.engine.v1.Correction
-	91,  // 200: vada.engine.v1.ReviewTask.reopen:type_name -> vada.engine.v1.DiscoveryGrant
-	97,  // 201: vada.engine.v1.ReviewPlan.groups:type_name -> vada.engine.v1.ReviewGroup
-	99,  // 202: vada.engine.v1.ReviewPlan.pairs:type_name -> vada.engine.v1.ReviewPair
-	98,  // 203: vada.engine.v1.ReviewGroup.primary:type_name -> vada.engine.v1.SourceRange
-	98,  // 204: vada.engine.v1.ReviewGroup.shared:type_name -> vada.engine.v1.SourceRange
-	105, // 205: vada.engine.v1.ShippingInstruction.windows:type_name -> vada.engine.v1.ShippingWindow
-	101, // 206: vada.engine.v1.ShippingInstruction.effects:type_name -> vada.engine.v1.EffectGrant
-	102, // 207: vada.engine.v1.ShippingInstruction.binding:type_name -> vada.engine.v1.CommandBinding
-	104, // 208: vada.engine.v1.CommandBinding.writes:type_name -> vada.engine.v1.EffectReach
-	103, // 209: vada.engine.v1.EffectReach.exposes:type_name -> vada.engine.v1.EffectExposure
-	16,  // 210: vada.engine.v1.GrantRecord.grant:type_name -> vada.engine.v1.PublicationGrant
-	110, // 211: vada.engine.v1.ReleaseIncident.exposures:type_name -> vada.engine.v1.ReleaseExposure
-	111, // 212: vada.engine.v1.ReleaseIncident.actions:type_name -> vada.engine.v1.IncidentAction
-	113, // 213: vada.engine.v1.ReleaseIncident.designs:type_name -> vada.engine.v1.ShippingMember
-	112, // 214: vada.engine.v1.ReleaseIncident.elsewhere:type_name -> vada.engine.v1.IndependentDelivery
-	108, // 215: vada.engine.v1.IncidentAction.rollout:type_name -> vada.engine.v1.RolloutDecision
-	16,  // 216: vada.engine.v1.IncidentAction.grant:type_name -> vada.engine.v1.PublicationGrant
-	100, // 217: vada.engine.v1.IncidentAction.shipping:type_name -> vada.engine.v1.ShippingInstruction
-	113, // 218: vada.engine.v1.ShippingBatch.members:type_name -> vada.engine.v1.ShippingMember
-	166, // 219: vada.engine.v1.ShippingBatch.holding:type_name -> vada.engine.v1.ShippingBatch.HoldingEntry
-	167, // 220: vada.engine.v1.ShippingLane.selections:type_name -> vada.engine.v1.ShippingLane.SelectionsEntry
-	100, // 221: vada.engine.v1.ShippingLane.instructions:type_name -> vada.engine.v1.ShippingInstruction
-	114, // 222: vada.engine.v1.ShippingLane.batches:type_name -> vada.engine.v1.ShippingBatch
-	118, // 223: vada.engine.v1.ShippingView.targets:type_name -> vada.engine.v1.ShippingTarget
-	125, // 224: vada.engine.v1.ShippingView.batches:type_name -> vada.engine.v1.ShippingBatchView
-	124, // 225: vada.engine.v1.ShippingView.obligations:type_name -> vada.engine.v1.ShippingObligation
-	100, // 226: vada.engine.v1.ShippingView.instructions:type_name -> vada.engine.v1.ShippingInstruction
-	126, // 227: vada.engine.v1.ShippingView.hosted:type_name -> vada.engine.v1.HostedResult
-	10,  // 228: vada.engine.v1.ShippingView.scopes:type_name -> vada.engine.v1.DesignScope
-	119, // 229: vada.engine.v1.ShippingTarget.ready:type_name -> vada.engine.v1.ShippingEntry
-	119, // 230: vada.engine.v1.ShippingTarget.coming:type_name -> vada.engine.v1.ShippingEntry
-	122, // 231: vada.engine.v1.ShippingTarget.rules:type_name -> vada.engine.v1.ShippingRule
-	123, // 232: vada.engine.v1.ShippingTarget.companions:type_name -> vada.engine.v1.ShippingCompanion
-	113, // 233: vada.engine.v1.ShippingEntry.covers:type_name -> vada.engine.v1.ShippingMember
-	120, // 234: vada.engine.v1.ShippingEntry.dependencies:type_name -> vada.engine.v1.ShippingDependency
-	121, // 235: vada.engine.v1.ShippingEntry.blockers:type_name -> vada.engine.v1.ShippingBlocker
-	106, // 236: vada.engine.v1.ShippingCompanion.relation:type_name -> vada.engine.v1.ShippingRelation
-	114, // 237: vada.engine.v1.ShippingBatchView.batch:type_name -> vada.engine.v1.ShippingBatch
-	49,  // 238: vada.engine.v1.ShippingBatchView.receipts:type_name -> vada.engine.v1.Effect
-	68,  // 239: vada.engine.v1.ShippingBatchView.notices:type_name -> vada.engine.v1.Notice
-	109, // 240: vada.engine.v1.ShippingBatchView.incidents:type_name -> vada.engine.v1.ReleaseIncident
-	113, // 241: vada.engine.v1.AcceptanceView.sources:type_name -> vada.engine.v1.ShippingMember
-	128, // 242: vada.engine.v1.AcceptanceView.items:type_name -> vada.engine.v1.AcceptanceItem
-	58,  // 243: vada.engine.v1.AssuranceView.plan:type_name -> vada.engine.v1.ReleasePlan
-	130, // 244: vada.engine.v1.AssuranceView.claims:type_name -> vada.engine.v1.ClaimView
-	131, // 245: vada.engine.v1.AssuranceView.steps:type_name -> vada.engine.v1.StepView
-	132, // 246: vada.engine.v1.AssuranceView.resources:type_name -> vada.engine.v1.ResourceView
-	67,  // 247: vada.engine.v1.AssuranceView.waits:type_name -> vada.engine.v1.Dependency
-	64,  // 248: vada.engine.v1.AssuranceView.observations:type_name -> vada.engine.v1.Observation
-	133, // 249: vada.engine.v1.AssuranceView.prior:type_name -> vada.engine.v1.PriorReleaseSummary
-	102, // 250: vada.engine.v1.AssuranceView.bindings:type_name -> vada.engine.v1.CommandBinding
-	60,  // 251: vada.engine.v1.ClaimView.claim:type_name -> vada.engine.v1.ReleaseClaim
-	61,  // 252: vada.engine.v1.ClaimView.assessment:type_name -> vada.engine.v1.ReleaseAssessment
-	61,  // 253: vada.engine.v1.ClaimView.contrary:type_name -> vada.engine.v1.ReleaseAssessment
-	135, // 254: vada.engine.v1.DesignReviewRequest.project_facts:type_name -> vada.engine.v1.ProjectExcerpt
-	136, // 255: vada.engine.v1.DesignSynthesis.resolutions:type_name -> vada.engine.v1.DesignResolution
-	134, // 256: vada.engine.v1.Deliberation.request:type_name -> vada.engine.v1.DesignReviewRequest
-	65,  // 257: vada.engine.v1.Deliberation.findings:type_name -> vada.engine.v1.Finding
-	137, // 258: vada.engine.v1.Deliberation.synthesis:type_name -> vada.engine.v1.DesignSynthesis
-	142, // 259: vada.engine.v1.SchedulingPolicy.outputs:type_name -> vada.engine.v1.CommandOutputs
-	140, // 260: vada.engine.v1.SchedulingPolicy.hosts:type_name -> vada.engine.v1.HostGrant
-	141, // 261: vada.engine.v1.SchedulingPolicy.reusable:type_name -> vada.engine.v1.ReusableCommand
-	145, // 262: vada.engine.v1.FleetRequest.enroll:type_name -> vada.engine.v1.FleetHost
-	146, // 263: vada.engine.v1.FleetRequest.enable:type_name -> vada.engine.v1.FleetSwitch
-	145, // 264: vada.engine.v1.FleetResponse.hosts:type_name -> vada.engine.v1.FleetHost
-	146, // 265: vada.engine.v1.FleetResponse.enabled:type_name -> vada.engine.v1.FleetSwitch
-	72,  // 266: vada.engine.v1.DeliveryRecord.OperationsEntry.value:type_name -> vada.engine.v1.OperationReceipt
-	71,  // 267: vada.engine.v1.DeliveryRecord.ClaimsEntry.value:type_name -> vada.engine.v1.ResourceClaim
-	50,  // 268: vada.engine.v1.DeliveryRecord.WithdrawnEntry.value:type_name -> vada.engine.v1.Release
-	147, // 269: vada.engine.v1.Delivery.Fleet:input_type -> vada.engine.v1.FleetRequest
-	12,  // 270: vada.engine.v1.Delivery.Agree:input_type -> vada.engine.v1.AgreeRequest
-	18,  // 271: vada.engine.v1.Delivery.Control:input_type -> vada.engine.v1.ControlRequest
-	33,  // 272: vada.engine.v1.Delivery.Act:input_type -> vada.engine.v1.ActRequest
-	40,  // 273: vada.engine.v1.Delivery.Inspect:input_type -> vada.engine.v1.InspectRequest
-	55,  // 274: vada.engine.v1.Delivery.Guide:input_type -> vada.engine.v1.GuideRequest
-	74,  // 275: vada.engine.v1.Designs.SubmitDesigns:input_type -> vada.engine.v1.SubmitDesignsRequest
-	77,  // 276: vada.engine.v1.Designs.ReadDesign:input_type -> vada.engine.v1.ReadDesignRequest
-	148, // 277: vada.engine.v1.Delivery.Fleet:output_type -> vada.engine.v1.FleetResponse
-	13,  // 278: vada.engine.v1.Delivery.Agree:output_type -> vada.engine.v1.AgreeResponse
-	19,  // 279: vada.engine.v1.Delivery.Control:output_type -> vada.engine.v1.ControlResponse
-	39,  // 280: vada.engine.v1.Delivery.Act:output_type -> vada.engine.v1.ActResponse
-	41,  // 281: vada.engine.v1.Delivery.Inspect:output_type -> vada.engine.v1.InspectResponse
-	56,  // 282: vada.engine.v1.Delivery.Guide:output_type -> vada.engine.v1.GuideResponse
-	76,  // 283: vada.engine.v1.Designs.SubmitDesigns:output_type -> vada.engine.v1.SubmitDesignsResponse
-	78,  // 284: vada.engine.v1.Designs.ReadDesign:output_type -> vada.engine.v1.ReadDesignResponse
-	277, // [277:285] is the sub-list for method output_type
-	269, // [269:277] is the sub-list for method input_type
-	269, // [269:269] is the sub-list for extension type_name
-	269, // [269:269] is the sub-list for extension extendee
-	0,   // [0:269] is the sub-list for field type_name
+	95,  // 57: vada.engine.v1.ActRequest.scope_report:type_name -> vada.engine.v1.ScopeReport
+	36,  // 58: vada.engine.v1.TransitionProposal.changes:type_name -> vada.engine.v1.ProposedChange
+	35,  // 59: vada.engine.v1.TransitionProposal.apply:type_name -> vada.engine.v1.CommandUse
+	37,  // 60: vada.engine.v1.TransitionProposal.probes:type_name -> vada.engine.v1.ProposedProbe
+	38,  // 61: vada.engine.v1.TransitionProposal.recovery:type_name -> vada.engine.v1.ProposedRecovery
+	35,  // 62: vada.engine.v1.TransitionProposal.told:type_name -> vada.engine.v1.CommandUse
+	35,  // 63: vada.engine.v1.ProposedChange.read:type_name -> vada.engine.v1.CommandUse
+	35,  // 64: vada.engine.v1.ProposedProbe.run:type_name -> vada.engine.v1.CommandUse
+	37,  // 65: vada.engine.v1.ProposedRecovery.health:type_name -> vada.engine.v1.ProposedProbe
+	35,  // 66: vada.engine.v1.ProposedRecovery.restore:type_name -> vada.engine.v1.CommandUse
+	37,  // 67: vada.engine.v1.ProposedRecovery.compatible:type_name -> vada.engine.v1.ProposedProbe
+	85,  // 68: vada.engine.v1.ActResponse.batch:type_name -> vada.engine.v1.RetryBatch
+	87,  // 69: vada.engine.v1.ActResponse.attempt:type_name -> vada.engine.v1.CommandAttempt
+	64,  // 70: vada.engine.v1.ActResponse.observation:type_name -> vada.engine.v1.Observation
+	49,  // 71: vada.engine.v1.ActResponse.effect:type_name -> vada.engine.v1.Effect
+	14,  // 72: vada.engine.v1.ActResponse.answer:type_name -> vada.engine.v1.Signal
+	51,  // 73: vada.engine.v1.ActResponse.guidance:type_name -> vada.engine.v1.ReleaseGuidance
+	131, // 74: vada.engine.v1.InspectResponse.assurance:type_name -> vada.engine.v1.AssuranceView
+	119, // 75: vada.engine.v1.InspectResponse.shipping:type_name -> vada.engine.v1.ShippingView
+	129, // 76: vada.engine.v1.InspectResponse.acceptance:type_name -> vada.engine.v1.AcceptanceView
+	85,  // 77: vada.engine.v1.InspectResponse.batch:type_name -> vada.engine.v1.RetryBatch
+	87,  // 78: vada.engine.v1.InspectResponse.attempt:type_name -> vada.engine.v1.CommandAttempt
+	64,  // 79: vada.engine.v1.InspectResponse.observation:type_name -> vada.engine.v1.Observation
+	83,  // 80: vada.engine.v1.InspectResponse.environment:type_name -> vada.engine.v1.ProjectEnvironment
+	69,  // 81: vada.engine.v1.InspectResponse.design:type_name -> vada.engine.v1.Design
+	51,  // 82: vada.engine.v1.InspectResponse.guidance:type_name -> vada.engine.v1.ReleaseGuidance
+	24,  // 83: vada.engine.v1.HistoryEntry.subject:type_name -> vada.engine.v1.Subject
+	20,  // 84: vada.engine.v1.HistoryEntry.commission:type_name -> vada.engine.v1.Commission
+	31,  // 85: vada.engine.v1.HistoryEntry.assessment:type_name -> vada.engine.v1.Assessment
+	12,  // 86: vada.engine.v1.HistoryEntry.proposal:type_name -> vada.engine.v1.AgreeRequest
+	20,  // 87: vada.engine.v1.Change.commission:type_name -> vada.engine.v1.Commission
+	44,  // 88: vada.engine.v1.Change.conditions:type_name -> vada.engine.v1.Condition
+	24,  // 89: vada.engine.v1.Condition.subject:type_name -> vada.engine.v1.Subject
+	21,  // 90: vada.engine.v1.Assignment.brief:type_name -> vada.engine.v1.Delegate
+	4,   // 91: vada.engine.v1.Assignment.outcome:type_name -> vada.engine.v1.AssignmentOutcome
+	22,  // 92: vada.engine.v1.Candidate.submission:type_name -> vada.engine.v1.Submission
+	154, // 93: vada.engine.v1.Candidate.constituents:type_name -> vada.engine.v1.Candidate.ConstituentsEntry
+	115, // 94: vada.engine.v1.Candidate.sources:type_name -> vada.engine.v1.ShippingMember
+	5,   // 95: vada.engine.v1.Review.conclusion:type_name -> vada.engine.v1.Conclusion
+	98,  // 96: vada.engine.v1.Review.plan:type_name -> vada.engine.v1.ReviewPlan
+	98,  // 97: vada.engine.v1.Review.delta:type_name -> vada.engine.v1.ReviewPlan
+	155, // 98: vada.engine.v1.Review.carried:type_name -> vada.engine.v1.Review.CarriedEntry
+	48,  // 99: vada.engine.v1.Effect.confirmation:type_name -> vada.engine.v1.Confirmation
+	48,  // 100: vada.engine.v1.Release.source_evidence:type_name -> vada.engine.v1.Confirmation
+	49,  // 101: vada.engine.v1.Release.attempts:type_name -> vada.engine.v1.Effect
+	51,  // 102: vada.engine.v1.Release.guidance:type_name -> vada.engine.v1.ReleaseGuidance
+	62,  // 103: vada.engine.v1.Release.transitions:type_name -> vada.engine.v1.ReleaseTransition
+	58,  // 104: vada.engine.v1.Release.plans:type_name -> vada.engine.v1.ReleasePlan
+	61,  // 105: vada.engine.v1.Release.assessments:type_name -> vada.engine.v1.ReleaseAssessment
+	52,  // 106: vada.engine.v1.ReleaseGuidance.documents:type_name -> vada.engine.v1.GuidanceDocument
+	53,  // 107: vada.engine.v1.GuidanceDocument.effective:type_name -> vada.engine.v1.GuidanceText
+	53,  // 108: vada.engine.v1.GuidanceDocument.main:type_name -> vada.engine.v1.GuidanceText
+	53,  // 109: vada.engine.v1.GuidanceDocument.branch:type_name -> vada.engine.v1.GuidanceText
+	51,  // 110: vada.engine.v1.GuideResponse.guidance:type_name -> vada.engine.v1.ReleaseGuidance
+	57,  // 111: vada.engine.v1.GuideResponse.proposal:type_name -> vada.engine.v1.GuideProposal
+	59,  // 112: vada.engine.v1.ReleasePlan.steps:type_name -> vada.engine.v1.PlanStep
+	60,  // 113: vada.engine.v1.ReleasePlan.claims:type_name -> vada.engine.v1.ReleaseClaim
+	63,  // 114: vada.engine.v1.ReleaseTransition.changes:type_name -> vada.engine.v1.ReleaseChange
+	25,  // 115: vada.engine.v1.Observation.evidence:type_name -> vada.engine.v1.Evidence
+	25,  // 116: vada.engine.v1.Finding.evidence:type_name -> vada.engine.v1.Evidence
+	26,  // 117: vada.engine.v1.Finding.dispositions:type_name -> vada.engine.v1.Disposition
+	93,  // 118: vada.engine.v1.Finding.claim:type_name -> vada.engine.v1.Claim
+	24,  // 119: vada.engine.v1.Invocation.subject:type_name -> vada.engine.v1.Subject
+	97,  // 120: vada.engine.v1.Invocation.review_task:type_name -> vada.engine.v1.ReviewTask
+	14,  // 121: vada.engine.v1.Dependency.reason:type_name -> vada.engine.v1.Signal
+	14,  // 122: vada.engine.v1.Notice.forwarded:type_name -> vada.engine.v1.Signal
+	151, // 123: vada.engine.v1.Design.checkout:type_name -> vada.engine.v1.ProjectCheckout
+	140, // 124: vada.engine.v1.Design.deliberations:type_name -> vada.engine.v1.Deliberation
+	17,  // 125: vada.engine.v1.Design.placement:type_name -> vada.engine.v1.DesignPlacement
+	83,  // 126: vada.engine.v1.Design.environment:type_name -> vada.engine.v1.ProjectEnvironment
+	87,  // 127: vada.engine.v1.Design.attempts:type_name -> vada.engine.v1.CommandAttempt
+	85,  // 128: vada.engine.v1.Design.batches:type_name -> vada.engine.v1.RetryBatch
+	12,  // 129: vada.engine.v1.Design.agreements:type_name -> vada.engine.v1.AgreeRequest
+	2,   // 130: vada.engine.v1.Design.execution:type_name -> vada.engine.v1.ExecutionIntent
+	43,  // 131: vada.engine.v1.Design.changes:type_name -> vada.engine.v1.Change
+	45,  // 132: vada.engine.v1.Design.assignments:type_name -> vada.engine.v1.Assignment
+	46,  // 133: vada.engine.v1.Design.candidates:type_name -> vada.engine.v1.Candidate
+	47,  // 134: vada.engine.v1.Design.reviews:type_name -> vada.engine.v1.Review
+	50,  // 135: vada.engine.v1.Design.releases:type_name -> vada.engine.v1.Release
+	64,  // 136: vada.engine.v1.Design.observations:type_name -> vada.engine.v1.Observation
+	65,  // 137: vada.engine.v1.Design.findings:type_name -> vada.engine.v1.Finding
+	66,  // 138: vada.engine.v1.Design.invocations:type_name -> vada.engine.v1.Invocation
+	42,  // 139: vada.engine.v1.Design.history:type_name -> vada.engine.v1.HistoryEntry
+	67,  // 140: vada.engine.v1.Design.waits:type_name -> vada.engine.v1.Dependency
+	14,  // 141: vada.engine.v1.Design.signals:type_name -> vada.engine.v1.Signal
+	68,  // 142: vada.engine.v1.Design.notices:type_name -> vada.engine.v1.Notice
+	28,  // 143: vada.engine.v1.Design.delivered:type_name -> vada.engine.v1.Fulfillment
+	12,  // 144: vada.engine.v1.Design.draft:type_name -> vada.engine.v1.AgreeRequest
+	108, // 145: vada.engine.v1.Design.relations:type_name -> vada.engine.v1.ShippingRelation
+	102, // 146: vada.engine.v1.Design.instructions:type_name -> vada.engine.v1.ShippingInstruction
+	109, // 147: vada.engine.v1.Design.grants:type_name -> vada.engine.v1.GrantRecord
+	115, // 148: vada.engine.v1.Design.sources:type_name -> vada.engine.v1.ShippingMember
+	9,   // 149: vada.engine.v1.Design.audience:type_name -> vada.engine.v1.AudienceDecision
+	10,  // 150: vada.engine.v1.Design.scope:type_name -> vada.engine.v1.DesignScope
+	111, // 151: vada.engine.v1.Design.incidents:type_name -> vada.engine.v1.ReleaseIncident
+	156, // 152: vada.engine.v1.DeliveryRecord.consumers:type_name -> vada.engine.v1.DeliveryRecord.ConsumersEntry
+	157, // 153: vada.engine.v1.DeliveryRecord.prerequisites:type_name -> vada.engine.v1.DeliveryRecord.PrerequisitesEntry
+	69,  // 154: vada.engine.v1.DeliveryRecord.design:type_name -> vada.engine.v1.Design
+	158, // 155: vada.engine.v1.DeliveryRecord.operations:type_name -> vada.engine.v1.DeliveryRecord.OperationsEntry
+	159, // 156: vada.engine.v1.DeliveryRecord.outputs:type_name -> vada.engine.v1.DeliveryRecord.OutputsEntry
+	117, // 157: vada.engine.v1.DeliveryRecord.lane:type_name -> vada.engine.v1.ShippingLane
+	160, // 158: vada.engine.v1.DeliveryRecord.rollouts:type_name -> vada.engine.v1.DeliveryRecord.RolloutsEntry
+	118, // 159: vada.engine.v1.DeliveryRecord.artifact:type_name -> vada.engine.v1.ArtifactRecord
+	116, // 160: vada.engine.v1.DeliveryRecord.combination:type_name -> vada.engine.v1.ShippingBatch
+	161, // 161: vada.engine.v1.DeliveryRecord.ledgers:type_name -> vada.engine.v1.DeliveryRecord.LedgersEntry
+	162, // 162: vada.engine.v1.DeliveryRecord.claims:type_name -> vada.engine.v1.DeliveryRecord.ClaimsEntry
+	163, // 163: vada.engine.v1.DeliveryRecord.withdrawn:type_name -> vada.engine.v1.DeliveryRecord.WithdrawnEntry
+	136, // 164: vada.engine.v1.DesignSubmission.review:type_name -> vada.engine.v1.DesignReviewRequest
+	139, // 165: vada.engine.v1.DesignSubmission.synthesis:type_name -> vada.engine.v1.DesignSynthesis
+	6,   // 166: vada.engine.v1.DesignSubmission.decision:type_name -> vada.engine.v1.DesignDecision
+	7,   // 167: vada.engine.v1.DesignSubmission.blueprints:type_name -> vada.engine.v1.Blueprint
+	0,   // 168: vada.engine.v1.DesignSubmission.publication:type_name -> vada.engine.v1.Publication
+	73,  // 169: vada.engine.v1.SubmitDesignsRequest.designs:type_name -> vada.engine.v1.DesignSubmission
+	152, // 170: vada.engine.v1.DesignReceipt.delivery_bounds:type_name -> vada.engine.v1.DeliveryBounds
+	6,   // 171: vada.engine.v1.DesignReceipt.decision:type_name -> vada.engine.v1.DesignDecision
+	2,   // 172: vada.engine.v1.DesignReceipt.execution:type_name -> vada.engine.v1.ExecutionIntent
+	0,   // 173: vada.engine.v1.DesignReceipt.publication:type_name -> vada.engine.v1.Publication
+	75,  // 174: vada.engine.v1.SubmitDesignsResponse.results:type_name -> vada.engine.v1.DesignReceipt
+	55,  // 175: vada.engine.v1.ReadDesignRequest.guidance:type_name -> vada.engine.v1.GuideRequest
+	69,  // 176: vada.engine.v1.ReadDesignResponse.design:type_name -> vada.engine.v1.Design
+	51,  // 177: vada.engine.v1.ReadDesignResponse.guidance:type_name -> vada.engine.v1.ReleaseGuidance
+	56,  // 178: vada.engine.v1.ReadDesignResponse.reading:type_name -> vada.engine.v1.GuideResponse
+	141, // 179: vada.engine.v1.ProjectRecipe.scheduling:type_name -> vada.engine.v1.SchedulingPolicy
+	80,  // 180: vada.engine.v1.ProjectRecipe.files:type_name -> vada.engine.v1.ProjectFile
+	81,  // 181: vada.engine.v1.ProjectRecipe.dependencies:type_name -> vada.engine.v1.ProjectDependency
+	164, // 182: vada.engine.v1.ProjectRecipe.bindings:type_name -> vada.engine.v1.ProjectRecipe.BindingsEntry
+	44,  // 183: vada.engine.v1.ExecutionStatus.condition:type_name -> vada.engine.v1.Condition
+	79,  // 184: vada.engine.v1.ProjectEnvironment.recipe:type_name -> vada.engine.v1.ProjectRecipe
+	82,  // 185: vada.engine.v1.ProjectEnvironment.status:type_name -> vada.engine.v1.ExecutionStatus
+	165, // 186: vada.engine.v1.RetryBatch.revisions:type_name -> vada.engine.v1.RetryBatch.RevisionsEntry
+	82,  // 187: vada.engine.v1.RetryBatch.status:type_name -> vada.engine.v1.ExecutionStatus
+	166, // 188: vada.engine.v1.RetryBatch.counts:type_name -> vada.engine.v1.RetryBatch.CountsEntry
+	167, // 189: vada.engine.v1.InputManifest.inputs:type_name -> vada.engine.v1.InputManifest.InputsEntry
+	89,  // 190: vada.engine.v1.InputManifest.recovery:type_name -> vada.engine.v1.HostRecovery
+	145, // 191: vada.engine.v1.CommandAttempt.schedule:type_name -> vada.engine.v1.Schedule
+	146, // 192: vada.engine.v1.CommandAttempt.placement:type_name -> vada.engine.v1.ProcessPlacement
+	82,  // 193: vada.engine.v1.CommandAttempt.status:type_name -> vada.engine.v1.ExecutionStatus
+	86,  // 194: vada.engine.v1.CommandAttempt.manifest:type_name -> vada.engine.v1.InputManifest
+	24,  // 195: vada.engine.v1.CommandAttempt.subject:type_name -> vada.engine.v1.Subject
+	88,  // 196: vada.engine.v1.CommandAttempt.guard:type_name -> vada.engine.v1.CommandGuard
+	92,  // 197: vada.engine.v1.Claim.rating:type_name -> vada.engine.v1.ReviewRating
+	94,  // 198: vada.engine.v1.ScopeReport.concerns:type_name -> vada.engine.v1.ScopeConcern
+	92,  // 199: vada.engine.v1.Verdict.rating:type_name -> vada.engine.v1.ReviewRating
+	96,  // 200: vada.engine.v1.ReviewTask.verdicts:type_name -> vada.engine.v1.Verdict
+	29,  // 201: vada.engine.v1.ReviewTask.routes:type_name -> vada.engine.v1.Correction
+	91,  // 202: vada.engine.v1.ReviewTask.reopen:type_name -> vada.engine.v1.DiscoveryGrant
+	95,  // 203: vada.engine.v1.ReviewTask.scope_report:type_name -> vada.engine.v1.ScopeReport
+	99,  // 204: vada.engine.v1.ReviewPlan.groups:type_name -> vada.engine.v1.ReviewGroup
+	101, // 205: vada.engine.v1.ReviewPlan.pairs:type_name -> vada.engine.v1.ReviewPair
+	100, // 206: vada.engine.v1.ReviewGroup.primary:type_name -> vada.engine.v1.SourceRange
+	100, // 207: vada.engine.v1.ReviewGroup.shared:type_name -> vada.engine.v1.SourceRange
+	107, // 208: vada.engine.v1.ShippingInstruction.windows:type_name -> vada.engine.v1.ShippingWindow
+	103, // 209: vada.engine.v1.ShippingInstruction.effects:type_name -> vada.engine.v1.EffectGrant
+	104, // 210: vada.engine.v1.ShippingInstruction.binding:type_name -> vada.engine.v1.CommandBinding
+	106, // 211: vada.engine.v1.CommandBinding.writes:type_name -> vada.engine.v1.EffectReach
+	105, // 212: vada.engine.v1.EffectReach.exposes:type_name -> vada.engine.v1.EffectExposure
+	16,  // 213: vada.engine.v1.GrantRecord.grant:type_name -> vada.engine.v1.PublicationGrant
+	112, // 214: vada.engine.v1.ReleaseIncident.exposures:type_name -> vada.engine.v1.ReleaseExposure
+	113, // 215: vada.engine.v1.ReleaseIncident.actions:type_name -> vada.engine.v1.IncidentAction
+	115, // 216: vada.engine.v1.ReleaseIncident.designs:type_name -> vada.engine.v1.ShippingMember
+	114, // 217: vada.engine.v1.ReleaseIncident.elsewhere:type_name -> vada.engine.v1.IndependentDelivery
+	110, // 218: vada.engine.v1.IncidentAction.rollout:type_name -> vada.engine.v1.RolloutDecision
+	16,  // 219: vada.engine.v1.IncidentAction.grant:type_name -> vada.engine.v1.PublicationGrant
+	102, // 220: vada.engine.v1.IncidentAction.shipping:type_name -> vada.engine.v1.ShippingInstruction
+	115, // 221: vada.engine.v1.ShippingBatch.members:type_name -> vada.engine.v1.ShippingMember
+	168, // 222: vada.engine.v1.ShippingBatch.holding:type_name -> vada.engine.v1.ShippingBatch.HoldingEntry
+	169, // 223: vada.engine.v1.ShippingLane.selections:type_name -> vada.engine.v1.ShippingLane.SelectionsEntry
+	102, // 224: vada.engine.v1.ShippingLane.instructions:type_name -> vada.engine.v1.ShippingInstruction
+	116, // 225: vada.engine.v1.ShippingLane.batches:type_name -> vada.engine.v1.ShippingBatch
+	120, // 226: vada.engine.v1.ShippingView.targets:type_name -> vada.engine.v1.ShippingTarget
+	127, // 227: vada.engine.v1.ShippingView.batches:type_name -> vada.engine.v1.ShippingBatchView
+	126, // 228: vada.engine.v1.ShippingView.obligations:type_name -> vada.engine.v1.ShippingObligation
+	102, // 229: vada.engine.v1.ShippingView.instructions:type_name -> vada.engine.v1.ShippingInstruction
+	128, // 230: vada.engine.v1.ShippingView.hosted:type_name -> vada.engine.v1.HostedResult
+	10,  // 231: vada.engine.v1.ShippingView.scopes:type_name -> vada.engine.v1.DesignScope
+	121, // 232: vada.engine.v1.ShippingTarget.ready:type_name -> vada.engine.v1.ShippingEntry
+	121, // 233: vada.engine.v1.ShippingTarget.coming:type_name -> vada.engine.v1.ShippingEntry
+	124, // 234: vada.engine.v1.ShippingTarget.rules:type_name -> vada.engine.v1.ShippingRule
+	125, // 235: vada.engine.v1.ShippingTarget.companions:type_name -> vada.engine.v1.ShippingCompanion
+	115, // 236: vada.engine.v1.ShippingEntry.covers:type_name -> vada.engine.v1.ShippingMember
+	122, // 237: vada.engine.v1.ShippingEntry.dependencies:type_name -> vada.engine.v1.ShippingDependency
+	123, // 238: vada.engine.v1.ShippingEntry.blockers:type_name -> vada.engine.v1.ShippingBlocker
+	108, // 239: vada.engine.v1.ShippingCompanion.relation:type_name -> vada.engine.v1.ShippingRelation
+	116, // 240: vada.engine.v1.ShippingBatchView.batch:type_name -> vada.engine.v1.ShippingBatch
+	49,  // 241: vada.engine.v1.ShippingBatchView.receipts:type_name -> vada.engine.v1.Effect
+	68,  // 242: vada.engine.v1.ShippingBatchView.notices:type_name -> vada.engine.v1.Notice
+	111, // 243: vada.engine.v1.ShippingBatchView.incidents:type_name -> vada.engine.v1.ReleaseIncident
+	115, // 244: vada.engine.v1.AcceptanceView.sources:type_name -> vada.engine.v1.ShippingMember
+	130, // 245: vada.engine.v1.AcceptanceView.items:type_name -> vada.engine.v1.AcceptanceItem
+	58,  // 246: vada.engine.v1.AssuranceView.plan:type_name -> vada.engine.v1.ReleasePlan
+	132, // 247: vada.engine.v1.AssuranceView.claims:type_name -> vada.engine.v1.ClaimView
+	133, // 248: vada.engine.v1.AssuranceView.steps:type_name -> vada.engine.v1.StepView
+	134, // 249: vada.engine.v1.AssuranceView.resources:type_name -> vada.engine.v1.ResourceView
+	67,  // 250: vada.engine.v1.AssuranceView.waits:type_name -> vada.engine.v1.Dependency
+	64,  // 251: vada.engine.v1.AssuranceView.observations:type_name -> vada.engine.v1.Observation
+	135, // 252: vada.engine.v1.AssuranceView.prior:type_name -> vada.engine.v1.PriorReleaseSummary
+	104, // 253: vada.engine.v1.AssuranceView.bindings:type_name -> vada.engine.v1.CommandBinding
+	60,  // 254: vada.engine.v1.ClaimView.claim:type_name -> vada.engine.v1.ReleaseClaim
+	61,  // 255: vada.engine.v1.ClaimView.assessment:type_name -> vada.engine.v1.ReleaseAssessment
+	61,  // 256: vada.engine.v1.ClaimView.contrary:type_name -> vada.engine.v1.ReleaseAssessment
+	137, // 257: vada.engine.v1.DesignReviewRequest.project_facts:type_name -> vada.engine.v1.ProjectExcerpt
+	138, // 258: vada.engine.v1.DesignSynthesis.resolutions:type_name -> vada.engine.v1.DesignResolution
+	136, // 259: vada.engine.v1.Deliberation.request:type_name -> vada.engine.v1.DesignReviewRequest
+	65,  // 260: vada.engine.v1.Deliberation.findings:type_name -> vada.engine.v1.Finding
+	139, // 261: vada.engine.v1.Deliberation.synthesis:type_name -> vada.engine.v1.DesignSynthesis
+	144, // 262: vada.engine.v1.SchedulingPolicy.outputs:type_name -> vada.engine.v1.CommandOutputs
+	142, // 263: vada.engine.v1.SchedulingPolicy.hosts:type_name -> vada.engine.v1.HostGrant
+	143, // 264: vada.engine.v1.SchedulingPolicy.reusable:type_name -> vada.engine.v1.ReusableCommand
+	147, // 265: vada.engine.v1.FleetRequest.enroll:type_name -> vada.engine.v1.FleetHost
+	148, // 266: vada.engine.v1.FleetRequest.enable:type_name -> vada.engine.v1.FleetSwitch
+	147, // 267: vada.engine.v1.FleetResponse.hosts:type_name -> vada.engine.v1.FleetHost
+	148, // 268: vada.engine.v1.FleetResponse.enabled:type_name -> vada.engine.v1.FleetSwitch
+	72,  // 269: vada.engine.v1.DeliveryRecord.OperationsEntry.value:type_name -> vada.engine.v1.OperationReceipt
+	71,  // 270: vada.engine.v1.DeliveryRecord.ClaimsEntry.value:type_name -> vada.engine.v1.ResourceClaim
+	50,  // 271: vada.engine.v1.DeliveryRecord.WithdrawnEntry.value:type_name -> vada.engine.v1.Release
+	149, // 272: vada.engine.v1.Delivery.Fleet:input_type -> vada.engine.v1.FleetRequest
+	12,  // 273: vada.engine.v1.Delivery.Agree:input_type -> vada.engine.v1.AgreeRequest
+	18,  // 274: vada.engine.v1.Delivery.Control:input_type -> vada.engine.v1.ControlRequest
+	33,  // 275: vada.engine.v1.Delivery.Act:input_type -> vada.engine.v1.ActRequest
+	40,  // 276: vada.engine.v1.Delivery.Inspect:input_type -> vada.engine.v1.InspectRequest
+	55,  // 277: vada.engine.v1.Delivery.Guide:input_type -> vada.engine.v1.GuideRequest
+	74,  // 278: vada.engine.v1.Designs.SubmitDesigns:input_type -> vada.engine.v1.SubmitDesignsRequest
+	77,  // 279: vada.engine.v1.Designs.ReadDesign:input_type -> vada.engine.v1.ReadDesignRequest
+	150, // 280: vada.engine.v1.Delivery.Fleet:output_type -> vada.engine.v1.FleetResponse
+	13,  // 281: vada.engine.v1.Delivery.Agree:output_type -> vada.engine.v1.AgreeResponse
+	19,  // 282: vada.engine.v1.Delivery.Control:output_type -> vada.engine.v1.ControlResponse
+	39,  // 283: vada.engine.v1.Delivery.Act:output_type -> vada.engine.v1.ActResponse
+	41,  // 284: vada.engine.v1.Delivery.Inspect:output_type -> vada.engine.v1.InspectResponse
+	56,  // 285: vada.engine.v1.Delivery.Guide:output_type -> vada.engine.v1.GuideResponse
+	76,  // 286: vada.engine.v1.Designs.SubmitDesigns:output_type -> vada.engine.v1.SubmitDesignsResponse
+	78,  // 287: vada.engine.v1.Designs.ReadDesign:output_type -> vada.engine.v1.ReadDesignResponse
+	280, // [280:288] is the sub-list for method output_type
+	272, // [272:280] is the sub-list for method input_type
+	272, // [272:272] is the sub-list for extension type_name
+	272, // [272:272] is the sub-list for extension extendee
+	0,   // [0:272] is the sub-list for field type_name
 }
 
 func init() { file_vada_engine_v1_delivery_proto_init() }
@@ -17814,20 +18038,22 @@ func file_vada_engine_v1_delivery_proto_init() {
 		(*ActRequest_Audience)(nil),
 		(*ActRequest_Transition)(nil),
 		(*ActRequest_Confirm)(nil),
+		(*ActRequest_Expectations)(nil),
+		(*ActRequest_ScopeReport)(nil),
 	}
 	file_vada_engine_v1_delivery_proto_msgTypes[37].OneofWrappers = []any{}
 	file_vada_engine_v1_delivery_proto_msgTypes[57].OneofWrappers = []any{}
 	file_vada_engine_v1_delivery_proto_msgTypes[83].OneofWrappers = []any{}
-	file_vada_engine_v1_delivery_proto_msgTypes[93].OneofWrappers = []any{}
-	file_vada_engine_v1_delivery_proto_msgTypes[104].OneofWrappers = []any{
+	file_vada_engine_v1_delivery_proto_msgTypes[95].OneofWrappers = []any{}
+	file_vada_engine_v1_delivery_proto_msgTypes[106].OneofWrappers = []any{
 		(*IncidentAction_Rollout)(nil),
 		(*IncidentAction_Grant)(nil),
 		(*IncidentAction_Shipping)(nil),
 		(*IncidentAction_Retry)(nil),
 	}
-	file_vada_engine_v1_delivery_proto_msgTypes[132].OneofWrappers = []any{}
-	file_vada_engine_v1_delivery_proto_msgTypes[139].OneofWrappers = []any{}
-	file_vada_engine_v1_delivery_proto_msgTypes[140].OneofWrappers = []any{
+	file_vada_engine_v1_delivery_proto_msgTypes[134].OneofWrappers = []any{}
+	file_vada_engine_v1_delivery_proto_msgTypes[141].OneofWrappers = []any{}
+	file_vada_engine_v1_delivery_proto_msgTypes[142].OneofWrappers = []any{
 		(*FleetRequest_Enroll)(nil),
 		(*FleetRequest_Drain)(nil),
 		(*FleetRequest_Resume)(nil),
@@ -17840,7 +18066,7 @@ func file_vada_engine_v1_delivery_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_vada_engine_v1_delivery_proto_rawDesc), len(file_vada_engine_v1_delivery_proto_rawDesc)),
 			NumEnums:      7,
-			NumMessages:   161,
+			NumMessages:   163,
 			NumExtensions: 0,
 			NumServices:   2,
 		},

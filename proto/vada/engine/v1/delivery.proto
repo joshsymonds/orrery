@@ -360,6 +360,8 @@ message ActRequest {
     AudienceDecision audience = 100;
     TransitionProposal transition = 240;
     Confirmation confirm = 241;
+    string expectations = 242;
+    ScopeReport scope_report = 243;
   }
 }
 
@@ -1021,6 +1023,8 @@ message DesignSubmission {
   repeated string destinations = 102;
   DesignReviewRequest review = 13;
   DesignSynthesis synthesis = 14;
+  string scope_resolution = 15;
+  bool retry_scope = 16;
   string operation_id = 1;
   string design_id = 2;
   DesignDecision decision = 3;
@@ -1245,7 +1249,19 @@ message Claim {
   string experiment = 5;
 }
 
+message ScopeConcern {
+  repeated string subjects = 1;
+  string basis = 2;
+  string counterexample = 3;
+}
+
+message ScopeReport {
+  repeated ScopeConcern concerns = 1;
+}
+
 message Verdict {
+  // Observable obligation for a canonical Materiality or Assessment correction.
+  string expected = 8;
   string finding = 1;
   string result = 2;
   string evidence = 3;
@@ -1276,6 +1292,9 @@ message ReviewTask {
   repeated uint32 focus = 14;
   DiscoveryGrant reopen = 15;
   bool scored = 16;
+  bool require_expected = 18;
+  string expectations = 19;
+  ScopeReport scope_report = 20;
 }
 
 message ReviewPlan {
@@ -1801,6 +1820,8 @@ message Deliberation {
   string revision = 6;
   DesignSynthesis synthesis = 7;
   string closure = 8;
+  repeated string scope_reviewers = 9;
+  string scope_resolution = 10;
 }
 
 // What this project allows on the fleet. Enrolling a host grants it nothing.

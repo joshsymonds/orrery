@@ -393,6 +393,9 @@ func completeTask(i *v1.Invocation) bool {
 	if i.Stopped || t.Sealed == 0 || i.Fault != "" || strings.TrimSpace(i.Summary) == "" {
 		return false
 	}
+	if t.Stage == scopeStage {
+		return i.State == ended && i.Status == done && t.Expectations != "" && t.ScopeReport != nil
+	}
 	if t.Stage == discovery {
 		// A sealed partial report still carries evidence. Materiality
 		// must resolve its coverage question before acceptance.
