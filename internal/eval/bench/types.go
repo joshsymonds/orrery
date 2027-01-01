@@ -104,5 +104,5 @@ type Trial struct {
 	ListUSD        *float64
 	JudgeUSD       *float64
 	Metrics        map[string]float64
-	ObservedTokens *int64 `json:",omitempty"`
+	ObservedTokens *int64 `json:",omitempty"` //nolint:tagliatelle // Preserve exported names in the trial interchange.
 }
