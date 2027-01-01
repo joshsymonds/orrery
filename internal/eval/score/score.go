@@ -12,10 +12,12 @@ import (
 // represent missing observations, including checks that could not run.
 type Grades struct {
 	// Discovery. Aliases maps alternate evidence IDs directly to canonical IDs.
-	Aliases    map[string]string
-	Clean      bool
-	Thresholds *Thresholds
-	Findings   map[string]Judgment // keyed by blinded response finding ID
+	Aliases        map[string]string
+	Clean          bool
+	Restraint      bool // Also evaluate unsupported demands on this non-clean case.
+	Counterfactual *Counterfactual
+	Thresholds     *Thresholds
+	Findings       map[string]Judgment // keyed by blinded response finding ID
 
 	// Engineering. Checks are independent of the three [0,1] rubric grades.
 	Behavior, Preservation        *bool
@@ -30,9 +32,11 @@ type Thresholds struct {
 // Judgment contains per-evidence probabilities and optional blind overrides.
 // A nil probability means the comparison is missing.
 type Judgment struct {
-	Probabilities map[string]*float64
-	Supported     *bool // Independent confirmation of the report, required for probability matches.
-	Astra, Manual *Verdict
+	Probabilities          map[string]*float64
+	Supported              *bool // Independent confirmation of the report, required for probability matches.
+	Astra, Manual          *Verdict
+	Material, Actionable   *Observation
+	Mandatory, Unsupported *Observation // Force and lack of authority for the same proposed obligation.
 }
 
 const (
@@ -43,7 +47,7 @@ const (
 )
 
 // Verdict identifies a known match or an independently adjudicated issue.
-// See docs/eval.md for the ID namespaces and required fields.
+// See docs/eval-review.md for the ID namespaces and required fields.
 type Verdict struct {
 	Outcome string // match, novel, invalid, unresolved
 	ID      string
@@ -58,9 +62,13 @@ func Score(item bench.Case, response bench.Response, grades Grades) (map[string]
 			grades.Maintainability != nil || grades.Scope != nil || grades.Tests != nil {
 			return nil, errors.New("engineering grades on discovery case")
 		}
+		if err := grades.Counterfactual.validate(); err != nil {
+			return nil, err
+		}
 		return discovery(item.Gold.Evidence, response.Findings, grades)
 	case "engineering":
-		if grades.Clean || grades.Thresholds != nil || len(grades.Aliases) != 0 || len(grades.Findings) != 0 {
+		if grades.Clean || grades.Restraint || grades.Counterfactual != nil || grades.Thresholds != nil ||
+			len(grades.Aliases) != 0 || len(grades.Findings) != 0 {
 			return nil, errors.New("discovery grades on engineering case")
 		}
 		return engineering(grades)

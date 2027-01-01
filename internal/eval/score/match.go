@@ -24,12 +24,16 @@ func axis(name string) (string, error) {
 
 type key struct {
 	known    map[string]string // canonical evidence ID -> actual axis
+	closure  map[string]bool
 	aliases  map[string]string
 	reserved map[string]bool // includes unconfirmed records
 }
 
 func makeKey(evidence []bench.Finding, grades Grades) (key, error) {
-	index := key{make(map[string]string), grades.Aliases, make(map[string]bool)}
+	index := key{
+		known: make(map[string]string), closure: make(map[string]bool),
+		aliases: grades.Aliases, reserved: make(map[string]bool),
+	}
 	for _, finding := range evidence {
 		if err := index.addEvidence(finding); err != nil {
 			return key{}, err
@@ -66,6 +70,7 @@ func (k key) addEvidence(finding bench.Finding) error {
 			return err
 		}
 		k.known[id] = name
+		k.closure[id] = finding.Basis == "closure"
 	case "candidate":
 		// A historical proposal alone is not a recall opportunity.
 	default:

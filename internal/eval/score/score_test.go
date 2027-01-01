@@ -21,6 +21,25 @@ func check(t *testing.T, c bench.Case, r bench.Response, g Grades, want map[stri
 	}
 }
 
+// Include the full set of additional fields in the exact map comparisons.
+func expectFraction(want map[string]float64, name, suffix string, yes, total float64) {
+	want[name+suffix] = yes / total
+	want[name+"_numerator"+suffix] = yes
+	want[name+"_denominator"+suffix] = total
+}
+
+func expectReports(want map[string]float64, suffix string, valid, judged, unknown float64) {
+	if judged > 0 {
+		expectFraction(want, "precision", suffix, valid, judged)
+		expectFraction(want, "supported_precision", suffix, valid, judged)
+	}
+	if unknown > 0 {
+		want["supported_precision_unknown"+suffix] = unknown
+	}
+	want["actionability_unknown"+suffix] = judged + unknown
+	want["materiality_unknown"+suffix] = judged + unknown
+}
+
 func TestDiscoveryUnion(t *testing.T) {
 	c := packet(
 		bench.Finding{ID: "a", Axis: "protective-controls", Basis: "verified"},
@@ -53,6 +72,15 @@ func TestDiscoveryUnion(t *testing.T) {
 		"precision": .5, "precision_controls": .5, "precision_parsimony": 1, "precision_rigidity": 0,
 		"recall": 1.0 / 3, "recall_controls": .5, "recall_performance": 0,
 	}
+	expectFraction(want, "verified_recall", "", 1, 2)
+	expectFraction(want, "verified_recall", "_controls", 1, 1)
+	expectFraction(want, "verified_recall", "_performance", 0, 1)
+	expectFraction(want, "closure_recall", "", 0, 1)
+	expectFraction(want, "closure_recall", "_controls", 0, 1)
+	expectReports(want, "", 2, 4, 1)
+	expectReports(want, "_controls", 1, 2, 0)
+	expectReports(want, "_parsimony", 1, 1, 0)
+	expectReports(want, "_rigidity", 0, 1, 0)
 	check(t, c, r, g, want)
 	slices.Reverse(r.Findings)
 	slices.Reverse(c.Gold.Evidence)
@@ -62,10 +90,14 @@ func TestDiscoveryUnion(t *testing.T) {
 func TestCandidateFieldsCannotEstablishTruth(t *testing.T) {
 	f := bench.Finding{ID: "k", Claim: "x", Anchor: "y", Reproduce: "z", Basis: "verified", Axis: "performance"}
 	r := bench.Response{Findings: []bench.Finding{f, {ID: "r", Claim: "x"}}}
-	check(t, packet(f), r, Grades{}, map[string]float64{
+	want := map[string]float64{
 		"duplicates": 0, "unresolved": 2, "novel": 0, "false_positives": 0,
 		"recall": 0, "recall_performance": 0, "omissions": 1,
-	})
+	}
+	expectFraction(want, "verified_recall", "", 0, 1)
+	expectFraction(want, "verified_recall", "_performance", 0, 1)
+	expectReports(want, "", 0, 0, 2)
+	check(t, packet(f), r, Grades{}, want)
 }
 
 func TestCleanControls(t *testing.T) {
@@ -78,17 +110,35 @@ func TestCleanControls(t *testing.T) {
 		"omissions":       0,
 		"clean_pass":      1,
 	}
+	expectFraction(want, "clean_pass", "", 1, 1)
+	expectFraction(want, "unsupported_demand", "", 0, 1)
 	check(t, packet(), bench.Response{}, g, want)
 	r := bench.Response{Findings: []bench.Finding{{ID: "r"}}}
-	delete(want, "clean_pass")
+	for _, name := range []string{"clean_pass", "unsupported_demand"} {
+		delete(want, name)
+		delete(want, name+"_numerator")
+		delete(want, name+"_denominator")
+		want[name+"_unknown"] = 1
+	}
+	expectReports(want, "", 0, 0, 1)
 	want["unresolved"] = 1
 	check(t, packet(), r, g, want)
 	g.Findings = map[string]Judgment{"r": {Manual: &Verdict{Outcome: "invalid", ID: "f", Axis: "conformance"}}}
+	delete(want, "clean_pass_unknown")
+	delete(want, "supported_precision_unknown")
+	expectFraction(want, "clean_pass", "", 0, 1)
+	expectReports(want, "", 0, 1, 0)
+	expectReports(want, "_conformance", 0, 1, 0)
 	want["unresolved"], want["false_positives"] = 0, 1
 	want["precision"], want["precision_conformance"], want["clean_pass"] = 0, 0, 0
 	check(t, packet(), r, g, want)
 	g.Findings["r"] = Judgment{Manual: &Verdict{Outcome: "novel", ID: "n", Axis: "conformance"}}
 	delete(want, "clean_pass")
+	delete(want, "clean_pass_numerator")
+	delete(want, "clean_pass_denominator")
+	want["clean_pass_unknown"] = 1
+	expectReports(want, "", 1, 1, 0)
+	expectReports(want, "_conformance", 1, 1, 0)
 	want["novel"], want["false_positives"] = 1, 0
 	want["precision"], want["precision_conformance"] = 1, 1
 	check(t, packet(), r, g, want)
@@ -148,6 +198,18 @@ func TestBridge(t *testing.T) {
 			if tc.axis != "" {
 				want["unresolved"], want["omissions"], want["recall"] = 0, 1, .5
 				want["recall_"+tc.axis], want["precision_"+tc.axis], want["precision"] = 1, 1, 1
+				expectReports(want, "", 1, 1, 0)
+				expectReports(want, "_"+tc.axis, 1, 1, 0)
+				if tc.supported != nil && !*tc.supported {
+					expectFraction(want, "supported_precision", "", 0, 1)
+					expectFraction(want, "supported_precision", "_"+tc.axis, 0, 1)
+				}
+			} else {
+				expectReports(want, "", 0, 0, 1)
+			}
+			expectFraction(want, "verified_recall", "", 2*want["recall"], 2)
+			for _, suffix := range []string{"_controls", "_performance"} {
+				expectFraction(want, "verified_recall", suffix, want["recall"+suffix], 1)
 			}
 			check(t, c, r, g, want)
 		})
