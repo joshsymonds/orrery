@@ -82,11 +82,11 @@ func load(path, dir string) (s study, err error) {
 
 type options struct {
 	config, dir, grades, baseline, model, id string
-	history, verify                          bool
+	history, verify, jsonl                   bool
 	maxQuestions                             int
 }
 
-func parse(args []string) (options, error) {
+func parse(verb string, args []string) (options, error) {
 	var o options
 	f := flag.NewFlagSet("eval", flag.ContinueOnError)
 	f.SetOutput(io.Discard)
@@ -94,6 +94,9 @@ func parse(args []string) (options, error) {
 	f.StringVar(&o.dir, "dir", "", "private campaign directory")
 	f.StringVar(&o.grades, "grades", "", "blind grades JSON")
 	f.StringVar(&o.baseline, "baseline", "", "baseline profile JSON")
+	if verb == "compare" {
+		f.BoolVar(&o.jsonl, "jsonl", false, "emit one trial per line")
+	}
 	f.BoolVar(&o.history, "history", false, "include historical measurements")
 	f.BoolVar(&o.verify, "verify", false, "verify eligible engineering patches offline")
 	f.StringVar(&o.model, "model", "", "pinned judge model")
@@ -108,9 +111,13 @@ func parse(args []string) (options, error) {
 // Command is the entry point for vada eval. Only run and resume start candidate steps.
 func Command(ctx context.Context, args []string, out io.Writer, getenv func(string) string) error {
 	if len(args) == 0 {
-		return errors.New("expected eval plan, run, resume, blind, judge or compare")
+		return errors.New("expected an eval subcommand, see docs/eval.md")
 	}
-	o, err := parse(args[1:])
+	switch args[0] {
+	case "scenarios", "calibrate", "questions":
+		return rubricCommand(ctx, args, out, getenv)
+	}
+	o, err := parse(args[0], args[1:])
 	if err != nil {
 		return err
 	}

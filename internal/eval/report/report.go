@@ -14,6 +14,7 @@ import (
 	"unicode"
 
 	"github.com/joshsymonds/vada/internal/eval/bench"
+	"github.com/joshsymonds/vada/internal/eval/score"
 )
 
 const (
@@ -73,6 +74,17 @@ func countMetrics() []string {
 	return []string{"false_positives", "omissions", "duplicates", "novel", "unresolved"}
 }
 
+var reviewCounts = score.ReviewCounts()
+
+func isCount(name string) bool {
+	switch name {
+	case "obligation_yes", "obligation_no", "obligation_unknown", "obligation_na":
+		return true
+	default:
+		return slices.Contains(countMetrics(), name) || slices.Contains(reviewCounts, name)
+	}
+}
+
 func failureStatuses() []string {
 	return []string{"blocked", "timeout", "infrastructure", "ungraded", "unavailable"}
 }
@@ -127,7 +139,7 @@ func validateMetric(name string, score float64) error {
 		strings.IndexFunc(name, unicode.IsControl) >= 0 {
 		return fmt.Errorf("invalid metric name %q", name)
 	}
-	if slices.Contains(countMetrics(), name) {
+	if isCount(name) {
 		if score < 0 || math.Trunc(score) != score || math.IsInf(score, 0) {
 			return fmt.Errorf("invalid count %q", name)
 		}

@@ -94,6 +94,9 @@ global flags, before the subcommand:
 
 subcommands:
   eval plan|run|resume|blind|judge|compare --config FILE [--dir DIR]  native evaluation campaigns (docs/eval.md)
+  eval scenarios --dir DIR                     create synthetic evaluation cases
+  eval calibrate --input FILE                  fit and evaluate judge thresholds offline
+  eval questions --input FILE --model ID [--live --max-questions N]  preview or grade evidence
   hook                                          no-op kept for one release; use hook cron
   notices                                       print desk notices as JSON lines on stdout; runs until stdin ends
   desk --sound FILE [--host HOST]...            show each notice as a popup and play FILE with it, from this machine

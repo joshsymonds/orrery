@@ -7,6 +7,7 @@ import (
 	"maps"
 
 	"github.com/joshsymonds/vada/internal/eval/bench"
+	engineeringrubric "github.com/joshsymonds/vada/internal/eval/engineering"
 	"github.com/joshsymonds/vada/internal/eval/score"
 	"github.com/joshsymonds/vada/internal/eval/verify"
 )
@@ -22,8 +23,9 @@ func (f *criteria) validate(id string, a assessment) error {
 	if f.keys == nil {
 		f.keys = make(map[string]score.Grades)
 	}
-	if prev, ok := f.keys[id]; ok && (prev.Clean != g.Clean || !maps.Equal(prev.Aliases, g.Aliases)) {
-		return errors.New("inconsistent clean control or aliases across trial grades")
+	if prev, ok := f.keys[id]; ok &&
+		(prev.Clean != g.Clean || prev.Restraint != g.Restraint || !maps.Equal(prev.Aliases, g.Aliases) || !sameArm(prev.Counterfactual, g.Counterfactual)) {
+		return errors.New("inconsistent case controls or aliases across trial grades")
 	}
 	f.keys[id] = g
 	if a.Model != "" {
@@ -48,6 +50,17 @@ func (s study) metrics(
 	a assessment,
 	check bool,
 ) (map[string]float64, error) {
+	var extra map[string]float64
+	if a.Engineering != nil {
+		if item.Input.Kind != engineering {
+			return nil, errors.New("engineering evidence on a discovery answer")
+		}
+		var err error
+		extra, err = engineeringrubric.Score(*a.Engineering)
+		if err != nil {
+			return nil, err
+		}
+	}
 	available := 0.0
 	doCheck := check && item.Gold.Oracle != nil
 	if doCheck {
@@ -64,6 +77,12 @@ func (s study) metrics(
 	metrics, err := score.Score(item, answer, a.Grades)
 	if err != nil {
 		return nil, fmt.Errorf("score: %w", err)
+	}
+	for key, value := range extra {
+		if _, exists := metrics[key]; exists {
+			return nil, fmt.Errorf("duplicate grade %s", key)
+		}
+		metrics[key] = value
 	}
 	if doCheck {
 		metrics["verification_available"] = available
@@ -84,4 +103,11 @@ func canonical(item bench.Case, aliases map[string]string) (bench.Case, error) {
 	}
 	item.Gold.Evidence = refs
 	return item, nil
+}
+
+func sameArm(a, b *score.Counterfactual) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return a.Family == b.Family && a.Arm == b.Arm
 }

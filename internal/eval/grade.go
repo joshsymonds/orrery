@@ -14,6 +14,7 @@ import (
 	"github.com/joshsymonds/vada/internal/eval/bench"
 	"github.com/joshsymonds/vada/internal/eval/campaign"
 	"github.com/joshsymonds/vada/internal/eval/decisions"
+	engineeringrubric "github.com/joshsymonds/vada/internal/eval/engineering"
 	"github.com/joshsymonds/vada/internal/eval/judge"
 	"github.com/joshsymonds/vada/internal/eval/pool"
 	"github.com/joshsymonds/vada/internal/eval/report"
@@ -27,9 +28,10 @@ const (
 )
 
 type assessment struct {
-	Grades   score.Grades
-	JudgeUSD *float64
-	Model    string
+	Grades      score.Grades
+	Engineering *engineeringrubric.Grades
+	JudgeUSD    *float64
+	Model       string
 }
 
 type packet struct {
@@ -84,6 +86,9 @@ func writeLine(out io.Writer, v any) error {
 }
 
 func (s study) compare(ctx context.Context, out io.Writer, o options) error {
+	if o.jsonl && o.baseline != "" {
+		return errors.New("--baseline requires a table, omit --jsonl")
+	}
 	baseline, baseErr := o.profile()
 	if baseErr != nil {
 		return baseErr
@@ -99,6 +104,7 @@ func (s study) compare(ctx context.Context, out io.Writer, o options) error {
 		return err
 	}
 	trials := make([]bench.Trial, 0, len(rows))
+	arms := make([]*score.Counterfactual, 0, len(rows))
 	var f criteria
 	for _, r := range rows {
 		id, idErr := s.id(r)
@@ -112,9 +118,21 @@ func (s study) compare(ctx context.Context, out io.Writer, o options) error {
 			return fmt.Errorf("grade %s: %w", id, scoreErr)
 		}
 		trials = append(trials, t)
+		arms = append(arms, a.Grades.Counterfactual)
 	}
 	if len(grades) != 0 {
 		return errors.New("grade IDs do not match this campaign")
+	}
+	if err := score.ScorePairs(trials, arms); err != nil {
+		return fmt.Errorf("pair grades: %w", err)
+	}
+	if o.jsonl {
+		for _, t := range trials {
+			if err := writeLine(out, t); err != nil {
+				return err
+			}
+		}
+		return nil
 	}
 	return errors.Join(report.Write(out, trials, baseline))
 }
