@@ -214,7 +214,10 @@ func checkAct(req *v1.ActRequest) error {
 	if err := requireString(designIDField, req.GetDesignId()); err != nil {
 		return err
 	}
-	if req.GetGeneration() == 0 && req.GetFinding() == nil {
+	// Initial draft Review precedes the first agreement. The controller
+	// still checks the exact generation and assigned stage on every act.
+	if req.GetGeneration() == 0 && req.GetFinding() == nil && req.GetExpectations() == "" &&
+		req.GetScopeReport() == nil {
 		return errors.New("generation is required")
 	}
 	if req.GetAction() == nil {
