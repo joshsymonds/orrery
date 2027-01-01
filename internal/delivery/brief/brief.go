@@ -519,6 +519,11 @@ func (p *page) findings(v view, changes []string) {
 	reviewing := v.i.GetRole() == Reviewer
 	var entries []string
 	for _, f := range v.d.GetFindings() {
+		// Discovery claims are evidence. Only retained corrections belong
+		// in an Engineer's brief, and only for the responsible Change.
+		if v.i.Role == Engineer && f.Claim != nil && f.CorrectionChange != v.i.Subject.GetId() {
+			continue
+		}
 		settled := int64(len(f.GetDispositions())) > f.DispositionsBeforeCorrection
 		retesting := v.i.Role == Shipper && f.CorrectionChange != "" && len(v.d.Sources) > 0
 		if changes != nil && !slices.Contains(changes, f.GetCorrectionChange()) &&
@@ -533,6 +538,11 @@ func (p *page) findings(v view, changes []string) {
 		answered := ""
 		if settled {
 			answered = "answered, to verify"
+		}
+		if v.i.Role == Engineer {
+			if expected := CorrectionExpected(v.d, f); expected != "" {
+				text = facts(text, "Expected "+clip(expected, maxExtract))
+			}
 		}
 		if !reviewing {
 			if evidence := CorrectionEvidence(v.d, f); evidence != "" {

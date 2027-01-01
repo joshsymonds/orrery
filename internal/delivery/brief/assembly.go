@@ -34,6 +34,9 @@ func (p *page) assemblyNotice(d *v1.Design, n *v1.Notice) bool {
 		p.line("Candidate revision", k.GetRevision())
 		return true
 	case "correction", "shipping check failed":
+		if n.Cause == "correction" && p.correctionBatch(d, n) {
+			return true
+		}
 		for _, f := range d.Findings {
 			if f.Id == n.Source {
 				p.line(

@@ -16,7 +16,7 @@ func scopeDraft(t *testing.T) (*yard, *v1.DesignSubmission) {
 		&v1.DesignSynthesis{Summary: "Remove the old reader.", Closure: true})
 }
 
-func sealDraftScope(i *v1.Invocation, concerns ...*v1.ScopeConcern) {
+func sealScopeReport(i *v1.Invocation, concerns ...*v1.ScopeConcern) {
 	i.State, i.Status, i.Summary = ended, done, "private summary"
 	i.ReviewTask.Sealed = 1
 	i.ReviewTask.Expectations = "private expectations"
@@ -27,11 +27,11 @@ func TestDraftScopeJoin(t *testing.T) {
 	y, start := scopeDraft(t)
 	y.edit(start.DesignId, func(s *state) {
 		ids := s.deliberation().ScopeReviewers
-		sealDraftScope(s.invocation(ids[0]), &v1.ScopeConcern{
+		sealScopeReport(s.invocation(ids[0]), &v1.ScopeConcern{
 			Subjects: []string{"empty", "@design"}, Basis: "private concern", Counterexample: "private example",
 		})
 		second := s.invocation(ids[1])
-		sealDraftScope(second)
+		sealScopeReport(second)
 		second.State, second.ReviewTask.Sealed = running, 0
 	})
 	y.Controller = y.restarted()
@@ -60,7 +60,7 @@ func TestDraftScopeJoin(t *testing.T) {
 		}
 	}
 	y.edit(start.DesignId, func(s *state) {
-		sealDraftScope(s.invocation(s.deliberation().ScopeReviewers[1]))
+		sealScopeReport(s.invocation(s.deliberation().ScopeReviewers[1]))
 	})
 	s = y.state(start.DesignId)
 	view, err = s.deliberationView(nil, &v1.InspectRequest{Await: true, Id: s.deliberation().Proposal})
@@ -89,8 +89,8 @@ func TestDraftScopeResolution(t *testing.T) {
 			y, start := scopeDraft(t)
 			y.edit(start.DesignId, func(s *state) {
 				ids := s.deliberation().ScopeReviewers
-				sealDraftScope(s.invocation(ids[0]))
-				sealDraftScope(s.invocation(ids[1]), &v1.ScopeConcern{
+				sealScopeReport(s.invocation(ids[0]))
+				sealScopeReport(s.invocation(ids[1]), &v1.ScopeConcern{
 					Subjects: []string{"empty"}, Basis: "Intent", Counterexample: "Missing empty case",
 				})
 			})
@@ -135,9 +135,9 @@ func TestDraftScopeRetry(t *testing.T) {
 	}
 	y.edit(start.DesignId, func(s *state) {
 		ids := s.deliberation().ScopeReviewers
-		sealDraftScope(s.invocation(ids[0]))
+		sealScopeReport(s.invocation(ids[0]))
 		failed := s.invocation(ids[1])
-		sealDraftScope(failed)
+		sealScopeReport(failed)
 		failed.ReviewTask.ScopeReport = nil
 	})
 	y.Controller = y.restarted()
@@ -179,7 +179,7 @@ func TestDraftScopeRetry(t *testing.T) {
 	if _, failure := y.recordDecision(retry); failure == nil {
 		t.Fatal("duplicated pending retry")
 	}
-	y.edit(start.DesignId, func(s *state) { sealDraftScope(s.invocation(next.Id)) })
+	y.edit(start.DesignId, func(s *state) { sealScopeReport(s.invocation(next.Id)) })
 	if _, failure := y.recordDecision(retry); failure == nil {
 		t.Fatal("retried complete reports")
 	}

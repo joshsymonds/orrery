@@ -123,7 +123,7 @@ func TestMaterialityDirectAndSelective(t *testing.T) {
 	s.Findings = append(s.Findings, &v1.Finding{Id: "same"}, &v1.Finding{Id: "different"}, &v1.Finding{Id: "unclear"})
 	m := s.task(r, "impact", nil, r.Findings)
 	for _, v := range []*v1.Verdict{
-		{Finding: "original", Result: correctClaim, Evidence: "impact"},
+		{Finding: "original", Result: correctClaim, Expected: "retain the queue", Evidence: "impact"},
 		{Finding: "same", Result: correctClaim, Evidence: "same failure", SameAs: "original"},
 		{Finding: "different", Result: "observe", Evidence: "measure latency with a cold cache"},
 		{Finding: "unclear", Result: "investigate", Evidence: "is the queue reachable after restart?"},
@@ -284,7 +284,7 @@ func TestIndependentCorrectionAssignments(t *testing.T) {
 	r.Sealed = 0
 	task := s.task(r, "assess", nil, []string{"zero", "original"})
 	for n, id := range task.Claims {
-		v := &v1.Verdict{Finding: id, Result: correctClaim, Owned: []string{"elsewhere"}}
+		v := &v1.Verdict{Finding: id, Result: correctClaim, Expected: "fix " + id, Owned: []string{"elsewhere"}}
 		if s.validateRoute(k, task, v) == nil {
 			t.Fatal("escaped Change")
 		}
@@ -300,6 +300,15 @@ func TestIndependentCorrectionAssignments(t *testing.T) {
 		}
 	}
 	s.adjudicate(r, task, time.Now())
+	if len(s.Assignments) != 0 || r.Stage != scopeStage {
+		t.Fatal("premature correction", r)
+	}
+	for _, id := range r.Assignments {
+		if peer := s.invocation(id); peer.ReviewTask.Stage == scopeStage {
+			sealScopeReport(peer)
+		}
+	}
+	s.advance(r, time.Now())
 	if len(s.Assignments) != 2 || r.Conclusion != v1.Conclusion_CONCLUSION_CHANGES_REQUESTED {
 		t.Fatal(r, s.Assignments)
 	}

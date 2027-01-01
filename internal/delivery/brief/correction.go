@@ -31,3 +31,28 @@ func CorrectionExpected(d *v1.Design, f *v1.Finding) string {
 	}
 	return ""
 }
+
+// A batch notice names the decision, whose original summary may still
+// advocate a correction dismissed in arbitration.
+func (p *page) correctionBatch(d *v1.Design, n *v1.Notice) bool {
+	var change string
+	for _, i := range d.Invocations {
+		if i.Id == n.Recipient && i.Role == Engineer {
+			change = i.Subject.GetId()
+			break
+		}
+	}
+	if change == "" {
+		return false
+	}
+	var entries []string
+	for _, f := range d.Findings {
+		if f.CorrectionChange == change && f.CorrectionActor == n.Source {
+			if expected := CorrectionExpected(d, f); expected != "" {
+				entries = append(entries, facts(f.Id, clip(expected, maxExtract)))
+			}
+		}
+	}
+	p.list("Expected", entries)
+	return len(entries) > 0
+}

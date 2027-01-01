@@ -98,9 +98,9 @@ func TestDraftScopePause(t *testing.T) {
 	s.Draft = a
 	checkDraftPair(t, s)
 	first, second := s.invocation(d.ScopeReviewers[0]), s.invocation(d.ScopeReviewers[1])
-	sealDraftScope(first)
+	sealScopeReport(first)
 	first.Status = blocked
-	sealDraftScope(second)
+	sealScopeReport(second)
 	if err := s.execution(paused); err != nil || s.authorized(first) || s.retryDraftScope() == nil {
 		t.Fatal("paused Design authorized scope Review", err)
 	}

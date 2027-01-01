@@ -748,3 +748,34 @@ func TestShipperIntegratesAcceptedSources(t *testing.T) {
 		}
 	}
 }
+
+func TestEngineerReceivesRetainedCorrections(t *testing.T) {
+	d := record()
+	f := d.Findings[0]
+	f.CorrectionActor, f.CorrectionChange = "session-reviewer-1", "render"
+	const expected = "Replay a receipt exactly once."
+	const rejected = "Require confirmation for every replay."
+	r := d.Reviews[0]
+	r.Assignments = []string{f.CorrectionActor}
+	r.Blockers = []string{f.Id}
+	i := d.Invocations[len(d.Invocations)-1]
+	i.Summary = rejected
+	i.ReviewTask = &v1.ReviewTask{Stage: "materiality", Verdicts: []*v1.Verdict{
+		{Finding: f.Id, Result: "correct", Expected: expected},
+		{Finding: "dropped", Result: "correct", Expected: rejected},
+	}}
+	d.Findings = append(
+		d.Findings,
+		&v1.Finding{
+			Id:       "dropped",
+			Claim:    &v1.Claim{Failure: rejected},
+			Evidence: &v1.Evidence{Subject: f.Evidence.Subject, Text: rejected},
+		},
+	)
+	engineer := call("Engineer", "correction", v1.SubjectKind_SUBJECT_KIND_CHANGE, "render")
+	n := &v1.Notice{Cause: "correction", Recipient: "session-engineer-render", Source: f.CorrectionActor}
+	for _, text := range []string{brief.Prompt(d, engineer), brief.Notice(d, n)} {
+		contains(t, text, expected, f.Id)
+		omits(t, text, rejected)
+	}
+}
