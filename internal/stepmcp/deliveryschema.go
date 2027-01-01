@@ -25,6 +25,8 @@ const (
 	draftRole       = "deliberation"
 	journeysRole    = "journeys"
 	revisionRole    = "revision"
+	scopeRole       = "scope"
+	arbitrationRole = "arbitration"
 	askKey          = "ask"
 	answerKey       = "answer"
 	refKey          = "$ref"
@@ -36,6 +38,7 @@ const (
 	experimentRole  = "experiment"
 	captureField    = "capture"
 	verdictField    = "verdict"
+	correctField    = "correct"
 	enumKey         = "enum"
 	actRequestName  = "ActRequest"
 	operationField  = "operationId"
@@ -58,6 +61,7 @@ const (
 	claimField      = "claim"
 	subjectField    = "subject"
 	evidenceField   = "evidence"
+	expectedField   = "expected"
 	planField       = "plan"
 	assureField     = "assure"
 	audienceField   = "audience"
@@ -81,7 +85,7 @@ func deliveryRequired() map[protoreflect.Name][]string {
 		"DesignSynthesis":      {"summary"},
 		"DesignResolution":     {findingField, resultField},
 		"DesignSubmission":     {operationField, designIDField, decisionField, instructionField},
-		"Blueprint":            {"id", "expected"},
+		"Blueprint":            {"id", expectedField},
 		actRequestName:         {operationField, designIDField, generationField},
 		"InspectRequest":       {designIDField, partField},
 		"Commission":           {"id"},
@@ -107,7 +111,7 @@ func deliveryRequired() map[protoreflect.Name][]string {
 		"GuideRequest":         {"repository"},
 		"ReleasePlan":          {"outcome", "steps", "claims"},
 		"PlanStep":             {"id", "action", "resources"},
-		"ReleaseClaim":         {"id", "expected"},
+		"ReleaseClaim":         {"id", expectedField},
 		"ReleaseAssessment":    {claimField, "standing", explanation},
 		"AudienceDecision":     {audienceSource, "members"},
 		"AudienceMember":       {"target", "state"},
@@ -122,6 +126,8 @@ func deliveryRequired() map[protoreflect.Name][]string {
 		},
 		"Claim":        {"failure", "anchor", "reproduce", "rating"},
 		"ReviewRating": {"impact", "frequency", "reach", "persistence"},
+		"ScopeReport":  {"concerns"},
+		"ScopeConcern": {"subjects", "basis", "counterexample"},
 		"Verdict":      {findingField, resultField, evidenceField},
 	}
 }
@@ -133,18 +139,21 @@ func deliveryNotes() map[protoreflect.FullName]string {
 	const audience = "vada.engine.v1.Audience"
 
 	return map[protoreflect.FullName]string{
-		proposal + "review":              "One parallel Discovery. ownerWords quotes only the original request and decisions verbatim, excluding review permission, proposed solutions and tests. Supply repository and exact base. Optional projectFacts quote relevant existing behavior from tracked paths. Exclude proposal, implementation, tests and other findings.",
-		proposal + "synthesis":           "Resolve every Finding by ID. Use adopt with revised blueprint ID and acceptance, unacceptable or optional reuse guidance, or explain a different adoption. Use reject with reason, defer with boundary in explanation, or open. Give brief summary and extras for unrequested differences, especially manual work. Optional closure checks only adopted/open IDs and revision risks. Await deliberation again.",
-		proposal + "operation_id":        "Stable within the Design. Repeat unchanged to recover a receipt.",
-		proposal + "owner_instruction":   "Full latest owner message verbatim. Reuse it through drafting, review and the agreement or START it explicitly authorizes.",
-		proposal + "expected_generation": "Current agreed generation, zero for a new Design.",
-		proposal + "expected_draft":      "Current draft operation ID. Omit content to adopt this draft or the current agreement.",
-		proposal + "repository":          "Use . for this conversation’s .vada.toml checkout or an absolute controller path. Supply the full base commit, intent and Blueprints.",
-		query + "repository":             "Absolute Git checkout path on the controller.",
-		query + "revision":               "What would ship, compared with the integration branch.",
-		query + "proposal":               "Complete guide text. Returns a patch for somebody with write access.",
-		proposal + "publication":         "State the owner’s exception or decision. Omit to keep an earlier decision, otherwise use the approved repository default or end at acceptance.",
-		proposal + "audience":            "Who must receive the outcome, including exceptions. Use the owner's words. Omit to retain an agreed audience or use an approved default.",
+		proposal + "review":               "One parallel Discovery. ownerWords quotes only the original request and decisions verbatim, excluding review permission, proposed solutions and tests. Supply repository and exact base. Optional projectFacts quote relevant existing behavior from tracked paths. Exclude proposal, implementation, tests and other findings.",
+		proposal + "synthesis":            "Resolve every Finding by ID. Use adopt with revised blueprint ID and acceptance, unacceptable or optional reuse guidance, or explain a different adoption. Use reject with reason, defer with boundary in explanation, or open. Give brief summary and extras for unrequested differences, especially manual work. Await deliberation again for both scope reports.",
+		proposal + "retry_scope":          "Use DRAFT with retryScope:true and expectedDraft to retry interrupted scope Reviewers on the same draft.",
+		proposal + "scope_resolution":     "If either report raises concerns, explain how you resolved them together under existing authority. Include this text with DRAFT to revise or with AGREE or START to adopt.",
+		"vada.engine.v1.Verdict.expected": "Required for canonical correct verdicts only. State the short observable obligation. Omit for duplicates and other results.",
+		proposal + "operation_id":         "Stable within the Design. Repeat unchanged to recover a receipt.",
+		proposal + "owner_instruction":    "Full latest owner message verbatim. Reuse it through drafting, review and the agreement or START it explicitly authorizes.",
+		proposal + "expected_generation":  "Current agreed generation, zero for a new Design.",
+		proposal + "expected_draft":       "Current draft operation ID. Omit content to adopt this draft or the current agreement.",
+		proposal + "repository":           "Use . for this conversation’s .vada.toml checkout or an absolute controller path. Supply the full base commit, intent and Blueprints.",
+		query + "repository":              "Absolute Git checkout path on the controller.",
+		query + "revision":                "What would ship, compared with the integration branch.",
+		query + "proposal":                "Complete guide text. Returns a patch for somebody with write access.",
+		proposal + "publication":          "State the owner’s exception or decision. Omit to keep an earlier decision, otherwise use the approved repository default or end at acceptance.",
+		proposal + "audience":             "Who must receive the outcome, including exceptions. Use the owner's words. Omit to retain an agreed audience or use an approved default.",
 
 		audience + "Decision.source":            "Membership basis or change",
 		audience + "Decision.observed":          "Unix ms or now",
@@ -251,6 +260,8 @@ func actionInputs(schema map[string]any, action, role string) {
 		return
 	}
 	switch action {
+	case verdictField:
+		verdictInputs(schema, fields, role)
 	case askKey, answerKey:
 		delete(fields, "change")
 	case "relate":
@@ -279,14 +290,14 @@ func actionInputs(schema map[string]any, action, role string) {
 		}
 	}
 	if role != "" {
-		roleInputs(schema, fields, action, role)
+		roleInputs(fields, action, role)
 	}
 }
 
 // guardedChoices are the fields of a rollout decision that answer a guarded transition.
 func guardedChoices() []string { return []string{transitionField, "verify", "settled"} }
 
-func roleInputs(schema, fields map[string]any, action, role string) {
+func roleInputs(fields map[string]any, action, role string) {
 	switch action {
 	case findingField:
 		if role == draftRole || role == journeysRole {
@@ -303,8 +314,6 @@ func roleInputs(schema, fields map[string]any, action, role string) {
 		delete(fields, "questionId")
 	case discoveryRole:
 		delete(fields, "groups")
-	case verdictField:
-		verdictInputs(schema, fields, role)
 	}
 }
 
@@ -378,7 +387,7 @@ func legacyReviewer(role string) bool { return role == reviewerRole || role == "
 
 func reviewStage(role string) bool {
 	switch role {
-	case draftRole, journeysRole, revisionRole, experimentRole,
+	case draftRole, journeysRole, revisionRole, scopeRole, arbitrationRole, experimentRole,
 		assessmentRole,
 		"mapping",
 		discoveryRole,
@@ -411,7 +420,7 @@ func offered(role, name string) bool {
 		return releaseField(role, name)
 	case answerKey, "relate", "retryCheck", "retryReview", "retryChecks", "stopBatch":
 		return role == engineerRole || role == directorRole
-	case "correct":
+	case correctField:
 		return role == directorRole || role == reviewerRole
 	case "resolve":
 		return role != "Implementer" && role != shipperRole && role != "Specialist"
@@ -424,6 +433,8 @@ func offered(role, name string) bool {
 // session without a role hint leaves out what only some roles decide, so that it stays small.
 func hidden(message protoreflect.MessageDescriptor, field, role string) bool {
 	switch message.Name() {
+	case "DesignSynthesis":
+		return field == closureRole
 	case controlName, "ProjectRecipe":
 		return !controlInput(string(message.Name()), field)
 	case runCommandName:
@@ -432,16 +443,16 @@ func hidden(message protoreflect.MessageDescriptor, field, role string) bool {
 		return field == "reuse" // Only run_command's top-level opt-in is advertised.
 	}
 	switch field {
-	case "retryAttempt":
-		return role == "" || !offered(role, field)
+	case "expectations", "scopeReport":
+		return role != scopeRole
+	case "retryAttempt", audienceField:
+		if message.Name() == actRequestName {
+			return role == "" || !offered(role, field)
+		}
 	case captureField, "checks", "retryCheck", "retryChecks", guidancePart:
 		return true
 	case "confirm", planField, assureField, refreshField:
 		return role != shipperRole
-	case audienceField:
-		if message.Name() == actRequestName && role == "" {
-			return true
-		}
 	case transitionField:
 		// A rollout decision names one too.
 		if message.Name() == actRequestName {
@@ -464,15 +475,13 @@ func reviewField(role, name string) bool {
 		return role == draftRole || role == journeysRole
 	case operationField, generationField, designIDField, partField, "id", "cursor":
 		return true
-	case "correct":
+	case correctField:
 		return role == decisionField || role == closureRole
 	case claimField:
 		return role == discoveryRole
 	case verdictField:
-		return role != draftRole && role != journeysRole && role != revisionRole && role != discoveryRole &&
-			role != decisionField &&
-			role != "mapping" &&
-			role != "convergence"
+		return role == materialityRole || role == assessmentRole || role == arbitrationRole ||
+			role == "verification" || role == experimentRole || role == closureRole
 	default:
 		return false
 	}
@@ -588,12 +597,19 @@ func verdictInputs(schema, fields map[string]any, role string) {
 	if role == materialityRole || role == assessmentRole {
 		schema["required"] = []string{findingField, resultField, evidenceField, "rating"}
 	} else {
+		delete(fields, expectedField)
+		if role == "" {
+			return
+		}
 		delete(fields, "rating")
 		delete(fields, "owned")
 		delete(fields, "change")
 	}
 	if role != materialityRole {
 		delete(fields, "sameAs")
+	}
+	if role == arbitrationRole {
+		fields[resultField] = map[string]any{enumKey: []string{correctField, "dismiss", "gap"}}
 	}
 }
 

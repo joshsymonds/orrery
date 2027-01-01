@@ -191,6 +191,7 @@ func resolveLocalSchemas(t *testing.T, root, obj map[string]any) {
 func TestReviewDiffInputs(t *testing.T) {
 	t.Parallel()
 	for _, req := range []*v1.InspectRequest{
+		{DesignId: "d", Part: "comparison", Cursor: 2},
 		{DesignId: "d", Part: "files"}, {DesignId: "d", Part: "patch", Id: "a%20b", Cursor: 1024},
 	} {
 		if err := checkInspect(req); err != nil {
@@ -212,6 +213,54 @@ func TestReviewDiffInputs(t *testing.T) {
 			if offered != (role != "Engineer") || offered && !cursor {
 				t.Errorf("%s %s offered=%t cursor=%t", role, part, offered, cursor)
 			}
+		}
+	}
+}
+
+func TestScopeReviewGuidance(t *testing.T) {
+	t.Parallel()
+	scope := servedTable(t, "scope").instructions
+	before, after, found := strings.Cut(scope, "comparison")
+	if !found || !strings.Contains(before, "expectations") || !strings.Contains(after, "scopeReport") {
+		t.Errorf("missing ordered scope handoff in %q", scope)
+	}
+	for _, phrase := range []string{"cursor", "diff", "Candidate only", "@design", `"concerns":[]`} {
+		if !strings.Contains(scope, phrase) {
+			t.Errorf("scope instructions omit %q", phrase)
+		}
+	}
+	if !strings.Contains(servedTable(t, "arbitration").instructions, "disputed") {
+		t.Error("arbitration must address only disputed obligations")
+	}
+	for _, role := range []string{"materiality", "assessment"} {
+		act, _ := servedTable(t, role).Lookup("delivery_act")
+		if !strings.Contains(string(act.InputSchema), "canonical correct") {
+			t.Errorf("%s lacks guidance on when to give expected", role)
+		}
+	}
+	submit, _ := servedTable(t, "Director").Lookup("delivery_submit")
+	guidance := submit.Description + string(submit.InputSchema)
+	if strings.Contains(strings.ToLower(guidance), "closure") {
+		t.Error("Director still offered optional Closure")
+	}
+	for _, phrase := range []string{"await", "deliberation again", "retryScope:true", "interrupted", "scopeResolution", "concerns"} {
+		if !strings.Contains(guidance, phrase) {
+			t.Errorf("Director guidance omits %q", phrase)
+		}
+	}
+}
+
+// CLI help includes the tool and schema descriptions without the server instructions.
+func TestScopeReviewToolHelp(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct{ role, tool, guidance string }{
+		{"scope", "delivery_act", "before reading"},
+		{"scope", "delivery_inspect", "Candidate only"},
+		{"arbitration", "delivery_act", "disputed"},
+	} {
+		tool, _ := servedTable(t, tc.role).Lookup(tc.tool)
+		if !strings.Contains(tool.Description+string(tool.InputSchema), tc.guidance) {
+			t.Errorf("%s %s help omits %q", tc.role, tc.tool, tc.guidance)
 		}
 	}
 }

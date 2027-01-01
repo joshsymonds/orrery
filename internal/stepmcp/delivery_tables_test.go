@@ -78,6 +78,12 @@ func roleTables() map[string]roleTable {
 		"deliberation": {actions: "finding", reads: "cursor", parts: "request source search"},
 		"journeys":     {actions: "finding", reads: "cursor", parts: "request"},
 		"revision":     {reads: "cursor", parts: "request source search"},
+		"scope": {
+			actions: "expectations scopeReport",
+			reads:   "cursor",
+			parts:   "comparison source search files patch",
+		},
+		"arbitration":  {actions: "verdict", reads: "cursor", parts: frozen},
 		"discovery":    {actions: "claim", reads: "cursor", parts: frozen},
 		"mapping":      {reads: "cursor", parts: frozen},
 		"verification": {actions: "verdict", reads: "cursor", parts: frozen},
@@ -99,22 +105,22 @@ func roleTables() map[string]roleTable {
 // a nested message must be offered.
 func withheld(role string) map[string]string {
 	fields := map[string]string{
-		"delivery_act.relate":     "id actor",
-		"delivery_act.rollout":    "candidate incident",
-		"delivery_submit.designs": "checks",
-		"run_command":             "directory designId generation release destination revision readback",
-		"run_command.schedule":    "reuse",
-		"delivery_act.ask":        "questionId change",
-		"delivery_act.answer":     "change",
-		"delivery_act.discovery":  "groups",
-		"delivery_act.verdict":    "rating change owned sameAs",
-		"delivery_act.wait":       "until",
+		"delivery_act.relate":               "id actor",
+		"delivery_act.rollout":              "candidate incident",
+		"delivery_submit.designs":           "checks",
+		"delivery_submit.designs.synthesis": "closure",
+		"run_command":                       "directory designId generation release destination revision readback",
+		"run_command.schedule":              "reuse",
+		"delivery_act.ask":                  "questionId change",
+		"delivery_act.answer":               "change",
+		"delivery_act.discovery":            "groups",
+		"delivery_act.verdict":              "rating change owned sameAs expected",
+		"delivery_act.wait":                 "until",
 	}
 	switch role {
 	case "":
-		for _, path := range []string{"discovery", "verdict"} {
-			delete(fields, "delivery_act."+path)
-		}
+		delete(fields, "delivery_act.discovery")
+		fields["delivery_act.verdict"] = "expected"
 		fields["delivery_act.ask"] = "change"
 		fields["run_command"] = "readback"
 		// A guarded transition is answered by a Shipper, whose session names its role.
@@ -205,6 +211,8 @@ func mustSupply(role, path string, message protoreflect.Name) string {
 		"DiscoveryGrant":       "candidate risk",
 		"Claim":                "failure anchor reproduce rating",
 		"ReviewRating":         "impact frequency reach persistence",
+		"ScopeReport":          "concerns",
+		"ScopeConcern":         "subjects basis counterexample",
 		"Verdict":              "finding result evidence",
 	}[message]
 }
@@ -293,6 +301,8 @@ func tableProblems(role, tool string, schema map[string]any, message protoreflec
 			return
 		case field.FullName() == "vada.engine.v1.InspectRequest.part":
 			choices = strings.Fields(roleTables()[role].parts)
+		case role == "arbitration" && path == "delivery_act.verdict.result":
+			choices = []string{"correct", "dismiss", "gap"}
 		case field.Kind() == protoreflect.EnumKind:
 			for i := range field.Enum().Values().Len() {
 				if option := field.Enum().Values().Get(i); option.Number() != 0 {

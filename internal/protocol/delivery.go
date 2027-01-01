@@ -22,6 +22,8 @@ func deliveryHints() map[string]string {
 		"ca": "deliberation",
 		"cb": "journeys",
 		"cc": "revision",
+		"cd": "scope",
+		"ce": "arbitration",
 		"d1": "Director",
 		"e1": "Engineer",
 		"a1": "Implementer",
