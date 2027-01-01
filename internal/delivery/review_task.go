@@ -64,6 +64,9 @@ func (c *Controller) reviewAction(
 	if !s.authorized(i) || t.Sealed != 0 {
 		return stale("Review ledger closed")
 	}
+	if t.Stage == scopeStage {
+		return s.scopeAction(i, m)
+	}
 	if t.Draft != "" {
 		return c.draftFinding(s, i, m)
 	}
@@ -199,6 +202,17 @@ func (c *Controller) reviewView(
 	}
 	d := &v1.Design{Generation: s.Generation, Execution: s.Execution}
 	out := &v1.InspectResponse{Version: s.version, Design: d}
+	if t := i.GetReviewTask(); t.GetStage() == scopeStage {
+		if err := scopeRead(t, req.Part); err != nil {
+			return nil, err
+		}
+		if req.Part == comparisonPart {
+			if err := s.scopeComparison(i, req, out); err != nil {
+				return nil, err
+			}
+			return connect.NewResponse(out), nil
+		}
+	}
 	if i.GetReviewTask().GetDraft() != "" {
 		return s.draftRead(ctx, i, req, out)
 	}
@@ -215,7 +229,7 @@ func (c *Controller) reviewView(
 		out.Design = view
 	case agreementCause:
 		d.Agreements = []*v1.AgreeRequest{s.agreement()}
-	case diffPart, "files", "patch":
+	case diffPart, filesPart, patchPart:
 		if err := s.reviewDiff(ctx, i, req, out); err != nil {
 			return nil, err
 		}

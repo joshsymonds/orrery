@@ -14,6 +14,9 @@ import (
 )
 
 func (s *state) reviewPrompt(ctx context.Context, i *v1.Invocation) (string, error) {
+	if i.ReviewTask.Stage == scopeStage {
+		return s.scopePrompt(i), nil
+	}
 	if i.ReviewTask.Draft != "" {
 		return s.draftPrompt(i), nil
 	}

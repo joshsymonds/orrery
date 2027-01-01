@@ -121,7 +121,7 @@ func recordsDuringPause(m *v1.ActRequest) bool {
 	case *v1.ActRequest_Observe, *v1.ActRequest_Finding, *v1.ActRequest_Note, *v1.ActRequest_Wait,
 		*v1.ActRequest_Submit, *v1.ActRequest_Ask, *v1.ActRequest_Answer, *v1.ActRequest_Acknowledge,
 		*v1.ActRequest_Resolve, *v1.ActRequest_Assess, *v1.ActRequest_Fulfill, *v1.ActRequest_Plan,
-		*v1.ActRequest_Assure, *v1.ActRequest_Audience:
+		*v1.ActRequest_Assure, *v1.ActRequest_Audience, *v1.ActRequest_Expectations, *v1.ActRequest_ScopeReport:
 		return true
 	default:
 		return false
