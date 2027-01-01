@@ -275,15 +275,28 @@ func boundedDefect(t *testing.T, delay, interrupted bool) {
 		t,
 		"weigh",
 		"verdict",
-		fields{"finding": id, "rating": reviewRating(), "result": "correct", "evidence": "private-impact"},
+		fields{
+			"finding":  id,
+			"rating":   reviewRating(),
+			"result":   "correct",
+			"expected": "render an empty array",
+			"evidence": "private-impact",
+		},
 	)
 	m.act(
 		t,
 		"weigh-pop",
 		"verdict",
-		fields{"finding": "pop", "rating": reviewRating(), "result": "correct", "evidence": "private-reach"},
+		fields{
+			"finding":  "pop",
+			"rating":   reviewRating(),
+			"result":   "correct",
+			"expected": "keep populated values",
+			"evidence": "private-reach",
+		},
 	)
 	m.finish(t, "done", "private-assessment")
+	clearCorrections(t, p, "render an empty array", "keep populated values")
 	e = p.next(t, "Engineer", "correction")
 	s = p.inspect(t, 0).Design
 	var notices int
@@ -309,9 +322,9 @@ func boundedDefect(t *testing.T, delay, interrupted bool) {
 	wantWork := map[string]int{
 		"discovery":   5,
 		"materiality": 1,
-
-		"correction": 1,
-		"closure":    1,
+		"scope":       2,
+		"correction":  1,
+		"closure":     1,
 	}
 	if interrupted {
 		r.finish(t, "inconclusive", "lost test evidence")
@@ -579,13 +592,20 @@ func boundedAssembly(t *testing.T, mixed bool) {
 	}
 	m := p.next(t, "Reviewer", "materiality")
 	for _, id := range ids {
-		v := fields{"finding": id, "rating": reviewRating(), "result": "correct", "evidence": "incompatible"}
+		v := fields{
+			"finding":  id,
+			"rating":   reviewRating(),
+			"result":   "correct",
+			"expected": "agree on " + id,
+			"evidence": "incompatible",
+		}
 		if id == "wire-format" {
 			v["change"] = "wire"
 		}
 		m.act(t, "block-"+id, "verdict", v)
 	}
 	m.finish(t, "done", "incompatible")
+	clearCorrections(t, p, "agree on wire-format")
 	if mixed {
 		a, b = p.pair(t, "Engineer", "correction", "Assemble list")
 		if strings.Contains(a.Prompt, "Subject: change wire") {
@@ -704,6 +724,7 @@ PY`)
 }
 
 func TestBoundedExperiment(t *testing.T)    { boundedExperiment(t, "dismiss") }
+func TestDisputedAssessment(t *testing.T)   { boundedExperiment(t, "correct") }
 func TestBoundedExperimentGap(t *testing.T) { boundedExperiment(t, "gap") }
 
 func boundedExperiment(t *testing.T, outcome string) {
@@ -790,12 +811,11 @@ func boundedExperiment(t *testing.T, outcome string) {
 		t.Fatal(result)
 	}
 	for _, id := range []string{"first", "other"} {
-		a.act(
-			t,
-			"resolve-"+id,
-			"verdict",
-			fields{"finding": id, "rating": reviewRating(), "result": outcome, "evidence": "measure"},
-		)
+		v := fields{"finding": id, "rating": reviewRating(), "result": outcome, "evidence": "measure"}
+		if outcome == "correct" {
+			v["expected"] = "require confirmation for " + id
+		}
+		a.act(t, "resolve-"+id, "verdict", v)
 	}
 	a.finish(t, "done", "adjudicated")
 	work := map[string]int{
@@ -804,6 +824,10 @@ func boundedExperiment(t *testing.T, outcome string) {
 		"verification": 1,
 		"experiment":   1,
 		"assessment":   1,
+	}
+	if outcome == "correct" {
+		disputeAssessment(t, p)
+		work["scope"], work["arbitration"] = 2, 1
 	}
 	if outcome == "gap" {
 		p.next(t, "Director", "Review incomplete")
@@ -843,9 +867,16 @@ func TestConvergencePackets(t *testing.T) {
 		t,
 		"fix",
 		"verdict",
-		fields{"finding": "bad", "rating": reviewRating(), "result": "correct", "evidence": "missing cases"},
+		fields{
+			"finding":  "bad",
+			"rating":   reviewRating(),
+			"result":   "correct",
+			"expected": "handle both examples",
+			"evidence": "missing cases",
+		},
 	)
 	m.finish(t, "done", "correct")
+	clearCorrections(t, p, "handle both examples")
 	e = p.next(t, "Engineer", "correction")
 	e.commit(t, `python3 - <<'PY'
 for key in ('Alpha','Beta'):
@@ -1015,12 +1046,14 @@ func TestMaterialityParallelCorrections(t *testing.T) {
 				"finding":  path,
 				"result":   "correct",
 				"rating":   reviewRating(),
+				"expected": "verify empty output for " + path,
 				"evidence": "null output",
 				"owned":    []string{path},
 			},
 		)
 	}
 	m.finish(t, "done", "two disjoint fixes")
+	clearCorrections(t, p, "verify empty output for list", "verify empty output for example")
 	// All three can start in any order. Nobody returns before the last launch.
 	workers := map[string]*deliveryPeer{}
 	for range 3 {

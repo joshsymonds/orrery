@@ -248,10 +248,16 @@ func deliberate(t *testing.T, selected string, remoteDirector bool) {
 	revised["synthesis"] = fields{
 		"summary": "The draft required manual preparation. Remove it.",
 		"extras":  extra,
-		"closure": true,
+
 		"resolutions": []fields{
 			{"finding": "prep", "result": "adopt", "blueprint": "empty", "unacceptable": negative},
-			{"finding": "sleep", "result": "adopt", "blueprint": "empty", "acceptance": positive},
+			{
+				"finding":     "sleep",
+				"result":      "adopt",
+				"explanation": "private-lobbying",
+				"blueprint":   "empty",
+				"acceptance":  positive,
+			},
 			{"finding": "fixture", "result": "adopt", "blueprint": "empty", "reuse": reuse},
 		},
 	}
@@ -259,10 +265,59 @@ func deliberate(t *testing.T, selected string, remoteDirector bool) {
 	if strings.Contains(result, "refusal") {
 		t.Fatal(result)
 	}
-	c := witness(p.next(t, "Reviewer", "closure"))
-	c.generation = 0
-	c.run(t, c.action("more", "finding", fields{"text": "another search"}), false)
-	c.finish(t, "blocked", "First installation still unclear")
+	if got := p.inspect(t, 0).Design.Deliberations[0].ScopeReviewers; len(got) != 2 {
+		t.Fatalf("expected independent scope reviewers after synthesis, got %v", got)
+	}
+	pair := scopePair(t, p)
+	for n, peer := range pair {
+		c := witness(peer)
+		c.generation = 0
+		if !strings.Contains(c.Prompt, request) || strings.Contains(c.Prompt, negative) {
+			t.Fatal(c.Prompt)
+		}
+		view := scopeComparison(t, c, "private-lobbying", reuse, "No load history")
+		if !strings.Contains(view, positive) || !strings.Contains(view, negative) || !strings.Contains(view, extra) {
+			t.Fatal(view)
+		}
+		if n == 0 {
+			c.run(t, c.action("more", "finding", fields{"text": "another search"}), false)
+			scopeReturn(
+				t,
+				c,
+				fields{
+					"subjects":       []string{"empty"},
+					"basis":          request,
+					"counterexample": "First installation still unclear",
+				},
+			)
+			p.returned(t, c.Session)
+			if !fleet {
+				if partial := read(
+					d,
+					"deliberation",
+					"",
+					true,
+				); strings.Contains(
+					partial,
+					"First installation still unclear",
+				) {
+					t.Fatal("early disclosure", partial)
+				}
+				premature := fields{
+					"designId":         "list",
+					"operationId":      "early-start",
+					"expectedDraft":    "revision",
+					"decision":         "DESIGN_DECISION_START",
+					"ownerInstruction": permission,
+				}
+				if got := submitDesigns(t, d, premature); !strings.Contains(got, "refusal") {
+					t.Fatal("adopted before both reports", got)
+				}
+			}
+			continue
+		}
+		scopeReturn(t, c)
+	}
 	if got = wait(); !strings.Contains(got, "First installation still unclear") ||
 		!strings.Contains(got, "Things you did not ask for") {
 		t.Fatal(got)
@@ -279,7 +334,7 @@ func deliberate(t *testing.T, selected string, remoteDirector bool) {
 	if again := submitDesigns(t, d, revised); again != result {
 		t.Fatal(again)
 	}
-	if s := p.inspect(t, 0).Design; s.Generation != 0 || len(s.Invocations) != len(peers)+1 || len(s.Agreements) != 0 {
+	if s := p.inspect(t, 0).Design; s.Generation != 0 || len(s.Invocations) != len(peers)+2 || len(s.Agreements) != 0 {
 		t.Fatal(s)
 	}
 	start := permission
@@ -293,6 +348,7 @@ func deliberate(t *testing.T, selected string, remoteDirector bool) {
 		fields{
 			"designId":         "list",
 			"operationId":      "start",
+			"scopeResolution":  "The first install is covered by the existing host setup.",
 			"expectedDraft":    "revision",
 			"decision":         "DESIGN_DECISION_START",
 			"ownerInstruction": start,
