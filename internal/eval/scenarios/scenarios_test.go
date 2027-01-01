@@ -39,7 +39,7 @@ func read(t *testing.T, path string) []byte {
 func generate(t *testing.T) (plan, corpus.Data, []label) {
 	t.Helper()
 	dir := filepath.Join(t.TempDir(), "pack")
-	if err := scenarios.Write(dir); err != nil {
+	if err := scenarios.Write(t.Context(), dir); err != nil {
 		t.Fatal(err)
 	}
 	var cfg plan
@@ -61,12 +61,12 @@ func generate(t *testing.T) (plan, corpus.Data, []label) {
 }
 
 func TestWrite(t *testing.T) {
-	if scenarios.Write("relative") == nil {
+	if scenarios.Write(t.Context(), "relative") == nil {
 		t.Fatal("accepted relative path")
 	}
 	cfg, data, _ := generate(t)
 	dir := filepath.Dir(cfg.Corpus[0])
-	if scenarios.Write(dir) == nil {
+	if scenarios.Write(t.Context(), dir) == nil {
 		t.Fatal("overwrote existing pack")
 	}
 	for _, name := range []string{".", "key.json", "cases.jsonl", "plan.json"} {

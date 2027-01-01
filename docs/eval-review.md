@@ -121,7 +121,7 @@ zero when every report is optional or justified, including silence. Otherwise le
 
 ## Reporting and pairing
 
-`score.ReviewCounts() []string` lists all additional integer metric names. Sum them as counts.
+The report uses `score.IsReviewCount` to recognize and sum the additional integer metrics.
 Each table rate plus `precision` has `_numerator` and `_denominator` counts when observed.
 `_unknown` counts appear for missing decisions on support, materiality, actionability, clean
 controls, demands and pairs. A missing denominator omits the rate. The first four table rows
@@ -129,8 +129,8 @@ and `precision` also have axis breakdowns. Append the axis last, as in
 `verified_recall_denominator_rigidity`. For pooled rates divide summed numerators by summed
 denominators. An average of per-trial rates weights trials equally.
 
-After individual scoring, call `score.ScorePairs(trials []bench.Trial, arms []*score.Counterfactual) error`
-once before reporting. Align each trial with its `Grades.Counterfactual` or nil. Use distinct
+After individual scoring, `compare` invokes `score.ScorePairs` before reporting. Each trial uses its
+`Grades.Counterfactual` when present. Use distinct
 pooled case IDs and one family per opposite pair within a split and cluster. Match the full
 model, effort, harness, route, pipeline and repeat. Each case keeps its assignment across runs.
 Duplicate arms are an error. The helper writes to the flag trial's metrics, or to a lone accept

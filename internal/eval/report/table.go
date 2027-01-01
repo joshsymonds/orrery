@@ -131,7 +131,8 @@ func (s *section) metrics() [][]string {
 	if len(extra) != 0 {
 		slices.Sort(extra)
 		// Group additional metrics so a large rubric remains readable in a terminal.
-		for columns := range slices.Chunk(extra, 5) {
+		const maxColumns = 5
+		for columns := range slices.Chunk(extra, maxColumns) {
 			tables = append(tables, columns)
 		}
 	}

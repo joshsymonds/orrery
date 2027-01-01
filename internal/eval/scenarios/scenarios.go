@@ -3,6 +3,7 @@ package scenarios
 
 import (
 	"bytes"
+	"context"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
@@ -49,7 +50,7 @@ type plan struct {
 
 // Write creates a new private directory under an existing parent. Only the
 // referenced Git trees and bench.Input belong in candidate workspaces.
-func Write(dir string) error {
+func Write(ctx context.Context, dir string) error {
 	if !filepath.IsAbs(dir) || strings.ContainsAny(dir, ":\n") {
 		return errors.New("use an absolute directory without colon or newline for offline Git verification")
 	}
@@ -59,7 +60,7 @@ func Write(dir string) error {
 	}
 	items := slices.Concat(timeouts(), reconnect(), formatting(), samples(), shippingFees())
 	repo := filepath.Join(dir, "source.git")
-	revisions, err := commits(repo, items)
+	revisions, err := commits(ctx, repo, items)
 	if err != nil {
 		return err
 	}

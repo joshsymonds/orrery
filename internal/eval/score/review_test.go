@@ -204,13 +204,13 @@ func TestExplicitSupportIsIndependentOfIdentity(t *testing.T) {
 }
 
 func TestReviewCounts(t *testing.T) {
-	counts := ReviewCounts()
-	slices.Sort(counts)
-	if len(slices.Compact(slices.Clone(counts))) != len(counts) {
-		t.Fatal("duplicate count names")
+	for _, n := range []string{"unrecognized", "unknown_denominator", "closure_recall_unknown", "clean_pass_unknown_rigidity", "bad_denominator_conformance", "materiality_unknown_unsupported"} {
+		if IsReviewCount(n) {
+			t.Fatalf("unrecognized count %s", n)
+		}
 	}
 	for _, name := range []string{"counterfactual_unknown", "clean_pass_denominator", "unsupported_demand_numerator"} {
-		if !slices.Contains(counts, name) {
+		if !IsReviewCount(name) {
 			t.Errorf("missing count %s", name)
 		}
 	}
@@ -231,7 +231,7 @@ func TestReviewCounts(t *testing.T) {
 		for name := range got {
 			want := strings.Contains(name, "_numerator") || strings.Contains(name, "_denominator") ||
 				strings.Contains(name, "_unknown")
-			if slices.Contains(counts, name) != want {
+			if IsReviewCount(name) != want {
 				t.Errorf("misclassified %s", name)
 			}
 		}

@@ -1,6 +1,10 @@
 package score
 
-import "github.com/joshsymonds/vada/internal/eval/bench"
+import (
+	"strings"
+
+	"github.com/joshsymonds/vada/internal/eval/bench"
+)
 
 type fraction struct {
 	yes, total, unknown float64
@@ -36,30 +40,31 @@ func record(metrics map[string]float64, name string, decision *bool) {
 	f.write(metrics, name, "")
 }
 
-// ReviewCounts lists the additional integer metrics for report validation
-// and summation. Rates retain the ordinary [0,1] checks.
-func ReviewCounts() []string {
-	var names []string
-	add := func(name, suffix string, unknown bool) {
-		names = append(names, name+"_numerator"+suffix, name+"_denominator"+suffix)
-		if unknown {
-			names = append(names, name+"_unknown"+suffix)
+// IsReviewCount distinguishes integer evidence totals from rates.
+func IsReviewCount(name string) bool {
+	axis := false
+	for _, a := range bench.Axes {
+		if base, found := strings.CutSuffix(name, "_"+a); found {
+			name, axis = base, true
+			break
 		}
 	}
-	for _, name := range []string{"clean_pass", "unsupported_demand", "counterfactual"} {
-		add(name, "", true)
+	i := strings.LastIndexByte(name, '_')
+	if i < 0 {
+		return false
 	}
-	for _, a := range append([]string{""}, bench.Axes...) {
-		suffix := a
-		if a != "" {
-			suffix = "_" + a
-		}
-		for _, name := range []string{"verified_recall", "closure_recall", "precision"} {
-			add(name, suffix, false)
-		}
-		for _, name := range []string{"supported_precision", "materiality", "actionability"} {
-			add(name, suffix, true)
-		}
+	kind := name[i+1:]
+	if kind != "numerator" && kind != "denominator" && kind != "unknown" {
+		return false
 	}
-	return names
+	switch name[:i] {
+	case "clean_pass", "unsupported_demand", "counterfactual":
+		return !axis
+	case "verified_recall", "closure_recall", "precision":
+		return kind != "unknown"
+	case "supported_precision", "materiality", "actionability":
+		return true
+	default:
+		return false
+	}
 }

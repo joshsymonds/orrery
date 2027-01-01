@@ -13,11 +13,21 @@ import (
 // Import just the supplied blobs. A distinct commit per packet keeps even
 // byte-identical trees separate in pool.Group. snapshot.Prepare copies only
 // the selected tree, stripping the source commit and history.
-func commits(repo string, items []scenario) ([]string, error) {
+func commits(ctx context.Context, repo string, items []scenario) ([]string, error) {
 	if err := os.Mkdir(repo, 0700); err != nil {
 		return nil, fmt.Errorf("create fixture repository: %w", err)
 	}
-	if _, err := git(repo, nil, "init", "--bare", "--template=", "--object-format=sha1", "-b", "main"); err != nil {
+	if _, err := git(
+		ctx,
+		repo,
+		nil,
+		"init",
+		"--bare",
+		"--template=",
+		"--object-format=sha1",
+		"-b",
+		"main",
+	); err != nil {
 		return nil, err
 	}
 	var stream bytes.Buffer
@@ -36,7 +46,7 @@ func commits(repo string, items []scenario) ([]string, error) {
 		fmt.Fprintf(&stream, "\nget-mark :%d\n", i+1)
 	}
 	stream.WriteString("done\n")
-	out, err := git(repo, &stream, "fast-import", "--quiet", "--done")
+	out, err := git(ctx, repo, &stream, "fast-import", "--quiet", "--done")
 	if err != nil {
 		return nil, err
 	}
@@ -47,8 +57,8 @@ func commits(repo string, items []scenario) ([]string, error) {
 	return ids, nil
 }
 
-func git(repo string, input *bytes.Buffer, args ...string) (string, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+func git(ctx context.Context, repo string, input *bytes.Buffer, args ...string) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, time.Minute)
 	defer cancel()
 	// #nosec G204 -- fixed local Git operations on a new directory and synthetic source.
 	cmd := exec.CommandContext(ctx, "git", args...)

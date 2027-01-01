@@ -123,13 +123,13 @@ func (s study) compare(ctx context.Context, out io.Writer, o options) error {
 	if len(grades) != 0 {
 		return errors.New("grade IDs do not match this campaign")
 	}
-	if err := score.ScorePairs(trials, arms); err != nil {
+	if err = score.ScorePairs(trials, arms); err != nil {
 		return fmt.Errorf("pair grades: %w", err)
 	}
 	if o.jsonl {
 		for _, t := range trials {
-			if err := writeLine(out, t); err != nil {
-				return err
+			if writeErr := writeLine(out, t); writeErr != nil {
+				return writeErr
 			}
 		}
 		return nil

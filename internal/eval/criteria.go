@@ -58,7 +58,7 @@ func (s study) metrics(
 		var err error
 		extra, err = engineeringrubric.Score(*a.Engineering)
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf("engineering evidence: %w", err)
 		}
 	}
 	available := 0.0

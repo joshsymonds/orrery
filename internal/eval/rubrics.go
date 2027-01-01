@@ -13,6 +13,8 @@ import (
 	"github.com/joshsymonds/vada/internal/eval/scenarios"
 )
 
+const scenarioCommand = "scenarios"
+
 // Rubric tools run independently of any campaign or controller. Keep live
 // grading flags specific to questions so an offline command cannot spend.
 func rubricCommand(ctx context.Context, args []string, out io.Writer, getenv func(string) string) error {
@@ -22,7 +24,7 @@ func rubricCommand(ctx context.Context, args []string, out io.Writer, getenv fun
 	var input, model, dir string
 	var live bool
 	var limit int
-	if verb == "scenarios" {
+	if verb == scenarioCommand {
 		f.StringVar(&dir, "dir", "", "new absolute output directory")
 	} else {
 		f.StringVar(&input, "input", "", "private JSONL file")
@@ -35,25 +37,25 @@ func rubricCommand(ctx context.Context, args []string, out io.Writer, getenv fun
 	if err := f.Parse(args[1:]); err != nil || f.NArg() != 0 {
 		return errors.New("invalid rubric options, see docs/eval.md")
 	}
-	if verb == "scenarios" {
+	if verb == scenarioCommand {
 		if !filepath.IsAbs(dir) {
 			return errors.New("use an absolute --dir for scenarios")
 		}
-		return scenarios.Write(dir)
+		return errors.Join(scenarios.Write(ctx, dir))
 	}
 	if input == "" {
 		return errors.New("expected --input FILE")
 	}
 	file, err := os.Open(filepath.Clean(input))
 	if err != nil {
-		return err
+		return errors.Join(err)
 	}
 	defer file.Close()
 	if verb == "calibrate" {
-		return calibration.Run(file, out)
+		return errors.Join(calibration.Run(file, out))
 	}
 	if model == "" || live && limit < 1 {
 		return errors.New("questions requires --model and a positive --max-questions for --live")
 	}
-	return questions.Run(ctx, file, out, model, limit, live, getenv)
+	return errors.Join(questions.Run(ctx, file, out, model, limit, live, getenv))
 }

@@ -4,6 +4,36 @@ Use `vada eval` to compare registered model and effort settings on frozen engine
 
 See the [rubric and calibration plan](eval-rubrics.md) for specialist comparisons, evidence requirements and controlled cases.
 
+## Explore the rubric offline
+
+Generate [controlled examples](eval-scenarios.md), preview [blind questions](eval-questions.md)
+and check the [calibration report](eval-calibration.md) from the repository root. This sequence
+starts no model turns and uses no credentials.
+
+```sh
+umask 077
+private=$(mktemp -d)
+vada eval scenarios --dir "$private/pack"
+vada eval plan --config "$private/pack/plan.json"
+vada eval questions --input internal/eval/testdata/authority.jsonl --model example/judge-1.0
+vada eval calibrate --input internal/eval/calibration/testdata/synthetic.jsonl
+```
+
+The [twelve starter propositions](../internal/eval/testdata/authority.jsonl) exercise defaults,
+mandatory constraints, missing authority, optional advice, reuse and tests. Read each State before
+looking at its Label. The labels express proposed boundaries for discussion. All are development
+examples. The independent seven-row calibration fixture deliberately lacks enough evidence to
+enable automatic decisions. To calibrate on real judgments, collect disjoint families as described
+in the [calibration guide](eval-calibration.md). A live questions batch writes rows in exactly the
+format calibrate reads. Keep those rows and the owner adjudications in private storage.
+
+For a scored replay, use [Engineering evidence](eval-engineering.md) and [Review grades](eval-review.md).
+Add each assessment under the original blind ID. Keep the original config and corpus unchanged.
+Use `vada eval compare --config "$config" --dir "$dir" --grades "$grades" --jsonl` to export
+one measured trial per line instead of the table. The export contains model and case identities for
+private analysis. Only send explicitly reviewed blind excerpts to a judge. Baseline differences
+require the table format.
+
 ## Plan offline
 
 Keep inputs, outputs, patches and reference answers outside Git in a private directory. The corpus consists of JSON Lines in the [case format](../internal/eval/bench/types.go). Each case pins a repository alias and full starting commit. Cluster by Design and assign each cluster to exactly one split. The importer validates the whole corpus before selection. Use a complete brief. A truncated historical prompt can hide an important constraint and a successful historical answer alone does not establish correctness.
@@ -73,6 +103,7 @@ Each trial retains the worker records, result and checksum. Each independent wor
 
 | Pipeline | Independent assignments per group |
 |---|---|
+| [specialist-AXIS](eval-specialists.md) | One original specialist prompt on its own, e.g. `specialist-rigidity` |
 | five | Original specialist prompts for conformance, rigidity, controls, performance and test parsimony |
 | three | Conformance with controls, performance alone, rigidity with test parsimony |
 | one | One reviewer covering all five axes |
@@ -107,7 +138,7 @@ Freeze evidence aliases, clean controls, judge and thresholds before comparing v
 
 ### Optional paid matching
 
-Only `judge` uses OPENROUTER_API_KEY. It submits one bounded claim pair at a time to OpenRouter Decisions. Review the text and disclosure permissions first. Invoke it explicitly for one completed Discovery answer, with a pinned model and a maximum number of comparisons.
+The matching command `judge` and explicit `questions --live` batches use OPENROUTER_API_KEY. It submits one bounded claim pair at a time to OpenRouter Decisions. Review the text and disclosure permissions first. Invoke it explicitly for one completed Discovery answer, with a pinned model and a maximum number of comparisons.
 
 ```sh
 vada eval judge --config "$config" --dir "$dir" --history --id "$answer_id" \

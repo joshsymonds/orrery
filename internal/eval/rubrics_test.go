@@ -53,10 +53,11 @@ func TestOfflineTrialExport(t *testing.T) {
 			t.Fatal("export exposed private data", word)
 		}
 	}
-	if err = Command(t.Context(), append(args, "--baseline", cfg), &buf, nil); err == nil {
+	if err = Command(t.Context(), append(append([]string{}, args...), "--baseline", cfg), &buf, nil); err == nil {
 		t.Fatal("silently ignored baseline")
 	}
 }
+
 func TestRubricCommandsRejectUnsafeCombinations(t *testing.T) {
 	dir := t.TempDir()
 	file := filepath.Join(dir, "sample.jsonl")
@@ -84,6 +85,7 @@ func TestRubricCommandsRejectUnsafeCombinations(t *testing.T) {
 		}
 	}
 }
+
 func TestGenerateScenarios(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "pack")
 	var buf bytes.Buffer
@@ -114,7 +116,7 @@ func TestCounterfactualReplay(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = s.run.Execute(t.Context(), false, func(_ context.Context, r campaign.Request) campaign.Worker {
+	if err = s.run.Execute(t.Context(), false, func(context.Context, campaign.Request) campaign.Worker {
 		return campaign.Worker{Status: "complete", Rounds: 1, Response: bench.Response{Summary: "complete"}}
 	}); err != nil {
 		t.Fatal(err)
@@ -181,6 +183,7 @@ func TestCounterfactualReplay(t *testing.T) {
 		t.Fatal(pairs)
 	}
 }
+
 func writeJSONFile(t *testing.T, path string, v any) {
 	t.Helper()
 	b, err := json.Marshal(v)
@@ -191,6 +194,7 @@ func writeJSONFile(t *testing.T, path string, v any) {
 		t.Fatal(err)
 	}
 }
+
 func TestRubricKeyConsistency(t *testing.T) {
 	var f criteria
 	a := assessment{Grades: score.Grades{Restraint: true}}

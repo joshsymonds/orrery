@@ -74,14 +74,12 @@ func countMetrics() []string {
 	return []string{"false_positives", "omissions", "duplicates", "novel", "unresolved"}
 }
 
-var reviewCounts = score.ReviewCounts()
-
 func isCount(name string) bool {
 	switch name {
 	case "obligation_yes", "obligation_no", "obligation_unknown", "obligation_na":
 		return true
 	default:
-		return slices.Contains(countMetrics(), name) || slices.Contains(reviewCounts, name)
+		return slices.Contains(countMetrics(), name) || score.IsReviewCount(name)
 	}
 }
 
