@@ -11,7 +11,7 @@ import (
 
 func TestPooledOffline(t *testing.T) {
 	t.Parallel()
-	const study = `{"Issues":[],"Reviews":[{"ID":"r","Profile":"p","Axis":"rigidity","SummaryDemand":"no","WallMS":0,"RoutedUSD":null,"Findings":[]}],"Clean":"yes"}`
+	const study = `{"Issues":[],"Reviews":[{"ID":"r","Profile":"p","Axis":"rigidity","SummaryDemand":"no","SummaryEvidence":"read summary","WallMS":0,"RoutedUSD":null,"Findings":[]}],"Clean":"yes"}`
 	path := filepath.Join(t.TempDir(), "study.json")
 	var buf bytes.Buffer
 	args := []string{"pooled", "--input", path}

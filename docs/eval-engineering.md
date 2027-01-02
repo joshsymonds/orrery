@@ -139,3 +139,26 @@ for other pairs of conclusive results (pass or intended failure). Missing sides,
 inconclusive results give zero coverage. Replay contributes no chronology. The evaluator must verify
 provenance, completeness, test identity and failure classification before ingestion. The scorer checks
 the supplied structure and ordering and cannot authenticate the underlying records.
+
+## Cross-testing and follow-up changes
+
+For a matched comparison, freeze the starting tree, task, runtime, effort, allowed edits,
+tests and intended control failures before collecting submissions. Keep the original fixtures.
+Use the [database and Git runtime](eval-runtime.md) only where the fixtures require it.
+A setup failure or a broken check is a reason to hold that comparison. Preserve both the
+failed attempt and the repair, with the affected inputs identified.
+
+For each new test, replay it against the base and the originating patch before applying it
+to peers. Verify the assertion describes required behavior and distinguishes those revisions
+for the intended reason. A test coupled to one solution's internals cannot grade another.
+Report a matrix of qualifying tests by submission, including unsupported combinations.
+Separate post hoc discoveries from frozen gates. Keep package results and production-only
+replays separate from strict behavior and preservation. A successful replay cannot prove TDD.
+
+To measure maintenance effort, freeze a small follow-up brief and an independent behavioral
+check. Give each fresh engineer one anonymized implementation and the same new requirement.
+Balance engineer assignment and order across implementations. Measure baseline viability,
+follow-up success and preservation, edits to previously unrelated responsibilities, elapsed
+time and routed charges. Compare equal task and runtime conditions and keep failed attempts.
+Do not turn edit size into a quality grade. A fresh task can expose duplication or an
+unnecessary permission rule even when every original test passed.
