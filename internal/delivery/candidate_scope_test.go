@@ -269,6 +269,63 @@ func TestCandidateScopeResolution(t *testing.T) {
 	}
 }
 
+func TestCandidateScopeGapRediscovery(t *testing.T) {
+	s, r := disputedCandidate(t, "optional", "unclear", "undisputed")
+	s.Findings = append(s.Findings, &v1.Finding{Id: "prior", CorrectionActor: "earlier", CorrectionChange: "render"})
+	r.Blockers = append([]string{"prior"}, r.Blockers...)
+	r.Carried = map[string]string{"fixed": "old closure"}
+	s.invocation(r.Assignments[1]).ReviewTask.ScopeReport.Concerns[0].Subjects = []string{"1", "2"}
+	s.advance(r, time.Now())
+	judge := s.invocation(r.Assignments[3])
+	for _, v := range []*v1.Verdict{
+		{Finding: "optional", Result: dismissClaim, Evidence: "outside agreement"},
+		{Finding: "unclear", Result: claimGap, Evidence: "who approves a destination?"},
+	} {
+		if err := s.verdict(judge.ReviewTask, v); err != nil {
+			t.Fatal(err)
+		}
+	}
+	sealCandidateTask(judge)
+	s.advance(r, time.Now())
+	if len(s.Assignments) != 0 || !strings.Contains(r.Gap, "who approves") {
+		t.Fatal("expected an unresolved question without dispatch", r)
+	}
+	grant := &v1.DiscoveryGrant{Candidate: r.Candidate, Risk: "approval"}
+	if err := s.authorizeDiscovery(grant, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	next := s.lastReview(s.candidate(r.Candidate))
+	if next.Stage != planning || !slices.Equal(next.Blockers, []string{"prior"}) ||
+		next.Carried["fixed"] != "old closure" {
+		t.Error("fresh Discovery should inherit only earlier Closure", next)
+	}
+	s.Findings = append(s.Findings, &v1.Finding{Id: "new", Claim: &v1.Claim{Failure: "lost input"}})
+	next.Findings = []string{"new"}
+	s.reconcileClaims(next)
+	m := s.invocation(next.Assignments[0])
+	if err := s.verdict(m.ReviewTask, candidateVerdict("new", correctClaim, "retain input")); err != nil {
+		t.Fatal(err)
+	}
+	sealCandidateTask(m)
+	s.advance(next, time.Now())
+	for _, id := range next.Assignments[1:] {
+		i := s.invocation(id)
+		i.ReviewTask.Expectations = "retain input"
+		i.ReviewTask.ScopeReport = &v1.ScopeReport{}
+		sealCandidateTask(i)
+	}
+	s.advance(next, time.Now())
+	if next.Conclusion != v1.Conclusion_CONCLUSION_CHANGES_REQUESTED || s.finding("new").CorrectionChange != "render" {
+		t.Fatal("missing new correction", next)
+	}
+	if s.pendingCorrections("render", []string{"render"}) {
+		t.Fatal("unrouted blockers prevent resubmission", next.Blockers)
+	}
+	if judge.ReviewTask.Verdicts[0].Evidence != "outside agreement" || s.finding("optional").CorrectionChange != "" {
+		t.Fatal("lost dismissal evidence or routed a dismissed correction", judge)
+	}
+}
+
 func TestCandidateScopeRecovery(t *testing.T) {
 	for _, stage := range []string{scopeStage, arbitrationStage} {
 		t.Run(stage, func(t *testing.T) {
@@ -294,6 +351,7 @@ func TestCandidateScopeRecovery(t *testing.T) {
 			}
 			next := s.lastReview(s.candidate(r.Candidate))
 			if next == r || next.Stage != stage || len(next.Assignments) != last+1 || len(next.Discovered) != 0 ||
+				!slices.Equal(next.Blockers, []string{"repair", "optional"}) ||
 				!slices.Equal(next.Assignments[:last], r.Assignments[:last]) || next.Carried["old"] != "fixed" {
 				t.Fatal("did not preserve the frozen ledger and sealed work", next)
 			}

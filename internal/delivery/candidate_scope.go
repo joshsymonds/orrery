@@ -61,6 +61,11 @@ func (s *state) resolveArbitration(r *v1.Review, task *v1.ReviewTask, now time.T
 		case correctClaim:
 			// Retain the original obligation and route.
 		default:
+			// A completed gap sends no corrections. Fresh Discovery owes
+			// Closure only for work dispatched before this arbitration.
+			r.Blockers = slices.DeleteFunc(r.Blockers, func(id string) bool {
+				return s.finding(id).CorrectionActor == ""
+			})
 			s.incomplete(r, "unresolved obligation "+v.Finding+": "+v.Evidence, now)
 			return
 		}
