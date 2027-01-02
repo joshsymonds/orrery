@@ -716,14 +716,14 @@ func (v view) expected(changes []string) []*v1.Blueprint {
 	return found
 }
 
-// A correction summary may advocate dismissed obligations. The Findings
-// already identify the work retained for this Engineer.
+// An adjudicator's summary may advocate dismissed obligations. Show the
+// retained Findings instead. Legacy Reviews may have only a summary.
 func (v view) noticeSource(n *v1.Notice) string {
 	id := n.GetSource()
 	for _, i := range v.d.GetInvocations() {
 		if i.GetId() == id {
 			if i.Role == Reviewer {
-				if v.i.Role == Engineer && n.Cause == correctionCause {
+				if v.i.Role == Engineer && n.Cause == correctionCause && i.ReviewTask.GetRequireExpected() {
 					return facts(named(i.Subject), i.Id)
 				}
 				return facts(named(i.Subject), i.Id, clip(i.Summary, maxExtract))

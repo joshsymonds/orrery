@@ -584,6 +584,8 @@ func roleCalls(t *testing.T, parts []string) []roleCall {
 		"retryAttempt":    `"first"`,
 		"stopAttempt":     `"check/fixed/0"`,
 		"stopBatch":       `"batch-id"`,
+		"expectations":    `"Preserve unattended operation."`,
+		"scopeReport":     `{"concerns":[{"subjects":["1"],"basis":"unattended","counterexample":"prompts for input"}]}`,
 		"claim":           `{"failure":"incorrect output","anchor":"empty","reproduce":"./list"}`,
 		"verdict":         `{"finding":"f1","result":"confirmed","evidence":"printed null"}`,
 		"discovery":       `{"candidate":"fixed","risk":"missing coverage"}`,

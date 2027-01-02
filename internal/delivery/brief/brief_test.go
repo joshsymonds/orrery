@@ -760,7 +760,7 @@ func TestEngineerReceivesRetainedCorrections(t *testing.T) {
 	r.Blockers = []string{f.Id}
 	i := d.Invocations[len(d.Invocations)-1]
 	i.Summary = rejected
-	i.ReviewTask = &v1.ReviewTask{Stage: "materiality", Verdicts: []*v1.Verdict{
+	i.ReviewTask = &v1.ReviewTask{Stage: "materiality", RequireExpected: true, Verdicts: []*v1.Verdict{
 		{Finding: f.Id, Result: "correct", Expected: expected},
 		{Finding: "dropped", Result: "correct", Expected: rejected},
 	}}
