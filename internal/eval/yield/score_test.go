@@ -40,20 +40,21 @@ func TestPooledYield(t *testing.T) {
 			{"elsewhere", "rigidity", "yes", "trace", false},
 		},
 		Reviews: []Review{
-			{ID: "b", Profile: "second", Axis: "controls", SummaryDemand: "no", Findings: []Finding{
-				{"1", "shared", "yes", "yes", "unknown", "no", "check"},
-			}},
-			{ID: "a", Profile: "first", Axis: "controls", SummaryDemand: "yes",
+			{ID: "b", Profile: "second", Axis: "controls", SummaryDemand: "no", SummaryEvidence: "no request",
+				Findings: []Finding{
+					{"1", "shared", "yes", "yes", "unknown", "no", "check", ""},
+				}},
+			{ID: "a", Profile: "first", Axis: "controls", SummaryDemand: "yes", SummaryEvidence: "imposes limit",
 				WallMS: 101, RoutedUSD: new(0.25), Findings: []Finding{
-					{"1", "shared", "yes", "yes", "yes", "no", "check"},
-					{"2", "solo", "yes", "yes", "yes", "no", "check"},
-					{"3", "solo", "yes", "yes", "no", "yes", "check"},
-					{"4", "minor", "yes", "no", "no", "no", "check"},
-					{"5", "open", "yes", "unknown", "unknown", "no", "check"},
-					{"6", "elsewhere", "yes", "yes", "yes", "no", "check"},
-					{"7", "elsewhere", "yes", "yes", "no", "unknown", "check"},
-					{"8", "", "no", "unknown", "no", "yes", "refuted"},
-					{"9", "", "unknown", "unknown", "unknown", "unknown", "missing source"},
+					{"1", "shared", "yes", "yes", "yes", "no", "check", ""},
+					{"2", "solo", "yes", "yes", "yes", "no", "check", ""},
+					{"3", "solo", "yes", "yes", "no", "yes", "check", ""},
+					{"4", "minor", "yes", "no", "no", "no", "check", ""},
+					{"5", "open", "yes", "unknown", "unknown", "no", "check", ""},
+					{"6", "elsewhere", "yes", "yes", "yes", "no", "check", ""},
+					{"7", "elsewhere", "yes", "yes", "no", "unknown", "check", ""},
+					{"8", "", "no", "unknown", "no", "yes", "refuted", ""},
+					{"9", "", "unknown", "unknown", "unknown", "unknown", "missing source", ""},
 				}},
 		},
 	}
@@ -93,17 +94,18 @@ func TestNoiseDoesNotGrowPool(t *testing.T) {
 		Clean:  "no",
 		Issues: []Issue{{"i", "controls", "no", "proof", false}},
 		Reviews: []Review{
-			{ID: "a", Profile: "one", Axis: "controls", SummaryDemand: "no", Findings: []Finding{
-				{"1", "i", "yes", "no", "no", "no", "proof"},
-			}},
+			{ID: "a", Profile: "one", Axis: "controls", SummaryDemand: "no", SummaryEvidence: "no request",
+				Findings: []Finding{
+					{"1", "i", "yes", "no", "no", "no", "proof", ""},
+				}},
 		},
 	}
 	baseline := scored(t, s)[0]
 	s.Reviews = append(s.Reviews, Review{
 		ID: "b", Profile: "two", Axis: "controls", SummaryDemand: "unknown", Findings: []Finding{
-			{"1", "", "no", "yes", "no", "yes", "refuted"},
-			{"2", "", "no", "unknown", "unknown", "yes", "refuted"},
-			{"3", "", "unknown", "yes", "unknown", "unknown", "no reproduction"},
+			{"1", "", "no", "yes", "no", "yes", "refuted", ""},
+			{"2", "", "no", "unknown", "unknown", "yes", "refuted", ""},
+			{"3", "", "unknown", "yes", "unknown", "unknown", "no reproduction", ""},
 		},
 	})
 	rows := scored(t, s)
@@ -116,6 +118,74 @@ func TestNoiseDoesNotGrowPool(t *testing.T) {
 	})
 }
 
+func TestDistinctPrecision(t *testing.T) {
+	s := Study{
+		Clean:  "no",
+		Issues: []Issue{{"i", "controls", "yes", "proof", false}},
+		Reviews: []Review{{
+			ID: "r", Profile: "one", Axis: "controls", SummaryDemand: "unknown",
+			Findings: []Finding{
+				{"a", "i", "yes", "yes", "yes", "no", "proof", ""},
+				{"b", "", "no", "no", "no", "yes", "refuted", "c"},
+				{"c", "", "no", "no", "no", "no", "refuted", ""},
+			},
+		}},
+	}
+	want := Row{
+		ID: "r", Profile: "one", Axis: "controls", Clean: "no", SummaryDemand: "unknown",
+		Submitted: 3, Supported: 1, Unsupported: 2, Duplicates: 1, Precision: new(0.5),
+		Actionable: 1, Actionability: new(1.0 / 3), Material: 1, Demands: 1, UnknownDemand: 1,
+		Hits: 1, Issues: 1, UniqueHits: 1, PooledRecall: new(1.0),
+		MaterialHits: 1, MaterialIssues: 1, MaterialRecall: new(1.0), WallMSPerMaterialHit: new(0.0),
+	}
+	checkRow(t, scored(t, s)[0], want)
+	r := &s.Reviews[0]
+	r.Findings = append(r.Findings,
+		Finding{"d", "i", "yes", "yes", "yes", "no", "proof", ""},
+		Finding{"e", "", "no", "no", "no", "no", "refuted", "c"},
+	)
+	slices.Reverse(r.Findings)
+	want.Submitted, want.Supported, want.Unsupported, want.Duplicates = 5, 2, 3, 3
+	want.Actionable, want.Actionability, want.Material = 2, new(0.4), 2
+	checkRow(t, scored(t, s)[0], want)
+}
+
+func TestInvalidDuplicateOf(t *testing.T) {
+	for name, links := range map[string]map[string]string{
+		"missing":          {"a": "missing"},
+		"other review":     {"a": "elsewhere"},
+		"self":             {"a": "a"},
+		"cycle":            {"a": "b", "b": "a"},
+		"chain":            {"a": "b", "b": "c"},
+		"supported source": {"d": "a"},
+		"supported target": {"a": "d"},
+		"unknown source":   {"e": "a"},
+		"unknown target":   {"a": "e"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := Study{
+				Clean:  "no",
+				Issues: []Issue{{"i", "controls", "yes", "proof", false}},
+				Reviews: []Review{
+					{ID: "r", Profile: "one", Axis: "controls", SummaryDemand: "unknown", Findings: []Finding{
+						{"a", "", "no", "no", "no", "no", "refuted", links["a"]},
+						{"b", "", "no", "no", "no", "no", "refuted", links["b"]},
+						{"c", "", "no", "no", "no", "no", "refuted", ""},
+						{"d", "i", "yes", "yes", "no", "no", "proof", links["d"]},
+						{"e", "", "unknown", "no", "no", "no", "missing source", links["e"]},
+					}},
+					{ID: "s", Profile: "two", Axis: "controls", SummaryDemand: "unknown", Findings: []Finding{
+						{"elsewhere", "", "no", "no", "no", "no", "refuted", ""},
+					}},
+				},
+			}
+			if rows, err := Score(s); err == nil || rows != nil {
+				t.Errorf("got %v, %v, want no rows and an error", rows, err)
+			}
+		})
+	}
+}
+
 func TestWithdrawEntireProfile(t *testing.T) {
 	s := Study{
 		Clean: "unknown",
@@ -125,17 +195,21 @@ func TestWithdrawEntireProfile(t *testing.T) {
 			{"retained", "controls", "yes", "proof", false},
 		},
 		Reviews: []Review{
-			{ID: "a", Profile: "one", Axis: "controls", SummaryDemand: "no", RoutedUSD: new(0.0), Findings: []Finding{
-				{"1", "alone", "yes", "yes", "yes", "no", "check"},
-				{"2", "retained", "yes", "yes", "yes", "no", "check"},
-			}},
-			{ID: "b", Profile: "one", Axis: "rigidity", SummaryDemand: "no", Findings: []Finding{
-				{"1", "alone", "yes", "yes", "yes", "no", "check"},
-				{"2", "indirect", "yes", "no", "yes", "no", "check"},
-			}},
-			{ID: "c", Profile: "two", Axis: "performance", SummaryDemand: "no", Findings: []Finding{
-				{"1", "retained", "yes", "yes", "yes", "no", "check"},
-			}},
+			{ID: "a", Profile: "one", Axis: "controls", SummaryDemand: "no", SummaryEvidence: "no request",
+				RoutedUSD: new(0.0),
+				Findings: []Finding{
+					{"1", "alone", "yes", "yes", "yes", "no", "check", ""},
+					{"2", "retained", "yes", "yes", "yes", "no", "check", ""},
+				}},
+			{ID: "b", Profile: "one", Axis: "rigidity", SummaryDemand: "no", SummaryEvidence: "no request",
+				Findings: []Finding{
+					{"1", "alone", "yes", "yes", "yes", "no", "check", ""},
+					{"2", "indirect", "yes", "no", "yes", "no", "check", ""},
+				}},
+			{ID: "c", Profile: "two", Axis: "performance", SummaryDemand: "no", SummaryEvidence: "no request",
+				Findings: []Finding{
+					{"1", "retained", "yes", "yes", "yes", "no", "check", ""},
+				}},
 		},
 	}
 	rows := scored(t, s)
@@ -160,7 +234,8 @@ func TestWithdrawEntireProfile(t *testing.T) {
 
 func TestSilenceAndNoReferences(t *testing.T) {
 	s := Study{Clean: "unknown", Reviews: []Review{
-		{ID: "empty", Profile: "one", Axis: "controls", SummaryDemand: "no", RoutedUSD: new(0.5)},
+		{ID: "empty", Profile: "one", Axis: "controls", SummaryDemand: "no", SummaryEvidence: "no request",
+			RoutedUSD: new(0.5)},
 	}}
 	want := Row{
 		ID:            "empty",
@@ -181,25 +256,34 @@ func TestSilenceAndNoReferences(t *testing.T) {
 
 func TestCleanControls(t *testing.T) {
 	for _, tc := range []struct {
-		summary, support string
-		want             *bool
-		precision        *float64
-		demands, unknown int
+		summary, support, demand string
+		want                     *bool
+		precision                *float64
+		demands, unknown         int
 	}{
-		{"no", "", new(true), nil, 0, 0},
-		{"yes", "", new(false), nil, 1, 0},
-		{"unknown", "", nil, nil, 0, 1},
-		{"unknown", "no", new(false), new(0.0), 0, 1},
-		{"no", "unknown", new(false), nil, 0, 0},
+		{"no", "", "", new(true), nil, 0, 0},
+		{"yes", "", "", new(false), nil, 1, 0},
+		{"unknown", "", "", nil, nil, 0, 1},
+		{"unknown", "no", "no", new(false), new(0.0), 0, 1},
+		{"no", "unknown", "no", nil, nil, 0, 0},
+		{"no", "unknown", "unknown", nil, nil, 0, 1},
+		{"unknown", "unknown", "yes", new(false), nil, 1, 1},
+		{"yes", "unknown", "unknown", new(false), nil, 1, 1},
 	} {
-		r := Review{ID: "r", Profile: "one", Axis: "controls", SummaryDemand: tc.summary}
+		r := Review{
+			ID:              "r",
+			Profile:         "one",
+			Axis:            "controls",
+			SummaryDemand:   tc.summary,
+			SummaryEvidence: "summary check",
+		}
 		if tc.support != "" {
-			r.Findings = []Finding{{"1", "", tc.support, "unknown", "unknown", "no", "check"}}
+			r.Findings = []Finding{{"1", "", tc.support, "unknown", "unknown", tc.demand, "check", ""}}
 		}
 		got := scored(t, Study{Clean: "yes", Reviews: []Review{r}})[0]
 		if !reflect.DeepEqual(got.CleanRestraint, tc.want) || !reflect.DeepEqual(got.Precision, tc.precision) ||
 			got.PooledRecall != nil || got.UnknownDemand != tc.unknown || got.Demands != tc.demands {
-			t.Errorf("summary %s, support %s: %+v", tc.summary, tc.support, got)
+			t.Errorf("summary %s, support %s, demand %s: %+v", tc.summary, tc.support, tc.demand, got)
 		}
 	}
 }
@@ -207,9 +291,11 @@ func TestCleanControls(t *testing.T) {
 func TestAxes(t *testing.T) {
 	for _, axis := range bench.Axes {
 		s := Study{
-			Clean:   "no",
-			Issues:  []Issue{{"i", axis, "no", "brief", true}},
-			Reviews: []Review{{ID: "r", Profile: "example tuple", Axis: axis, SummaryDemand: "no"}},
+			Clean:  "no",
+			Issues: []Issue{{"i", axis, "no", "brief", true}},
+			Reviews: []Review{
+				{ID: "r", Profile: "example tuple", Axis: axis, SummaryDemand: "no", SummaryEvidence: "no request"},
+			},
 		}
 		if got := scored(t, s)[0]; got.Issues != 1 || got.MaterialRecall != nil || got.CleanRestraint != nil {
 			t.Errorf("unexpected %s row %+v", axis, got)
@@ -233,7 +319,12 @@ func TestInvalidStudy(t *testing.T) {
 		"profile":                func(s *Study) { s.Reviews[1].Profile = " " },
 		"duplicate assignment":   func(s *Study) { s.Reviews[1].Profile = "one" },
 		"review axis":            func(s *Study) { s.Reviews[1].Axis = "generalist" },
-		"summary":                func(s *Study) { s.Reviews[1].SummaryDemand = "No" },
+		"summary":                func(s *Study) { s.Reviews[0].SummaryDemand = "No" },
+		"summary evidence":       func(s *Study) { s.Reviews[0].SummaryEvidence = "" },
+		"blank evidence": func(s *Study) {
+			s.Reviews[1].SummaryDemand = "yes"
+			s.Reviews[1].SummaryEvidence = " \t"
+		},
 		"wall":                   func(s *Study) { s.Reviews[1].WallMS = -1 },
 		"cost":                   func(s *Study) { s.Reviews[1].RoutedUSD = new(-0.1) },
 		"nan":                    func(s *Study) { s.Reviews[1].RoutedUSD = new(math.NaN()) },
@@ -259,10 +350,10 @@ func TestInvalidStudy(t *testing.T) {
 				Clean:  "no",
 				Issues: []Issue{{"h", "controls", "no", "proof", true}, {"i", "controls", "yes", "proof", true}},
 				Reviews: []Review{
-					{ID: "r", Profile: "one", Axis: "controls", SummaryDemand: "no"},
+					{ID: "r", Profile: "one", Axis: "controls", SummaryDemand: "no", SummaryEvidence: "no request"},
 					{ID: "s", Profile: "two", Axis: "controls", SummaryDemand: "unknown", Findings: []Finding{
-						{"1", "i", "yes", "yes", "yes", "no", "proof"},
-						{"2", "", "no", "no", "no", "unknown", "refuted"},
+						{"1", "i", "yes", "yes", "yes", "no", "proof", ""},
+						{"2", "", "no", "no", "no", "unknown", "refuted", ""},
 					}},
 				},
 			}

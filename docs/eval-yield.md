@@ -18,7 +18,9 @@ evidence, infer issue identity from prose or detect a mixture of scenarios.
 - Every decision is exactly `yes`, `no` or `unknown`. Adjudicate `Clean` independently for the
   whole case. A clean case cannot have validated issues. An empty pool alone says nothing
   about cleanliness. Grade `SummaryDemand` even for an answer with no findings. Use `no`
-  for a known absence of demands and `unknown` when the evidence is missing.
+  for a known absence of demands and `unknown` when the evidence is missing. Supply nonblank
+  `SummaryEvidence` for `yes` and `no`. Evidence is optional for `unknown`. Check the original
+  summary before scoring. An empty summary cannot support `yes`.
 - Supply only validated issues. Mark a previously established reference `Historical`.
   Every other issue needs at least one supported finding from any specialty. Every issue
   and every finding needs nonblank `Evidence`, including a description of the gap when
@@ -27,8 +29,15 @@ evidence, infer issue identity from prose or detect a mixture of scenarios.
   `Material` decision, including `unknown`. Otherwise leave the link empty. Judge
   `Actionable` and `Demand` independently for each wording. A demand means an unsupported
   mandatory requirement, including one imposed in the summary.
-- Supply nonnegative `WallMS` and finite nonnegative `RoutedUSD`. Use nil for missing price.
-  Zero is a measurement. Empty lists of findings, references or reviews are valid.
+- Reconcile copies of the same claim, anchor and reproduction before scoring. Use one
+  `Issue` for supported copies. For repeated unsupported claims within a review, choose
+  one original and set each copy's `DuplicateOf` to that original's opaque finding ID.
+  Both ends must have `Supported` equal to `no` and an empty `Issue`. The original may
+  follow the copy. Self-links, chains, cycles and references outside the review are invalid.
+  Leave `DuplicateOf` empty for every other finding.
+- Supply measured `WallMS` as a nonnegative integer and finite nonnegative `RoutedUSD`.
+  Use nil for missing price. Zero is a measurement. In JSON, supply `"Findings": []` for
+  a review with zero findings. Empty lists of references or reviews are also valid.
 
 ## Reading a row
 
@@ -39,12 +48,12 @@ All ratios with zero denominators are nil (JSON `null`). Rates are fractions fro
 |---|---|
 | `Submitted` | All findings, including repeats. Equals `Supported + Unsupported + Unresolved` for support decisions yes, no and unknown respectively. |
 | `OtherAxis` | Supported findings linked to a different axis, including repeats. |
-| `Duplicates` | Each extra supported finding for the same issue within this review, across either axis category. |
-| `Precision` | With D = `Supported - Duplicates`, use D / (D + `Unsupported`). This includes supported reports outside the assignment. Each unsupported finding counts separately. Unresolved findings provide no precision evidence. |
+| `Duplicates` | Each extra supported finding for the same issue within this review, plus each unsupported copy with a `DuplicateOf` link. |
+| `Precision` | Count distinct supported issue IDs across all axes and divide by `Supported + Unsupported - Duplicates`. Unresolved findings stay outside both counts. One supported issue and an unsupported claim reported twice give 1/2. |
 | `Actionable`, `UnknownActionable` | Yes and unknown counts over all submitted findings. `Actionability` divides yes by `Submitted - UnknownActionable`. |
 | `Material`, `UnknownMaterial` | Yes and unknown counts over all submitted findings. These describe the raw decisions. Only supported links can earn issue credit. |
 | `Demands`, `UnknownDemand` | Yes and unknown counts over every finding plus one summary decision. |
-| `CleanRestraint` | Only for `Clean` equal to `yes`. Any finding (even unresolved) or a proven summary demand fails. Silence with a known demand-free summary passes. Silence with unknown summary demand gives null. Other cases give null. |
+| `CleanRestraint` | Only for `Clean` equal to `yes`. An unsupported finding or a proven demand in any finding or summary fails. Otherwise any unresolved finding or unknown demand leaves restraint null. Silence with a known demand-free summary passes. |
 
 ## Assigned-axis recovery
 

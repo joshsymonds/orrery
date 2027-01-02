@@ -23,6 +23,7 @@ type Issue struct {
 // Review is the sole answer for a profile and assigned specialty.
 type Review struct {
 	ID, Profile, Axis, SummaryDemand string
+	SummaryEvidence                  string // Required for a yes or no summary decision.
 	WallMS                           int64
 	RoutedUSD                        *float64
 	Findings                         []Finding
@@ -31,6 +32,7 @@ type Review struct {
 // Finding records independent decisions on one submission. Only supported findings link to issues.
 type Finding struct {
 	ID, Issue, Supported, Material, Actionable, Demand, Evidence string
+	DuplicateOf                                                  string // Canonical unsupported finding ID in this review.
 }
 
 // Row reports submission counts, distinct assigned-axis recoveries and costs.
@@ -151,14 +153,12 @@ func (r *Row) finish(clean string) {
 	r.Clean = clean
 	if clean == yes {
 		switch {
-		case r.Submitted > 0 || r.Demands > 0:
+		case r.Unsupported > 0 || r.Demands > 0:
 			r.CleanRestraint = new(false)
-		case r.UnknownDemand == 0:
+		case r.Unresolved == 0 && r.UnknownDemand == 0:
 			r.CleanRestraint = new(true)
 		}
 	}
-	distinct := r.Supported - r.Duplicates
-	r.Precision = ratio(distinct, distinct+r.Unsupported)
 	r.Actionability = ratio(r.Actionable, r.Submitted-r.UnknownActionable)
 	r.PooledRecall = ratio(r.Hits, r.Issues)
 	r.MaterialRecall = ratio(r.MaterialHits, r.MaterialIssues)

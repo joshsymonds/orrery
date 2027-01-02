@@ -70,8 +70,8 @@ func (p pool) collect(reviews []Review) ([]Row, error) {
 			return nil, fmt.Errorf("review %d: invalid or repeated profile and axis", i+1)
 		}
 		seen[key] = true
-		if !decision(r.SummaryDemand) {
-			return nil, fmt.Errorf("review %d: invalid summary demand", i+1)
+		if !r.validSummary() {
+			return nil, fmt.Errorf("review %d: invalid summary demand or missing evidence", i+1)
 		}
 		cost := r.RoutedUSD
 		if r.WallMS < 0 || cost != nil && (*cost < 0 || math.IsNaN(*cost) || math.IsInf(*cost, 0)) {
@@ -89,21 +89,43 @@ func (p pool) collect(reviews []Review) ([]Row, error) {
 	return rows, nil
 }
 
+func (r Review) validSummary() bool {
+	return decision(r.SummaryDemand) && (r.SummaryDemand == unknown || strings.TrimSpace(r.SummaryEvidence) != "")
+}
+
+func (p pool) validateFindings(findings []Finding) error {
+	// Index every ID before checking links so a copy can precede its canonical report.
+	canonicalUnsupported := make(map[string]bool, len(findings))
+	for i, f := range findings {
+		if _, exists := canonicalUnsupported[f.ID]; !validID(f.ID) || exists {
+			return fmt.Errorf("finding %d: invalid or duplicate ID", i+1)
+		}
+		if err := f.validate(p[f.Issue]); err != nil {
+			return fmt.Errorf("finding %d: %w", i+1, err)
+		}
+		canonicalUnsupported[f.ID] = f.Supported == no && f.DuplicateOf == ""
+	}
+	for i, f := range findings {
+		if f.DuplicateOf != "" && (f.Supported != no || !canonicalUnsupported[f.DuplicateOf]) {
+			return fmt.Errorf("finding %d: duplicate must link directly to an unsupported original", i+1)
+		}
+	}
+	return nil
+}
+
 func (p pool) findings(row *Row, findings []Finding) error {
-	ids := make(map[string]bool)
+	if err := p.validateFindings(findings); err != nil {
+		return err
+	}
 	seen := make(map[string]bool)
 	row.Submitted = len(findings)
 	row.demand(row.SummaryDemand)
-	for i, f := range findings {
-		if !validID(f.ID) || ids[f.ID] {
-			return fmt.Errorf("finding %d: invalid or duplicate ID", i+1)
-		}
-		ids[f.ID] = true
-		ref := p[f.Issue]
-		if err := f.validate(ref); err != nil {
-			return fmt.Errorf("finding %d: %w", i+1, err)
-		}
+	for _, f := range findings {
 		row.observe(f)
+		if f.DuplicateOf != "" {
+			row.Duplicates++
+		}
+		ref := p[f.Issue]
 		if ref == nil {
 			continue
 		}
@@ -120,6 +142,7 @@ func (p pool) findings(row *Row, findings []Finding) error {
 			ref.hits[row.ID] = true
 		}
 	}
+	row.Precision = ratio(len(seen), row.Supported+row.Unsupported-row.Duplicates)
 	return nil
 }
 
