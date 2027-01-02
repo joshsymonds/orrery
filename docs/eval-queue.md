@@ -127,3 +127,64 @@ without the flag. If confirmed, correct and version the fixture or harness, then
 rerun all affected peers on matched inputs. Retain erroneous model reports as
 unsuccessful attempts and include all charges. Never drop one candidate's
 unsuccessful attempt to improve its average.
+
+## Blind and adjudicate one completed Discovery queue
+
+Use [collect.py](../scripts/eval/collect.py) with Python 3.9+ and a trusted local
+`vada` on PATH. Keep everything private outside Git. Both modes call only offline
+`eval plan`, `blind --summaries` and `compare --jsonl`. They take a shared queue lock,
+check the plan, manifest, seal and sole worker and reproduce both exports byte for
+byte. Missing records or exports stop collection. Neither mode repairs the queue.
+
+Use the entire queue for **one case and repeat 1**. Each config must select just
+that original `CaseIDs` entry, the requested split and the pack's absolute
+`cases.jsonl` as its sole corpus. Match repository and timeout across cells.
+Each model, effort, route and harness tuple can appear once per assigned
+[specialist axis](eval-specialists.md). The bridge joins the comparison's pooled
+ID through `key.json` to the original case and checks the sealed answer and prompt.
+Supply a frozen private `--grades` JSON object with exactly one native assessment
+per comparison `BlindID`. An empty assessment `{}` means no reported concern.
+Any non-null `EvidenceConcern` blocks the batch. Grades supply no judgments here.
+
+Choose new outputs outside the queue and pack. Freeze all inputs through merge.
+
+```sh
+umask 077
+set -- --root "$root" --pack "$pack" --case case-10 --split development \
+  --grades "$private/grades.json" --batch "$private/batch"
+python3 scripts/eval/collect.py prepare "$@"
+```
+
+Keep `mapping.json`, the queue, grades, pack, command output and Study away from
+adjudicators. A fresh private random seed and input digest generate opaque IDs.
+Sorting by ID shuffles reports and summaries separately. `blind.json` gives the
+neutral prompt, every submitted report mixed with Closure and verified evidence,
+and every summary including empty ones. Historical proposals are excluded.
+Structured axis, identity, source and timing fields stay private.
+
+**Inspect all free text before sharing.** Wording, quoted instructions, anchors,
+secrets and writing style can still identify a source. Redact a separate review
+copy if necessary, preserve IDs and meaning, and record redactions privately.
+Stop if safe review loses essential context. Give the human adjudicator that copy,
+the blank `decisions.json` and access to the frozen agreement and snapshot.
+
+- Decide `Clean` independently for the whole case. Use `yes`, `no` or `unknown`
+  for every flag. Assess invented demand for each summary ID in `Summaries`.
+- In `Issues`, enter each validated root once with unique `ID`, actual `Axis`,
+  `Material` and nonblank `Evidence` citing verification. A clean case has none.
+- For every ID in `Reports`, supply `Supported`, `Material`, `Actionable`, `Demand`
+  and nonblank `Evidence`. Link supported reports to an `Issue` with matching
+  materiality. Leave `Issue` as `""` otherwise. Every issue needs a supported link.
+  A supported historical link establishes `Historical`. Only submitted reports
+  become review Findings. No text matching or automatic grades apply.
+
+Save the complete decisions separately. Merge reconstructs the mapping and blind
+packet from the frozen sources and checks both originals before writing a new file.
+These checks detect edits and mismatches. They rely on trusted private storage.
+
+```sh
+python3 scripts/eval/collect.py merge "$@" --decisions "$private/answered.json" --out "$private/study.json"
+vada eval pooled --input "$private/study.json"
+```
+
+Run the synthetic bridge checks with `python3 -B scripts/eval/test_collect.py`.

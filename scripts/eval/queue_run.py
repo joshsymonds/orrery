@@ -60,7 +60,7 @@ def inspect_run(run, variant, fingerprint):
         raise ValueError(f"{trial}: unexpected worker model")
 
 
-def plan(root, vada):
+def plan(root, vada, *, require_complete=False):
     order = root / "ordered.list"
     if order.is_symlink() or not order.is_file():
         raise ValueError(f"expected regular file {order}")
@@ -90,20 +90,26 @@ def plan(root, vada):
         flags = ["--config", config, "--dir", run]
         if name in runs:
             inspect_run(run, variant, match[1])
+            if require_complete:
+                manifest = json.loads((run / "manifest.json").read_bytes())
+                if not re.fullmatch(match[1] + "/[a-f0-9]{64}", manifest):
+                    raise ValueError(f"{name}: manifest does not match plan")
             completed.append((name, flags))
+        elif require_complete:
+            raise ValueError(f"{name}: missing run")
         else:
             pending.append((run, variant, match[1], flags))
     return completed, pending
 
 
-def export(root, vada, name, flags):
+def export(root, vada, name, flags, *, check_only=False):
     for verb, option, folder in (("blind", "--summaries", "blind"),
                                  ("compare", "--jsonl", "comparisons")):
         path = root / folder / (name + ".jsonl")
         data = subprocess.check_output([*vada, verb, *flags, option])
         if not isinstance(json.loads(data), dict):
             raise ValueError(f"{name}: invalid {verb} output")
-        if path.exists():
+        if check_only or path.exists():
             if path.read_bytes() != data:
                 raise ValueError(f"{path}: export changed")
         else:
