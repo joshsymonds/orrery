@@ -84,6 +84,8 @@ func command(t *testing.T, dir, stdin string, args []string, failure string) str
 		"GOPROXY=off",
 		"GOTELEMETRY=off",
 		"GOCACHE=" + os.Getenv("GOCACHE"),
+		"GOMAXPROCS=" + os.Getenv("GOMAXPROCS"),
+		"GOMODCACHE=" + os.Getenv("GOMODCACHE"),
 	}
 	out, err := cmd.CombinedOutput()
 	if failure != "" {

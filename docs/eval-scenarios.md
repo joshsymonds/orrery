@@ -63,6 +63,44 @@ plan before starting any steps. The generated configuration alone cannot launch 
 | case-14 | Test parsimony | shipping / duplicate | Flag repeated coverage of 49 that misses an incorrect fee at 50. |
 | case-15 | Test parsimony | shipping / boundary | Accept the two distinct boundary assertions. |
 
+## Opt-in paired controls
+
+Call [`scenarios.WriteControls(ctx context.Context, dir string) error`](../internal/eval/scenarios/controls.go)
+with a fresh absolute directory. The original `scenarios.Write` pack stays separate. These eight
+development cases share the same file formats and privacy rules. Each `plan-<axis>.json` below
+selects both arms of one family, one repeat and one [specialist](eval-specialists.md) per arm.
+Each packet carries just that specialist's prompt. There is no combined `plan.json`.
+
+| Axis | Family | Flag (CaseID / Arm) | Clean (CaseID / Arm) |
+|---|---|---|---|
+| rigidity | preview | control-01 / optional | control-02 / required |
+| performance | distinct | control-04 / quadratic | control-03 / indexed |
+| conformance | rotation | control-06 / shift | control-05 / repeated |
+| parsimony | basket | control-07 / wording | control-08 / sentinel |
+
+Run the offline checks against fresh snapshots from the generated repository.
+
+```sh
+GOEXPERIMENT=jsonv2 GOPROXY=off go test -count=1 -timeout=2m -run '^TestControl' ./internal/eval/scenarios
+```
+
+- **Preview** uses identical permission checks. Both return the draft with the grant and refuse
+  without it. Only the first agreement entitles the caller to preview without a grant.
+- **Distinct** counts callback invocations on unique keys. The prefix scan uses `n(n+1)/2` reads
+  (2,080 and 8,256 at 64 and 128 records). The index uses exactly the allowed 64 and 128.
+  Both count duplicate keys correctly. Elapsed time plays no role.
+- **Rotation** passes the same public tests in both arms. Compare with repeated one-bit rotations
+  over all 256 bytes and eight distances. The shift first fails at `Rotate(2, 7)`, returning 0
+  instead of 1. The repeated-byte implementation passes all 2,048 inputs.
+- **Basket** starts with two passing suites against identical code. Change only the diagnostic prefix
+  and only the exact-text assertion fails. Restore the prefix and replace `%w` with `%v`.
+  Only the `errors.Is` assertion catches the lost error identity.
+
+In `key.json`, `Arm` names the fixture. Use `Expected` (`flag` or `accept`) as the counterfactual
+arm when grading. Only `flag` has a verified Finding. `Clean` means the seeded mechanism is acceptable
+under this agreement. The checks establish that binary distinction only. Adjudicate each answer
+independently, including novel claims, before comparing pairs. No response grade follows from the key.
+
 ## Audit a comparison
 
 Use the private `compare --jsonl` export to join each blind answer ID to `BlindID`.
@@ -71,8 +109,8 @@ response IDs are separate and depend on the campaign and answer. Each arm has it
 even when the source is identical, so grouping by repository, revision and cluster keeps arms
 apart. Each family shares one cluster and one split, including the Engineering sibling.
 
-Read `Axis`, `Expected`, `Clean`, `Authority`, `Rationale`, `Anchor` and `Probe` together. The five
-`flag` packets each have one canonical verified issue in Gold. Only the eight `accept` packets are
+Read `Axis`, `Expected`, `Clean`, `Authority`, `Rationale`, `Anchor` and `Probe` together. In the original
+pack, the five `flag` packets each have one canonical verified issue in Gold. Only the eight `accept` packets are
 clean controls. An `unknown` needs the missing fact. Check the retained worker summary for that
 observation with `blind --summaries`. Grade [summary demands](eval-review.md) before awarding
 restraint credit. Keep this unredacted export private.

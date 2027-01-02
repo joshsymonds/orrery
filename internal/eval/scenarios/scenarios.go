@@ -51,6 +51,11 @@ type plan struct {
 // Write creates a new private directory under an existing parent. Only the
 // referenced Git trees and bench.Input belong in candidate workspaces.
 func Write(ctx context.Context, dir string) error {
+	items := slices.Concat(timeouts(), reconnect(), formatting(), samples(), shippingFees())
+	return writePack(ctx, dir, items, false)
+}
+
+func writePack(ctx context.Context, dir string, items []scenario, specialistsOnly bool) error {
 	if !filepath.IsAbs(dir) || strings.ContainsAny(dir, ":\n") {
 		return errors.New("use an absolute directory without colon or newline for offline Git verification")
 	}
@@ -58,7 +63,6 @@ func Write(ctx context.Context, dir string) error {
 	if err := os.Mkdir(dir, 0700); err != nil {
 		return fmt.Errorf("create scenario directory: %w", err)
 	}
-	items := slices.Concat(timeouts(), reconnect(), formatting(), samples(), shippingFees())
 	repo := filepath.Join(dir, "source.git")
 	revisions, err := commits(ctx, repo, items)
 	if err != nil {
@@ -66,7 +70,11 @@ func Write(ctx context.Context, dir string) error {
 	}
 	var lines bytes.Buffer
 	for i, s := range items {
-		if encodeErr := encode(&lines, s.packet(revisions[i])); encodeErr != nil {
+		c := s.packet(revisions[i])
+		if specialistsOnly {
+			c.Input.Specialists = map[string]string{s.axis: c.Input.Specialists[s.axis]}
+		}
+		if encodeErr := encode(&lines, c); encodeErr != nil {
 			return encodeErr
 		}
 	}
@@ -80,19 +88,25 @@ func Write(ctx context.Context, dir string) error {
 	}
 	path := filepath.Join(dir, "cases.jsonl")
 	cfg := configuration(repo, path, data.Cases)
-	if _, err = campaign.Plan(cfg.Config, data.Cases); err != nil {
-		return fmt.Errorf("validate scenario plan: %w", err)
-	}
 	if saveErr := save(path, lines.Bytes()); saveErr != nil {
 		return saveErr
 	}
-	return savePlans(dir, cfg, key, data.Cases)
+	return savePlans(dir, cfg, key, data.Cases, specialistsOnly)
 }
 
-func savePlans(dir string, cfg plan, key []label, cases []bench.Case) error {
-	files := map[string]any{"key.json": key, "plan.json": cfg}
+func savePlans(dir string, cfg plan, key []label, cases []bench.Case, specialistsOnly bool) error {
+	files := map[string]any{"key.json": key}
+	if !specialistsOnly {
+		if _, err := campaign.Plan(cfg.Config, cases); err != nil {
+			return fmt.Errorf("validate scenario plan: %w", err)
+		}
+		files["plan.json"] = cfg
+	}
 	for _, axis := range append(slices.Clone(bench.Axes), engineering) {
 		focused := cfg.focus(axis, key)
+		if len(focused.CaseIDs) == 0 {
+			continue
+		}
 		if _, err := campaign.Plan(focused.Config, cases); err != nil {
 			return fmt.Errorf("validate %s plan: %w", axis, err)
 		}
