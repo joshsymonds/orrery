@@ -77,7 +77,9 @@ Planning only reads the configuration and corpus. It prints the trial and step c
 
 Run the CLI beside a dedicated Vada controller. Use its XDG_CONFIG_HOME as ControllerConfig. Its directory `vada/` contains hosts.toml, role-definitions.toml and optional routing.toml. Give the controller a name and register a distinct sandbox node. The controller's private Unix socket must end in `vada-eval/sessions.sock`. Set the directory to 0700 and the socket to 0600. Global socket flags and ambient login sessions do not select this controller.
 
-Register each evaluation role on the controller and install its [provider harness](provider-sessions.md) on the node. For example, add this role to role-definitions.toml.
+For [GPT-6 Sol + Daybreak](eval-daybreak.md), use the explicit Codex selector with an empty `Agent`. This selection goes directly to the native harness.
+
+Register each named evaluation role on the controller and install its [provider harness](provider-sessions.md) on the node. For example, add this role to role-definitions.toml.
 
 ```toml
 [eval-neon]

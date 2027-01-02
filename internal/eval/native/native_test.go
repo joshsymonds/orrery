@@ -394,6 +394,7 @@ func TestAdmission(t *testing.T) {
 		func(_ *native.Config, j *native.Job) { j.OwnedPaths = []string{"../other"} },
 		func(_ *native.Config, j *native.Job) { j.Axes = []string{"controls"} },
 		func(_ *native.Config, j *native.Job) { *j = discovery(); j.Axes = nil },
+		func(_ *native.Config, j *native.Job) { *j = discovery(); j.Axes = slices.Clone(bench.Axes) },
 		func(_ *native.Config, j *native.Job) { *j = discovery(); j.OwnedPaths = []string{"."} },
 		func(_ *native.Config, j *native.Job) { *j = discovery(); j.Axes = []string{"other"} },
 		func(_ *native.Config, j *native.Job) { *j = discovery(); j.Axes = []string{"controls", "controls"} },

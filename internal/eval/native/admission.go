@@ -79,6 +79,9 @@ func (j Job) validateScope() error {
 			}
 		}
 	case discovery:
+		if len(j.Axes) == len(bench.Axes) {
+			return errors.New("assign a specialist scope to each Discovery worker")
+		}
 		if len(j.Axes) == 0 || len(j.OwnedPaths) != 0 {
 			return errors.New("discovery needs axes and no owned paths")
 		}

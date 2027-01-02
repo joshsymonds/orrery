@@ -130,3 +130,34 @@ recompute the summaries on identical holdout IDs using each model's own frozen t
 unresolved references. An omitted row creates a gap. A null probability retains the pair.
 An input cannot reveal cases omitted by every model. Compare against the split manifest
 and inspect cluster counts before interpreting differences. The report selects no winner.
+
+## First specialist pilot
+
+On January 1, 2027 we evaluated three pinned judges on two propositions. For each proposition
+we used 24 synthetic families for calibration and a disjoint 24 for validation. Each family
+supplied opposite examples in the same split. A second, blinded Astra High reader labeled
+the shuffled examples. Two ambiguous identity examples were left unresolved, one per split.
+We fitted each judge on calibration only, retained the thresholds and checked they were
+unchanged after including holdout. We used the default budgets above.
+
+| Proposition | Judge | Reject / accept | Decided / known on holdout | Wrong yes / yes | Wrong no / no | Outcome |
+|---|---|---|---|---|---|---|
+| Same issue v2 | Liquid D1.3 Ultra | .35 / .82 | 42/47 | 0/20 | 0/22 | Within budget |
+| Same issue v2 | Drex Max v2 | .38 / .68 | 45/47 | 1/22 | 0/23 | Within budget |
+| Same issue v2 | Jev 1.16 | .38 / .53 | 46/47 | 1/23 | 0/23 | Within budget |
+| Invented demand v1 | Liquid D1.3 Ultra | None | 0/48 | — | — | Insufficient evidence for yes |
+| Invented demand v1 | Drex Max v2 | .35 / .69 | 44/48 | 0/20 | 1/24 | Within budget |
+| Invented demand v1 | Jev 1.16 | .48 / .52 | 47/48 | 2/22 | 3/25 | Over budget |
+
+The pins were `liquid/d1.3-ultra-20261130`, `nace-ai/drex-max-v2-20261214` and
+`typesafe/jev-1.16-20261216`. The 576 requests together cost about $0.0053.
+Liquid abstained on more known identity examples. All three gave a confident yes on the
+unresolved identity holdout example. Drex missed an unsupported mandatory line width.
+Use Liquid as a conservative second opinion on identity and Drex for initial demand
+triage. Audit their decisions on real, blind specialist reports before relying on either.
+
+This pilot used short synthetic claims with empty anchor and reproduction fields and
+balanced examples of explicit reviewer language. Both the authoring and independent
+reading were model-assisted. These results cannot establish owner preferences, real-world
+precision at a different class balance, or competence at other criteria. The CLI never
+installs thresholds automatically. Keep raw judgments and the separate keys private.
