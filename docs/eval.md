@@ -50,7 +50,7 @@ The following synthetic configuration shows a paired Discovery comparison and on
   "CaseIDs": ["example-review", "example-fix"],
   "Variants": [
     {"Agent":"eval-neon","Harness":"antigravity","Model":"gemini-4-neon-high","Effort":"high","Pipeline":"five"},
-    {"Agent":"eval-neon","Harness":"antigravity","Model":"gemini-4-neon-high","Effort":"high","Pipeline":"one"},
+    {"Agent":"eval-neon","Harness":"antigravity","Model":"gemini-4-neon-high","Effort":"high","Pipeline":"specialist-performance"},
     {"Agent":"eval-neon","Harness":"antigravity","Model":"gemini-4-neon-high","Effort":"high","Pipeline":"engineering"}
   ],
   "Repeats": 1, "Parallel": 5, "MaxSteps": 7, "TimeoutSeconds": 1200,
@@ -107,8 +107,11 @@ Each trial retains the worker records, result and checksum. Each independent wor
 | [specialist-AXIS](eval-specialists.md) | One original specialist prompt on its own, e.g. `specialist-rigidity` |
 | five | Original specialist prompts for conformance, rigidity, controls, performance and test parsimony |
 | three | Conformance with controls, performance alone, rigidity with test parsimony |
-| one | One reviewer covering all five axes |
 | engineering | One writing Assignment with the configured owned paths |
+
+The retired generalist pipeline can only be read with `blind` and `compare` on archived
+results. Create a fresh specialist campaign for new work. Existing records keep their
+original labels and blind IDs.
 
 ## Assess the retained answers
 

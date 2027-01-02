@@ -13,16 +13,20 @@ import (
 	"github.com/joshsymonds/vada/internal/eval/campaign"
 )
 
+func load(path, dir string) (study, error) {
+	return loadStudy(path, dir, false)
+}
+
 func fixture(t *testing.T) (string, string) {
 	t.Helper()
 	base := t.TempDir()
 	data := filepath.Join(base, "cases")
 	config := filepath.Join(base, "config")
-	item := `{"ID":"d","Cluster":"a","Split":"development","Input":{"Kind":"discovery","Repo":"repo","Revision":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","Prompt":"brief"},"Gold":{"Notes":"secret","Runs":[{"ID":"h","Model":"reference","StartMS":1,"EndMS":2}],"Evidence":[{"ID":"e","Axis":"performance","Claim":"delay","Basis":"verified"}]}}`
+	item := `{"ID":"d","Cluster":"a","Split":"development","Input":{"Kind":"discovery","Repo":"repo","Revision":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","Prompt":"brief","Specialists":{"performance":"check performance"}},"Gold":{"Notes":"secret","Runs":[{"ID":"h","Model":"reference","StartMS":1,"EndMS":2}],"Evidence":[{"ID":"e","Axis":"performance","Claim":"delay","Basis":"verified"}]}}`
 	if err := os.WriteFile(data, []byte(item), 0600); err != nil {
 		t.Fatal(err)
 	}
-	cfg := `{"Host":"sandbox","Repos":{"repo":"/source"},"Corpus":["` + data + `"],"Trees":"` + base + `/trees","Split":"development","Parallel":2,"TimeoutSeconds":20,"Repeats":1,"MaxSteps":1,"Variants":[{"Agent":"eval-fixture","Model":"candidate","Harness":"muse","Effort":"high","Pipeline":"one"}]}`
+	cfg := `{"Host":"sandbox","Repos":{"repo":"/source"},"Corpus":["` + data + `"],"Trees":"` + base + `/trees","Split":"development","Parallel":2,"TimeoutSeconds":20,"Repeats":1,"MaxSteps":1,"Variants":[{"Agent":"eval-fixture","Model":"candidate","Harness":"muse","Effort":"high","Pipeline":"specialist-performance"}]}`
 	if err := os.WriteFile(config, []byte(cfg), 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -142,5 +146,26 @@ func TestCompareObservedTokens(t *testing.T) {
 		if !strings.Contains(out.String(), word) {
 			t.Fatalf("missing %s: %s", word, out.String())
 		}
+	}
+}
+
+func TestGeneralistCampaignRetired(t *testing.T) {
+	cfg, dir := fixture(t)
+	b, err := os.ReadFile(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(cfg, bytes.ReplaceAll(b, []byte("specialist-performance"), []byte("one")), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, verb := range []string{"plan", "run", "resume", "judge"} {
+		var buf bytes.Buffer
+		err = Command(t.Context(), []string{verb, "--config", cfg, "--dir", dir}, &buf, nil)
+		if err == nil || !strings.Contains(err.Error(), "pipeline") || buf.Len() != 0 {
+			t.Fatalf("%s allowed retired pipeline or failed late: %v", verb, err)
+		}
+	}
+	if _, err = os.Stat(dir); !os.IsNotExist(err) {
+		t.Fatal("reserved an obsolete trial")
 	}
 }

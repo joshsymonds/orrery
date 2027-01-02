@@ -31,7 +31,7 @@ func fixture() (Config, []bench.Case) {
 		Parallel:       2,
 		MaxSteps:       10,
 	}
-	for _, p := range []string{"five", "three", "one"} {
+	for _, p := range []string{"five", "three", "specialist-controls"} {
 		v.Pipeline = p
 		cfg.Variants = append(cfg.Variants, v)
 	}
@@ -120,6 +120,9 @@ func TestPairedPlan(t *testing.T) {
 			if i == 0 {
 				expected = "only " + bench.Axes[j]
 			}
+			if i == 2 {
+				expected = "only controls"
+			}
 			if i == 3 {
 				expected = "fix"
 			}
@@ -128,7 +131,7 @@ func TestPairedPlan(t *testing.T) {
 			}
 			axes = append(axes, worker.Axes...)
 		}
-		if i != 3 {
+		if i < 2 {
 			slices.Sort(axes)
 			want := slices.Clone(bench.Axes)
 			slices.Sort(want)
@@ -155,5 +158,14 @@ func TestRefuseBeforeDispatch(t *testing.T) {
 		if _, err := Plan(cfg, cases); err == nil {
 			t.Errorf("accepted %+v", cfg)
 		}
+	}
+}
+
+func TestNoGeneralist(t *testing.T) {
+	cfg, cases := fixture()
+	cfg.Variants = cfg.Variants[:1]
+	cfg.Variants[0].Pipeline = "one"
+	if plans, err := Plan(cfg, cases); err == nil || plans != nil {
+		t.Fatal("planned generalist")
 	}
 }

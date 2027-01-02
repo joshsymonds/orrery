@@ -86,7 +86,7 @@ type Response struct {
 // Status: complete, blocked, timeout, infrastructure, ungraded.
 // Absent measurements are unknown. Rate metrics are fractions [0,1].
 // Model/effort/harness/route identify the actual execution. Pipeline records
-// the role configuration, e.g. five, three, one, engineering.
+// the role configuration, e.g. five, three, specialist-controls, engineering.
 type Trial struct {
 	CaseID         string
 	Cluster        string

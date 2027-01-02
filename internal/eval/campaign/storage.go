@@ -16,6 +16,11 @@ func (r Run) open(resume bool) error {
 	if r.Fingerprint == "" || len(r.Plans) == 0 {
 		return errors.New("campaign needs a fingerprint and planned trials")
 	}
+	for _, p := range r.Plans {
+		if len(p.Jobs) == 0 || p.Trial.Pipeline == retiredGeneralist {
+			return errors.New("cannot execute an archived pipeline")
+		}
+	}
 	path := filepath.Join(r.Dir, "manifest.json")
 	if resume {
 		if err := private(r.Dir); err != nil {

@@ -74,7 +74,7 @@ assertions in summaries. Differentiate a failing assertion from a build or envir
 | Test parsimony | Tests that miss the behavior, duplicate evidence or freeze incidental details | Distinct necessary coverage and already sufficient tests |
 
 Start with one specialist at a time using the same scope and source as the corresponding five-worker arm.
-Then compare one, three and five reviewers with the model fixed. Compare like roles before interpreting team
+Then compare the three- and five-worker teams with the model fixed. Compare like roles before interpreting team
 coverage. Separate finding identity, support, actionability, materiality and invented demands. Pool duplicate
 canonical issues once per Candidate. Allow a verified novel Finding. A historical Astra Closure match measures
 recovery of a recorded fix. Independent evidence determines validity. An unmatched claim remains unresolved

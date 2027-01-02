@@ -17,6 +17,11 @@ import (
 	"github.com/joshsymonds/vada/internal/eval/corpus"
 )
 
+const (
+	blindCommand   = "blind"
+	compareCommand = "compare"
+)
+
 type config struct {
 	campaign.Config
 	Corpus                                          []string
@@ -41,7 +46,7 @@ func readJSON(path string, target any) error {
 	return nil
 }
 
-func load(path, dir string) (s study, err error) {
+func loadStudy(path, dir string, archive bool) (s study, err error) {
 	if configErr := readJSON(path, &s.cfg); configErr != nil {
 		return study{}, configErr
 	}
@@ -67,7 +72,11 @@ func load(path, dir string) (s study, err error) {
 	if err != nil {
 		return study{}, fmt.Errorf("read corpus: %w", err)
 	}
-	plans, err := campaign.Plan(s.cfg.Config, s.data.Cases)
+	plan := campaign.Plan
+	if archive {
+		plan = campaign.Archive
+	}
+	plans, err := plan(s.cfg.Config, s.data.Cases)
 	if err != nil {
 		return study{}, fmt.Errorf("plan campaign: %w", err)
 	}
@@ -94,10 +103,10 @@ func parse(verb string, args []string) (options, error) {
 	f.StringVar(&o.dir, "dir", "", "private campaign directory")
 	f.StringVar(&o.grades, "grades", "", "blind grades JSON")
 	f.StringVar(&o.baseline, "baseline", "", "baseline profile JSON")
-	if verb == "blind" {
+	if verb == blindCommand {
 		f.BoolVar(&o.summaries, "summaries", false, "include unredacted review summaries")
 	}
-	if verb == "compare" {
+	if verb == compareCommand {
 		f.BoolVar(&o.jsonl, "jsonl", false, "emit one trial per line")
 	}
 	f.BoolVar(&o.history, "history", false, "include historical measurements")
@@ -127,7 +136,7 @@ func Command(ctx context.Context, args []string, out io.Writer, getenv func(stri
 	if args[0] != "plan" && !filepath.IsAbs(o.dir) {
 		return errors.New("use an absolute --dir for private results")
 	}
-	s, err := load(o.config, o.dir)
+	s, err := loadStudy(o.config, o.dir, args[0] == blindCommand || args[0] == compareCommand)
 	if err != nil {
 		return err
 	}
@@ -139,11 +148,11 @@ func Command(ctx context.Context, args []string, out io.Writer, getenv func(stri
 			return startErr
 		}
 		return s.compare(ctx, out, options{})
-	case "blind":
+	case blindCommand:
 		return s.blind(ctx, out, o.history, o.summaries)
 	case "judge":
 		return s.judge(ctx, o, out, getenv)
-	case "compare":
+	case compareCommand:
 		return s.compare(ctx, out, o)
 	default:
 		return errors.New("unknown eval command")
