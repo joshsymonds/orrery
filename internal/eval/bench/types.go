@@ -83,7 +83,7 @@ type Response struct {
 }
 
 // Trial is one complete pipeline invocation per case, profile and repeat.
-// Status: complete, blocked, timeout, infrastructure, ungraded.
+// Status: complete, blocked, timeout, harness_failure, infrastructure, ungraded.
 // Absent measurements are unknown. Rate metrics are fractions [0,1].
 // Model/effort/harness/route identify the actual execution. Pipeline records
 // the role configuration, e.g. five, three, specialist-controls, engineering.

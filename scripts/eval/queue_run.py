@@ -44,6 +44,8 @@ def inspect_run(run, variant, fingerprint):
     record = json.loads(data)
     result = record["Trial"]
     worker, = record["Workers"]
+    if worker["Status"] == "harness_failure":
+        raise ValueError(f"{trial}: reported harness failure, inspect worker-1.json before comparing")
     if (result["Status"] != "complete" or worker["Status"] != "complete"
             or worker["End"] != "done" or worker["Uncertain"] is not False):
         raise ValueError(f"{trial}: incomplete or uncertain outcome")

@@ -57,7 +57,7 @@ const (
 )
 
 // Run starts one ordinary step. The caller supplies the deadline and a prepared,
-// isolated workspace at the synthetic snapshot commit. Complete and blocked
+// isolated workspace at the synthetic snapshot commit. Completed, blocked and harness-failure
 // returns have nil errors. Costs and committed diffs are collected separately.
 func Run(ctx context.Context, cfg Config, job Job) (Result, error) {
 	result := Result{Status: "infrastructure"}

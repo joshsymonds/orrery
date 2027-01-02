@@ -484,6 +484,7 @@ func TestAnswers(t *testing.T) {
 		job                     native.Job
 		end, status, body, want string
 	}{
+		{"empty harness failure", engineering(), "returned", "harness_failure", `{"status":"harness_failure","summary":" "}`, "infrastructure"},
 		{"blocked", engineering(), "returned", "blocked", blocked, "blocked"},
 		{"clean", discovery(), "done", "done", `{"status":"done","summary":"","findings":[]}`, "complete"},
 		{"checks", engineering(), "checks_failed", "done", `{"status":"done","summary":"claims success"}`, "infrastructure"},
@@ -720,6 +721,29 @@ func TestStepHistory(t *testing.T) {
 				if !proto.Equal(check, e.row.Checks[i]) {
 					t.Errorf("check %d = %v, want %v", i, check, e.row.Checks[i])
 				}
+			}
+		})
+	}
+}
+
+func TestReportedHarnessFailure(t *testing.T) {
+	for _, job := range []native.Job{discovery(), engineering()} {
+		t.Run(job.Kind, func(t *testing.T) {
+			cfg, e := serve(t, job)
+			body := `{"status":"harness_failure","summary":"Could not run tests because the shell failed to open a terminal"`
+			if job.Kind == "discovery" {
+				body += `,"findings":[]`
+			}
+			e.row.End, e.row.Status, e.row.Result = "returned", "harness_failure", body+"}"
+			got, err := native.Run(t.Context(), cfg, job)
+			if err != nil || got.Status != "harness_failure" || got.StepID != stepID ||
+				!strings.Contains(got.Response.Summary, "terminal") {
+				t.Fatalf("lost harness failure: %+v, %v", got, err)
+			}
+			req := e.start.Load()
+			checkSchema(t, req.Schema, e.row.Result)
+			if !strings.Contains(req.Prompt, "harness_failure") {
+				t.Fatal("missing reporting instructions")
 			}
 		})
 	}

@@ -128,6 +128,8 @@ def export(args):
             raise ValueError("export does not match scenario pack")
         if args.grades and blind not in grades:
             raise ValueError("missing blind ID in frozen key")
+        if grades.get(blind, {}).get("EvidenceConcern") is not None:
+            raise ValueError("comparison held for evidence review")
         aliases = grades.get(blind, {}).get("Grades", {}).get("Aliases", {})
         if frozen.setdefault(pooled, aliases) != aliases:
             raise ValueError("inconsistent evidence aliases for one case")

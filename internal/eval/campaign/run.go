@@ -141,7 +141,7 @@ func (r Record) settled() error {
 }
 
 func combine(trial bench.Trial, workers []Worker) Record {
-	priority := []string{"complete", "blocked", "timeout", "infrastructure"}
+	priority := []string{"complete", "blocked", "timeout", "harness_failure", "infrastructure"}
 	worst := 0
 	trial.RoutedUSD, trial.ListUSD = new(float64), new(float64)
 	var answer bench.Response

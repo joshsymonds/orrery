@@ -29,6 +29,8 @@ const (
 )
 
 type assessment struct {
+	// EvidenceConcern is a private reviewer objection to the test or key.
+	EvidenceConcern *string
 	Grades          score.Grades
 	Engineering     *engineeringrubric.Grades
 	JudgeUSD        *float64
@@ -91,9 +93,6 @@ func writeLine(out io.Writer, v any) error {
 }
 
 func (s study) compare(ctx context.Context, out io.Writer, o options) error {
-	if o.jsonl && o.baseline != "" {
-		return errors.New("--baseline requires a table, omit --jsonl")
-	}
 	baseline, baseErr := o.profile()
 	if baseErr != nil {
 		return baseErr
@@ -132,6 +131,9 @@ func (s study) compare(ctx context.Context, out io.Writer, o options) error {
 	}
 	if len(grades) != 0 {
 		return errors.New("grade IDs do not match this campaign")
+	}
+	if hold := comparisonHold(o, trials); hold != nil {
+		return hold
 	}
 	if err = score.ScorePairs(trials, arms); err != nil {
 		return fmt.Errorf("pair grades: %w", err)
@@ -251,6 +253,10 @@ func (s study) match(ctx context.Context, o options, rec pool.Row, out io.Writer
 }
 
 func (o options) profile() (*report.Profile, error) {
+	if o.jsonl && o.baseline != "" {
+		return nil, errors.New("--baseline requires a table, omit --jsonl")
+	}
+
 	if o.baseline == "" {
 		return nil, nil //nolint:nilnil // report.Write takes nil to omit baseline comparisons.
 	}
@@ -284,6 +290,27 @@ func exportTrials(out io.Writer, trials []bench.Trial, ids []string) error {
 		}{t, ids[i]}
 		if writeErr := writeLine(out, record); writeErr != nil {
 			return writeErr
+		}
+	}
+	return nil
+}
+
+// A bare JSONL export remains available for accounting and investigation.
+// Withhold the entire comparison rather than dropping unsuccessful cells.
+func comparisonHold(o options, trials []bench.Trial) error {
+	if o.jsonl && o.grades == "" && !o.verify {
+		return nil
+	}
+	for _, trial := range trials {
+		if trial.Status == "harness_failure" || trial.Status == infrastructure {
+			return fmt.Errorf(
+				"comparison held: %s in case %s; inspect the retained worker records",
+				trial.Status,
+				trial.CaseID,
+			)
+		}
+		if available, checked := trial.Metrics["verification_available"]; checked && available == 0 {
+			return fmt.Errorf("comparison held: verifier unavailable for case %s", trial.CaseID)
 		}
 	}
 	return nil

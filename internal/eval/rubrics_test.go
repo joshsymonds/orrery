@@ -299,3 +299,61 @@ func TestCalibrationBudget(t *testing.T) {
 		}
 	}
 }
+
+func TestInvalidComparison(t *testing.T) {
+	for _, status := range []string{"harness_failure", "infrastructure", "complete"} {
+		t.Run(status, func(t *testing.T) {
+			cfg, dir := fixture(t)
+			s, err := load(cfg, dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			err = s.run.Execute(t.Context(), false, func(context.Context, campaign.Request) campaign.Worker {
+				return campaign.Worker{
+					Status:      status,
+					Requests:    1,
+					InputTokens: 12,
+					RoutedUSD:   new(0.125),
+					Response:    bench.Response{Summary: "private note"},
+				}
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			var out bytes.Buffer
+			if err = s.compare(t.Context(), &out, options{jsonl: true}); err != nil {
+				t.Fatal(err)
+			}
+			var r struct {
+				BlindID, Status string
+				ObservedTokens  int64
+				RoutedUSD       float64
+			}
+			if err = json.Unmarshal(
+				out.Bytes(),
+				&r,
+			); err != nil || r.Status != status || r.ObservedTokens != 12 ||
+				r.RoutedUSD != 0.125 {
+				t.Fatal(out.String(), err)
+			}
+			opts := options{}
+			if status == complete {
+				opts.grades = filepath.Join(t.TempDir(), "grades")
+				writeJSONFile(
+					t,
+					opts.grades,
+					map[string]any{r.BlindID: map[string]string{"EvidenceConcern": "private note"}},
+				)
+			} else if r.BlindID != "" {
+				t.Fatal("invalid answer export")
+			}
+			out.Reset()
+			err = s.compare(t.Context(), &out, opts)
+			if err == nil || !strings.Contains(err.Error(), "comparison held") ||
+				strings.Contains(err.Error(), "private note") ||
+				out.Len() != 0 {
+				t.Fatalf("published invalid comparison: %v %s", err, out.String())
+			}
+		})
+	}
+}

@@ -34,6 +34,9 @@ func (f *criteria) validate(id string, a assessment) error {
 }
 
 func (f *criteria) validateJudge(a assessment) error {
+	if a.EvidenceConcern != nil {
+		return errors.New("comparison held: review the private evidence concern before judging")
+	}
 	g := a.Grades
 	if a.QuestionVersion != "" && (a.QuestionVersion != judge.SameIssueVersion || a.Model == "") {
 		return errors.New("expected campaign question version and pinned judge")

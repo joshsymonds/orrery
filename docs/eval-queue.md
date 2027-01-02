@@ -94,3 +94,36 @@ Claude steps use a fresh directory inside the holder's private state. Reattachin
 preserves active scratch space. Normal shutdown cleans it up. These paths
 separate temporary files. Use the [isolated worker](eval.md#set-up-a-private-run)
 to keep other trials and the private key inaccessible to the agent.
+
+## When a comparison is invalid
+
+The agent can return `harness_failure` for a broken shell, missing required fixture
+or other evaluation problem that prevents a required observation. Describe the
+operation, observed failure and missing evidence in the private summary. Report
+a task blocker as `blocked`. A working test that demonstrates a defect remains
+evidence about the implementation.
+
+A report is a request for investigation. It never gives the candidate a pass.
+The queue stops before the next dispatch. Preserve the entire run including
+`worker-1.json`, the terminal status, tool evidence, runtime and usage. An
+ungraded `eval compare --jsonl` remains available for accounting. Comparison
+tables and graded comparisons fail for a reported harness failure, infrastructure
+failure or unavailable requested verifier. Review failed steps in a multi-case
+campaign even when later cases completed.
+
+An independent reviewer can flag a suspect fixture, answer key or missing
+evidence for a completed answer in the private grade file.
+
+```json
+{"blind-id":{"EvidenceConcern":"The expected output assumes a maximum absent from the agreement."}}
+```
+
+Supply the same file with `--grades` to question export, judging and comparison.
+A pending concern blocks those operations. Keep the text private. A reviewer
+should reproduce the issue against the frozen snapshot and the agreed behavior
+without knowing the candidate. Record the decision and supporting evidence
+separately. Preserve the original flag. If dismissed, use the reviewed grades
+without the flag. If confirmed, correct and version the fixture or harness, then
+rerun all affected peers on matched inputs. Retain erroneous model reports as
+unsuccessful attempts and include all charges. Never drop one candidate's
+unsuccessful attempt to improve its average.

@@ -191,7 +191,10 @@ func combine(rows []Row, indices []int) (Row, error) {
 
 // Keep campaign failure precedence and retain unavailable or ungraded history.
 func priority(status string) int {
-	return slices.Index([]string{"complete", "ungraded", "blocked", "timeout", "infrastructure", "unavailable"}, status)
+	return slices.Index(
+		[]string{"complete", "ungraded", "blocked", "timeout", "harness_failure", "infrastructure", "unavailable"},
+		status,
+	)
 }
 
 func accumulate(total *bench.Trial, packet bench.Trial) error {

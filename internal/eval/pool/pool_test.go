@@ -315,3 +315,23 @@ func TestHistoricalElapsedTime(t *testing.T) {
 		t.Fatalf("expected elapsed time for overlapping calls, got %+v %v", got, err)
 	}
 }
+
+func TestHarnessFailureInvalidatesPacketGroup(t *testing.T) {
+	a, b := packet("a"), packet("b")
+	x, y := replay(a), replay(b)
+	y.Trial.Status = "harness_failure"
+	got := group(t, []Row{x, y}, a, b)
+	if len(got) != 1 || got[0].Trial.Status != "harness_failure" || *got[0].Trial.ObservedTokens != 40 ||
+		*got[0].Trial.RoutedUSD != 3 {
+		t.Fatalf("invalidated trial lost failure or usage: %+v", got)
+	}
+	var out bytes.Buffer
+	if err := report.Write(
+		&out,
+		[]bench.Trial{got[0].Trial},
+		nil,
+	); err != nil ||
+		!strings.Contains(out.String(), "harness_failure") {
+		t.Fatalf("missing harness failure: %s %v", out.String(), err)
+	}
+}

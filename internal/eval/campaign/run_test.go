@@ -138,3 +138,21 @@ func TestArchivedGeneralistCannotRun(t *testing.T) {
 		t.Fatal("reserved archived run")
 	}
 }
+
+func TestHarnessFailureRetainsSpend(t *testing.T) {
+	got := combine(
+		bench.Trial{Kind: "engineering"},
+		[]Worker{
+			{
+				Status:      "harness_failure",
+				RoutedUSD:   new(0.2),
+				InputTokens: 42,
+				Response:    bench.Response{Summary: "missing shell"},
+			},
+		},
+	)
+	if got.Trial.Status != "harness_failure" || *got.Trial.RoutedUSD != 0.2 || got.Workers[0].InputTokens != 42 ||
+		got.Response.Summary != "missing shell" {
+		t.Fatalf("lost failed attempt: %+v", got)
+	}
+}

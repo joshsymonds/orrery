@@ -145,6 +145,10 @@ class QueueTest(unittest.TestCase):
         self.assertTrue((self.root / "logs/z-1/pending").is_file())
         self.assertEqual(self.queue(fail=True).count("run z-1"), 1)
 
+    def test_reported_harness_failure_stops_before_next_run(self):
+        seal(self.run_dir, status="harness_failure", Status="harness_failure", End="returned")
+        self.assertFalse(any(c.startswith("run") for c in self.queue(fail=True)))
+
     def test_failed_worker_is_never_exported(self):
         (self.root / "blocked").touch()
         self.queue(fail=True)

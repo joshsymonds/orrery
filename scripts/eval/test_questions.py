@@ -133,6 +133,12 @@ class ExportTest(unittest.TestCase):
         self.export("--name", "first")
         self.assertEqual(read(self.out / "mapping.jsonl"), [])
 
+    def test_disputed_key(self):
+        grades = self.root / "grades.json"
+        write(grades, [{"blind-a": {"EvidenceConcern": "fixture and key disagree"}}])
+        self.export("--name", "first", "--grades", grades, ok=False)
+        self.assertFalse(self.out.exists())
+
     def test_frozen_direct_aliases(self):
         grades = self.root / "grades.json"
         for target in ("ref-b", "unconfirmed", "absent", "ref-a"):

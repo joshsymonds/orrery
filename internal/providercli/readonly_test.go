@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -31,7 +32,7 @@ touch "$HOME/state" "$TMPDIR/file"
 if touch forbidden; then exit 1; fi
 if [ "$1" = serve ]; then
   test -d .agents
-  bwrap --unshare-user --unshare-net --unshare-pid --ro-bind / / --dev /dev --proc /proc -- /bin/sh -c 'test -r file'
+  test -r file
 fi
 `), 0700); err != nil {
 				t.Fatal(err)
@@ -61,5 +62,62 @@ fi
 				t.Fatal(err)
 			}
 		})
+	}
+}
+
+// Some CI runners support the outer namespace but deny a nested user
+// namespace. Probe the host independently of Vada before this integration test.
+func TestNestedMuseShell(t *testing.T) {
+	if _, err := exec.LookPath("bwrap"); err != nil {
+		t.Skip("needs bubblewrap")
+	}
+	const nested = "bwrap --unshare-user --unshare-net --unshare-pid --ro-bind / / --dev /dev --proc /proc -- "
+	probe := exec.CommandContext(
+		t.Context(),
+		"bwrap",
+		"--unshare-pid",
+		"--ro-bind",
+		"/",
+		"/",
+		"--dev",
+		"/dev",
+		"--proc",
+		"/proc",
+		"--",
+		"/bin/sh",
+		"-c",
+		nested+"/bin/sh -c true",
+	)
+	if out, err := probe.CombinedOutput(); err != nil {
+		if !strings.Contains(string(out), "No permissions to create a new namespace") {
+			t.Fatal(err, string(out))
+		}
+		t.Skipf("nested user namespaces unavailable: %s", out)
+	}
+	home, work := t.TempDir(), t.TempDir()
+	script := filepath.Join(home, "muse")
+	if err := os.WriteFile(
+		script,
+		[]byte("#!/bin/sh\n"+nested+"/bin/sh -c 'test -d .agents && test -r file'\n"),
+		0700,
+	); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(work, "file"), nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	c := Config{
+		Provider: Provider{Home: home, Harness: "muse", Binary: script},
+		ReadOnly: true,
+		Step:     true,
+		Dir:      work,
+		Session:  "probe",
+	}
+	cmd, err := c.command(t.Context(), t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out, runErr := cmd.CombinedOutput(); runErr != nil {
+		t.Fatal(runErr, string(out))
 	}
 }

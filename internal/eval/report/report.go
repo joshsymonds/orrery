@@ -84,7 +84,7 @@ func isCount(name string) bool {
 }
 
 func failureStatuses() []string {
-	return []string{"blocked", "timeout", "infrastructure", "ungraded", "unavailable"}
+	return []string{"blocked", "timeout", "harness_failure", "infrastructure", "ungraded", "unavailable"}
 }
 
 func resourceMetrics() []string {
