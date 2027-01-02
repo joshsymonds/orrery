@@ -774,6 +774,7 @@ func TestEngineerReceivesRetainedCorrections(t *testing.T) {
 	)
 	engineer := call("Engineer", "correction", v1.SubjectKind_SUBJECT_KIND_CHANGE, "render")
 	n := &v1.Notice{Cause: "correction", Recipient: "session-engineer-render", Source: f.CorrectionActor}
+	d.Notices = append(d.Notices, n)
 	for _, text := range []string{brief.Prompt(d, engineer), brief.Notice(d, n)} {
 		contains(t, text, expected, f.Id)
 		omits(t, text, rejected)

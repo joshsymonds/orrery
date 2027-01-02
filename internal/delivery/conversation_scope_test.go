@@ -23,6 +23,19 @@ func sealScopeReport(i *v1.Invocation, concerns ...*v1.ScopeConcern) {
 	i.ReviewTask.ScopeReport = &v1.ScopeReport{Concerns: concerns}
 }
 
+func TestDraftScopeResubmittedTerms(t *testing.T) {
+	y, start := scopeDraft(t)
+	r := y.publicationProposal()
+	r.OperationId, r.ExpectedDraft = "terms", start.ExpectedDraft
+	r.OwnerInstruction, r.Decision = start.OwnerInstruction, draftDecision
+	r.Publication, r.Audience = publicationRequired, "every host"
+	if _, err := y.recordDecision(r); err == nil {
+		t.Fatal("resubmitting the reviewed behavior with different publication terms bypassed pending Review")
+	} else if !strings.Contains(err.Error(), "await both scope reports") {
+		t.Fatal(err)
+	}
+}
+
 func TestDraftScopeJoin(t *testing.T) {
 	y, start := scopeDraft(t)
 	y.edit(start.DesignId, func(s *state) {

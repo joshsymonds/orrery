@@ -63,7 +63,7 @@ func (s *state) resolveDraftScope(m *v1.DesignSubmission, a *v1.AgreeRequest) er
 	// A distinct direct draft supersedes Review. Reusing the reviewed
 	// content, even with new publication terms, still requires the reports.
 	if m.Decision == draftDecision && m.Intent != "" && m.ScopeResolution == "" &&
-		(a.Repository != s.Draft.Repository || a.Base != s.Draft.Base || !sameCommitments(s.Draft, a)) {
+		(a.Repository != s.Draft.Repository || a.Base != s.Draft.Base || !sameDraftContent(s.Draft, a)) {
 		return nil
 	}
 	if !s.joinedDraftScope(d) {

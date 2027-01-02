@@ -654,7 +654,7 @@ func (p *page) notices(v view, shown map[string]bool) {
 			if n.Recipient == v.i.Id && n.Cause != v.i.Cause && !shown[n.QuestionId] {
 				question = noticeQuestion(v.d, n)
 			}
-			notices = append(notices, facts(n.GetId(), n.GetCause(), at("from ", v.source(n.GetSource())), question))
+			notices = append(notices, facts(n.GetId(), n.GetCause(), at("from ", v.noticeSource(n)), question))
 			example = n.Id
 		}
 	}
@@ -716,11 +716,16 @@ func (v view) expected(changes []string) []*v1.Blueprint {
 	return found
 }
 
-// source names the subject of the invocation a notice came from, or the source itself when it is not an invocation.
-func (v view) source(id string) string {
+// A correction summary may advocate dismissed obligations. The Findings
+// already identify the work retained for this Engineer.
+func (v view) noticeSource(n *v1.Notice) string {
+	id := n.GetSource()
 	for _, i := range v.d.GetInvocations() {
 		if i.GetId() == id {
 			if i.Role == Reviewer {
+				if v.i.Role == Engineer && n.Cause == correctionCause {
+					return facts(named(i.Subject), i.Id)
+				}
 				return facts(named(i.Subject), i.Id, clip(i.Summary, maxExtract))
 			}
 			return named(i.GetSubject())

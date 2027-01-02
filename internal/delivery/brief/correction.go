@@ -6,6 +6,8 @@ import (
 	v1 "github.com/joshsymonds/vada/internal/gen/vada/engine/v1"
 )
 
+const correctionCause = "correction"
+
 // CorrectionExpected returns the obligation retained for the Engineer and
 // subsequent retests. A later Closure can change the correction actor.
 func CorrectionExpected(d *v1.Design, f *v1.Finding) string {

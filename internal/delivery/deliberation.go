@@ -274,13 +274,17 @@ func (s *state) synthesize(a *v1.AgreeRequest, in *v1.DesignSynthesis) error {
 }
 
 func sameCommitments(before, after *v1.AgreeRequest) bool {
+	return before.Publication == after.Publication && before.Audience == after.Audience &&
+		sameDraftContent(before, after)
+}
+
+func sameDraftContent(before, after *v1.AgreeRequest) bool {
 	references := func(b *v1.Blueprint) []string {
 		return slices.DeleteFunc(slices.Clone(b.References), func(ref string) bool {
 			return strings.HasPrefix(ref, reusePrefix)
 		})
 	}
 	return before.Intent == after.Intent && before.Constraints == after.Constraints &&
-		before.Publication == after.Publication && before.Audience == after.Audience &&
 		slices.EqualFunc(before.Blueprints, after.Blueprints, func(a, b *v1.Blueprint) bool {
 			return a.Id == b.Id && a.Expected == b.Expected && slices.Equal(references(a), references(b))
 		})
