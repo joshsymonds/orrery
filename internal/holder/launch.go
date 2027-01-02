@@ -39,6 +39,8 @@ type LaunchConfig struct {
 	StateDir string
 	// Session names the session.
 	Session string
+	// Step requests private temporary storage with the lifetime of this holder.
+	Step bool
 	// Child is the session's child as session.Command builds it.
 	Child proc.Config
 	// Clock times the wait for the holder. Nil takes SystemClock{}.
@@ -107,6 +109,13 @@ func launchIn(ctx context.Context, cfg LaunchConfig, binary, stateDir string, pr
 		}
 		unit = scopeUnit(cfg.Session, nonce)
 		scope = newScopeStopper(cfg.Scope, unit)
+	}
+	if cfg.Step {
+		env, envErr := stepEnv(dir, cfg.Child.Env)
+		if envErr != nil {
+			return nil, envErr
+		}
+		cfg.Child.Env = env
 	}
 	path, args := holderCommand(cfg, binary, stateDir, unit)
 	held, err := proc.Start(proc.Config{
@@ -432,4 +441,23 @@ func StopScope(ctx context.Context, dir, scope string) error {
 		return err
 	}
 	return stopAfterExit(ctx, dir, stopper)
+}
+
+// A reattach keeps the original scratch directory. A new launch after Clear
+// gets a fresh directory, which normal holder cleanup removes with the spool.
+func stepEnv(dir string, env []string) ([]string, error) {
+	if err := PrepareDir(dir); err != nil {
+		return nil, err
+	}
+	tmp, err := os.MkdirTemp(dir, "tmp-")
+	if err != nil {
+		return nil, fmt.Errorf("holder: create step scratch: %w", err)
+	}
+	if env == nil {
+		env = os.Environ()
+	}
+	clean := slices.DeleteFunc(slices.Clone(env), func(v string) bool {
+		return strings.HasPrefix(v, "TMPDIR=") || strings.HasPrefix(v, "TMP=") || strings.HasPrefix(v, "TEMP=")
+	})
+	return append(clean, "TMPDIR="+tmp, "TEMP="+tmp, "TMP="+tmp), nil
 }

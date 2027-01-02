@@ -49,6 +49,7 @@ type Config struct {
 	Schema             string
 	Settings           string
 	MCPConfig          string
+	Step               bool
 	Name               string
 	HolderScope        string
 	StateDir           string
@@ -170,6 +171,7 @@ func Start(ctx context.Context, cfg Config) (*Session, error) {
 		Scope:    cfg.HolderScope,
 		StateDir: cfg.StateDir,
 		Session:  cfg.Name,
+		Step:     cfg.Step,
 		Child:    command,
 	})
 	if err != nil {

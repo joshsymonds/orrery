@@ -29,7 +29,6 @@ const (
 	metaProvider     = "meta"
 	sessionRequest   = 2
 	promptRequest    = 4
-	landlockRule     = "--landlock-rule"
 	nameKey          = "name"
 	valueKey         = "value"
 	sessionKey       = "sessionId"
@@ -123,7 +122,7 @@ func (c Config) checkHome() error {
 	return nil
 }
 
-func (c Config) command(ctx context.Context, tmp string) *exec.Cmd {
+func (c Config) command(ctx context.Context, tmp string) (*exec.Cmd, error) {
 	args := []string{
 		"acp",
 		"--disable-telemetry",
@@ -151,32 +150,22 @@ func (c Config) command(ctx context.Context, tmp string) *exec.Cmd {
 	}
 	exe := c.Binary
 	if c.ReadOnly {
-		// A plan prompt or approval mode doesn't prevent shell writes. Restrict the
-		// entire process tree, including workspace tools, before the CLI starts.
-		const rights = "write-file,remove-dir,remove-file,make-char,make-dir,make-reg,make-sock,make-fifo,make-block,make-sym,refer,truncate"
-		args = append(
-			[]string{
-				"--no-new-privs",
-				"--landlock-access",
-				"fs:" + rights,
-				landlockRule,
-				"path-beneath:" + rights + ":" + c.Home,
-				landlockRule,
-				"path-beneath:" + rights + ":" + tmp,
-				landlockRule,
-				"path-beneath:write-file:/dev/null",
-				"--",
-				exe,
-			},
-			args...)
-		exe = "setpriv"
+		var err error
+		args, err = c.readerArgs(ctx, tmp, args)
+		if err != nil {
+			return nil, err
+		}
+		exe = bubblewrap()
 	}
-	// #nosec G204 -- node-resolved CLI or setpriv, with separate arguments and no shell.
+	// #nosec G204 -- node-resolved CLI or bubblewrap with separate arguments and no shell.
 	cmd := exec.CommandContext(ctx, exe, args...)
 	cmd.Env = append(c.Env(), "TMPDIR="+tmp, "VADA_SESSION="+c.Session)
 	cmd.Dir = c.Dir
 	cmd.WaitDelay = time.Second
-	return cmd
+	if c.ReadOnly {
+		cmd.Env = append(cmd.Env, "XDG_RUNTIME_DIR="+tmp, "XDG_CACHE_HOME="+tmp, "GIT_OPTIONAL_LOCKS=0")
+	}
+	return cmd, nil
 }
 
 type obj = map[string]any
@@ -260,7 +249,10 @@ func Serve(ctx context.Context, raw string, stdin io.Reader, stdout io.Writer) e
 	defer cleanTemp(tmp)
 	ctx, stop := context.WithCancel(ctx)
 	defer stop()
-	cmd := c.command(ctx, tmp)
+	cmd, err := c.command(ctx, tmp)
+	if err != nil {
+		return err
+	}
 	w, err := cmd.StdinPipe()
 	if err != nil {
 		return fmt.Errorf("open provider input: %w", err)

@@ -128,6 +128,7 @@ func (l *Local) Launch(ctx context.Context, spec Spec) (*session.Attached, error
 		PermissionMode:     PermissionMode,
 		Settings:           settings,
 		MCPConfig:          mcp,
+		Step:               spec.Step,
 		Resume:             spec.Resume,
 		Model:              spec.Model,
 		Agent:              spec.Agent,

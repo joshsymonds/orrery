@@ -84,6 +84,7 @@
               in
               ''
                 mkdir -p "$out/share/vada" "$out/libexec/vada"
+                ${pkgs.lib.optionalString pkgs.stdenv.isLinux "ln -s ${pkgs.bubblewrap}/bin/bwrap $out/libexec/vada/bwrap"}
                 ln -s ${pkgs.nodejs}/bin/node "$out/libexec/vada/node"
                 ln -s ${pkgs.typescript_5}/lib/node_modules/typescript/lib/typescript.js "$out/libexec/vada/typescript.js"
                 printf '%s' ${pkgs.lib.escapeShellArg commit} > "$out/share/vada/commit"

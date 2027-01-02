@@ -76,7 +76,7 @@ func (l *Local) LaunchCodex(ctx context.Context, spec Spec) (*holder.Process, er
 		env = append(env, "VADA_LANGUAGE_TOOL="+tool, "VADA_LANGUAGE_ROOT="+spec.Dir)
 	}
 	process, err := holder.Launch(ctx, holder.LaunchConfig{
-		Scope: l.cfg.Scope, StateDir: l.cfg.StateDir, Session: spec.Session,
+		Scope: l.cfg.Scope, StateDir: l.cfg.StateDir, Session: spec.Session, Step: spec.Step,
 		Child: proc.Config{Path: binary, Dir: spec.Dir, Args: args, Env: env},
 	})
 	if err != nil {

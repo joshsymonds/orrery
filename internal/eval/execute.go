@@ -2,12 +2,13 @@ package eval
 
 import (
 	"context"
-	"crypto/sha256"
 	"errors"
 	"fmt"
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/google/uuid"
 
 	"github.com/joshsymonds/vada/internal/eval/campaign"
 	"github.com/joshsymonds/vada/internal/eval/native"
@@ -66,8 +67,9 @@ func (s study) worker(ctx context.Context, r campaign.Request, start launch) cam
 	in := s.data.Cases[p.Index].Input
 	trial := p.Trial
 	cfg := s.controller()
-	key := sha256.Sum256([]byte(s.run.Dir))
-	name := fmt.Sprintf("%x-%06d-%d", key, r.TrialIndex+1, r.WorkerIndex+1)
+	// A replay may reuse a result path after the previous run was archived.
+	// Bind the retained snapshot to this launch, not the path of the campaign.
+	name := fmt.Sprintf("%s-%06d-%d", uuid.NewString(), r.TrialIndex+1, r.WorkerIndex+1)
 	tree, err := snapshot.Prepare(ctx, s.cfg.Repos[in.Repo], in.Revision, filepath.Join(s.cfg.Trees, name))
 	if err != nil {
 		return campaign.Worker{Status: infrastructure, Error: err.Error()}

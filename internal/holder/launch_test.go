@@ -462,3 +462,30 @@ func TestLaunchRemovesItsSessionDirectoryOnceWaitReturns(t *testing.T) {
 		t.Fatalf("session directory after Wait: stat = %v, want it removed", statErr)
 	}
 }
+
+func TestStepScratch(t *testing.T) {
+	root := launchRoot(t)
+	for _, id := range []string{"one", "two"} {
+		child := launchChild(
+			t,
+			`set -eu; test ! -e "$TMPDIR/marker"; echo "$TMPDIR" > scratch; touch "$TMPDIR/marker"; echo OK; exec cat`,
+		)
+		child.Env = append(os.Environ(), "TMPDIR="+t.TempDir())
+		p := mustLaunch(t, LaunchConfig{StateDir: root, Session: id, Child: child, Step: true})
+		if got := readStdoutBytes(t, p, 3); got != "OK\n" {
+			t.Fatal(got)
+		}
+		raw, err := os.ReadFile(filepath.Join(child.Dir, "scratch"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		dir := strings.TrimSpace(string(raw))
+		if filepath.Dir(dir) != filepath.Join(root, "holders", id) {
+			t.Fatal(dir)
+		}
+		info, err := os.Stat(dir)
+		if err != nil || info.Mode().Perm() != 0700 {
+			t.Fatal("missing private scratch directory")
+		}
+	}
+}

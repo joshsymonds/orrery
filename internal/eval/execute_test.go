@@ -66,3 +66,37 @@ func TestRealLinkedAssignment(t *testing.T) {
 		t.Fatal("lost commit")
 	}
 }
+
+func TestConcurrentReplay(t *testing.T) {
+	repo := t.TempDir()
+	for _, args := range [][]string{{"init", "-q"}, {"-c", "user.name=Test", "-c", "user.email=test@example.test", "commit", "--allow-empty", "-qm", "base"}} {
+		cmd := exec.CommandContext(t.Context(), "git", args...)
+		cmd.Dir = repo
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("%s %s", err, out)
+		}
+	}
+	rev, err := exec.CommandContext(t.Context(), "git", "-C", repo, "rev-parse", "HEAD").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var s study
+	s.cfg.Trees = t.TempDir()
+	s.cfg.Repos = map[string]string{"demo": repo}
+	s.data.Cases = []bench.Case{
+		{Input: bench.Input{Repo: "demo", Revision: strings.TrimSpace(string(rev)), Kind: "discovery"}},
+	}
+	s.run.Plans = []campaign.TrialPlan{{Agent: "eval-test", Trial: bench.Trial{Model: "test"}}}
+	workers := make(chan campaign.Worker, 2)
+	for range 2 {
+		go func() {
+			workers <- s.worker(t.Context(), campaign.Request{}, func(context.Context, native.Config, native.Job) (native.Result, error) {
+				return native.Result{Status: complete}, nil
+			})
+		}()
+	}
+	first, second := <-workers, <-workers
+	if first.Status != complete || second.Status != complete || first.Workspace == second.Workspace {
+		t.Fatalf("replayed same cell: %+v %+v", first, second)
+	}
+}

@@ -43,6 +43,7 @@ in
     pkgs.tmux
     pkgs.typescript
     pkgs.util-linux
+    pkgs.bubblewrap
     protoc-gen-connect-kotlin
   ];
 

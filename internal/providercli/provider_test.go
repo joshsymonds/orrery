@@ -97,8 +97,8 @@ func TestMCPBinaryWireName(t *testing.T) {
 }
 
 func TestReadOnlyWorkspace(t *testing.T) {
-	if _, err := exec.LookPath("setpriv"); err != nil {
-		t.Skip("requires Linux setpriv with Landlock")
+	if _, err := exec.LookPath(bubblewrap()); err != nil {
+		t.Skip("requires Linux bubblewrap")
 	}
 	home, dir, tmp := t.TempDir(), t.TempDir(), t.TempDir()
 	script := filepath.Join(home, "agy")
@@ -119,7 +119,11 @@ func TestReadOnlyWorkspace(t *testing.T) {
 	if err := c.Check(); err != nil {
 		t.Fatal(err)
 	}
-	if out, err := c.command(t.Context(), tmp).CombinedOutput(); err != nil {
+	cmd, err := c.command(t.Context(), tmp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("command: %s: %v", out, err)
 	}
 	if _, err := os.Stat(filepath.Join(dir, "forbidden")); !os.IsNotExist(err) {
