@@ -17,6 +17,7 @@ import (
 type runner struct {
 	gates
 	root, modules string
+	profile       runtimeProfile
 }
 
 func sandbox(ctx context.Context, tmp string, g gates) (runner, error) {
@@ -31,7 +32,11 @@ func sandbox(ctx context.Context, tmp string, g gates) (runner, error) {
 	if err != nil || !ok || !filepath.IsAbs(root) || !filepath.IsAbs(modules) {
 		return runner{}, errors.New("cannot locate offline Go toolchain and module cache")
 	}
-	return runner{gates: g, root: root, modules: modules}, nil
+	profile, err := runtimeFor(ctx, tmp)
+	if err != nil {
+		return runner{}, err
+	}
+	return runner{gates: g, root: root, modules: modules, profile: profile}, nil
 }
 
 func (r runner) run(ctx context.Context, tree, failure string) (Result, error) {
@@ -55,7 +60,8 @@ func (r runner) test(ctx context.Context, tree, name, failure string) (bool, err
 		bind, r.root, "/go", bind, r.modules, "/modules",
 		bind, tree, "/src", "--tmpfs", "/tmp", "--proc", "/proc", "--dev", "/dev", "--chdir", "/src",
 	}
-	for _, pair := range []string{"HOME=/tmp", "GOROOT=/go", "PATH=/go/bin", "GOMODCACHE=/modules",
+	args = append(args, r.profile.args...)
+	for _, pair := range []string{"HOME=/tmp", "GOROOT=/go", "PATH=" + r.profile.path, "GOMODCACHE=/modules",
 		"GOCACHE=/tmp/build", "GOPROXY=off", "GOSUMDB=off", "GOENV=off", "GOWORK=off",
 		"GOTOOLCHAIN=local", "GOTELEMETRY=off", "CGO_ENABLED=0", "GOMAXPROCS=4"} {
 		key, value, _ := strings.Cut(pair, "=")

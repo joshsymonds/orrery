@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -76,6 +77,11 @@ func example(rev string) bench.Case {
 
 func repository(t *testing.T) (string, bench.Case) {
 	t.Helper()
+	return repositoryWith(t, nil)
+}
+
+func repositoryWith(t *testing.T, extra map[string]string) (string, bench.Case) {
+	t.Helper()
 	dir := t.TempDir()
 	git := func(args ...string) string {
 		cmd := exec.CommandContext(t.Context(), "git", args...)
@@ -88,12 +94,14 @@ func repository(t *testing.T) (string, bench.Case) {
 		return strings.TrimSpace(string(out))
 	}
 	git("init", "--quiet", "--template=")
-	for name, body := range map[string]string{
+	files := map[string]string{
 		"go.mod":               "module example.test/demo\n\ngo 1.24\n",
 		"fruit/value.go":       "package fruit\nconst Name = \"apple\"\nconst Count = 1\n",
 		"fruit/helper_test.go": "package fruit\n",
 		"fruit/testdata/input": "apple\n",
-	} {
+	}
+	maps.Copy(files, extra)
+	for name, body := range files {
 		path := filepath.Join(dir, name)
 		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 			t.Fatal(err)
