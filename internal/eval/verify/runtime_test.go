@@ -3,6 +3,7 @@ package verify
 import (
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -18,7 +19,8 @@ func TestUnknownRuntime(t *testing.T) {
 }
 
 func TestPostgresSandbox(t *testing.T) {
-	if os.Getenv("VADA_TEST_BWRAP") != "1" || os.Getenv("VADA_EVAL_RUNTIME") != "postgres" {
+	profile := os.Getenv("VADA_EVAL_RUNTIME")
+	if os.Getenv("VADA_TEST_BWRAP") != "1" || (profile != "postgres" && profile != "postgres-git") {
 		t.Skip("requires real Bubblewrap and the postgres runtime")
 	}
 	files := map[string]string{}
@@ -41,7 +43,9 @@ func TestPostgresSandbox(t *testing.T) {
 	t.Setenv("PRIVATE", "example")
 	t.Setenv("PGPASSWORD", "example")
 	spec := c.Gold.Oracle
-	spec.Patch = addFile("fruit/hidden_test.go", strings.Replace(postgresOracle, "host-network", ns, 1))
+	oracle := strings.Replace(postgresOracle, "host-network", ns, 1)
+	oracle = strings.Replace(oracle, "wantGit = false", "wantGit = "+strconv.FormatBool(profile == "postgres-git"), 1)
+	spec.Patch = addFile("fruit/hidden_test.go", oracle)
 	spec.Check = append([]string{"env", "GOEXPERIMENT=jsonv2"}, spec.Check...)
 	spec.Preserve = append([]string{"env", "GOEXPERIMENT=jsonv2"}, spec.Preserve...)
 	got, err := Check(t.Context(), c, repo, change("pear", 1))
@@ -53,6 +57,7 @@ func TestPostgresSandbox(t *testing.T) {
 const postgresOracle = `package fruit
 
 import (
+ "os/exec"
 	"os"
 	"strings"
 	"testing"
@@ -71,7 +76,13 @@ func cluster(t *testing.T) {
 	}
 	if os.WriteFile("probe", nil, 0600) == nil { t.Fatal("writable sources") }
 	if _, err := os.Stat("/src/.git"); !os.IsNotExist(err) { t.Fatal("exposed repository") }
-	path := t.TempDir() + "/db"
+	const wantGit = false
+ if _, err := exec.LookPath("git"); (err==nil)!=wantGit { t.Fatal("unexpected git availability") }
+ if wantGit {
+  cmd:=exec.Command("git","init","-q","-b","main",t.TempDir())
+  if out,err:=cmd.CombinedOutput();err!=nil { t.Fatalf("git init: %v: %s",err,out) }
+ }
+ path := t.TempDir() + "/db"
 	pgtest.Seed(t, path)
 	db := pgtest.Admin(t, path)
 	defer db.Close()

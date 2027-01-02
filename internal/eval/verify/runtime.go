@@ -22,11 +22,11 @@ type runtimeProfile struct {
 // Only the verifier operator can select a runtime. Neither patch nor oracle
 // supplies commands, paths or environment variables.
 func runtimeFor(ctx context.Context, tmp string) (runtimeProfile, error) {
-	switch os.Getenv("VADA_EVAL_RUNTIME") {
+	switch profile := os.Getenv("VADA_EVAL_RUNTIME"); profile {
 	case "":
 		return runtimeProfile{path: "/go/bin"}, nil
-	case "postgres":
-		return postgresRuntime(ctx, tmp)
+	case "postgres", "postgres-git":
+		return postgresRuntime(ctx, tmp, profile == "postgres-git")
 	default:
 		return runtimeProfile{}, errors.New("unknown verifier runtime")
 	}
@@ -45,14 +45,19 @@ func validTool(path, name, pkg string) bool {
 		(bin == name || pkg == coreutils && bin == coreutils)
 }
 
-func postgresRuntime(ctx context.Context, tmp string) (runtimeProfile, error) {
+func postgresRuntime(ctx context.Context, tmp string, withGit bool) (runtimeProfile, error) {
 	unavailable := errors.New("postgres verifier runtime unavailable")
 	var profile runtimeProfile
 	var roots []string
-	for _, tool := range []struct{ name, pkg string }{
+	type executable struct{ name, pkg string }
+	tools := []executable{
 		{"bash", "bash"}, {"cmp", "diffutils"}, {"flock", "util-linux"}, {"initdb", "postgresql"},
 		{"mktemp", coreutils}, {"cat", coreutils}, {"stat", coreutils}, {"rm", coreutils},
-	} {
+	}
+	if withGit {
+		tools = append(tools, executable{"git", "git"})
+	}
+	for _, tool := range tools {
 		bin, err := exec.LookPath(tool.name)
 		if err != nil {
 			return runtimeProfile{}, unavailable

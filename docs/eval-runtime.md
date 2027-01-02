@@ -5,6 +5,12 @@ Set `VADA_EVAL_RUNTIME=postgres` on the verifier process for a comparison whose 
 start a private PostgreSQL cluster. This applies to every verified case in that invocation.
 Use the same runtime and tool versions for all sides of a comparison.
 
+For fixtures that initialize disposable Git repositories as well as a database,
+select `VADA_EVAL_RUNTIME=postgres-git`. This adds the installed Nix Git package
+and its runtime dependencies. Only the Git executable is added to the search path.
+The source stays read-only and the host checkout metadata remains outside the sandbox.
+Use this setting in the synthetic check below to exercise `git init` in a scratch directory.
+
 ## Run locally
 
 Use an unprivileged Linux account with Bubblewrap user namespaces, a trusted Git checkout,
