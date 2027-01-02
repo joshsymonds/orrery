@@ -209,12 +209,20 @@ def collect(args, seed):
 
 
 def template(blind):
-    report = dict(Issue="", Supported=None, Material=None, Actionable=None, Demand=None, Evidence="")
+    report = {
+        "Issue": "",
+        "DuplicateOf": "",
+        "Supported": None,
+        "Material": None,
+        "Actionable": None,
+        "Demand": None,
+        "Evidence": "",
+    }
     return dict(
         Clean=None,
         Issues=[],
-        Reports={r["ID"]: report for r in blind["Reports"]},
-        Summaries={r["ID"]: None for r in blind["Summaries"]},
+        Reports={r["ID"]: report.copy() for r in blind["Reports"]},
+        Summaries={r["ID"]: {"Demand": None, "Evidence": ""} for r in blind["Summaries"]},
     )
 
 
@@ -222,6 +230,28 @@ def flag(value):
     if value not in ("yes", "no", "unknown"):
         raise ValueError("every decision requires yes, no or unknown")
     return value
+
+
+def review_findings(ids, reports, triples):
+    canonical = {}
+    findings = []
+    for token in ids:
+        row = reports[token]
+        target = row["DuplicateOf"]
+        if target != "" and (
+            not isinstance(target, str)
+            or row["Supported"] != "no"
+            or target not in ids
+            or reports[target]["Supported"] != "no"
+            or reports[target]["DuplicateOf"] != ""
+        ):
+            raise ValueError("duplicate must link directly to another unsupported report in this review")
+        if row["Supported"] == "no":
+            root = target or token
+            if canonical.setdefault(triples[token], root) != root:
+                raise ValueError("identical unsupported reports need one canonical report per review")
+        findings.append(dict(ID=token, **row))
+    return findings
 
 
 def merge(mapping, blind, decisions):
@@ -247,12 +277,19 @@ def merge(mapping, blind, decisions):
         issue["Historical"] = False
     backed = set()
     reports = decisions["Reports"]
+    triples = {r["ID"]: tuple(questions.excerpt(r)) for r in blind["Reports"]}
+    judgments = {}
     for token, row in reports.items():
         if row.keys() != expected["Reports"][token].keys() or not row["Evidence"].strip():
             raise ValueError("invalid decision or missing provenance")
         for k in ("Supported", "Material", "Actionable", "Demand"):
             flag(row[k])
         key = row["Issue"]
+        judgment = row["Supported"], key
+        if judgments.setdefault(triples[token], judgment) != judgment:
+            raise ValueError("identical reports must agree on support and issue")
+        if token in mapping["Historical"] and row["DuplicateOf"] != "":
+            raise ValueError("historical evidence cannot be a duplicate finding")
         if row["Supported"] == "yes":
             if key not in issues or issues[key]["Material"] != row["Material"]:
                 raise ValueError("supported report needs a matching validated issue")
@@ -263,19 +300,29 @@ def merge(mapping, blind, decisions):
             raise ValueError("only supported reports can name an issue")
     if backed != issues.keys():
         raise ValueError("issue without supported evidence")
+    summaries = questions.index(blind["Summaries"])
     reviews = []
     for review in mapping["Reviews"]:
-        summary = flag(decisions["Summaries"][review["ID"]])
-        findings = [dict(ID=k, **reports[k]) for k in review["Findings"]]
+        rid = review["ID"]
+        summary = decisions["Summaries"][rid]
+        if not isinstance(summary, dict) or summary.keys() != expected["Summaries"][rid].keys():
+            raise ValueError("expected summary demand and evidence")
+        demand = flag(summary["Demand"])
+        evidence = summary["Evidence"]
+        if not isinstance(evidence, str) or (demand != "unknown" and not evidence.strip()):
+            raise ValueError("invalid or missing summary evidence")
+        if demand == "yes" and not summaries[rid]["Summary"].strip():
+            raise ValueError("empty summary cannot impose a demand")
         reviews.append(
             dict(
-                ID=review["ID"],
+                ID=rid,
                 Profile=review["Profile"],
                 Axis=review["Axis"],
                 WallMS=review["WallMS"],
                 RoutedUSD=review["RoutedUSD"],
-                SummaryDemand=summary,
-                Findings=findings,
+                SummaryDemand=demand,
+                SummaryEvidence=evidence,
+                Findings=review_findings(review["Findings"], reports, triples),
             )
         )
     return dict(Clean=clean, Issues=list(issues.values()), Reviews=reviews)

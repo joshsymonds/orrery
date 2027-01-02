@@ -135,6 +135,8 @@ Use [collect.py](../scripts/eval/collect.py) with Python 3.9+ and a trusted loca
 `eval plan`, `blind --summaries` and `compare --jsonl`. They take a shared queue lock,
 check the plan, manifest, seal and sole worker and reproduce both exports byte for
 byte. Missing records or exports stop collection. Neither mode repairs the queue.
+The manifest check matches the plan fingerprint and checks the format of the
+policy digest. It does not independently verify the underlying policy.
 
 Use the entire queue for **one case and repeat 1**. Each config must select just
 that original `CaseIDs` entry, the requested split and the pack's absolute
@@ -169,18 +171,34 @@ Stop if safe review loses essential context. Give the human adjudicator that cop
 the blank `decisions.json` and access to the frozen agreement and snapshot.
 
 - Decide `Clean` independently for the whole case. Use `yes`, `no` or `unknown`
-  for every flag. Assess invented demand for each summary ID in `Summaries`.
+  for every flag.
+- For each opaque ID in `Summaries`, assess invented demand with an object such as
+  `{"Demand":"no","Evidence":"The summary offers the ceiling as an option."}`.
+  Both `yes` and `no` need nonblank evidence. For `unknown`, evidence may be
+  `""`. An empty or whitespace-only summary cannot impose a demand.
 - In `Issues`, enter each validated root once with unique `ID`, actual `Axis`,
   `Material` and nonblank `Evidence` citing verification. A clean case has none.
 - For every ID in `Reports`, supply `Supported`, `Material`, `Actionable`, `Demand`
   and nonblank `Evidence`. Link supported reports to an `Issue` with matching
   materiality. Leave `Issue` as `""` otherwise. Every issue needs a supported link.
-  A supported historical link establishes `Historical`. Only submitted reports
-  become review Findings. No text matching or automatic grades apply.
+  A supported historical link establishes `Historical`. Identical `Claim`, `Anchor`
+  and `Reproduce` triples must agree on support and issue across the pool, including
+  historical evidence. Use the same issue for supported duplicates.
+- Keep `DuplicateOf` on every report. Leave it at `""` during blind review and
+  record which unsupported claims repeat, including paraphrases. After judgments
+  are frozen, use the private mapping to group those copies within each review.
+  Choose one canonical report per group and set each copy's `DuplicateOf` to
+  its canonical report's opaque key in `Reports`. Both must have `Supported` set
+  to `no`. Identical rejected copies in a review must share one canonical report.
+  Leave the field empty on canonical reports and all other entries. Links across
+  reviews, links to history, chains and cycles are invalid.
 
 Save the complete decisions separately. Merge reconstructs the mapping and blind
 packet from the frozen sources and checks both originals before writing a new file.
 These checks detect edits and mismatches. They rely on trusted private storage.
+Each review carries `SummaryDemand`, `SummaryEvidence`, measured integer `WallMS`
+and an explicit `Findings` array (`[]` for silence). Only submitted reports become
+findings, with their opaque report keys as IDs. Unsupported findings earn no issue credit.
 
 ```sh
 python3 scripts/eval/collect.py merge "$@" --decisions "$private/answered.json" --out "$private/study.json"

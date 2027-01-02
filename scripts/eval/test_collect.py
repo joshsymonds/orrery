@@ -175,7 +175,7 @@ class CollectTest(unittest.TestCase):
         ]
         for row in read(self.blind)["Reports"]:
             issue = {"first": "old", "third": "old", "fourth": "new"}.get(row["Claim"], "")
-            data["Reports"][row["ID"]] = dict(
+            data["Reports"][row["ID"]].update(
                 Supported="yes" if issue else "unknown",
                 Issue=issue,
                 Material="yes",
@@ -183,8 +183,8 @@ class CollectTest(unittest.TestCase):
                 Demand="unknown",
                 Evidence="check " + row["Claim"],
             )
-        for key in data["Summaries"]:
-            data["Summaries"][key] = "no"
+        for summary in data["Summaries"].values():
+            summary.update(Demand="no", Evidence="no obligation")
         write(self.decisions, data)
         return data
 
@@ -195,6 +195,7 @@ class CollectTest(unittest.TestCase):
         self.assertEqual(blind["Prompt"], "Honor requests.")
         for row in blind["Reports"]:
             self.assertEqual(set(row), {"ID", "Claim", "Anchor", "Reproduce"})
+            self.assertEqual(data["Reports"][row["ID"]]["DuplicateOf"], "")
         self.assertCountEqual(
             [r["Claim"] for r in blind["Reports"]], ["first", "second", "third", "fourth", "fifth"]
         )
@@ -219,7 +220,10 @@ class CollectTest(unittest.TestCase):
         self.assertEqual([r["Axis"] for r in study["Reviews"]], ["controls", "performance", "controls"])
         self.assertEqual(two["Findings"], [])
         self.assertEqual(two["SummaryDemand"], "no")
-        self.assertEqual(one["WallMS"], 12)
+        self.assertEqual(two["SummaryEvidence"], "no obligation")
+        for review in study["Reviews"]:
+            self.assertIs(type(review["WallMS"]), int)
+            self.assertEqual(review["WallMS"], 12)
         self.assertEqual([r["Issue"] for r in one["Findings"]], ["old", "new"])
         self.assertEqual(three["Findings"][0]["Supported"], "unknown")
         self.assertEqual(len(read(self.mapping)["Reviews"]), 3)
@@ -361,19 +365,115 @@ class CollectTest(unittest.TestCase):
         self.fresh_queue()
         self.case["Gold"]["Evidence"] = []
         write(self.cases, self.case)
-        self.cell("one", "controls", [], "", None)
+        self.cell("one", "controls", [], "  ", None)
         self.cell("two", "performance", [], "", None)
         self.invoke()
         data = read(self.decisions)
         self.assertEqual(data["Reports"], {})
-        self.assertEqual(len(data["Summaries"]), 2)
+        self.assertEqual(list(data["Summaries"].values()), [{"Demand": None, "Evidence": ""}] * 2)
         data["Clean"] = "unknown"
         write(self.decisions, data)
         self.invoke("merge", fail=True)
-        data["Summaries"] = dict.fromkeys(data["Summaries"], "unknown")
+        for summary in data["Summaries"].values():
+            summary["Demand"] = "unknown"
+        first = read(self.mapping)["Reviews"][0]["ID"]
+        data["Summaries"][first].update(Demand="yes", Evidence="claimed rule")
+        write(self.decisions, data)
+        self.invoke("merge", fail=True)
+        data["Summaries"][first].update(Demand="unknown", Evidence="")
         write(self.decisions, data)
         self.invoke("merge")
-        self.assertEqual(read(self.study)["Clean"], "unknown")
+        study = read(self.study)
+        self.assertEqual(study["Clean"], "unknown")
+        for review in study["Reviews"]:
+            self.assertEqual(review["SummaryDemand"], "unknown")
+            self.assertEqual(review["SummaryEvidence"], "")
+            self.assertEqual(review["Findings"], [])
+
+    def test_summary_decisions(self):
+        data = self.adjudicate()
+        one, two, three = [r["ID"] for r in read(self.mapping)["Reviews"]]
+        demand = {"Demand": "yes", "Evidence": "requires a ceiling"}
+        for key, value in [
+            (one, "no"),
+            (one, {"Demand": "yes", "Evidence": " "}),
+            (one, {"Demand": "no", "Evidence": ""}),
+            (one, {"Demand": "no"}),
+            (one, {"Demand": "unknown", "Evidence": None}),
+            (one, dict(demand, Other=True)),
+            (two, demand),
+        ]:
+            with self.subTest(key=key, value=value):
+                write(self.decisions, dict(data, Summaries={**data["Summaries"], key: value}))
+                self.invoke("merge", fail=True)
+        data["Summaries"][one] = demand
+        data["Summaries"][three] = {"Demand": "unknown", "Evidence": "unclear"}
+        write(self.decisions, data)
+        self.invoke("merge")
+        first, _, last = read(self.study)["Reviews"]
+        self.assertEqual(first["SummaryDemand"], "yes")
+        self.assertEqual(first["SummaryEvidence"], demand["Evidence"])
+        self.assertEqual(last["SummaryEvidence"], "unclear")
+
+    def reject_report_change(self, data, key, **change):
+        with self.subTest(key=key, change=change):
+            changed = copy.deepcopy(data)
+            changed["Reports"][key].update(change)
+            write(self.decisions, changed)
+            self.invoke("merge", fail=True)
+
+    def test_identical_reports_agree_across_reviews_and_history(self):
+        self.fresh_queue()
+        self.cell("one", "controls", [finding("first"), finding("fourth")], "", None)
+        self.cell("two", "performance", [finding("first")], "", None)
+        data = self.adjudicate()
+        mapping = read(self.mapping)
+        historical = next(k for k, v in mapping["Historical"].items() if v == "source-first")
+        submitted = next(iter(mapping["Reviews"][1]["Findings"]))
+        for key in (historical, submitted):
+            self.reject_report_change(data, key, Issue="new")
+            self.reject_report_change(data, key, Supported="no", Issue="")
+            self.reject_report_change(data, key, Supported="unknown", Issue="")
+        write(self.decisions, data)
+        self.invoke("merge")
+
+    def test_unsupported_duplicates(self):
+        self.fresh_queue()
+        original = finding("fifth")
+        reports = [
+            dict(original, ID="copy"),
+            original,
+            finding("paraphrase"),
+            dict(original, ID="separate", Reproduce="try 46"),
+            finding("third"),
+            finding("unresolved"),
+        ]
+        self.cell("one", "controls", reports, "", None)
+        self.cell("two", "performance", [original, finding("fourth")], "", None)
+        data = self.adjudicate()
+        mapping = read(self.mapping)
+        first, second = mapping["Reviews"]
+        duplicate, canonical, paraphrase, separate, supported, unresolved = first["Findings"]
+        other = next(iter(second["Findings"]))
+        history = next(k for k, v in mapping["Historical"].items() if v == "source-second")
+        for key in (duplicate, canonical, paraphrase, separate, other, history):
+            data["Reports"][key]["Supported"] = "no"
+        data["Reports"][duplicate]["DuplicateOf"] = canonical
+        data["Reports"][paraphrase]["DuplicateOf"] = canonical
+        for target in ("", separate, paraphrase):
+            self.reject_report_change(data, duplicate, DuplicateOf=target)
+        for target in (other, history, paraphrase, "missing", supported, unresolved, None):
+            self.reject_report_change(data, paraphrase, DuplicateOf=target)
+        self.reject_report_change(data, canonical, DuplicateOf=duplicate)
+        self.reject_report_change(data, supported, DuplicateOf=canonical)
+        self.reject_report_change(data, history, DuplicateOf=canonical)
+        self.reject_report_change(data, paraphrase, Supported="unknown")
+        self.reject_report_change(data, paraphrase, Issue="old")
+        write(self.decisions, data)
+        self.invoke("merge")
+        rows = read(self.study)["Reviews"][0]["Findings"]
+        self.assertEqual([r["ID"] for r in rows], list(first["Findings"]))
+        self.assertEqual([r["DuplicateOf"] for r in rows], [canonical, "", canonical, "", "", ""])
 
     def test_duplicate_worker_finding_ids(self):
         record = read(self.record)
@@ -391,6 +491,10 @@ class CollectTest(unittest.TestCase):
         data = self.adjudicate()
         report = next(k for k, v in data["Reports"].items() if v["Issue"] == "new")
         unknown = next(k for k, v in data["Reports"].items() if not v["Issue"])
+        missing = copy.deepcopy(data)
+        del missing["Reports"][report]["DuplicateOf"]
+        write(self.decisions, missing)
+        self.invoke("merge", fail=True)
         for changes in [
             dict(Clean=None),
             dict(Clean="yes"),
