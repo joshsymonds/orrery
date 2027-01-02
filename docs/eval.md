@@ -4,6 +4,7 @@ Use `vada eval` to compare registered model and effort settings on frozen engine
 
 See the [rubric and calibration plan](eval-rubrics.md) for specialist comparisons, evidence requirements and controlled cases.
 Follow the [specialist judgment protocol](eval-calibration.md#specialist-judgment-protocol) for the pinned readers, blind audits and live Astra baseline.
+Use the [queue driver](eval-queue.md) to schedule individual assignments and [export judge inputs](eval-question-export.md) from native answers.
 
 ## Explore the rubric offline
 

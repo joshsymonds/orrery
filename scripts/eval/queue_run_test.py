@@ -92,6 +92,12 @@ class QueueTest(unittest.TestCase):
         self.assertIn("dispatch", (self.root / "logs/z-1/run.log").read_text())
         self.assertEqual(self.queue().count("run z-1"), 1)
 
+    def test_engineering_cell(self):
+        variant = dict(VARIANT, Pipeline="engineering")
+        (self.root / "configs/z-1.json").write_text(json.dumps(dict(Variants=[variant], Repeats=1)))
+        seal(self.run_dir, variant)
+        self.assertIn("blind z-1", self.queue())
+
     def test_bad_queue(self):
         for order in ["", "z-1\nz-1", "../z-1", ".", "/a", "z-1\nbad name"]:
             self.order.write_text(order)

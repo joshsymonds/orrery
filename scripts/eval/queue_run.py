@@ -82,8 +82,8 @@ def plan(root, vada):
         print(name, preview.strip(), flush=True)
         match = re.fullmatch(r"1 trials, 1 steps, \S+ per trial, fingerprint ([a-f0-9]{64})\n?", preview)
         variant, = json.loads(config.read_bytes())["Variants"]
-        if not match or not re.fullmatch("specialist-.+", variant["Pipeline"]):
-            raise ValueError(f"{name}: expected one specialist trial and one step")
+        if not match or not re.fullmatch("specialist-.+|engineering", variant["Pipeline"]):
+            raise ValueError(f"{name}: expected one engineering or specialist trial and one step")
         run = root / "runs" / name
         flags = ["--config", config, "--dir", run]
         if name in runs:

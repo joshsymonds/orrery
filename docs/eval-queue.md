@@ -1,6 +1,6 @@
 # Run a specialist queue
 
-[queue_run.py](../scripts/eval/queue_run.py) runs one [specialist](eval-specialists.md)
+[queue_run.py](../scripts/eval/queue_run.py) runs one engineering assignment or [specialist](eval-specialists.md)
 at a time using the native [campaign commands](eval.md). Use Python 3 on Unix, a
 private directory outside Git and a filesystem that supports directory locks.
 
@@ -28,7 +28,7 @@ python3 scripts/eval/queue_run.py "$root" --plan-only
 ```
 
 Each line of `ordered.list` is a unique name matching `[A-Za-z0-9][A-Za-z0-9._-]*`.
-Use one native `configs/NAME.json` per line with a single specialist variant and
+Use one native `configs/NAME.json` per line with a single specialist or engineering variant and
 one repeat. Keep the complete corpus. The driver runs `eval plan` for every name
 before dispatch, requiring one trial and one step. `--plan-only` checks plans and
 retained runs without invoking hooks, starting steps or writing exports.
@@ -79,3 +79,18 @@ or hook discovery occurs. Use a script for shell or quota checks.
 
 `ROOT` is absolute. Any hook failure stops the queue with an error. A failed
 post-hook leaves the dispatch pending for inspection. Retained runs skip hooks.
+
+## Per-agent directories
+
+Each new worker receives its own randomly named, private snapshot under `Trees`.
+This includes two simultaneous launches of the same case and a new run after
+archiving a previous result directory. Find its actual workspace in the sealed
+worker record. A resume keeps previously recorded attempts. Retain those
+workspaces for verification.
+
+Vada gives each step process private scratch space. Muse and Antigravity
+use a temporary session directory for runtime and cache files. Codex and
+Claude steps use a fresh directory inside the holder's private state. Reattaching
+preserves active scratch space. Normal shutdown cleans it up. These paths
+separate temporary files. Use the [isolated worker](eval.md#set-up-a-private-run)
+to keep other trials and the private key inaccessible to the agent.
