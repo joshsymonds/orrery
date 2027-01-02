@@ -94,7 +94,8 @@ global flags, before the subcommand:
 
 subcommands:
   eval plan|run|resume|blind|judge|compare --config FILE [--dir DIR]  native evaluation campaigns (docs/eval.md)
-  eval scenarios --dir DIR                     create synthetic evaluation cases
+  eval scenarios --dir DIR [--paired]          create synthetic evaluation cases
+  eval pooled --input FILE                     score one adjudicated specialist pool offline
   eval calibrate --input FILE                  fit and evaluate judge thresholds offline
   eval questions --input FILE --model ID [--live --max-questions N]  preview or grade evidence
   hook                                          no-op kept for one release; use hook cron

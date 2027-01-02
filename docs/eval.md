@@ -7,6 +7,11 @@ Follow the [specialist judgment protocol](eval-calibration.md#specialist-judgmen
 See [invalid comparisons](eval-queue.md#when-a-comparison-is-invalid) for agent-reported harness failures, private evidence concerns and audit exports.
 Use the [queue driver](eval-queue.md) to schedule individual assignments and [export judge inputs](eval-question-export.md) from native answers.
 
+For an open-ended specialist comparison, [pool discoveries](eval-yield.md) across
+all profiles. Run `vada eval pooled --input study.json` after independent adjudication.
+Use [matched controls](eval-scenarios.md#opt-in-paired-controls) to measure detection
+and restraint where the outcome is established separately.
+
 ## Explore the rubric offline
 
 Generate [controlled examples](eval-scenarios.md), preview [blind questions](eval-questions.md)
@@ -161,6 +166,9 @@ This returns proposed probabilities, measured judge cost and `QuestionVersion` (
 Save the returned assessment under its blind ID. Save the output even on a failed call for accounting. Repeating the command can incur another charge. Merge the objects by blind ID. Before grading probabilities, supply calibrated `Grades.Thresholds` with `Reject` and `Accept` and independent `Supported` evidence for each report. A single confident match needs confident rejection of all alternatives. A probability alone cannot establish a valid Finding.
 
 ### Engineering verification
+
+For offline database fixtures see the [optional PostgreSQL runtime](eval-runtime.md).
+Use the same runtime for both sides and record which tools were available.
 
 `compare --verify` runs eligible Go oracles under Linux Bubblewrap. Use the target project's Go toolchain on PATH with its dependencies cached locally. The original historical examples require Go 1.26. The verifier runs the hidden behavior and preservation tests on the frozen base and on the actual patch. The base must fail the intended behavior check and pass preservation. The verifier accepts only the known test command format and protects existing test fixtures and dependency choices. A missing prerequisite, changed fixture or broken baseline leaves those gates unknown and records zero for `verification_available`. Inspect these cases separately. Use `VADA_TEST_BWRAP=1 go test ./internal/eval/verify` to exercise the real sandbox.
 

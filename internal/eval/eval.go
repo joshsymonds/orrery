@@ -126,7 +126,7 @@ func Command(ctx context.Context, args []string, out io.Writer, getenv func(stri
 		return errors.New("expected an eval subcommand, see docs/eval.md")
 	}
 	switch args[0] {
-	case scenarioCommand, calibrationCommand, "questions":
+	case scenarioCommand, calibrationCommand, pooledCommand, "questions":
 		return rubricCommand(ctx, args, out, getenv)
 	}
 	o, err := parse(args[0], args[1:])

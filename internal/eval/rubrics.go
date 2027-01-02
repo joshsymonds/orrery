@@ -11,8 +11,10 @@ import (
 	"github.com/joshsymonds/vada/internal/eval/calibration"
 	"github.com/joshsymonds/vada/internal/eval/questions"
 	"github.com/joshsymonds/vada/internal/eval/scenarios"
+	"github.com/joshsymonds/vada/internal/eval/yield"
 )
 
+const pooledCommand = "pooled"
 const scenarioCommand = "scenarios"
 const calibrationCommand = "calibrate"
 
@@ -23,9 +25,10 @@ func rubricCommand(ctx context.Context, args []string, out io.Writer, getenv fun
 	f := flag.NewFlagSet(verb, flag.ContinueOnError)
 	f.SetOutput(io.Discard)
 	var input, model, dir string
-	var live bool
+	var live, paired bool
 	var limit int
 	if verb == scenarioCommand {
+		f.BoolVar(&paired, "paired", false, "generate paired specialist controls")
 		f.StringVar(&dir, "dir", "", "new absolute output directory")
 	} else {
 		f.StringVar(&input, "input", "", "private JSONL file")
@@ -60,13 +63,13 @@ func rubricCommand(ctx context.Context, args []string, out io.Writer, getenv fun
 		return errors.New("invalid rubric options, see docs/eval.md")
 	}
 	if verb == scenarioCommand {
-		if !filepath.IsAbs(dir) {
-			return errors.New("use an absolute --dir for scenarios")
-		}
-		return errors.Join(scenarios.Write(ctx, dir))
+		return writeScenarios(ctx, dir, paired)
 	}
 	if input == "" {
 		return errors.New("expected --input FILE")
+	}
+	if verb == pooledCommand {
+		return pooledReport(input, out)
 	}
 	file, err := os.Open(filepath.Clean(input))
 	if err != nil {
@@ -80,4 +83,28 @@ func rubricCommand(ctx context.Context, args []string, out io.Writer, getenv fun
 		return errors.New("questions requires --model and a positive --max-questions for --live")
 	}
 	return errors.Join(questions.Run(ctx, file, out, model, limit, live, getenv))
+}
+
+// A study is already adjudicated. Neither the model route nor a reference
+// answer determines validity here.
+func pooledReport(input string, out io.Writer) error {
+	var study yield.Study
+	if err := readJSON(input, &study); err != nil {
+		return err
+	}
+	rows, err := yield.Score(study)
+	if err != nil {
+		return errors.Join(err)
+	}
+	return writeLine(out, rows)
+}
+
+func writeScenarios(ctx context.Context, dir string, paired bool) error {
+	if !filepath.IsAbs(dir) {
+		return errors.New("use an absolute --dir for scenarios")
+	}
+	if paired {
+		return errors.Join(scenarios.WriteControls(ctx, dir))
+	}
+	return errors.Join(scenarios.Write(ctx, dir))
 }

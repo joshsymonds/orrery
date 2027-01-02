@@ -67,3 +67,30 @@ including the miss, so leave-one-out recall is 1/1. If another profile's rigidit
 also finds the third issue, leave-one-out recall becomes 1/2. Neither rigidity review
 earns a controls hit. This comparison measures sensitivity to pool membership. Issues
 that every profile missed and history omitted remain unobserved.
+
+## Run the comparison
+
+Keep scenarios and repeats separate. The [queue bridge](eval-queue.md#blind-and-adjudicate-one-completed-discovery-queue)
+checks native trial seals and reconstructs the blind packet before joining adjudications.
+Use `vada eval pooled --input study.json` on its private output. The CLI writes one JSON array,
+does no model work and accepts no live flag. Keep the input and the review-to-profile mapping
+private until the decisions are frozen.
+
+Collect every submitted finding and retain historical items as proposals. Have independent
+readers group claims by trigger and observable consequence. Review the underlying evidence
+without model names, prices or votes. Record the narrowest substantiated claim and resolve
+multiple descriptions of the same issue to one ID. A finding contributes at most one issue.
+Document compound claims and partial matches. Do not count mere similarity or agreement
+as validity. Hold disputed evidence apart from a negative decision. Check summaries for
+unnecessary mandatory rules even on reviews with no findings.
+
+The denominator covers known opportunities only. Compare the full and leave-one-out results
+to detect contributions that change the comparison. An unusually valuable unique discovery
+also changes that denominator. Show unique discoveries separately and use independent
+[defective and clean arms](eval-scenarios.md#opt-in-paired-controls) to measure sensitivity
+and restraint without relying on the pool. Keep raw counts and unknowns with every rate.
+Report separate rows for each specialty. Use multiple independent Designs before inferring
+a routing preference. Repeated runs on one source tree share blind spots.
+
+This approach adapts [TREC pooling](https://trec.nist.gov/about.html) and the
+[NIST group withdrawal analysis](https://trec.nist.gov/pubs/trec14/papers/TERABYTE.OVERVIEW.pdf).

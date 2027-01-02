@@ -65,7 +65,7 @@ plan before starting any steps. The generated configuration alone cannot launch 
 
 ## Opt-in paired controls
 
-Call [`scenarios.WriteControls(ctx context.Context, dir string) error`](../internal/eval/scenarios/controls.go)
+Run `vada eval scenarios --paired --dir "$private/pairs"` [offline](../internal/eval/scenarios/controls.go)
 with a fresh absolute directory. The original `scenarios.Write` pack stays separate. These eight
 development cases share the same file formats and privacy rules. Each `plan-<axis>.json` below
 selects both arms of one family, one repeat and one [specialist](eval-specialists.md) per arm.
