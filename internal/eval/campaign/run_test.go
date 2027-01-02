@@ -114,3 +114,27 @@ func TestAmbiguousStepHoldsCampaign(t *testing.T) {
 		}
 	}
 }
+
+func TestArchivedGeneralistCannotRun(t *testing.T) {
+	cfg, cases := fixture()
+	cfg.Variants[3].Pipeline = "one"
+	cases[0].Input.Specialists["controls"] = "only controls"
+	plans, err := Archive(cfg, cases)
+	if err != nil || len(plans) != 4 || len(plans[2].Jobs) != 0 || plans[2].Trial.Pipeline != "one" ||
+		plans[3].Index != 1 {
+		t.Fatalf("archived selection shifted: %v %v", plans, err)
+	}
+	r := Run{Dir: filepath.Join(t.TempDir(), "archived"), Config: cfg, Plans: plans, Fingerprint: "frozen"}
+	for _, resume := range []bool{false, true} {
+		if err = r.Execute(
+			t.Context(),
+			resume,
+			func(context.Context, Request) Worker { t.Fatal("dispatched retired campaign"); return Worker{} },
+		); err == nil {
+			t.Fatal("accepted archived plan")
+		}
+	}
+	if _, err = os.Stat(r.Dir); !os.IsNotExist(err) {
+		t.Fatal("reserved archived run")
+	}
+}

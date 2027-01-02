@@ -14,6 +14,7 @@ import (
 	"github.com/joshsymonds/vada/internal/eval/bench"
 	"github.com/joshsymonds/vada/internal/eval/campaign"
 	"github.com/joshsymonds/vada/internal/eval/decisions"
+	engineeringrubric "github.com/joshsymonds/vada/internal/eval/engineering"
 	"github.com/joshsymonds/vada/internal/eval/judge"
 	"github.com/joshsymonds/vada/internal/eval/pool"
 	"github.com/joshsymonds/vada/internal/eval/report"
@@ -23,13 +24,16 @@ import (
 const (
 	complete       = "complete"
 	engineering    = "engineering"
+	discovery      = "discovery"
 	infrastructure = "infrastructure"
 )
 
 type assessment struct {
-	Grades   score.Grades
-	JudgeUSD *float64
-	Model    string
+	Grades          score.Grades
+	Engineering     *engineeringrubric.Grades
+	JudgeUSD        *float64
+	Model           string
+	QuestionVersion string
 }
 
 type packet struct {
@@ -48,7 +52,7 @@ func (s study) id(row pool.Row) (string, error) {
 	return fmt.Sprintf("%x", sha256.Sum256(b)), nil
 }
 
-func (s study) blind(ctx context.Context, out io.Writer, includeHistory bool) error {
+func (s study) blind(ctx context.Context, out io.Writer, includeHistory, summaries bool) error {
 	rows, err := s.rows(ctx, includeHistory)
 	if err != nil {
 		return err
@@ -63,6 +67,9 @@ func (s study) blind(ctx context.Context, out io.Writer, includeHistory bool) er
 			return idErr
 		}
 		rec.Response.Summary = ""
+		if summaries {
+			rec.Response.Summary = strings.Join(rec.Summaries, "\n\n")
+		}
 		packets = append(packets, packet{id, rec.Trial.Kind, rec.Case.Input.Prompt, rec.Response})
 	}
 	slices.SortFunc(packets, func(a, b packet) int { return strings.Compare(a.ID, b.ID) })
@@ -84,6 +91,9 @@ func writeLine(out io.Writer, v any) error {
 }
 
 func (s study) compare(ctx context.Context, out io.Writer, o options) error {
+	if o.jsonl && o.baseline != "" {
+		return errors.New("--baseline requires a table, omit --jsonl")
+	}
 	baseline, baseErr := o.profile()
 	if baseErr != nil {
 		return baseErr
@@ -99,6 +109,8 @@ func (s study) compare(ctx context.Context, out io.Writer, o options) error {
 		return err
 	}
 	trials := make([]bench.Trial, 0, len(rows))
+	ids := make([]string, 0, len(rows))
+	arms := make([]*score.Counterfactual, 0, len(rows))
 	var f criteria
 	for _, r := range rows {
 		id, idErr := s.id(r)
@@ -111,10 +123,21 @@ func (s study) compare(ctx context.Context, out io.Writer, o options) error {
 		if scoreErr != nil {
 			return fmt.Errorf("grade %s: %w", id, scoreErr)
 		}
+		if t.Status != complete || r.MissingAnswer {
+			id = ""
+		}
+		ids = append(ids, id)
 		trials = append(trials, t)
+		arms = append(arms, a.Grades.Counterfactual)
 	}
 	if len(grades) != 0 {
 		return errors.New("grade IDs do not match this campaign")
+	}
+	if err = score.ScorePairs(trials, arms); err != nil {
+		return fmt.Errorf("pair grades: %w", err)
+	}
+	if o.jsonl {
+		return exportTrials(out, trials, ids)
 	}
 	return errors.Join(report.Write(out, trials, baseline))
 }
@@ -139,6 +162,9 @@ func (s study) assess(
 		}
 	}
 	if graded || check && r.Case.Gold.Oracle != nil {
+		if t.Kind == discovery {
+			r.Response.Summary = strings.Join(r.Summaries, "\n\n")
+		}
 		metrics, err := s.metrics(ctx, r.Case, r.Response, a, check)
 		if err != nil {
 			return t, err
@@ -182,7 +208,7 @@ func (s study) judge(ctx context.Context, o options, out io.Writer, getenv func(
 func (s study) match(ctx context.Context, o options, rec pool.Row, out io.Writer, getenv func(string) string) error {
 	id := o.id
 	item := rec.Case
-	if item.Input.Kind != "discovery" || rec.Trial.Status != complete || rec.MissingAnswer {
+	if item.Input.Kind != discovery || rec.Trial.Status != complete || rec.MissingAnswer {
 		return errors.New("judge requires completed Discovery")
 	}
 	var frozen map[string]assessment
@@ -195,8 +221,9 @@ func (s study) match(ctx context.Context, o options, rec pool.Row, out io.Writer
 		}
 	}
 	a := frozen[id]
-	if a.Model != "" && a.Model != o.model {
-		return errors.New("judge differs from grading key")
+	frozenJudge := criteria{model: o.model}
+	if err := frozenJudge.validateJudge(a); err != nil {
+		return err
 	}
 	item, err := canonical(item, a.Grades.Aliases)
 	if err != nil {
@@ -211,7 +238,7 @@ func (s study) match(ctx context.Context, o options, rec pool.Row, out io.Writer
 		return fmt.Errorf("judge: %w", clientErr)
 	}
 	result, matchErr := judge.Match(ctx, client, o.model, item, rec.Response)
-	a.Model, a.JudgeUSD = o.model, result.JudgeUSD
+	a.Model, a.JudgeUSD, a.QuestionVersion = o.model, result.JudgeUSD, judge.SameIssueVersion
 	if a.Grades.Findings == nil {
 		a.Grades.Findings = map[string]score.Judgment{}
 	}
@@ -244,4 +271,20 @@ func observed(workers []campaign.Worker) *int64 {
 		tokens += w.InputTokens + w.OutputTokens + w.CacheReadTokens + w.CacheWriteTokens
 	}
 	return &tokens
+}
+
+func exportTrials(out io.Writer, trials []bench.Trial, ids []string) error {
+	if err := report.Validate(trials); err != nil {
+		return fmt.Errorf("validate export: %w", err)
+	}
+	for i, t := range trials {
+		record := struct {
+			bench.Trial
+			BlindID string
+		}{t, ids[i]}
+		if writeErr := writeLine(out, record); writeErr != nil {
+			return writeErr
+		}
+	}
+	return nil
 }

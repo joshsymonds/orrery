@@ -27,6 +27,9 @@ func (s study) rows(ctx context.Context, includeHistory bool) ([]pool.Row, error
 		row := pool.Row{Case: item, Trial: rec.Trial, Response: rec.Response}
 		for _, w := range rec.Workers {
 			row.Rounds = max(row.Rounds, w.Rounds)
+			if rec.Trial.Kind == discovery && w.Response.Summary != "" {
+				row.Summaries = append(row.Summaries, w.Response.Summary)
+			}
 		}
 		rows = append(rows, row)
 	}

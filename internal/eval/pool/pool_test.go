@@ -1,6 +1,7 @@
 package pool
 
 import (
+	"bytes"
 	"math"
 	"reflect"
 	"slices"
@@ -8,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/joshsymonds/vada/internal/eval/bench"
+	"github.com/joshsymonds/vada/internal/eval/report"
 	"github.com/joshsymonds/vada/internal/eval/score"
 )
 
@@ -143,6 +145,41 @@ func TestGroupProfileAndRepeat(t *testing.T) {
 				t.Fatalf("mixed profiles counted as complete: %+v", partial)
 			}
 		})
+	}
+}
+
+func TestSpecialistComparisonSeparatesPartialSelectionFromFailedTrial(t *testing.T) {
+	a, b := packet("a"), packet("b")
+	x, y, partial := replay(a), replay(b), replay(a)
+	x.Trial.Pipeline, y.Trial.Pipeline = "specialist-controls", "specialist-controls"
+	y.Trial.Status, y.Trial.ObservedTokens = "blocked", nil
+	partial.Trial.Pipeline = "specialist-rigidity"
+	partial.Response.Findings = []bench.Finding{{ID: "r1", Claim: "only rigidity"}}
+
+	rows := group(t, []Row{replay(a), x, partial, y, replay(b)}, a, b)
+	if len(rows) != 3 {
+		t.Fatalf("expected team, failed specialist and partial specialist, got %+v", rows)
+	}
+	team, failed, single := rows[0], rows[1], rows[2]
+	if failed.Trial.CaseID != team.Trial.CaseID || failed.Trial.Status != "blocked" ||
+		failed.Trial.ObservedTokens != nil || len(failed.Response.Findings) != 0 || team.Trial.Status != "complete" {
+		t.Fatalf("failed sibling changed other trials or lost status: %+v", rows)
+	}
+	partial.Trial.Pipeline += "-packet"
+	if !reflect.DeepEqual(single, partial) {
+		t.Fatalf("partial selection changed: %+v", single)
+	}
+
+	base := report.Profile{Model: team.Trial.Model, Effort: team.Trial.Effort, Harness: team.Trial.Harness,
+		Route: team.Trial.Route, Pipeline: "five"}
+	var out bytes.Buffer
+	if err := report.Write(&out, []bench.Trial{team.Trial, failed.Trial, single.Trial}, &base); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"specialist-controls", "specialist-rigidity-packet", "1 matched", "0 matched"} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("missing %q in comparison: %s", want, out.String())
+		}
 	}
 }
 

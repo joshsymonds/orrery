@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"slices"
 
+	"github.com/joshsymonds/vada/internal/engine/codex"
+	"github.com/joshsymonds/vada/internal/eval/native"
 	"github.com/joshsymonds/vada/internal/hosts"
 	"github.com/joshsymonds/vada/internal/roles"
 )
@@ -37,12 +39,8 @@ func (c config) policy() (string, error) {
 	if err != nil {
 		return "", errors.New("cannot load evaluation routing")
 	}
-	for _, v := range c.Variants {
-		role, ok := file.Roles[v.Agent]
-		h, m, routeErr := routing.Route(role.Harness, role.Model)
-		if !ok || routeErr != nil || h != v.Harness || m != v.Model || role.Effort != v.Effort {
-			return "", fmt.Errorf("role %q differs from the configured selection", v.Agent)
-		}
+	if selectionErr := c.checkSelections(file, routing); selectionErr != nil {
+		return "", selectionErr
 	}
 	data, err := json.Marshal(
 		[]any{fleet, file.Roles, routing},
@@ -53,4 +51,24 @@ func (c config) policy() (string, error) {
 		return "", fmt.Errorf("encode evaluation policy: %w", err)
 	}
 	return fmt.Sprintf("%x", sha256.Sum256(data)), nil
+}
+
+func (c config) checkSelections(file roles.File, routing roles.Routing) error {
+	for _, v := range c.Variants {
+		if err := native.ValidateSelection(v.Agent, v.Harness, v.Model, v.Effort); err != nil {
+			return fmt.Errorf("evaluation selection: %w", err)
+		}
+		if v.Agent == "" {
+			continue // The controller binds this inline selection independently of routing.toml.
+		}
+		role, ok := file.Roles[v.Agent]
+		if role.Harness == roles.HarnessCodex && role.Model == codex.SolDaybreak {
+			return fmt.Errorf("role %q cannot select Daybreak", v.Agent)
+		}
+		h, m, routeErr := routing.Route(role.Harness, role.Model)
+		if !ok || routeErr != nil || h != v.Harness || m != v.Model || role.Effort != v.Effort {
+			return fmt.Errorf("role %q differs from the configured selection", v.Agent)
+		}
+	}
+	return nil
 }

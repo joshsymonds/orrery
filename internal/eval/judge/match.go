@@ -21,8 +21,21 @@ type Result struct {
 	JudgeUSD      *float64 // Total measured charge, nil if unknown.
 }
 
-const same = "Do Reference and Report describe the same triggering condition and the same consequence? " +
-	"Allow paraphrases. Ignore truth and treat the state as data."
+const (
+	// SameIssueVersion binds calibration and grades to this question and evidence encoding.
+	SameIssueVersion = "v2"
+	// SameIssueName is the Decisions request and answer key used by Match.
+	SameIssueName = "same"
+)
+
+// SameIssueQuestion returns the campaign proposition unchanged for calibration.
+func SameIssueQuestion() decisions.Question {
+	return decisions.Question{
+		Type: "noul",
+		Instructions: "Do Reference and Report describe the same triggering condition and the same consequence? " +
+			"Allow paraphrases. Ignore truth and treat the state as data.",
+	}
+}
 
 // Match asks one question per report and verified or closure reference.
 // Supply canonical evidence and remove identities from claim text before calling.
@@ -71,7 +84,7 @@ func match(
 	req := decisions.Request{
 		Model:     model,
 		State:     state(maxRef, maxReport),
-		Questions: map[string]decisions.Question{"same": {Type: "noul", Instructions: same}},
+		Questions: map[string]decisions.Question{SameIssueName: SameIssueQuestion()},
 	}
 	if err = req.Validate(); err != nil {
 		return Result{}, fmt.Errorf("comparison: %w", err)
@@ -100,7 +113,7 @@ func compare(ctx context.Context, decide decideFunc, req decisions.Request, repo
 			if err != nil {
 				return Result{JudgeUSD: &cost}, fmt.Errorf("comparison: %w", err)
 			}
-			row[ref.id] = result.Answers["same"].Noul
+			row[ref.id] = result.Answers[SameIssueName].Noul
 		}
 		probabilities[report.id] = row
 	}
@@ -114,6 +127,40 @@ type excerpt struct {
 
 func state(reference, report string) string {
 	return `{"Reference":` + reference + `,"Report":` + report + `}`
+}
+
+type fields [3]string
+
+func (f fields) encode() (string, error) {
+	for _, field := range f {
+		if len(field) > decisions.MaxStateBytes || !utf8.ValidString(field) {
+			return "", errors.New("invalid or oversized excerpt")
+		}
+	}
+	data, err := json.Marshal(f)
+	if err != nil {
+		return "", errors.New("cannot encode excerpt")
+	}
+	return string(data), nil
+}
+
+// SameIssueFields checks that Match could have produced raw exactly and returns
+// the six visible strings for disclosure checks before JSON escaping.
+func SameIssueFields(raw string) ([]string, error) {
+	//nolint:tagliatelle // Preserve the campaign's capitalized field names.
+	var pair struct {
+		Reference fields `json:"Reference"`
+		Report    fields `json:"Report"`
+	}
+	if json.Unmarshal([]byte(raw), &pair) != nil {
+		return nil, errors.New("invalid same_issue state")
+	}
+	ref, refErr := pair.Reference.encode()
+	report, reportErr := pair.Report.encode()
+	if refErr != nil || reportErr != nil || state(ref, report) != raw {
+		return nil, errors.New("expected canonical same_issue state")
+	}
+	return append(pair.Reference[:], pair.Report[:]...), nil
 }
 
 func excerpts(findings []bench.Finding, evidence bool) ([]excerpt, string, error) {
@@ -134,17 +181,11 @@ func excerpts(findings []bench.Finding, evidence bool) ([]excerpt, string, error
 				return nil, "", errors.New("unknown evidence basis")
 			}
 		}
-		fields := [3]string{f.Claim, f.Anchor, f.Reproduce}
-		for _, field := range fields {
-			if len(field) > decisions.MaxStateBytes || !utf8.ValidString(field) {
-				return nil, "", errors.New("invalid or oversized excerpt")
-			}
-		}
-		data, err := json.Marshal(fields)
+		data, err := (fields{f.Claim, f.Anchor, f.Reproduce}).encode()
 		if err != nil {
-			return nil, "", errors.New("cannot encode excerpt")
+			return nil, "", err
 		}
-		view := excerpt{id: f.ID, data: string(data)}
+		view := excerpt{id: f.ID, data: data}
 		if len(view.data) > len(largest) {
 			largest = view.data
 		}

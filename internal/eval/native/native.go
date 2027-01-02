@@ -29,7 +29,7 @@ type Config struct {
 	Generation           int64
 }
 
-// Job holds a candidate-visible assignment and the expected registered selection.
+// Job holds a candidate-visible assignment and the expected provider selection.
 // Engineering requires a linked worktree and OwnedPaths. Discovery requires
 // Axes and uses the controller's read-only checkout. Revision is the full
 // snapshot HEAD ID on the selected host.
@@ -94,7 +94,7 @@ func request[T any](cfg Config, msg *T) *connect.Request[T] {
 }
 
 func (r runner) execute(ctx context.Context, changes rpc.ChangesClient, result *Result) error {
-	if err := r.checkAgent(ctx); err != nil {
+	if err := r.checkSelection(ctx); err != nil {
 		return err
 	}
 	feed, err := changes.Watch(ctx, request(r.cfg, &v1.ChangesWatchRequest{}))
@@ -111,10 +111,10 @@ func (r runner) execute(ctx context.Context, changes rpc.ChangesClient, result *
 	if stepErr := errors.Join(err, feed.Close()); stepErr != nil {
 		return stepErr
 	}
-	// StepStatus has no effort field. Reject changes to the registration
-	// between preflight and the terminal row.
-	if agentErr := r.checkAgent(ctx); agentErr != nil {
-		return agentErr
+	// Recheck the catalog after the terminal row. For named roles this
+	// also checks effort, which StepStatus does not expose.
+	if selectionErr := r.checkSelection(ctx); selectionErr != nil {
+		return selectionErr
 	}
 	return answer(step, r.job.Kind, result)
 }
@@ -163,12 +163,18 @@ func startRefused(err error) bool {
 	}
 }
 
-func (r runner) checkAgent(ctx context.Context) error {
+func (r runner) checkSelection(ctx context.Context) error {
 	resp, err := r.steps.ListStepModels(ctx, request(r.cfg, &v1.ListStepModelsRequest{}))
 	if err != nil {
-		return fmt.Errorf("list evaluation agents: %w", err)
+		return fmt.Errorf("list evaluation models: %w", err)
 	}
 	j := r.job
+	if j.Agent == "" {
+		if !slices.Contains(resp.Msg.CodexModels, j.Model) {
+			return fmt.Errorf("explicit Codex model %q unavailable", j.Model)
+		}
+		return nil
+	}
 	found := false
 	for _, a := range resp.Msg.Agents {
 		if a.Agent != j.Agent {
@@ -224,8 +230,13 @@ func (r runner) wait(ctx context.Context, feed *changeStream, id string) (*v1.St
 
 func (r runner) matchesJob(s *v1.Step) bool {
 	j := r.job
+	agent := j.Agent
+	if agent == "" {
+		// enginehost.stepAssignment stores an inline role for explicit starts.
+		agent = "vada-" + j.Harness
+	}
 	return s != nil && s.Caller == r.cfg.Caller && s.Host == r.cfg.Host && s.Workspace == j.Workspace &&
-		s.Revision == j.Revision && s.ReadOnly == (j.Kind == discovery) && s.Agent == j.Agent
+		s.Revision == j.Revision && s.ReadOnly == (j.Kind == discovery) && s.Agent == agent
 }
 
 func (j Job) matchesSelection(s *v1.Step) bool {

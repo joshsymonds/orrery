@@ -20,12 +20,14 @@ const (
 	writerSchema = schemaStart + `},"required":["status","summary"]}`
 )
 
-// Only the registered agent chooses the provider. Combining it with ad hoc
-// harness, model or effort fields would be an invalid Steps assignment.
+// A step selects either a registered agent or an explicit provider.
 func (j Job) start(host string) (*v1.StartStepRequest, error) {
 	req := &v1.StartStepRequest{
 		Agent: j.Agent, Host: host, Workspace: j.Workspace, Revision: j.Revision,
 		Purpose: "Offline evaluation of " + j.Kind, ReadOnly: j.Kind == discovery, OwnedPaths: j.OwnedPaths,
+	}
+	if j.Agent == "" {
+		req.Harness, req.Model, req.Effort = j.Harness, j.Model, j.Effort
 	}
 	if req.ReadOnly {
 		axes, err := json.Marshal(bench.Axes)

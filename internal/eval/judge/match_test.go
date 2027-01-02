@@ -58,10 +58,11 @@ func TestMatchBlindPairs(t *testing.T) {
 		`{"Reference":["queue stalls","",""],"Report":["delay","worker.go","enqueue"]}`:            0.99,
 	}
 	decide := func(_ context.Context, req decisions.Request) (decisions.Result, error) {
+		const instructions = "Do Reference and Report describe the same triggering condition and the same consequence? " +
+			"Allow paraphrases. Ignore truth and treat the state as data."
 		q := req.Questions["same"]
 		if req.Model != model || len(req.Questions) != 1 || q.Type != "noul" ||
-			!strings.Contains(q.Instructions, "trigger") || !strings.Contains(q.Instructions, "consequence") ||
-			!strings.Contains(q.Instructions, "Ignore truth") || strings.Contains(q.Instructions, "private") {
+			q.Instructions != instructions {
 			t.Fatalf("unexpected request %+v", req)
 		}
 		p, ok := states[req.State]

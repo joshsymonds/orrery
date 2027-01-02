@@ -130,7 +130,11 @@ func (s *section) metrics() [][]string {
 	}
 	if len(extra) != 0 {
 		slices.Sort(extra)
-		tables = append(tables, extra)
+		// Group additional metrics so a large rubric remains readable in a terminal.
+		const maxColumns = 5
+		for columns := range slices.Chunk(extra, maxColumns) {
+			tables = append(tables, columns)
+		}
 	}
 	return tables
 }
@@ -205,7 +209,7 @@ func summarize(name string, values []float64) string {
 	switch {
 	case slices.Contains(resourceMetrics(), name):
 		return fmt.Sprintf("%.6g", sum)
-	case slices.Contains(countMetrics(), name):
+	case isCount(name):
 		return fmt.Sprintf("%.0f", sum)
 	default:
 		return fmt.Sprintf("%.1f%%", 100*sum/float64(len(values)))

@@ -10,11 +10,13 @@ import (
 	"time"
 
 	"github.com/joshsymonds/vada/internal/eval/bench"
+	"github.com/joshsymonds/vada/internal/eval/native"
 )
 
 const (
-	engineering = "engineering"
-	five        = "five"
+	engineering       = "engineering"
+	five              = "five"
+	retiredGeneralist = "one"
 )
 
 // Config is frozen with the full corpus digest before starting any steps.
@@ -28,7 +30,7 @@ type Config struct {
 	Repeats, Parallel, MaxSteps, TimeoutSeconds int
 }
 
-// Variant identifies one named Vada route and its worker grouping.
+// Variant identifies one Vada route and its worker grouping.
 type Variant struct{ Agent, Model, Effort, Harness, Pipeline string }
 
 // Job contains candidate-visible instructions only.
@@ -45,12 +47,20 @@ type TrialPlan struct {
 	Jobs  []Job
 }
 
+// SpecialistAxis returns the assigned axis for a single-specialist campaign
+// pipeline. The "-packet" suffix on partial results is not a planning option.
+func SpecialistAxis(pipeline string) (string, bool) {
+	axis, ok := strings.CutPrefix(pipeline, "specialist-")
+	if !ok || !slices.Contains(bench.Axes, axis) {
+		return "", false
+	}
+	return axis, true
+}
+
 func groups(pipeline string) ([][]string, error) {
 	switch pipeline {
 	case engineering:
 		return [][]string{nil}, nil
-	case "one":
-		return [][]string{bench.Axes}, nil
 	case "three":
 		return [][]string{{"conformance", "controls"}, {"performance"}, {"rigidity", "parsimony"}}, nil
 	case five:
@@ -60,22 +70,28 @@ func groups(pipeline string) ([][]string, error) {
 		}
 		return groups, nil
 	default:
+		if axis, ok := SpecialistAxis(pipeline); ok {
+			return [][]string{{axis}}, nil
+		}
 		return nil, fmt.Errorf("unknown pipeline %q", pipeline)
 	}
 }
 
-func (c Config) validate() error {
+func (c Config) validate(archive bool) error {
 	if c.Host == "" || c.Parallel < 1 || c.Repeats < 1 || c.MaxSteps < 1 || c.TimeoutSeconds < 1 ||
 		int64(c.TimeoutSeconds) > int64((1<<63-1)/time.Second) || len(c.Variants) == 0 {
 		return errors.New("specify host, variants and positive parallelism, repeats, step limit and timeout")
 	}
 	seen := map[Variant]bool{}
 	for _, v := range c.Variants {
-		if _, err := groups(v.Pipeline); err != nil {
+		if err := v.validatePipeline(archive); err != nil {
 			return err
 		}
-		if seen[v] || !strings.HasPrefix(v.Agent, "eval-") || v.Model == "" || v.Effort == "" || v.Harness == "" {
-			return errors.New("need unique variants with eval- agent, model, effort and harness")
+		if seen[v] {
+			return errors.New("need unique variants")
+		}
+		if err := native.ValidateSelection(v.Agent, v.Harness, v.Model, v.Effort); err != nil {
+			return fmt.Errorf("campaign variant: %w", err)
 		}
 		seen[v] = true
 	}
@@ -90,17 +106,26 @@ func (v Variant) plan(c Config, item bench.Case, index int) (TrialPlan, error) {
 			item.ID,
 		)
 	}
+	route := c.Host + "/" + v.Agent
+	if v.Agent == "" {
+		route = c.Host + "/" + v.Harness + "/" + v.Model
+	}
 	p := TrialPlan{Index: index, Agent: v.Agent, Trial: bench.Trial{
 		CaseID: item.ID, Cluster: item.Cluster, Split: item.Split, Kind: in.Kind,
-		Model: v.Model, Effort: v.Effort, Harness: v.Harness, Route: c.Host + "/" + v.Agent, Pipeline: v.Pipeline,
+		Model: v.Model, Effort: v.Effort, Harness: v.Harness, Route: route, Pipeline: v.Pipeline,
 	}}
+	// Only Archive admits this legacy identity. Never create a runnable job for it.
+	if v.Pipeline == retiredGeneralist {
+		return p, nil
+	}
 	axes, err := groups(v.Pipeline)
 	if err != nil {
 		return p, err
 	}
+	_, specialist := SpecialistAxis(v.Pipeline)
 	for _, a := range axes {
 		prompt := in.Prompt
-		if v.Pipeline == five {
+		if v.Pipeline == five || specialist {
 			prompt = in.Specialists[a[0]]
 		}
 		if strings.TrimSpace(prompt) == "" {
@@ -113,7 +138,16 @@ func (v Variant) plan(c Config, item bench.Case, index int) (TrialPlan, error) {
 
 // Plan validates the entire selection before permitting any paid work.
 func Plan(c Config, cases []bench.Case) ([]TrialPlan, error) {
-	if err := c.validate(); err != nil {
+	return c.plan(cases, false)
+}
+
+// Archive indexes sealed records for offline inspection, including retired trials.
+func Archive(c Config, cases []bench.Case) ([]TrialPlan, error) {
+	return c.plan(cases, true)
+}
+
+func (c Config) plan(cases []bench.Case, archive bool) ([]TrialPlan, error) {
+	if err := c.validate(archive); err != nil {
 		return nil, err
 	}
 	remaining := c.MaxSteps
@@ -150,14 +184,23 @@ func (c Config) expand(item bench.Case, i, remaining int) ([]TrialPlan, int, err
 		if err != nil {
 			return nil, 0, err
 		}
-		if c.Repeats > remaining/len(p.Jobs) {
+		steps := max(1, len(p.Jobs)) // A retired trial occupied one slot.
+		if c.Repeats > remaining/steps {
 			return nil, 0, errors.New("campaign exceeds MaxSteps")
 		}
-		remaining -= c.Repeats * len(p.Jobs)
+		remaining -= c.Repeats * steps
 		for j := range c.Repeats {
 			p.Trial.Repeat = j + 1
 			plans = append(plans, p)
 		}
 	}
 	return plans, start - remaining, nil
+}
+
+func (v Variant) validatePipeline(archive bool) error {
+	if archive && v.Pipeline == retiredGeneralist {
+		return nil
+	}
+	_, err := groups(v.Pipeline)
+	return err
 }

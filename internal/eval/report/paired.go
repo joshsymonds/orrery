@@ -72,7 +72,7 @@ func writeDeltas(out io.Writer, id int, pairs []pair, metrics []string) {
 }
 
 func delta(name string, d float64) string {
-	if slices.Contains(resourceMetrics(), name) || slices.Contains(countMetrics(), name) {
+	if slices.Contains(resourceMetrics(), name) || isCount(name) {
 		return fmt.Sprintf("%+.5g", d)
 	}
 	return fmt.Sprintf("%+.2f pp", d*100)

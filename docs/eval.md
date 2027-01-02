@@ -2,6 +2,39 @@
 
 Use `vada eval` to compare registered model and effort settings on frozen engineering briefs and Review Discovery groups. The CLI runs ordinary [Vada steps](reference.md#step-lifecycle) with tools. It never commissions a Design or publishes a change. Discovery experiments cover the investigation stage. They provide no evidence about later Materiality, correction or Closure stages.
 
+See the [rubric and calibration plan](eval-rubrics.md) for specialist comparisons, evidence requirements and controlled cases.
+
+## Explore the rubric offline
+
+Generate [controlled examples](eval-scenarios.md), preview [blind questions](eval-questions.md)
+and check the [calibration report](eval-calibration.md) from the repository root. This sequence
+starts no model turns and uses no credentials.
+
+```sh
+umask 077
+private=$(mktemp -d)
+vada eval scenarios --dir "$private/pack"
+vada eval plan --config "$private/pack/plan.json"
+vada eval questions --input internal/eval/testdata/authority.jsonl --model example/judge-1.0
+vada eval calibrate --input internal/eval/calibration/testdata/synthetic.jsonl
+```
+
+The [twelve starter propositions](../internal/eval/testdata/authority.jsonl) exercise defaults,
+mandatory constraints, missing authority, optional advice, reuse and tests. Read each State before
+looking at its Label. The labels express proposed boundaries for discussion. All are development
+examples. The independent seven-row calibration fixture deliberately lacks enough evidence to
+enable automatic decisions. To calibrate on real judgments, collect disjoint families as described
+in the [calibration guide](eval-calibration.md). A live questions batch writes rows in exactly the
+format calibrate reads. Keep those rows and the owner adjudications in private storage.
+
+For a scored replay, use [Engineering evidence](eval-engineering.md) and [Review grades](eval-review.md).
+Add each assessment under the original blind ID. Keep the original config and corpus unchanged.
+Use `vada eval compare --config "$config" --dir "$dir" --grades "$grades" --jsonl` to export
+one measured trial per line instead of the table. The export applies the same validation as the table.
+It contains model identities and a private mapping from `BlindID` to pooled `CaseID`. Unavailable
+answers have an empty `BlindID`. Keep this mapping from judges. Send only reviewed blind excerpts. Baseline differences
+require the table format.
+
 ## Plan offline
 
 Keep inputs, outputs, patches and reference answers outside Git in a private directory. The corpus consists of JSON Lines in the [case format](../internal/eval/bench/types.go). Each case pins a repository alias and full starting commit. Cluster by Design and assign each cluster to exactly one split. The importer validates the whole corpus before selection. Use a complete brief. A truncated historical prompt can hide an important constraint and a successful historical answer alone does not establish correctness.
@@ -17,7 +50,7 @@ The following synthetic configuration shows a paired Discovery comparison and on
   "CaseIDs": ["example-review", "example-fix"],
   "Variants": [
     {"Agent":"eval-neon","Harness":"antigravity","Model":"gemini-4-neon-high","Effort":"high","Pipeline":"five"},
-    {"Agent":"eval-neon","Harness":"antigravity","Model":"gemini-4-neon-high","Effort":"high","Pipeline":"one"},
+    {"Agent":"eval-neon","Harness":"antigravity","Model":"gemini-4-neon-high","Effort":"high","Pipeline":"specialist-performance"},
     {"Agent":"eval-neon","Harness":"antigravity","Model":"gemini-4-neon-high","Effort":"high","Pipeline":"engineering"}
   ],
   "Repeats": 1, "Parallel": 5, "MaxSteps": 7, "TimeoutSeconds": 1200,
@@ -44,7 +77,9 @@ Planning only reads the configuration and corpus. It prints the trial and step c
 
 Run the CLI beside a dedicated Vada controller. Use its XDG_CONFIG_HOME as ControllerConfig. Its directory `vada/` contains hosts.toml, role-definitions.toml and optional routing.toml. Give the controller a name and register a distinct sandbox node. The controller's private Unix socket must end in `vada-eval/sessions.sock`. Set the directory to 0700 and the socket to 0600. Global socket flags and ambient login sessions do not select this controller.
 
-Register each evaluation role on the controller and install its [provider harness](provider-sessions.md) on the node. For example, add this role to role-definitions.toml.
+For [GPT-6 Sol + Daybreak](eval-daybreak.md), use the explicit Codex selector with an empty `Agent`. This selection goes directly to the native harness.
+
+Register each named evaluation role on the controller and install its [provider harness](provider-sessions.md) on the node. For example, add this role to role-definitions.toml.
 
 ```toml
 [eval-neon]
@@ -71,10 +106,14 @@ Each trial retains the worker records, result and checksum. Each independent wor
 
 | Pipeline | Independent assignments per group |
 |---|---|
+| [specialist-AXIS](eval-specialists.md) | One original specialist prompt on its own, e.g. `specialist-rigidity` |
 | five | Original specialist prompts for conformance, rigidity, controls, performance and test parsimony |
 | three | Conformance with controls, performance alone, rigidity with test parsimony |
-| one | One reviewer covering all five axes |
 | engineering | One writing Assignment with the configured owned paths |
+
+The retired generalist pipeline can only be read with `blind` and `compare` on archived
+results. Create a fresh specialist campaign for new work. Existing records keep their
+original labels and blind IDs.
 
 ## Assess the retained answers
 
@@ -84,7 +123,7 @@ vada eval compare --config "$config" --dir "$dir" --history
 vada eval compare --config "$config" --dir "$dir" --history --grades /private/grades.json --verify
 ```
 
-Blind exports contain a stable response ID, the kind, prompt and answer. They omit trial metadata, summaries and reference evidence. Inspect free text for identifying details before showing it to a judge. Completed historical answers participate when recoverable. A missing historical commit or submission stays ungraded. History is observational. Its environment and earlier tools can differ from the replay.
+Blind exports contain a stable response ID, the kind, prompt and answer. They omit trial metadata, summaries and reference evidence. Inspect free text for identifying details before showing it to a judge. For private inspection of native Discovery answers, add `--summaries` to include unredacted worker summaries. This preserves blind IDs. Keep an immutable copy of the original run and summaries with the grades because the ID alone does not authenticate that additional text. Completed historical answers participate when recoverable. A missing historical commit or submission stays ungraded. History is observational. Its environment and earlier tools can differ from the replay.
 
 For Discovery, include every sibling group in the corpus, even when selecting only some with CaseIDs. Grouping uses the repository, Candidate revision, cluster, profile and repeat. It gives a sibling credit for recovering an issue elsewhere on the Candidate. Partial selections carry a `-packet` suffix. Compare equivalent units. Keep commissions, initial corrections and subsequent corrections separate. An independently scoped brief needs its own baseline.
 
@@ -105,7 +144,7 @@ Freeze evidence aliases, clean controls, judge and thresholds before comparing v
 
 ### Optional paid matching
 
-Only `judge` uses OPENROUTER_API_KEY. It submits one bounded claim pair at a time to OpenRouter Decisions. Review the text and disclosure permissions first. Invoke it explicitly for one completed Discovery answer, with a pinned model and a maximum number of comparisons.
+The matching command `judge` and explicit `questions --live` batches use OPENROUTER_API_KEY. It submits one bounded claim pair at a time to OpenRouter Decisions. Review the text and disclosure permissions first. Invoke it explicitly for one completed Discovery answer, with a pinned model and a maximum number of comparisons.
 
 ```sh
 vada eval judge --config "$config" --dir "$dir" --history --id "$answer_id" \
@@ -114,7 +153,9 @@ vada eval judge --config "$config" --dir "$dir" --history --id "$answer_id" \
 
 When multiple evidence IDs represent the same verified issue, pass `--grades /private/key.json` to the judge. Put a direct alias-to-canonical ID map in `Grades.Aliases` under the blind ID. Matching validates and removes aliases before counting questions or dispatching. The same file may carry frozen thresholds and independent grades.
 
-This returns proposed probabilities and measured judge cost. Save the output even on a failed call for accounting. Repeating the command can incur another charge. Merge the objects by blind ID. Before grading probabilities, supply calibrated `Grades.Thresholds` with `Reject` and `Accept` and independent `Supported` evidence for each report. A single confident match needs confident rejection of all alternatives. A probability alone cannot establish a valid Finding.
+This returns proposed probabilities, measured judge cost and `QuestionVersion` (`v2`). Use the matching [question and evidence contract](eval-questions.md#calibrate-campaign-matching) for calibration. Compare accepts legacy unversioned grades on their own and rejects mixed versions or inconsistent judge models. Keep legacy thresholds separate.
+
+Save the returned assessment under its blind ID. Save the output even on a failed call for accounting. Repeating the command can incur another charge. Merge the objects by blind ID. Before grading probabilities, supply calibrated `Grades.Thresholds` with `Reject` and `Accept` and independent `Supported` evidence for each report. A single confident match needs confident rejection of all alternatives. A probability alone cannot establish a valid Finding.
 
 ### Engineering verification
 

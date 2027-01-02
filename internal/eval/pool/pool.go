@@ -19,6 +19,7 @@ type Row struct {
 	Response      bench.Response
 	MissingAnswer bool
 	Rounds        int
+	Summaries     []string // Private worker text for optional manual restraint grading.
 }
 
 func (r Row) matchesTrial() bool {
@@ -143,6 +144,7 @@ func combine(rows []Row, indices []int) (Row, error) {
 	trial.ObservedTokens = new(int64)
 
 	var response bench.Response
+	var summaries []string
 	var missing bool
 	rounds := 0
 	prompts := make([]string, 0, len(indices))
@@ -151,6 +153,7 @@ func combine(rows []Row, indices []int) (Row, error) {
 		row := rows[i]
 		missing = missing || row.MissingAnswer
 		rounds = max(rounds, row.Rounds)
+		summaries = append(summaries, row.Summaries...)
 		if err := accumulate(&trial, row.Trial); err != nil {
 			return Row{}, err
 		}
@@ -176,7 +179,14 @@ func combine(rows []Row, indices []int) (Row, error) {
 		trial.WallMS = elapsed(rows, indices)
 	}
 	c.Input.Prompt = strings.Join(prompts, "\n\n")
-	return Row{Case: c, Trial: trial, Response: response, MissingAnswer: missing, Rounds: rounds}, nil
+	return Row{
+		Case:          c,
+		Trial:         trial,
+		Response:      response,
+		MissingAnswer: missing,
+		Rounds:        rounds,
+		Summaries:     summaries,
+	}, nil
 }
 
 // Keep campaign failure precedence and retain unavailable or ungraded history.

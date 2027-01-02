@@ -60,3 +60,26 @@ func TestCanonicalEvidenceBeforeJudge(t *testing.T) {
 		t.Fatal("missing target")
 	}
 }
+
+func TestFrozenQuestionVersion(t *testing.T) {
+	current := assessment{Model: "judge/pinned", QuestionVersion: "v2"}
+	legacy := assessment{Model: current.Model}
+	for _, pair := range [][2]assessment{{legacy, current}, {current, legacy}} {
+		var f criteria
+		if err := f.validate("a", pair[0]); err != nil {
+			t.Fatal(err)
+		}
+		if err := f.validate("b", assessment{}); err != nil {
+			t.Fatal(err)
+		}
+		if err := f.validate("c", pair[1]); err == nil {
+			t.Fatal("mixed versioned and legacy judge output")
+		}
+	}
+	for _, bad := range []assessment{{QuestionVersion: "v2"}, {QuestionVersion: "v1", Model: current.Model}} {
+		var f criteria
+		if err := f.validate("a", bad); err == nil {
+			t.Fatal("accepted invalid question binding")
+		}
+	}
+}
