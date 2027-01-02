@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/joshsymonds/vada/internal/eval/bench"
+	"github.com/joshsymonds/vada/internal/eval/native"
 )
 
 const (
@@ -29,7 +30,7 @@ type Config struct {
 	Repeats, Parallel, MaxSteps, TimeoutSeconds int
 }
 
-// Variant identifies one named Vada route and its worker grouping.
+// Variant identifies one Vada route and its worker grouping.
 type Variant struct{ Agent, Model, Effort, Harness, Pipeline string }
 
 // Job contains candidate-visible instructions only.
@@ -86,8 +87,11 @@ func (c Config) validate(archive bool) error {
 		if err := v.validatePipeline(archive); err != nil {
 			return err
 		}
-		if seen[v] || !strings.HasPrefix(v.Agent, "eval-") || v.Model == "" || v.Effort == "" || v.Harness == "" {
-			return errors.New("need unique variants with eval- agent, model, effort and harness")
+		if seen[v] {
+			return errors.New("need unique variants")
+		}
+		if err := native.ValidateSelection(v.Agent, v.Harness, v.Model, v.Effort); err != nil {
+			return fmt.Errorf("campaign variant: %w", err)
 		}
 		seen[v] = true
 	}
@@ -102,9 +106,13 @@ func (v Variant) plan(c Config, item bench.Case, index int) (TrialPlan, error) {
 			item.ID,
 		)
 	}
+	route := c.Host + "/" + v.Agent
+	if v.Agent == "" {
+		route = c.Host + "/" + v.Harness + "/" + v.Model
+	}
 	p := TrialPlan{Index: index, Agent: v.Agent, Trial: bench.Trial{
 		CaseID: item.ID, Cluster: item.Cluster, Split: item.Split, Kind: in.Kind,
-		Model: v.Model, Effort: v.Effort, Harness: v.Harness, Route: c.Host + "/" + v.Agent, Pipeline: v.Pipeline,
+		Model: v.Model, Effort: v.Effort, Harness: v.Harness, Route: route, Pipeline: v.Pipeline,
 	}}
 	// Only Archive admits this legacy identity. Never create a runnable job for it.
 	if v.Pipeline == retiredGeneralist {

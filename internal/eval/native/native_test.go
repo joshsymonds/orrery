@@ -65,6 +65,7 @@ type engine struct {
 	lostStart, invalidID, failList, failStop, cutShort bool
 	listed                                             []*v1.Step
 	agent                                              *v1.StepAgent
+	codexModels                                        []string
 	cancel                                             context.CancelFunc
 	row                                                *v1.Step
 }
@@ -131,7 +132,9 @@ func (e *engine) ListStepModels(
 	if e.models.Add(1) > 1 && e.changeEffort {
 		agent.Effort = "low"
 	}
-	return connect.NewResponse(&v1.ListStepModelsResponse{Agents: []*v1.StepAgent{agent}}), nil
+	return connect.NewResponse(&v1.ListStepModelsResponse{
+		Agents: []*v1.StepAgent{agent}, CodexModels: e.codexModels,
+	}), nil
 }
 
 func (e *engine) Watch(

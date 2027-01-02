@@ -7,12 +7,15 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"syscall"
 
+	"github.com/joshsymonds/vada/internal/engine/codex"
 	"github.com/joshsymonds/vada/internal/eval/bench"
 	"github.com/joshsymonds/vada/internal/protocol"
+	"github.com/joshsymonds/vada/internal/roles"
 )
 
 const (
@@ -28,13 +31,32 @@ func ordinary(id string) bool {
 	return len(id) == sessionLength && strings.Trim(id, hexDigits) == "" && !protocol.DeliverySession(id)
 }
 
+// Match the nonempty form of enginehost.checkModel used for inline step effort.
+var inlineEffort = regexp.MustCompile(`^[a-zA-Z0-9._\[\]:][a-zA-Z0-9._\[\]:-]{0,63}$`)
+
+// ValidateSelection checks the candidate at planning, policy and worker admission.
+// Only the exact Codex selector can take the explicit (empty agent) path.
+func ValidateSelection(agent, harness, model, effort string) error {
+	if agent == "" || model == codex.SolDaybreak {
+		if agent != "" || harness != roles.HarnessCodex || model != codex.SolDaybreak ||
+			!inlineEffort.MatchString(effort) {
+			return fmt.Errorf("explicit selection requires empty agent, codex, %s and valid effort", codex.SolDaybreak)
+		}
+		return nil
+	}
+	if !strings.HasPrefix(agent, "eval-") || strings.TrimSpace(strings.TrimPrefix(agent, "eval-")) == "" ||
+		strings.TrimSpace(harness) == "" || strings.TrimSpace(model) == "" || strings.TrimSpace(effort) == "" {
+		return errors.New("specify an eval- agent, harness, model and effort")
+	}
+	return nil
+}
+
 func validate(cfg Config, j Job) error {
 	if !ordinary(cfg.Caller) || cfg.Generation < 0 || strings.TrimSpace(cfg.Host) == "" {
 		return errors.New("explicit evaluation caller, generation and host required")
 	}
-	if !strings.HasPrefix(j.Agent, "eval-") || strings.TrimSpace(strings.TrimPrefix(j.Agent, "eval-")) == "" ||
-		strings.TrimSpace(j.Harness) == "" || strings.TrimSpace(j.Model) == "" || strings.TrimSpace(j.Effort) == "" {
-		return errors.New("specify an eval- agent, harness, model and effort")
+	if err := ValidateSelection(j.Agent, j.Harness, j.Model, j.Effort); err != nil {
+		return err
 	}
 	if !filepath.IsAbs(j.Workspace) || strings.TrimSpace(j.Prompt) == "" {
 		return errors.New("absolute workspace and prompt required")
