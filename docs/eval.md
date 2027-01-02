@@ -3,6 +3,7 @@
 Use `vada eval` to compare registered model and effort settings on frozen engineering briefs and Review Discovery groups. The CLI runs ordinary [Vada steps](reference.md#step-lifecycle) with tools. It never commissions a Design or publishes a change. Discovery experiments cover the investigation stage. They provide no evidence about later Materiality, correction or Closure stages.
 
 See the [rubric and calibration plan](eval-rubrics.md) for specialist comparisons, evidence requirements and controlled cases.
+Follow the [specialist judgment protocol](eval-calibration.md#specialist-judgment-protocol) for the pinned readers, blind audits and live Astra baseline.
 
 ## Explore the rubric offline
 

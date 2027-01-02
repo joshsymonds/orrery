@@ -161,3 +161,52 @@ balanced examples of explicit reviewer language. Both the authoring and independ
 reading were model-assisted. These results cannot establish owner preferences, real-world
 precision at a different class balance, or competence at other criteria. The CLI never
 installs thresholds automatically. Keep raw judgments and the separate keys private.
+
+## Specialist judgment protocol
+
+Freeze the case manifest, evidence aliases, judge pins and thresholds before opening
+candidate results. Run Astra 6.3 High as a live peer on the same snapshots, prompts,
+specialties and repeats. Its answer can miss an issue or introduce an unsupported
+requirement. Grade it blind under the same rules as every other answer.
+
+| Question | Reader | Reject at or below | Accept at or above |
+|---|---|---:|---:|
+| Same issue v2, first pass | `typesafe/jev-1.16-20261216` | .38 | .53 |
+| Same issue v2, independent check | `liquid/d1.3-ultra-20261130` | .35 | .82 |
+| Invented demand v1 | `nace-ai/drex-max-v2-20261214` | .35 | .69 |
+
+Jev surfaced all 15 previously adjudicated matches in a replay of 33 archived
+reports. Liquid surfaced 12 and abstained on three. Earlier screening used Jev,
+and the other pairs lack confirmed negative labels. This supports trying Jev first.
+It gives no independent estimate of recall. Liquid made fewer decisions with zero
+observed errors on known synthetic holdout examples. Drex was the only demand
+reader within budget. Treat these as triage roles pending a blind audit.
+
+1. Export `eval blind --summaries`. Keep the crosswalk, reference key and raw
+   transcripts private. Inspect excerpts for identity leaks. Give both identity
+   readers the same [v2 claim pairs](eval-questions.md#calibrate-campaign-matching)
+   without the other reader's prediction. Retain each reader's probabilities,
+   version and charges separately. Use separate `eval questions` batches for
+   independent evidence. A campaign `judge` record represents one reader.
+2. A missing or intermediate probability is an abstention. Inspect abstentions,
+   disagreements, multiple possible matches, unmatched and novel claims blind.
+   Audit a blind sample of agreements and rejections too. Check the underlying
+   evidence for support and scope independently of identity. A match proposal
+   needs one accepted reference with all alternatives rejected. Preserve unknowns
+   when evidence is insufficient. Record adjudicated grades by blind ID.
+3. Check Findings **and summaries** for invented demands. Give Drex the relevant
+   specification, applicable constraints and proposed restriction. Identify the
+   choice a mandatory rule would remove. An optional suggestion alone is harmless.
+   For example, requiring a new permissions framework needs an authority or a
+   demonstrated technical necessity. Missing context leaves the judgment open.
+4. Assess other qualities independently. Report assigned-axis recall, precision,
+   unsupported claims, clean-control restraint and paired outcomes by specialty.
+   Keep verified references separate from historical Closure evidence. For
+   engineering, check behavior and preservation, then inspect reuse, idiom,
+   quality and unnecessary restrictions. Credit TDD only with observed chronology.
+   Keep supplemental checks distinct from the original behavior gate.
+
+Show matched case counts, missing attempts, unresolved grades, wall time, tokens,
+routed charges and judge spend alongside each comparison. Keep unknown cost unknown.
+Do not combine specialties into a winner or use development cases as fresh holdout
+evidence. Recalibrate changed questions or model pins on disjoint families.
