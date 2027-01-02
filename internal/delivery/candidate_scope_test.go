@@ -271,7 +271,14 @@ func TestCandidateScopeResolution(t *testing.T) {
 
 func TestCandidateScopeGapRediscovery(t *testing.T) {
 	s, r := disputedCandidate(t, "optional", "unclear", "undisputed")
-	s.Findings = append(s.Findings, &v1.Finding{Id: "prior", CorrectionActor: "earlier", CorrectionChange: "render"})
+	k := s.candidate(r.Candidate)
+	k.Submission.Changes = append(k.Submission.Changes, "input")
+	k.Constituents = map[string]string{"input": "retained"}
+	s.change("render").Commission.Integrates = []string{"input"}
+	input := &v1.Change{Generation: 1, Commission: &v1.Commission{Id: "input"}, Phase: reviewing,
+		Candidate: r.Candidate, Revision: "retained"}
+	s.Changes = append(s.Changes, input)
+	s.Findings = append(s.Findings, &v1.Finding{Id: "prior", CorrectionActor: "earlier", CorrectionChange: "input"})
 	r.Blockers = append([]string{"prior"}, r.Blockers...)
 	r.Carried = map[string]string{"fixed": "old closure"}
 	s.invocation(r.Assignments[1]).ReviewTask.ScopeReport.Concerns[0].Subjects = []string{"1", "2"}
@@ -318,8 +325,19 @@ func TestCandidateScopeGapRediscovery(t *testing.T) {
 	if next.Conclusion != v1.Conclusion_CONCLUSION_CHANGES_REQUESTED || s.finding("new").CorrectionChange != "render" {
 		t.Fatal("missing new correction", next)
 	}
-	if s.pendingCorrections("render", []string{"render"}) {
-		t.Fatal("unrouted blockers prevent resubmission", next.Blockers)
+	if !s.pendingCorrections("render", []string{"render"}) {
+		t.Fatal("allowed omission of the earlier corrected contribution")
+	}
+	if s.pendingCorrections("render", k.Submission.Changes) {
+		t.Fatal("waiting for a second return of an unchanged corrected input", next.Blockers)
+	}
+	input.Revision = "different"
+	if !s.pendingCorrections("render", k.Submission.Changes) {
+		t.Fatal("trusted a changed input before its return")
+	}
+	input.Revision, input.Candidate = "retained", ""
+	if !s.pendingCorrections("render", k.Submission.Changes) {
+		t.Fatal("trusted a withdrawn input")
 	}
 	if judge.ReviewTask.Verdicts[0].Evidence != "outside agreement" || s.finding("optional").CorrectionChange != "" {
 		t.Fatal("lost dismissal evidence or routed a dismissed correction", judge)

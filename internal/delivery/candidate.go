@@ -81,13 +81,29 @@ func (s *state) pendingCorrections(assembler string, changes []string) bool {
 	}
 	fixed := s.settledBlockers(last)
 	for _, id := range last.Blockers {
-		change := s.finding(id).CorrectionChange
+		f := s.finding(id)
+		change := f.CorrectionChange
 		if change != assembler &&
-			(!slices.Contains(changes, change) || fixed[id] == "" && s.change(change).Phase != availablePhase) {
+			(!slices.Contains(changes, change) || fixed[id] == "" && !s.correctionInputReady(last, f)) {
 			return true
 		}
 	}
 	return false
+}
+
+// A contributor whose earlier correction is awaiting Closure may already
+// be in the frozen assembly. Only newly routed work needs a fresh return.
+func (s *state) correctionInputReady(r *v1.Review, f *v1.Finding) bool {
+	ch := s.change(f.CorrectionChange)
+	if ch.GetPhase() == availablePhase {
+		return true
+	}
+	if r.Stage != scopeStage && r.Stage != arbitrationStage {
+		return false
+	}
+	return f.CorrectionActor != "" && f.CorrectionActor != r.Execution &&
+		ch.GetCandidate() == r.Candidate && ch.Revision != "" &&
+		s.candidate(r.Candidate).Constituents[f.CorrectionChange] == ch.Revision
 }
 
 func (s *state) submissionPaths(k *v1.Candidate) ([]string, error) {
