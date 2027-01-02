@@ -88,9 +88,28 @@ func rubricCommand(ctx context.Context, args []string, out io.Writer, getenv fun
 // A study is already adjudicated. Neither the model route nor a reference
 // answer determines validity here.
 func pooledReport(input string, out io.Writer) error {
-	var study yield.Study
-	if err := readJSON(input, &study); err != nil {
+	// Preserve the difference between an absent measurement and measured zero.
+	var data struct {
+		Clean   string
+		Issues  []yield.Issue
+		Reviews []struct {
+			yield.Review
+			WallMS *int64
+		}
+	}
+	if err := readJSON(input, &data); err != nil {
 		return err
+	}
+	if data.Reviews == nil || data.Issues == nil {
+		return errors.New("expected explicit Reviews and Issues arrays")
+	}
+	study := yield.Study{Clean: data.Clean, Issues: data.Issues}
+	for _, item := range data.Reviews {
+		if item.WallMS == nil || item.Findings == nil {
+			return errors.New("expected measured WallMS and explicit Findings for each review")
+		}
+		item.Review.WallMS = *item.WallMS
+		study.Reviews = append(study.Reviews, item.Review)
 	}
 	rows, err := yield.Score(study)
 	if err != nil {

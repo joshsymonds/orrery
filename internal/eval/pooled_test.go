@@ -5,12 +5,13 @@ import (
 	"encoding/json/v2"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
 func TestPooledOffline(t *testing.T) {
 	t.Parallel()
-	const study = `{"Issues":[],"Reviews":[{"ID":"r","Profile":"p","Axis":"rigidity","SummaryDemand":"no","WallMS":123,"RoutedUSD":null,"Findings":[]}],"Clean":"yes"}`
+	const study = `{"Issues":[],"Reviews":[{"ID":"r","Profile":"p","Axis":"rigidity","SummaryDemand":"no","WallMS":0,"RoutedUSD":null,"Findings":[]}],"Clean":"yes"}`
 	path := filepath.Join(t.TempDir(), "study.json")
 	var buf bytes.Buffer
 	args := []string{"pooled", "--input", path}
@@ -26,7 +27,22 @@ func TestPooledOffline(t *testing.T) {
 			func(string) string { t.Fatal("unexpected credential read"); return "" },
 		)
 	}
-	for _, bad := range []string{"", study + study, `{"Issues":[],"Reviews":[],"Clean":"yes","EvidenceConcern":"held"}`, `{"Reviews":[{"ID":"x","Profile":"p","Axis":"five","SummaryDemand":"yes"}],"Clean":"no"}`} {
+	if err := run(
+		strings.Replace(study, `"WallMS":0`, `"WallMS":19`, 1),
+	); err != nil ||
+		!bytes.Contains(buf.Bytes(), []byte(`"WallMS":19`)) {
+		t.Fatalf("missing measurement: %v, %s", err, buf.String())
+	}
+	for _, bad := range []string{
+		"", study + study,
+		strings.Replace(study, `"WallMS":0,`, "", 1),
+		strings.Replace(study, `"WallMS":0`, `"WallMS":null`, 1),
+		strings.Replace(study, `,"Findings":[]`, "", 1),
+		strings.Replace(study, `"Findings":[]`, `"Findings":null`, 1),
+		strings.Replace(study, `"Issues":[],`, "", 1),
+		`{"Issues":[],"Clean":"yes"}`,
+		`{"Issues":[],"Reviews":[],"Clean":"yes","EvidenceConcern":"held"}`, `{"Reviews":[{"ID":"x","Profile":"p","Axis":"five","SummaryDemand":"yes"}],"Clean":"no"}`,
+	} {
 		if err := run(bad); err == nil || buf.Len() != 0 {
 			t.Errorf("accepted invalid input %s", bad)
 		}
